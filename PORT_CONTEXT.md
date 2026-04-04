@@ -1,0 +1,560 @@
+# FVision Rust Port Context
+
+This file is the compact project memory for the Rust port. It is meant to be
+kept current so work can resume quickly after context compaction.
+
+## Project Goal
+
+Port Free Vision from the Free Pascal tree into Rust, with a clean and portable
+text UI runtime and a higher-level declarative UI layer on top.
+
+Current crate name:
+
+- `fvision`
+
+Source of truth for the original code:
+
+- `/Users/flo/fvision/fpc-3.2.2/packages/fv/src`
+- `/Users/flo/fvision/fpc-3.2.2/packages/rtl-console/src`
+- `/Users/flo/fvision/fpc-3.2.2/packages/rtl-extra/src/inc/objects.pp`
+
+Primary interest is `packages/fv`, but some console/runtime support comes from
+`rtl-console` and a smaller amount of utility/runtime support comes from
+`rtl-extra`.
+
+## Important Decision
+
+Pascal object streaming and stream-based UI serialization are out of scope for
+Rust v1.
+
+That means we do not try to port:
+
+- `TStream` / object registration / `Load` / `Store` compatibility
+- resource-file driven UI construction
+- binary persistence of widget trees
+
+Reason:
+
+- It is not core to a TUI library.
+- It complicates ownership and type design in Rust.
+- A declarative Rust API is a better fit for view construction.
+
+If persistence is ever needed later, it should be designed natively for Rust,
+not copied from Pascal object streaming.
+
+## What Free Vision Actually Contains
+
+Free Vision is not just a widget set. It includes:
+
+1. A retained UI tree and focus system
+2. An event/message/command system
+3. A text rendering model with clipping and z-order
+4. An application shell with desktop, menu bar, status line, windows
+5. A console backend abstraction implemented through FPC runtime units
+6. A large set of standard controls and utility dialogs
+
+The framework spine in Pascal is:
+
+- `drivers.pas`: event types, keyboard/mouse/system event glue, draw buffer helpers
+- `views.pas`: `TView`, `TGroup`, `TWindow`, scrolling, list viewing, core drawing
+- `dialogs.pas`: input lines, buttons, clusters, list boxes, labels, dialog controls
+- `menus.pas`: menus and status line
+- `app.pas`: program/application lifecycle and event loop
+
+Second wave units:
+
+- `msgbox.pas`
+- `validate.pas`
+- `histlist.pas`
+- `tabs.pas`
+- `outline.pas`
+- `statuses.pas`
+- `gadgets.pas`
+
+Later or optional:
+
+- `stddlg.pas`
+- `editors.pas`
+- `resource.pas`
+- `memory.pas`
+
+## Rust Architecture Direction
+
+Do not translate Pascal objects literally.
+
+Instead, build three layers:
+
+1. Core runtime
+2. Backend interface
+3. Declarative API on top
+
+### 1. Core Runtime
+
+The runtime should preserve the behavior that matters:
+
+- retained tree of views/widgets
+- focus management
+- event dispatch
+- commands and broadcasts
+- geometry and clipping
+- drawing into a cell buffer
+- top-level concepts like desktop, dialog, window, menu, status line
+
+Suggested Rust concepts:
+
+- `Rect`, `Point`, `Size`
+- `Cell`, `Style`, `Surface`, `Frame`
+- `Event`, `CommandId`, `WidgetId`
+- `Widget`, `Container`, `Window`, `Dialog`
+- `App`, `Runtime`, `CommandSet`
+- `FocusPolicy`, `LayoutNode`, `DrawCtx`, `EventCtx`
+
+### 2. Backend Interface
+
+The runtime should depend on a small terminal backend trait rather than being
+hard-wired to one implementation.
+
+Suggested backend responsibilities:
+
+- enter/leave raw mode
+- query terminal size
+- receive keyboard events
+- receive mouse events
+- receive resize/focus/close events
+- set cursor shape/visibility/position
+- flush cell buffer diffs to terminal
+- optionally support alternate screen
+
+Suggested abstraction:
+
+- `TerminalBackend` trait
+- `BackendEvent`
+- `BackendCapabilities`
+
+Possible first backend implementation:
+
+- ANSI/VT terminal backend for Unix-like systems and modern Windows terminals
+
+The original Pascal code has per-platform backends in FPC's `rtl-console`, but
+the Rust port should aim for a smaller backend surface with a unified internal
+model.
+
+### 3. Declarative Layer
+
+The Pascal API is imperative. The Rust API should not be.
+
+Target direction:
+
+- declarative widget tree
+- typed properties
+- message/callback/command wiring
+- diff/reconcile against runtime tree
+- separate app state from rendering description
+
+This should feel closer to Slint or other retained declarative UI systems than
+to manually allocating Turbo Vision objects.
+
+Possible forms later:
+
+- Rust macro DSL
+- builder API
+- simple markup or embedded DSL
+
+For v1, a typed builder API is likely the simplest path.
+
+## Repository Layout
+
+Current preferred direction: one public library crate, plus examples.
+
+Reason:
+
+- the intended user experience is "depend on one crate"
+- the architectural parts are tightly coupled
+- splitting too early would create artificial API boundaries
+- `fvr-widgets` without runtime/backend would not be a meaningful standalone dependency
+
+So the default plan is:
+
+```text
+git.fvision_rust/
+  PORT_CONTEXT.md
+  Cargo.toml
+  src/
+    lib.rs
+    app/
+    backend/
+    core/
+    declarative/
+    widgets/
+  examples/
+```
+
+Module boundaries still matter, but they should be internal modules first,
+not separate crates by default.
+
+### Internal Module Responsibilities
+
+`core`
+
+- geometry
+- styles
+- cell buffer / surface model
+- runtime event types
+- widget tree core
+- focus and command machinery
+
+`backend`
+
+- backend traits
+- normalized backend event types
+- backend capability model
+- ANSI/VT backend implementation, at least initially
+
+`widgets`
+
+- windows
+- frames
+- labels
+- buttons
+- input lines
+- list widgets
+- scrollbars
+- dialogs
+- menus
+- status line
+
+`declarative`
+
+- builder or DSL layer
+- tree reconciliation
+- state-to-widget description mapping
+
+`app`
+
+- top-level app runner
+- desktop shell
+- modal execution support
+- command loop orchestration
+
+`examples`
+
+- demos that mirror Pascal examples where useful
+
+If later we discover a genuinely reusable subcomponent with a stable interface,
+we can still split it out. But that should be driven by real usage, not done up
+front.
+
+## Pascal to Rust Mapping
+
+This is the current mapping plan:
+
+### Core Pascal Units
+
+`fvcommon.pas`
+
+- small utility types and error constants
+- most of this should be folded into `core`
+
+`fvconsts.pas`
+
+- commands, help contexts, constants
+- likely split between `core` and `widgets`
+
+`drivers.pas`
+
+- split across `core` and `backend`
+- keep event model and draw-buffer helpers
+- do not keep Pascal platform conditionals
+
+`views.pas`
+
+- main source for runtime design
+- maps mostly to `core`, plus some widget impls in `widgets`
+
+`menus.pas`
+
+- maps to `widgets`
+
+`dialogs.pas`
+
+- maps to `widgets`
+
+`app.pas`
+
+- maps to `app`
+
+### Backend/Support Sources
+
+`rtl-console/video.*`
+
+- informs backend rendering and terminal capability handling
+
+`rtl-console/keyboard.*`
+
+- informs backend keyboard normalization only
+
+`rtl-console/mouse.*`
+
+- informs backend mouse normalization only
+
+`rtl-extra/objects.pp`
+
+- do not port wholesale
+- only extract useful concepts:
+  - `Rect`
+  - `Point`
+  - maybe simple collections as idiomatic Rust replacements
+
+## First Version Scope
+
+Rust v1 should target a useful but small subset:
+
+1. App shell
+2. Window/dialog support
+3. Label/static text
+4. Button
+5. Input line
+6. List box
+7. Scroll bars
+8. Menu bar + popup menus
+9. Status line
+10. Message boxes
+
+This is enough to prove:
+
+- event loop
+- focus traversal
+- command dispatch
+- clipping and redraw
+- modal dialogs
+- a usable declarative layer
+
+## Explicit Non-Goals for V1
+
+- Pascal stream persistence
+- exact object model compatibility
+- exact binary compatibility with Free Vision
+- full editor port
+- file dialogs and directory browser
+- all platform-specific legacy console behavior
+- old DOS/OS2/Amiga-specific backend tricks
+
+## Rendering Model Notes
+
+Free Vision draws into a text-mode cell model, not directly to the terminal.
+Rust should preserve that design.
+
+Preferred internal model:
+
+- `Cell { grapheme, style }`
+- `Surface` or `CellBuffer`
+- dirty-region or diff-based flushing
+
+Important behavior to preserve:
+
+- clipping by parent/overlap
+- z-order among siblings/windows
+- draw order independent from event propagation where needed
+- cursor visibility and position as part of frame state
+
+The original code uses palette offsets and color lookup. Rust should convert
+that into a clearer style system:
+
+- logical roles
+- theme palette
+- resolved cell styles at draw time
+
+## Event Model Notes
+
+Free Vision combines:
+
+- key events
+- mouse events
+- command events
+- broadcast/system events
+
+Rust should normalize this into enums rather than packed records.
+
+Suggested shape:
+
+```rust
+enum Event {
+    Key(KeyEvent),
+    Mouse(MouseEvent),
+    Command(CommandId),
+    Broadcast(Broadcast),
+    System(SystemEvent),
+}
+```
+
+Commands remain important because they are central to FV's architecture and map
+well to menus, buttons, shortcuts, and dialog actions.
+
+## Declarative Design Notes
+
+The declarative layer should describe UI, not own low-level terminal logic.
+
+Desired model:
+
+- app state is plain Rust data
+- UI description is generated from state
+- runtime reconciles tree updates
+- events produce commands/actions back into app state
+
+We should preserve FV strengths while modernizing ergonomics:
+
+- modal dialogs are fine
+- command IDs are fine
+- widgets should have stable identities
+- raw pointer linking is not fine
+- constructing linked lists of menu items manually is not fine
+
+## Recommended Implementation Order
+
+1. Create workspace and core crates
+2. Implement geometry, style, cell buffer, event enums
+3. Define backend traits
+4. Implement ANSI backend
+5. Implement widget runtime and focus traversal
+6. Implement shell widgets: frame, window, dialog, desktop
+7. Implement controls: label, button, input line, list box, scrollbars
+8. Implement menus and status line
+9. Add simple declarative builder layer
+10. Recreate a minimal test/demo app
+
+## Current Working Assumptions
+
+- We are designing a new Rust library inspired by FV, not making a strict
+  source-compatible clone.
+- Portability matters, but we can begin with a modern ANSI terminal backend
+  instead of reproducing every legacy console backend immediately.
+- The declarative API is a primary goal, not an afterthought.
+- Backward-compatible Pascal stream/resource support is intentionally deferred.
+
+Additional defaults agreed after the initial analysis:
+
+- one single public crate
+- internal modules instead of early crate splitting
+- backend abstraction remains internal for now
+- built-in ANSI/VT backend is the first backend target
+- UTF-8 text is supported from the start
+- synchronous runtime first
+
+## Code Commenting Style
+
+Maintainability for human developers is a first-class requirement. This codebase
+is not meant to become "AI-write-only".
+
+Working rule for comments:
+
+- add comments and doc comments where they explain purpose, constraints,
+  architectural role, or non-obvious intent
+- do not add comments that merely restate the code
+
+Good comment examples:
+
+- why a type exists in the architecture
+- why a boundary is internal rather than public
+- why a value uses one coordinate model or storage strategy
+- what future responsibility a placeholder module is intended to grow into
+
+Bad comment examples:
+
+- paraphrasing syntax line by line
+- comments like "increment x" above `x += 1`
+
+Short version:
+
+- comment what this is used for
+- comment why it is designed this way
+- avoid commenting obvious mechanics
+
+## Current Scaffold Status
+
+The repository now contains an initial single-crate scaffold:
+
+```text
+git.fvision_rust/
+  Cargo.toml
+  PORT_CONTEXT.md
+  src/
+    lib.rs
+    app/
+      mod.rs
+    backend/
+      mod.rs
+    core/
+      cell.rs
+      event.rs
+      geometry.rs
+      mod.rs
+      style.rs
+    declarative/
+      mod.rs
+    widgets/
+      mod.rs
+  examples/
+    .gitkeep
+```
+
+What exists already:
+
+- `Cargo.toml` with crate name `fvision`
+- internal `backend` module with a placeholder ANSI backend seam
+- public `core`, `app`, `widgets`, and `declarative` modules
+- foundational core types:
+  - `Point`, `Size`, `Rect`
+  - `Color`, `Style`
+  - `CommandId`
+  - `Event`, `KeyEvent`, `MouseEvent`
+  - `Cell`, `Surface`
+- minimal placeholder high-level types:
+  - `Application`
+  - `Label`
+  - `Button`
+  - `Window`
+  - declarative `Node`
+
+The scaffold has now moved one step beyond placeholders:
+
+- `widgets` contains a first retained tree:
+  - `WidgetId`
+  - `WidgetNode`
+  - `Root`
+  - recursive `Window` / `Label` drawing
+- `core::Surface` now supports:
+  - clipped cell writes
+  - simple text writes
+  - simple ASCII frame drawing
+- coordinate translation is exercised explicitly:
+  - widget bounds are local to parents
+  - window children are positioned relative to the inner content area
+- there are unit tests for:
+  - drawing a window with a child label
+  - clipping child text to window/root bounds
+
+This scaffold is intentionally small. It establishes naming, module boundaries,
+and core data types without prematurely freezing the runtime design.
+
+## Next Suggested Step
+
+Build on the current single-crate scaffold by defining the first real runtime
+layer:
+
+- `Rect`
+- `Point`
+- `Cell`
+- `Style`
+- `Event`
+- `CommandId`
+- internal backend integration
+- first widget/runtime boundary
+
+Concretely, the next implementation step should be:
+
+1. add a minimal event-routing model for the retained tree
+2. introduce focusable widgets and selection state
+3. connect `Application` to a tiny synchronous render/event loop
+4. begin turning the internal backend placeholder into a real ANSI backend
+
+That will turn the current analysis into a concrete, reviewable code structure.

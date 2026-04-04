@@ -1,0 +1,13 @@
+[package]
+name = "fvision"
+version = "0.1.0"
+edition = "2024"
+description = "A portable text UI toolkit inspired by Free Vision"
+license = "LGPL-2.1-or-later"
+publish = false
+
+[lib]
+name = "fvision"
+path = "src/lib.rs"
+
+[dependencies]
