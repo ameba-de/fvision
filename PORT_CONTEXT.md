@@ -522,6 +522,11 @@ The scaffold has now moved one step beyond placeholders:
   - `WidgetNode`
   - `Root`
   - recursive `Window` / `Label` drawing
+- `widgets` now also contains a first focus and event-routing layer:
+  - `Button` is the first focusable widget
+  - `Root` tracks the focused widget id
+  - `Tab` / `BackTab` move focus in tree order
+  - `Enter` on a focused button emits a `CommandId`
 - `core::Surface` now supports:
   - clipped cell writes
   - simple text writes
@@ -532,9 +537,19 @@ The scaffold has now moved one step beyond placeholders:
 - there are unit tests for:
   - drawing a window with a child label
   - clipping child text to window/root bounds
+  - focus traversal
+  - button command emission
+  - focused rendering state
 
 This scaffold is intentionally small. It establishes naming, module boundaries,
 and core data types without prematurely freezing the runtime design.
+
+Important temporary compromise:
+
+- frame rendering currently uses simple ASCII placeholders like `+`, `-`, `|`
+- this is not the intended final visual behavior
+- once the runtime shape is stable, border/title rendering should be refined in
+  closer alignment with how the Pascal source renders frames and line graphics
 
 ## Next Suggested Step
 
@@ -552,9 +567,9 @@ layer:
 
 Concretely, the next implementation step should be:
 
-1. add a minimal event-routing model for the retained tree
-2. introduce focusable widgets and selection state
-3. connect `Application` to a tiny synchronous render/event loop
-4. begin turning the internal backend placeholder into a real ANSI backend
+1. connect `Application` to a tiny synchronous render/event loop
+2. begin turning the internal backend placeholder into a real ANSI backend
+3. add richer event routing beyond focused key delivery
+4. start aligning frame/border rendering with the Pascal source
 
 That will turn the current analysis into a concrete, reviewable code structure.
