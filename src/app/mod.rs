@@ -1,6 +1,12 @@
 //! Top-level application runtime types.
 
-use crate::core::{Event, Rect};
+use std::io;
+
+use crate::{
+    backend::{AnsiBackend, Backend},
+    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect},
+    widgets::Root,
+};
 
 /// The root application object.
 ///
@@ -11,6 +17,7 @@ use crate::core::{Event, Rect};
 pub struct Application {
     title: String,
     bounds: Rect,
+    root: Root,
 }
 
 impl Application {
@@ -19,6 +26,7 @@ impl Application {
         Self {
             title: title.into(),
             bounds,
+            root: Root::new(bounds),
         }
     }
 
@@ -32,14 +40,106 @@ impl Application {
         self.bounds
     }
 
-    pub fn handle_event(&mut self, _event: &Event) {
-        // This is the future hand-off point from backend polling into the
-        // retained UI runtime.
+    #[must_use]
+    pub const fn root(&self) -> &Root {
+        &self.root
+    }
+
+    pub fn root_mut(&mut self) -> &mut Root {
+        &mut self.root
+    }
+
+    /// Routes an event into the retained tree and returns a command when a
+    /// focused widget activates one.
+    pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
+        self.root.handle_event(event)
+    }
+
+    /// Renders the current application state once using the internal ANSI
+    /// backend.
+    ///
+    /// This is the first real terminal output path for the crate. It is meant
+    /// to prove the runtime/backend seam, not to define the final
+    /// cross-platform renderer strategy.
+    pub fn render_once(&self) -> io::Result<()> {
+        let mut backend = AnsiBackend::new();
+        let surface = self.root.render();
+        backend.render(&surface)
+    }
+
+    /// Runs a small synchronous event/render loop using the internal ANSI
+    /// backend.
+    ///
+    /// This is the first interactive milestone: enough to try the retained
+    /// tree by hand without committing us to a final runtime or backend model.
+    pub fn run(&mut self) -> io::Result<()> {
+        let mut backend = AnsiBackend::new();
+
+        backend.with_raw_mode(|backend| {
+            loop {
+                let surface = self.root.render();
+                backend.render(&surface)?;
+
+                let event = backend.read_event()?;
+                if should_exit(&event) {
+                    break;
+                }
+
+                let _ = self.handle_event(&event);
+            }
+
+            Ok(())
+        })
     }
 }
 
 impl Default for Application {
     fn default() -> Self {
         Self::new("fvision", Rect::new(0, 0, 80, 25))
+    }
+}
+
+fn should_exit(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers,
+        }) if *modifiers == Modifiers::default()
+    ) || matches!(
+        event,
+        Event::Key(KeyEvent {
+            code: KeyCode::Char('q' | 'Q'),
+            modifiers,
+        }) if *modifiers == Modifiers::default()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escape_exits_loop() {
+        assert!(should_exit(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        })));
+    }
+
+    #[test]
+    fn q_exits_loop() {
+        assert!(should_exit(&Event::Key(KeyEvent {
+            code: KeyCode::Char('q'),
+            modifiers: Modifiers::default(),
+        })));
+    }
+
+    #[test]
+    fn tab_does_not_exit_loop() {
+        assert!(!should_exit(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        })));
     }
 }

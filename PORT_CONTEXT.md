@@ -526,11 +526,19 @@ The scaffold has now moved one step beyond placeholders:
   - `Button` is the first focusable widget
   - `Root` tracks the focused widget id
   - `Tab` / `BackTab` move focus in tree order
+  - arrow keys now also move focus for interactive testing
+  - `Home` / `End` jump to first/last focusable widget
   - `Enter` on a focused button emits a `CommandId`
+- `app` and `backend` now contain the first real terminal presentation path:
+  - `Application` owns a `Root`
+  - `Application::render_once()` renders the retained tree once
+  - internal `AnsiBackend` flushes a `Surface` to stdout with ANSI/VT escapes
+  - `Application::run()` provides a tiny blocking interactive loop
+  - current exit keys are `Esc`, `q`, and `Q`
 - `core::Surface` now supports:
   - clipped cell writes
   - simple text writes
-  - simple ASCII frame drawing
+  - row iteration for backend flushing
 - coordinate translation is exercised explicitly:
   - widget bounds are local to parents
   - window children are positioned relative to the inner content area
@@ -540,16 +548,57 @@ The scaffold has now moved one step beyond placeholders:
   - focus traversal
   - button command emission
   - focused rendering state
+  - ANSI backend output basics
+  - basic single-byte input decoding
+  - application exit conditions
+  - shadow drawing outside window bounds
+  - common escape-sequence decoding
 
 This scaffold is intentionally small. It establishes naming, module boundaries,
 and core data types without prematurely freezing the runtime design.
 
 Important temporary compromise:
 
-- frame rendering currently uses simple ASCII placeholders like `+`, `-`, `|`
-- this is not the intended final visual behavior
-- once the runtime shape is stable, border/title rendering should be refined in
-  closer alignment with how the Pascal source renders frames and line graphics
+- frame rendering has now moved past ASCII placeholders and uses Unicode
+  box-drawing characters
+- the frame model is now closer to Turbo Vision semantics:
+  - title centered in the top border
+  - controls embedded in the border
+  - active/inactive frame styling
+  - resize marker in the lower border
+- this is still not a final reproduction of Pascal Free Vision rendering
+- further refinement should continue by comparing against `views.pas`,
+  especially `TFrame.Draw` and related frame character logic
+
+Important backend caveat:
+
+- the current ANSI backend is a first Unix/VT-style proving backend
+- it is not assumed to be the final renderer for every platform
+- Pascal Free Vision clearly separates platform-specific video backends, and the
+  Rust port should preserve that flexibility
+- Windows may eventually need a different backend strategy than Unix terminals,
+  even if modern VT-capable consoles allow some overlap
+- the current interactive raw-mode path uses `stty` as a pragmatic
+  dependency-free prototype on unix-like systems
+- that is good enough for trying out the runtime, but should likely be
+  replaced later with a more direct platform-native terminal control path
+- current escape-sequence decoding now handles several common ANSI keys:
+  - arrows
+  - `Home` / `End`
+  - `PageUp` / `PageDown`
+  - `Insert` / `Delete`
+  - `Shift-Tab`
+- this is still only a first slice of terminal input handling, not a complete
+  keyboard compatibility layer
+
+Important shadow note:
+
+- Free Vision shadows are not part of the window interior; they alter cells
+  outside the active window bounds
+- the Rust port now preserves that architectural idea
+- current shadow rendering is still simple, but the rendering model is prepared
+  for later refinement instead of assuming shadows can be bolted on as an
+  afterthought
 
 ## Next Suggested Step
 
@@ -567,9 +616,9 @@ layer:
 
 Concretely, the next implementation step should be:
 
-1. connect `Application` to a tiny synchronous render/event loop
-2. begin turning the internal backend placeholder into a real ANSI backend
-3. add richer event routing beyond focused key delivery
-4. start aligning frame/border rendering with the Pascal source
+1. improve input decoding beyond single-byte keys
+2. add richer event routing beyond focused key delivery
+3. keep refining frame/border rendering against the Pascal source
+4. decide when to split Unix and Windows backend implementations internally
 
 That will turn the current analysis into a concrete, reviewable code structure.

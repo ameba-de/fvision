@@ -4,6 +4,48 @@ use crate::core::{
     Cell, Color, CommandId, Event, KeyCode, KeyEvent, Point, Rect, Style, Surface,
 };
 
+const SHADOW_OFFSET_X: i32 = 2;
+const SHADOW_OFFSET_Y: i32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FrameGlyphs {
+    top_left: char,
+    top_right: char,
+    bottom_left: char,
+    bottom_right: char,
+    horizontal: char,
+    vertical: char,
+    close: char,
+    zoom: char,
+    grow: char,
+}
+
+impl FrameGlyphs {
+    const ACTIVE: Self = Self {
+        top_left: '┌',
+        top_right: '┐',
+        bottom_left: '└',
+        bottom_right: '┘',
+        horizontal: '─',
+        vertical: '│',
+        close: '×',
+        zoom: '□',
+        grow: '◢',
+    };
+
+    const INACTIVE: Self = Self {
+        top_left: '┌',
+        top_right: '┐',
+        bottom_left: '└',
+        bottom_right: '┘',
+        horizontal: '─',
+        vertical: '│',
+        close: '·',
+        zoom: '·',
+        grow: '·',
+    };
+}
+
 /// A stable widget identity inside the retained tree.
 ///
 /// Free Vision relies heavily on stable object identity. We keep that concept
@@ -61,7 +103,9 @@ impl WidgetNode {
                 window.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin),
-            Self::Button(button) => button.draw(surface, parent_origin, clip, surface_origin, focused),
+            Self::Button(button) => {
+                button.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
         }
     }
 
@@ -208,15 +252,40 @@ impl Root {
             return false;
         };
 
-        let direction = match key.code {
-            KeyCode::Tab if !key.modifiers.shift => 1,
-            KeyCode::BackTab => -1,
-            KeyCode::Tab if key.modifiers.shift => -1,
-            _ => return false,
-        };
-
-        self.move_focus(direction);
-        true
+        match key.code {
+            KeyCode::Tab if !key.modifiers.shift => {
+                self.move_focus(1);
+                true
+            }
+            KeyCode::BackTab => {
+                self.move_focus(-1);
+                true
+            }
+            KeyCode::Tab if key.modifiers.shift => {
+                self.move_focus(-1);
+                true
+            }
+            // Global arrow focus movement is a pragmatic early approximation
+            // for interactive testing. More widget-specific navigation can be
+            // layered on later without discarding these decoded keys.
+            KeyCode::Right | KeyCode::Down => {
+                self.move_focus(1);
+                true
+            }
+            KeyCode::Left | KeyCode::Up => {
+                self.move_focus(-1);
+                true
+            }
+            KeyCode::Home => {
+                self.focus_first();
+                true
+            }
+            KeyCode::End => {
+                self.focus_last();
+                true
+            }
+            _ => false,
+        }
     }
 
     fn move_focus(&mut self, direction: i32) {
@@ -233,6 +302,14 @@ impl Root {
 
         let next_index = (current_index + direction).rem_euclid(ids.len() as i32) as usize;
         self.focused = Some(ids[next_index]);
+    }
+
+    fn focus_first(&mut self) {
+        self.focused = self.focusable_ids().first().copied();
+    }
+
+    fn focus_last(&mut self) {
+        self.focused = self.focusable_ids().last().copied();
     }
 }
 
@@ -415,8 +492,12 @@ pub struct Window {
     id: WidgetId,
     title: String,
     bounds: Rect,
-    frame_style: Style,
-    title_style: Style,
+    active_frame_style: Style,
+    inactive_frame_style: Style,
+    active_title_style: Style,
+    inactive_title_style: Style,
+    shadow_style: Style,
+    has_shadow: bool,
     children: Vec<WidgetNode>,
 }
 
@@ -427,8 +508,12 @@ impl Window {
             id,
             title: title.into(),
             bounds,
-            frame_style: Style::new(Color::Default, Color::Default),
-            title_style: Style::new(Color::Default, Color::Default).with_bold(true),
+            active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+            inactive_frame_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
+            active_title_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
+            inactive_title_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
+            shadow_style: Style::new(Color::Default, Color::Indexed(8)),
+            has_shadow: true,
             children: Vec::new(),
         }
     }
@@ -455,6 +540,24 @@ impl Window {
     #[must_use]
     pub fn with_child(mut self, child: WidgetNode) -> Self {
         self.push_child(child);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_shadow(mut self, has_shadow: bool) -> Self {
+        self.has_shadow = has_shadow;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_active_frame_style(mut self, style: Style) -> Self {
+        self.active_frame_style = style;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_inactive_frame_style(mut self, style: Style) -> Self {
+        self.inactive_frame_style = style;
         self
     }
 
@@ -489,17 +592,27 @@ impl Window {
             return;
         };
 
-        surface.draw_frame(absolute_bounds, self.frame_style, surface_origin, window_clip);
+        let is_active = self.contains_focus(focused);
+        let frame_style = if is_active {
+            self.active_frame_style
+        } else {
+            self.inactive_frame_style
+        };
+        let title_style = if is_active {
+            self.active_title_style
+        } else {
+            self.inactive_title_style
+        };
+        let glyphs = if is_active {
+            FrameGlyphs::ACTIVE
+        } else {
+            FrameGlyphs::INACTIVE
+        };
 
-        // Titles are drawn into the top border now. This is enough to exercise
-        // clipping and z-order before we have a richer frame/title model.
-        surface.write_text(
-            absolute_bounds.origin.offset(2, 0),
-            &self.title,
-            self.title_style,
-            surface_origin,
-            window_clip,
-        );
+        if self.has_shadow {
+            self.draw_shadow(surface, absolute_bounds, clip, surface_origin);
+        }
+        self.draw_frame(surface, absolute_bounds, window_clip, surface_origin, frame_style, title_style, glyphs);
 
         // Child coordinates are relative to the inner content area, not the
         // outer frame, so widgets do not need to care about border thickness.
@@ -518,6 +631,214 @@ impl Window {
             child.draw(surface, content_origin, content_clip, surface_origin, focused);
         }
     }
+
+    fn contains_focus(&self, focused: Option<WidgetId>) -> bool {
+        let Some(focused) = focused else {
+            return false;
+        };
+
+        self.children.iter().any(|child| child.contains_id(focused))
+    }
+
+    fn draw_shadow(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+    ) {
+        // Turbo Vision shadows affect cells outside the window proper. We keep
+        // that idea here so later shadow refinement can stay compatible with
+        // the Pascal rendering model instead of being bolted on afterwards.
+        let vertical_shadow_x = bounds.right();
+        let vertical_shadow_top = bounds.top() + SHADOW_OFFSET_Y;
+        let vertical_shadow_bottom = bounds.bottom() + SHADOW_OFFSET_Y;
+
+        for y in vertical_shadow_top..vertical_shadow_bottom {
+            for x in vertical_shadow_x..(vertical_shadow_x + SHADOW_OFFSET_X) {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", self.shadow_style),
+                    surface_origin,
+                    clip,
+                );
+            }
+        }
+
+        let horizontal_shadow_y = bounds.bottom();
+        for y in horizontal_shadow_y..(horizontal_shadow_y + SHADOW_OFFSET_Y) {
+            for x in (bounds.left() + SHADOW_OFFSET_X)..(bounds.right() + SHADOW_OFFSET_X) {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", self.shadow_style),
+                    surface_origin,
+                    clip,
+                );
+            }
+        }
+    }
+
+    fn draw_frame(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+        frame_style: Style,
+        title_style: Style,
+        glyphs: FrameGlyphs,
+    ) {
+        if bounds.size.width < 2 || bounds.size.height < 2 {
+            return;
+        }
+
+        let left = bounds.left();
+        let right = bounds.right() - 1;
+        let top = bounds.top();
+        let bottom = bounds.bottom() - 1;
+
+        let _ = surface.write_cell(
+            Point::new(left, top),
+            Cell::new(glyphs.top_left.to_string(), frame_style),
+            surface_origin,
+            clip,
+        );
+        let _ = surface.write_cell(
+            Point::new(right, top),
+            Cell::new(glyphs.top_right.to_string(), frame_style),
+            surface_origin,
+            clip,
+        );
+        let _ = surface.write_cell(
+            Point::new(left, bottom),
+            Cell::new(glyphs.bottom_left.to_string(), frame_style),
+            surface_origin,
+            clip,
+        );
+        let _ = surface.write_cell(
+            Point::new(right, bottom),
+            Cell::new(glyphs.bottom_right.to_string(), frame_style),
+            surface_origin,
+            clip,
+        );
+
+        for x in (left + 1)..right {
+            let _ = surface.write_cell(
+                Point::new(x, top),
+                Cell::new(glyphs.horizontal.to_string(), frame_style),
+                surface_origin,
+                clip,
+            );
+            let _ = surface.write_cell(
+                Point::new(x, bottom),
+                Cell::new(glyphs.horizontal.to_string(), frame_style),
+                surface_origin,
+                clip,
+            );
+        }
+
+        for y in (top + 1)..bottom {
+            let _ = surface.write_cell(
+                Point::new(left, y),
+                Cell::new(glyphs.vertical.to_string(), frame_style),
+                surface_origin,
+                clip,
+            );
+            let _ = surface.write_cell(
+                Point::new(right, y),
+                Cell::new(glyphs.vertical.to_string(), frame_style),
+                surface_origin,
+                clip,
+            );
+        }
+
+        self.draw_border_controls(surface, bounds, clip, surface_origin, frame_style, glyphs);
+        self.draw_title(surface, bounds, clip, surface_origin, title_style);
+
+        // Keep a visual grow marker in the bottom-right corner. Turbo Vision
+        // exposes resize affordances inside the frame itself rather than as a
+        // separate widget.
+        let _ = surface.write_cell(
+            Point::new(right - 1, bottom),
+            Cell::new(glyphs.grow.to_string(), frame_style),
+            surface_origin,
+            clip,
+        );
+    }
+
+    fn draw_border_controls(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+        style: Style,
+        glyphs: FrameGlyphs,
+    ) {
+        let close = format!("[{}]", glyphs.close);
+        surface.write_text(
+            Point::new(bounds.left() + 2, bounds.top()),
+            &close,
+            style,
+            surface_origin,
+            clip,
+        );
+
+        let zoom = format!("[{}]", glyphs.zoom);
+        let zoom_x = bounds.right() - 5;
+        surface.write_text(
+            Point::new(zoom_x, bounds.top()),
+            &zoom,
+            style,
+            surface_origin,
+            clip,
+        );
+    }
+
+    fn draw_title(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+        style: Style,
+    ) {
+        let reserved = 10;
+        let available = bounds.size.width.saturating_sub(reserved) as usize;
+        if available == 0 || self.title.is_empty() {
+            return;
+        }
+
+        let title: String = self.title.chars().take(available).collect();
+        let title_width = title.chars().count() as i32;
+        let title_x = bounds.left() + ((bounds.size.width as i32 - title_width) / 2);
+
+        let left_pad = Point::new(title_x - 1, bounds.top());
+        let right_pad = Point::new(title_x + title_width, bounds.top());
+
+        let _ = surface.write_cell(left_pad, Cell::new(" ", style), surface_origin, clip);
+        surface.write_text(
+            Point::new(title_x, bounds.top()),
+            &title,
+            style,
+            surface_origin,
+            clip,
+        );
+        let _ = surface.write_cell(right_pad, Cell::new(" ", style), surface_origin, clip);
+    }
+}
+
+impl WidgetNode {
+    fn contains_id(&self, id: WidgetId) -> bool {
+        if self.id() == id {
+            return true;
+        }
+
+        match self {
+            Self::Window(window) => window.children.iter().any(|child| child.contains_id(id)),
+            Self::Label(_) | Self::Button(_) => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -534,9 +855,10 @@ mod tests {
         root.push_child(window.into());
         let surface = root.render();
 
-        assert_eq!(surface.get(1, 1).unwrap().symbol, "+");
-        assert_eq!(surface.get(12, 1).unwrap().symbol, "+");
-        assert_eq!(surface.get(3, 1).unwrap().symbol, "M");
+        assert_eq!(surface.get(1, 1).unwrap().symbol, "┌");
+        assert_eq!(surface.get(12, 1).unwrap().symbol, "┐");
+        assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
+        assert_eq!(surface.get(4, 1).unwrap().symbol, "·");
         assert_eq!(surface.get(3, 3).unwrap().symbol, "H");
         assert_eq!(surface.get(7, 3).unwrap().symbol, "o");
     }
@@ -552,7 +874,7 @@ mod tests {
 
         assert_eq!(surface.get(5, 2).unwrap().symbol, "a");
         assert_eq!(surface.get(6, 2).unwrap().symbol, "b");
-        assert_eq!(surface.get(7, 2).unwrap().symbol, "|");
+        assert_eq!(surface.get(7, 2).unwrap().symbol, "│");
     }
 
     #[test]
@@ -614,5 +936,53 @@ mod tests {
 
         assert_eq!(surface.get(3, 3).unwrap().symbol, "[");
         assert!(surface.get(3, 3).unwrap().style.reverse);
+    }
+
+    #[test]
+    fn window_shadow_affects_cells_outside_window_bounds() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 8));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 10, 4));
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(11, 2).unwrap().symbol, " ");
+        assert_eq!(surface.get(11, 2).unwrap().style.background, Color::Indexed(8));
+        assert_eq!(surface.get(3, 5).unwrap().symbol, " ");
+        assert_eq!(surface.get(3, 5).unwrap().style.background, Color::Indexed(8));
+    }
+
+    #[test]
+    fn arrow_keys_and_home_end_move_focus() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
+            .with_child(
+                Button::new(WidgetId::new(2), Rect::new(1, 1, 6, 1), "One", CommandId::new(10))
+                    .into(),
+            )
+            .with_child(
+                Button::new(WidgetId::new(3), Rect::new(1, 2, 6, 1), "Two", CommandId::new(20))
+                    .into(),
+            );
+
+        root.push_child(window.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Default::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Home,
+            modifiers: Default::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Default::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
     }
 }

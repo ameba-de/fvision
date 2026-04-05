@@ -59,6 +59,11 @@ impl Surface {
     }
 
     #[must_use]
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &[Cell]> {
+        self.cells.chunks(self.size.width as usize)
+    }
+
+    #[must_use]
     pub fn get(&self, x: u16, y: u16) -> Option<&Cell> {
         self.index_of(x, y).map(|index| &self.cells[index])
     }
@@ -118,82 +123,6 @@ impl Surface {
             let _ = self.write_cell(
                 position,
                 Cell::new(ch.to_string(), style),
-                surface_origin,
-                clip,
-            );
-        }
-    }
-
-    /// Draws a simple ASCII frame.
-    ///
-    /// ASCII is used for the first pass so the rendering rules stay obvious
-    /// while the retained tree and clipping behavior are still being settled.
-    pub fn draw_frame(
-        &mut self,
-        rect: Rect,
-        style: Style,
-        surface_origin: Point,
-        clip: Rect,
-    ) {
-        if rect.size.width < 2 || rect.size.height < 2 {
-            return;
-        }
-
-        let left = rect.left();
-        let right = rect.right() - 1;
-        let top = rect.top();
-        let bottom = rect.bottom() - 1;
-
-        let _ = self.write_cell(
-            Point::new(left, top),
-            Cell::new("+", style),
-            surface_origin,
-            clip,
-        );
-        let _ = self.write_cell(
-            Point::new(right, top),
-            Cell::new("+", style),
-            surface_origin,
-            clip,
-        );
-        let _ = self.write_cell(
-            Point::new(left, bottom),
-            Cell::new("+", style),
-            surface_origin,
-            clip,
-        );
-        let _ = self.write_cell(
-            Point::new(right, bottom),
-            Cell::new("+", style),
-            surface_origin,
-            clip,
-        );
-
-        for x in (left + 1)..right {
-            let _ = self.write_cell(
-                Point::new(x, top),
-                Cell::new("-", style),
-                surface_origin,
-                clip,
-            );
-            let _ = self.write_cell(
-                Point::new(x, bottom),
-                Cell::new("-", style),
-                surface_origin,
-                clip,
-            );
-        }
-
-        for y in (top + 1)..bottom {
-            let _ = self.write_cell(
-                Point::new(left, y),
-                Cell::new("|", style),
-                surface_origin,
-                clip,
-            );
-            let _ = self.write_cell(
-                Point::new(right, y),
-                Cell::new("|", style),
                 surface_origin,
                 clip,
             );
