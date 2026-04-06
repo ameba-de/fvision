@@ -345,6 +345,10 @@ fn decode_sgr_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
     })
 }
 
+const ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS: i32 = 60;
+const ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS: i32 = 25;
+const ESCAPE_SEQUENCE_MAX_BYTES: usize = 64;
+
 fn decode_mouse_button(button_code: u16) -> Option<MouseButton> {
     match button_code & 0b11 {
         0 => Some(MouseButton::Left),
@@ -408,10 +412,14 @@ fn read_escape_suffix_nonblocking<R: Read>(reader: &mut R, fd: i32) -> io::Resul
     let mut buffer = [0_u8; 1];
 
     // Escape-prefixed terminal sequences can arrive a few bytes at a time. We
-    // wait briefly for the first continuation byte and then for subsequent
-    // bytes so clicks are not misread as a lone Escape key.
-    while suffix.len() < 32 {
-        let timeout_ms = if suffix.is_empty() { 25 } else { 5 };
+    // wait long enough for ordinary cursor-key and mouse-report sequences
+    // instead of collapsing them into a plain Escape key too eagerly.
+    while suffix.len() < ESCAPE_SEQUENCE_MAX_BYTES {
+        let timeout_ms = if suffix.is_empty() {
+            ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS
+        } else {
+            ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS
+        };
         if !wait_for_input(fd, timeout_ms)? {
             break;
         }
@@ -451,7 +459,13 @@ fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<bool> {
 #[cfg(unix)]
 fn escape_sequence_complete(bytes: &[u8]) -> bool {
     match bytes {
-        [b'[', rest @ ..] => rest.last().is_some_and(|byte| (0x40..=0x7e).contains(byte)),
+        [b'['] | [b'O'] => false,
+        [b'[', b'<', rest @ ..] => rest
+            .last()
+            .is_some_and(|byte| *byte == b'M' || *byte == b'm'),
+        [b'[', rest @ ..] => rest.last().is_some_and(
+            |byte| matches!(*byte, b'A'..=b'D' | b'F' | b'H' | b'P'..=b'S' | b'Z' | b'~'),
+        ),
         [b'O', _] => true,
         [_, ..] => true,
         [] => false,
@@ -586,5 +600,15 @@ mod tests {
                 position: Point::new(6, 2),
             })
         );
+    }
+
+    #[test]
+    fn escape_completion_waits_for_arrow_and_mouse_terminators() {
+        assert!(!escape_sequence_complete(b"["));
+        assert!(!escape_sequence_complete(b"O"));
+        assert!(!escape_sequence_complete(b"[<0;4;5"));
+        assert!(escape_sequence_complete(b"[A"));
+        assert!(escape_sequence_complete(b"[3~"));
+        assert!(escape_sequence_complete(b"[<0;4;5M"));
     }
 }

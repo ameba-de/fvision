@@ -97,14 +97,16 @@ impl Application {
                 backend.render(&surface)?;
 
                 let event = backend.read_event()?;
-                if should_exit(&event) {
-                    return Ok(None);
-                }
-
                 if let Some(command) = self.handle_event(&event) {
                     if stop_on_command(command) {
                         return Ok(Some(command));
                     }
+                }
+
+                // Let modal widgets, especially dialogs, see Escape before
+                // the application treats it as a global exit key.
+                if should_exit(&event) {
+                    return Ok(None);
                 }
             }
         })

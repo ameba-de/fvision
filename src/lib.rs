@@ -15,4 +15,4 @@ pub use app::Application;
 pub use core::{
     Cell, Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, Point, Rect, Size, Style, Surface,
 };
-pub use widgets::{Button, Label, Root, WidgetId, WidgetNode, Window};
+pub use widgets::{Button, ButtonRole, Dialog, Label, Root, WidgetId, WidgetNode, Window};

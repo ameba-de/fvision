@@ -1,14 +1,14 @@
-use fvision::{Application, Button, CommandId, Label, Rect, WidgetId, Window};
+use fvision::{Application, Button, CommandId, Dialog, Label, Rect, WidgetId};
 
 fn main() -> std::io::Result<()> {
     let mut app = Application::new("fvision demo", Rect::new(0, 0, 60, 12));
 
-    let window = Window::new(WidgetId::new(1), "Demo", Rect::new(2, 1, 34, 8))
+    let window = Dialog::new(WidgetId::new(1), "Demo", Rect::new(2, 1, 34, 8))
         .with_child(
             Label::new(
                 WidgetId::new(2),
                 Rect::new(1, 1, 26, 1),
-                "Tab moves focus, Enter presses",
+                "Enter = default, Esc = cancel",
             )
             .into(),
         )
@@ -19,6 +19,7 @@ fn main() -> std::io::Result<()> {
                 "OK",
                 CommandId::new(1),
             )
+            .default()
             .into(),
         )
         .with_child(
@@ -28,6 +29,7 @@ fn main() -> std::io::Result<()> {
                 "Cancel",
                 CommandId::new(2),
             )
+            .cancel()
             .into(),
         );
 

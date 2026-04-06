@@ -61,6 +61,19 @@ impl WidgetId {
     }
 }
 
+/// A button's dialog-oriented meaning.
+///
+/// Free Vision dialogs distinguish between ordinary controls and buttons that
+/// participate in default or cancel handling. Keeping that meaning explicit
+/// lets dialogs own those semantics instead of relying on ad-hoc command IDs.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonRole {
+    #[default]
+    Normal,
+    Default,
+    Cancel,
+}
+
 /// The current retained widget tree.
 ///
 /// This starts as an enum because it keeps the first rendering path simple
@@ -68,6 +81,7 @@ impl WidgetId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WidgetNode {
     Window(Window),
+    Dialog(Dialog),
     Label(Label),
     Button(Button),
 }
@@ -77,6 +91,7 @@ impl WidgetNode {
     pub const fn id(&self) -> WidgetId {
         match self {
             Self::Window(window) => window.id(),
+            Self::Dialog(dialog) => dialog.id(),
             Self::Label(label) => label.id(),
             Self::Button(button) => button.id(),
         }
@@ -86,6 +101,7 @@ impl WidgetNode {
     pub const fn bounds(&self) -> Rect {
         match self {
             Self::Window(window) => window.bounds(),
+            Self::Dialog(dialog) => dialog.bounds(),
             Self::Label(label) => label.bounds(),
             Self::Button(button) => button.bounds(),
         }
@@ -103,6 +119,9 @@ impl WidgetNode {
             Self::Window(window) => {
                 window.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::Dialog(dialog) => {
+                dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin),
             Self::Button(button) => {
                 button.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -113,6 +132,7 @@ impl WidgetNode {
     fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
         match self {
             Self::Window(window) => window.collect_focusable_ids(ids),
+            Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::Label(_) => {}
             Self::Button(button) => ids.push(button.id()),
         }
@@ -121,6 +141,7 @@ impl WidgetNode {
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
         match self {
             Self::Window(window) => window.route_event_to(target, event),
+            Self::Dialog(dialog) => dialog.route_event_to(target, event),
             Self::Label(_) => None,
             Self::Button(button) => button.route_event_to(target, event),
         }
@@ -129,6 +150,7 @@ impl WidgetNode {
     fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
         match self {
             Self::Window(window) => window.hit_test(point, parent_origin, clip),
+            Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
@@ -137,6 +159,7 @@ impl WidgetNode {
     fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
         match self {
             Self::Window(window) => window.focus_target_at(point, parent_origin, clip),
+            Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
             Self::Label(_) => None,
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
@@ -145,6 +168,7 @@ impl WidgetNode {
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
         match self {
             Self::Window(window) => window.cancel_pointer_interaction(target),
+            Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::Label(_) => false,
             Self::Button(button) => button.cancel_pointer_interaction(target),
         }
@@ -153,8 +177,27 @@ impl WidgetNode {
     fn first_focusable(&self) -> Option<WidgetId> {
         match self {
             Self::Window(window) => window.first_focusable(),
+            Self::Dialog(dialog) => dialog.first_focusable(),
             Self::Label(_) => None,
             Self::Button(button) => Some(button.id()),
+        }
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.find_button_by_role(role),
+            Self::Dialog(dialog) => dialog.find_button_by_role(role),
+            Self::Label(_) => None,
+            Self::Button(button) => (button.role() == role).then_some(button.id()),
+        }
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        match self {
+            Self::Window(window) => window.command_for(target),
+            Self::Dialog(dialog) => dialog.command_for(target),
+            Self::Label(_) => None,
+            Self::Button(button) => (button.id() == target).then_some(button.command()),
         }
     }
 }
@@ -162,6 +205,12 @@ impl WidgetNode {
 impl From<Window> for WidgetNode {
     fn from(value: Window) -> Self {
         Self::Window(value)
+    }
+}
+
+impl From<Dialog> for WidgetNode {
+    fn from(value: Dialog) -> Self {
+        Self::Dialog(value)
     }
 }
 
@@ -505,6 +554,7 @@ pub struct Button {
     bounds: Rect,
     label: String,
     command: CommandId,
+    role: ButtonRole,
     style: Style,
     focused_style: Style,
     pressed_style: Style,
@@ -519,6 +569,7 @@ impl Button {
             bounds,
             label: label.into(),
             command,
+            role: ButtonRole::Normal,
             style: Style::new(Color::Default, Color::Default),
             focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
             pressed_style: Style::new(Color::Default, Color::Default)
@@ -549,6 +600,11 @@ impl Button {
     }
 
     #[must_use]
+    pub const fn role(&self) -> ButtonRole {
+        self.role
+    }
+
+    #[must_use]
     pub const fn with_style(mut self, style: Style) -> Self {
         self.style = style;
         self
@@ -563,6 +619,24 @@ impl Button {
     #[must_use]
     pub const fn with_pressed_style(mut self, style: Style) -> Self {
         self.pressed_style = style;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_role(mut self, role: ButtonRole) -> Self {
+        self.role = role;
+        self
+    }
+
+    #[must_use]
+    pub const fn default(mut self) -> Self {
+        self.role = ButtonRole::Default;
+        self
+    }
+
+    #[must_use]
+    pub const fn cancel(mut self) -> Self {
+        self.role = ButtonRole::Cancel;
         self
     }
 
@@ -583,6 +657,8 @@ impl Button {
             self.pressed_style
         } else if focused == Some(self.id) {
             self.focused_style
+        } else if self.role == ButtonRole::Default {
+            self.style.with_bold(true)
         } else {
             self.style
         };
@@ -655,8 +731,13 @@ pub struct Window {
     inactive_frame_style: Style,
     active_title_style: Style,
     inactive_title_style: Style,
+    active_content_style: Style,
+    inactive_content_style: Style,
     shadow_style: Style,
     has_shadow: bool,
+    show_close: bool,
+    show_zoom: bool,
+    show_grow: bool,
     children: Vec<WidgetNode>,
 }
 
@@ -671,8 +752,13 @@ impl Window {
             inactive_frame_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
             active_title_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
             inactive_title_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
+            active_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+            inactive_content_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
             shadow_style: Style::new(Color::Default, Color::Indexed(8)),
             has_shadow: true,
+            show_close: true,
+            show_zoom: true,
+            show_grow: true,
             children: Vec::new(),
         }
     }
@@ -794,6 +880,22 @@ impl Window {
         self.children.iter().find_map(WidgetNode::first_focusable)
     }
 
+    fn contains_id(&self, id: WidgetId) -> bool {
+        self.children.iter().any(|child| child.contains_id(id))
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.children
+            .iter()
+            .find_map(|child| child.find_button_by_role(role))
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.children
+            .iter()
+            .find_map(|child| child.command_for(target))
+    }
+
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
         for child in &mut self.children {
             if child.cancel_pointer_interaction(target) {
@@ -828,6 +930,11 @@ impl Window {
         } else {
             self.inactive_title_style
         };
+        let content_style = if is_active {
+            self.active_content_style
+        } else {
+            self.inactive_content_style
+        };
         let glyphs = if is_active {
             FrameGlyphs::ACTIVE
         } else {
@@ -859,6 +966,14 @@ impl Window {
         let Some(content_clip) = content_bounds.intersect(window_clip) else {
             return;
         };
+
+        self.draw_content_background(
+            surface,
+            content_bounds,
+            content_clip,
+            surface_origin,
+            content_style,
+        );
 
         for child in &self.children {
             child.draw(
@@ -904,6 +1019,28 @@ impl Window {
                 let _ = surface.write_cell(
                     Point::new(x, y),
                     Cell::new(" ", self.shadow_style),
+                    surface_origin,
+                    clip,
+                );
+            }
+        }
+    }
+
+    fn draw_content_background(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+        style: Style,
+    ) {
+        // The client area is a real painted surface in Free Vision, not just
+        // “whatever cells happen to remain after drawing the frame”.
+        for y in bounds.top()..bounds.bottom() {
+            for x in bounds.left()..bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", style),
                     surface_origin,
                     clip,
                 );
@@ -988,15 +1125,17 @@ impl Window {
         self.draw_border_controls(surface, bounds, clip, surface_origin, frame_style, glyphs);
         self.draw_title(surface, bounds, clip, surface_origin, title_style);
 
-        // Keep a visual grow marker in the bottom-right corner. Turbo Vision
-        // exposes resize affordances inside the frame itself rather than as a
-        // separate widget.
-        let _ = surface.write_cell(
-            Point::new(right - 1, bottom),
-            Cell::new(glyphs.grow.to_string(), frame_style),
-            surface_origin,
-            clip,
-        );
+        if self.show_grow {
+            // Keep a visual grow marker in the bottom-right corner. Turbo
+            // Vision exposes resize affordances inside the frame itself rather
+            // than as a separate widget.
+            let _ = surface.write_cell(
+                Point::new(right - 1, bottom),
+                Cell::new(glyphs.grow.to_string(), frame_style),
+                surface_origin,
+                clip,
+            );
+        }
     }
 
     fn draw_border_controls(
@@ -1008,24 +1147,28 @@ impl Window {
         style: Style,
         glyphs: FrameGlyphs,
     ) {
-        let close = format!("[{}]", glyphs.close);
-        surface.write_text(
-            Point::new(bounds.left() + 2, bounds.top()),
-            &close,
-            style,
-            surface_origin,
-            clip,
-        );
+        if self.show_close {
+            let close = format!("[{}]", glyphs.close);
+            surface.write_text(
+                Point::new(bounds.left() + 2, bounds.top()),
+                &close,
+                style,
+                surface_origin,
+                clip,
+            );
+        }
 
-        let zoom = format!("[{}]", glyphs.zoom);
-        let zoom_x = bounds.right() - 5;
-        surface.write_text(
-            Point::new(zoom_x, bounds.top()),
-            &zoom,
-            style,
-            surface_origin,
-            clip,
-        );
+        if self.show_zoom {
+            let zoom = format!("[{}]", glyphs.zoom);
+            let zoom_x = bounds.right() - 5;
+            surface.write_text(
+                Point::new(zoom_x, bounds.top()),
+                &zoom,
+                style,
+                surface_origin,
+                clip,
+            );
+        }
     }
 
     fn draw_title(
@@ -1061,6 +1204,139 @@ impl Window {
     }
 }
 
+/// A modal-oriented framed container with dialog semantics.
+///
+/// Free Vision dialogs inherit a lot of rendering machinery from windows, but
+/// they change the meaning of `Enter`, `Esc`, and the available frame
+/// controls. Keeping `Dialog` distinct in Rust preserves that behavioral seam
+/// instead of burying it inside a generic window type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dialog {
+    window: Window,
+}
+
+impl Dialog {
+    #[must_use]
+    pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
+        let mut window = Window::new(id, title, bounds);
+        window.active_frame_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        window.inactive_frame_style = Style::new(Color::Indexed(8), Color::Indexed(7));
+        window.active_title_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7)).with_bold(true);
+        window.inactive_title_style = Style::new(Color::Indexed(8), Color::Indexed(7));
+        window.active_content_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        window.inactive_content_style = Style::new(Color::Indexed(8), Color::Indexed(7));
+        window.shadow_style = Style::new(Color::Default, Color::Indexed(8));
+        window.show_zoom = false;
+        window.show_grow = false;
+
+        Self { window }
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.window.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.window.bounds()
+    }
+
+    pub fn push_child(&mut self, child: WidgetNode) {
+        self.window.push_child(child);
+    }
+
+    #[must_use]
+    pub fn with_child(mut self, child: WidgetNode) -> Self {
+        self.push_child(child);
+        self
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        self.window.collect_focusable_ids(ids);
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
+        if !self.window.contains_id(target) && self.id() != target {
+            return None;
+        }
+
+        match event {
+            // In Free Vision, Enter in a dialog activates the dialog's
+            // default action only when focus is not already on a button.
+            // Focused buttons still own Enter themselves.
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) => {
+                if self.command_for(target).is_some() {
+                    return self.window.route_event_to(target, event);
+                }
+
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
+                    return self.window.route_event_to(default_button, event);
+                }
+            }
+            // Escape is dialog cancellation. Returning the cancel command lets
+            // the application loop stop modally without hard-wiring the dialog
+            // into the runner.
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                ..
+            }) => {
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
+                    return self.command_for(cancel_button);
+                }
+            }
+            _ => {}
+        }
+
+        self.window.route_event_to(target, event)
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.window.hit_test(point, parent_origin, clip)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.window.focus_target_at(point, parent_origin, clip)
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        self.window.first_focusable()
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        self.window.cancel_pointer_interaction(target)
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.window
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.window.find_button_by_role(role)
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.window.command_for(target)
+    }
+}
+
 impl WidgetNode {
     fn contains_id(&self, id: WidgetId) -> bool {
         if self.id() == id {
@@ -1069,6 +1345,11 @@ impl WidgetNode {
 
         match self {
             Self::Window(window) => window.children.iter().any(|child| child.contains_id(id)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .any(|child| child.contains_id(id)),
             Self::Label(_) | Self::Button(_) => false,
         }
     }
@@ -1108,6 +1389,21 @@ mod tests {
         assert_eq!(surface.get(5, 2).unwrap().symbol, "a");
         assert_eq!(surface.get(6, 2).unwrap().symbol, "b");
         assert_eq!(surface.get(7, 2).unwrap().symbol, "│");
+    }
+
+    #[test]
+    fn window_fills_client_area_before_drawing_children() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 8));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 12, 5));
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(2, 2).unwrap().symbol, " ");
+        assert_eq!(
+            surface.get(2, 2).unwrap().style.background,
+            Color::Indexed(0)
+        );
     }
 
     #[test]
@@ -1361,5 +1657,152 @@ mod tests {
             position: Point::new(2, 1),
         }));
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn dialog_enter_activates_focused_button_before_default_button() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(10, 1, 10, 1),
+                    "Cancel",
+                    CommandId::new(20),
+                )
+                .cancel()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(command, Some(CommandId::new(20)));
+    }
+
+    #[test]
+    fn dialog_enter_falls_back_to_default_button_for_non_button_target() {
+        let mut dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "Prompt").into())
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(10, 3, 10, 1),
+                    "Cancel",
+                    CommandId::new(20),
+                )
+                .cancel()
+                .into(),
+            );
+
+        let command = dialog.route_event_to(
+            WidgetId::new(2),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(command, Some(CommandId::new(10)));
+    }
+
+    #[test]
+    fn dialog_escape_returns_cancel_command() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(10, 1, 10, 1),
+                    "Cancel",
+                    CommandId::new(20),
+                )
+                .cancel()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, Some(CommandId::new(20)));
+    }
+
+    #[test]
+    fn dialog_frame_omits_zoom_and_grow_controls() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 6, 1),
+                "OK",
+                CommandId::new(10),
+            )
+            .default()
+            .into(),
+        );
+
+        root.push_child(dialog.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
+        assert_eq!(surface.get(4, 1).unwrap().symbol, "×");
+        assert_ne!(surface.get(12, 1).unwrap().symbol, "□");
+        assert_ne!(surface.get(15, 5).unwrap().symbol, "◢");
+    }
+
+    #[test]
+    fn dialog_uses_dialog_style_for_client_area() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5));
+
+        root.push_child(dialog.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(2, 2).unwrap().symbol, " ");
+        assert_eq!(
+            surface.get(2, 2).unwrap().style.background,
+            Color::Indexed(7)
+        );
     }
 }

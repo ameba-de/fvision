@@ -240,8 +240,12 @@ Current implemented subset:
 
 - `Root` with retained children, focus tracking, and pointer capture
 - `Window` with Unicode frame drawing, title, basic shadow, and child routing
+- `Dialog` as a distinct widget type rather than "just a window style"
 - `Label`
-- `Button` with keyboard activation and pointer press/release state
+- `Button` with keyboard activation, pointer press/release state, and
+  dialog-oriented roles (`Normal`, `Default`, `Cancel`)
+- windows and dialogs now paint their client area explicitly instead of
+  leaving the interior as whatever background happened to already be present
 
 `declarative`
 
@@ -261,8 +265,10 @@ Current implemented app-loop detail:
 - `Application::run()` keeps the previous "run until explicit exit key" model
 - `Application::run_until_command()` is now the first modal-style helper and
   returns when a widget emits a `CommandId`
-- the hello-window example uses `run_until_command()` so keyboard activation
-  and mouse activation have the same visible outcome
+- the app loop now routes events before checking global exit keys, so dialogs
+  can treat `Esc` as cancel instead of losing it to the application shell
+- the hello-window example now uses `Dialog` plus `run_until_command()` so
+  keyboard activation and mouse activation have the same visible outcome
 
 `examples`
 
@@ -278,6 +284,7 @@ What currently works in the Rust prototype:
 
 - retained widget tree rendering into `Surface`
 - clipping and parent-relative child coordinates
+- explicit client-area fill for window/dialog interiors
 - interactive Unix raw-mode loop
 - modal-style `run_until_command()` loop for dialog-like examples
 - keyboard decoding for common navigation keys
@@ -287,15 +294,25 @@ What currently works in the Rust prototype:
 - click-to-focus and click-to-activate button behavior
 - pointer-capture-based cancellation when press and release happen on different
   widgets
+- dialog-specific default/cancel semantics:
+  - `Enter` activates the focused button when focus is already on a button
+  - otherwise `Enter` falls back to the dialog's default button
+  - `Esc` returns the cancel command
+  - dialogs omit zoom/grow affordances that ordinary windows still expose
 
 Important limitation:
 
 - only the common VT SGR mouse path is implemented so far
-- the escape-sequence reader now waits briefly for complete VT sequences, but
-  it is still a pragmatic prototype rather than a fully general parser
+- the escape-sequence reader now waits more conservatively for complete VT
+  sequences so arrow keys and mouse reports do not get collapsed into a plain
+  `Escape`, but it is still a pragmatic prototype rather than a fully general
+  parser
 - release events are currently normalized conservatively for the existing
   button model rather than preserving every backend-specific detail
 - Windows-specific console input remains future work
+- dialogs are still an early approximation of Free Vision behavior: they have
+  the key semantic split from windows now, but not yet the fuller validation,
+  broadcast, and control interaction model from Pascal
 
 ## Pascal to Rust Mapping
 
