@@ -5,7 +5,8 @@
 
 #![allow(dead_code)]
 
-use std::io::{self, Read, Write};
+use std::collections::VecDeque;
+use std::io::{self, Write};
 use std::process::{Command, Stdio};
 
 use crate::core::{
@@ -29,6 +30,7 @@ pub(crate) trait Backend {
 #[derive(Debug, Default)]
 pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
+    pending_input: VecDeque<u8>,
 }
 
 impl AnsiBackend {
@@ -37,7 +39,10 @@ impl AnsiBackend {
 
     #[must_use]
     pub fn new() -> Self {
-        Self { last_style: None }
+        Self {
+            last_style: None,
+            pending_input: VecDeque::new(),
+        }
     }
 
     /// Runs a closure while stdin is in a simple raw mode.
@@ -132,11 +137,106 @@ impl AnsiBackend {
             Color::Rgb(r, g, b) => write!(writer, ";48;2;{r};{g};{b}"),
         }
     }
+
+    #[cfg(unix)]
+    fn read_event_from_stdin(&mut self) -> io::Result<Event> {
+        let first_byte = self.read_byte_blocking()?;
+        if first_byte != 0x1b {
+            return Ok(decode_byte(first_byte));
+        }
+
+        self.read_escape_event()
+    }
+
+    #[cfg(not(unix))]
+    fn read_event_from_stdin(&mut self) -> io::Result<Event> {
+        let stdin = io::stdin();
+        let mut handle = stdin.lock();
+        let mut byte = [0_u8; 1];
+        handle.read_exact(&mut byte)?;
+
+        if byte[0] == 0x1b {
+            return Ok(Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            }));
+        }
+
+        Ok(decode_byte(byte[0]))
+    }
+
+    #[cfg(unix)]
+    fn read_escape_event(&mut self) -> io::Result<Event> {
+        let Some(next_byte) = self.read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS)?
+        else {
+            return Ok(Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            }));
+        };
+
+        let mut suffix = vec![next_byte];
+
+        loop {
+            if let Some(event) = decode_known_escape_sequence(&suffix) {
+                return Ok(event);
+            }
+
+            if !is_known_escape_prefix(&suffix) || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES {
+                self.unread_bytes(&suffix);
+                return Ok(Event::Key(KeyEvent {
+                    code: KeyCode::Escape,
+                    modifiers: Modifiers::default(),
+                }));
+            }
+
+            let Some(next_byte) =
+                self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)?
+            else {
+                self.unread_bytes(&suffix);
+                return Ok(Event::Key(KeyEvent {
+                    code: KeyCode::Escape,
+                    modifiers: Modifiers::default(),
+                }));
+            };
+
+            suffix.push(next_byte);
+        }
+    }
+
+    #[cfg(unix)]
+    fn read_byte_blocking(&mut self) -> io::Result<u8> {
+        if let Some(byte) = self.pending_input.pop_front() {
+            return Ok(byte);
+        }
+
+        read_stdin_byte_blocking()
+    }
+
+    #[cfg(unix)]
+    fn read_byte_with_timeout(&mut self, timeout_ms: i32) -> io::Result<Option<u8>> {
+        if let Some(byte) = self.pending_input.pop_front() {
+            return Ok(Some(byte));
+        }
+
+        if !wait_for_input(libc::STDIN_FILENO, timeout_ms)? {
+            return Ok(None);
+        }
+
+        read_stdin_byte_blocking().map(Some)
+    }
+
+    #[cfg(unix)]
+    fn unread_bytes(&mut self, bytes: &[u8]) {
+        for byte in bytes.iter().rev() {
+            self.pending_input.push_front(*byte);
+        }
+    }
 }
 
 impl Backend for AnsiBackend {
     fn read_event(&mut self) -> io::Result<Event> {
-        read_event_from_stdin()
+        self.read_event_from_stdin()
     }
 
     fn render(&mut self, surface: &Surface) -> io::Result<()> {
@@ -216,23 +316,6 @@ fn write_control_sequence(sequence: &[u8]) -> io::Result<()> {
     handle.flush()
 }
 
-fn read_event_from_stdin() -> io::Result<Event> {
-    let stdin = io::stdin();
-    let mut handle = stdin.lock();
-    let mut byte = [0_u8; 1];
-    handle.read_exact(&mut byte)?;
-    decode_input(&mut handle, byte[0])
-}
-
-fn decode_input<R: Read>(reader: &mut R, first_byte: u8) -> io::Result<Event> {
-    if first_byte == 0x1b {
-        let suffix = read_escape_suffix(reader)?;
-        return Ok(decode_escape_sequence(&suffix));
-    }
-
-    Ok(decode_byte(first_byte))
-}
-
 fn decode_byte(byte: u8) -> Event {
     match byte {
         b'\t' => Event::Key(KeyEvent {
@@ -259,22 +342,26 @@ fn decode_byte(byte: u8) -> Event {
 }
 
 fn decode_escape_sequence(bytes: &[u8]) -> Event {
+    decode_known_escape_sequence(bytes).unwrap_or(Event::Key(KeyEvent {
+        code: KeyCode::Escape,
+        modifiers: Modifiers::default(),
+    }))
+}
+
+fn decode_known_escape_sequence(bytes: &[u8]) -> Option<Event> {
     if bytes.is_empty() {
-        return Event::Key(KeyEvent {
-            code: KeyCode::Escape,
-            modifiers: Modifiers::default(),
-        });
+        return None;
     }
 
     if let Some(mouse) = decode_sgr_mouse_sequence(bytes) {
-        return Event::Mouse(mouse);
+        return Some(Event::Mouse(mouse));
     }
 
     let code = match bytes {
-        [b'[', b'A'] => Some(KeyCode::Up),
-        [b'[', b'B'] => Some(KeyCode::Down),
-        [b'[', b'C'] => Some(KeyCode::Right),
-        [b'[', b'D'] => Some(KeyCode::Left),
+        [b'[', b'A'] | [b'O', b'A'] => Some(KeyCode::Up),
+        [b'[', b'B'] | [b'O', b'B'] => Some(KeyCode::Down),
+        [b'[', b'C'] | [b'O', b'C'] => Some(KeyCode::Right),
+        [b'[', b'D'] | [b'O', b'D'] => Some(KeyCode::Left),
         [b'[', b'H'] | [b'O', b'H'] => Some(KeyCode::Home),
         [b'[', b'F'] | [b'O', b'F'] => Some(KeyCode::End),
         [b'[', b'Z'] => Some(KeyCode::BackTab),
@@ -285,19 +372,12 @@ fn decode_escape_sequence(bytes: &[u8]) -> Event {
         [b'[', b'1', b'~'] | [b'[', b'7', b'~'] => Some(KeyCode::Home),
         [b'[', b'4', b'~'] | [b'[', b'8', b'~'] => Some(KeyCode::End),
         _ => None,
-    };
+    }?;
 
-    if let Some(code) = code {
-        return Event::Key(KeyEvent {
-            code,
-            modifiers: Modifiers::default(),
-        });
-    }
-
-    Event::Key(KeyEvent {
-        code: KeyCode::Escape,
+    Some(Event::Key(KeyEvent {
+        code,
         modifiers: Modifiers::default(),
-    })
+    }))
 }
 
 fn decode_sgr_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
@@ -349,6 +429,11 @@ const ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS: i32 = 60;
 const ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS: i32 = 25;
 const ESCAPE_SEQUENCE_MAX_BYTES: usize = 64;
 
+const KNOWN_ESCAPE_SEQUENCES: &[&[u8]] = &[
+    b"[A", b"[B", b"[C", b"[D", b"OA", b"OB", b"OC", b"OD", b"[H", b"[F", b"OH", b"OF", b"[Z",
+    b"[2~", b"[3~", b"[5~", b"[6~", b"[1~", b"[7~", b"[4~", b"[8~",
+];
+
 fn decode_mouse_button(button_code: u16) -> Option<MouseButton> {
     match button_code & 0b11 {
         0 => Some(MouseButton::Left),
@@ -365,79 +450,6 @@ fn decode_wheel_event(button_code: u16, position: Point) -> MouseEvent {
     } else {
         MouseEvent::ScrollDown { position }
     }
-}
-
-fn read_escape_suffix<R: Read>(reader: &mut R) -> io::Result<Vec<u8>> {
-    #[cfg(unix)]
-    {
-        return read_escape_suffix_unix(reader);
-    }
-
-    #[cfg(not(unix))]
-    {
-        let _ = reader;
-        Ok(Vec::new())
-    }
-}
-
-#[cfg(unix)]
-fn read_escape_suffix_unix<R: Read>(reader: &mut R) -> io::Result<Vec<u8>> {
-    use std::os::fd::AsRawFd;
-
-    let stdin = io::stdin();
-    let fd = stdin.as_raw_fd();
-    let previous_flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-    if previous_flags < 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    let set_result = unsafe { libc::fcntl(fd, libc::F_SETFL, previous_flags | libc::O_NONBLOCK) };
-    if set_result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    let read_result = read_escape_suffix_nonblocking(reader, fd);
-
-    let restore_result = unsafe { libc::fcntl(fd, libc::F_SETFL, previous_flags) };
-    if restore_result < 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    read_result
-}
-
-#[cfg(unix)]
-fn read_escape_suffix_nonblocking<R: Read>(reader: &mut R, fd: i32) -> io::Result<Vec<u8>> {
-    let mut suffix = Vec::new();
-    let mut buffer = [0_u8; 1];
-
-    // Escape-prefixed terminal sequences can arrive a few bytes at a time. We
-    // wait long enough for ordinary cursor-key and mouse-report sequences
-    // instead of collapsing them into a plain Escape key too eagerly.
-    while suffix.len() < ESCAPE_SEQUENCE_MAX_BYTES {
-        let timeout_ms = if suffix.is_empty() {
-            ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS
-        } else {
-            ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS
-        };
-        if !wait_for_input(fd, timeout_ms)? {
-            break;
-        }
-
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(_) => {
-                suffix.push(buffer[0]);
-                if escape_sequence_complete(&suffix) {
-                    break;
-                }
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
-            Err(error) => return Err(error),
-        }
-    }
-
-    Ok(suffix)
 }
 
 #[cfg(unix)]
@@ -457,18 +469,58 @@ fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<bool> {
 }
 
 #[cfg(unix)]
-fn escape_sequence_complete(bytes: &[u8]) -> bool {
+fn read_stdin_byte_blocking() -> io::Result<u8> {
+    let mut byte = [0_u8; 1];
+
+    loop {
+        let read_result = unsafe { libc::read(libc::STDIN_FILENO, byte.as_mut_ptr().cast(), 1) };
+        if read_result == 1 {
+            return Ok(byte[0]);
+        }
+        if read_result == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "stdin reached EOF while reading terminal input",
+            ));
+        }
+
+        let error = io::Error::last_os_error();
+        if error.kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+
+        return Err(error);
+    }
+}
+
+fn is_known_escape_prefix(bytes: &[u8]) -> bool {
+    if bytes.is_empty() {
+        return false;
+    }
+
+    KNOWN_ESCAPE_SEQUENCES
+        .iter()
+        .any(|sequence| sequence.starts_with(bytes))
+        || is_sgr_mouse_prefix(bytes)
+}
+
+fn is_sgr_mouse_prefix(bytes: &[u8]) -> bool {
     match bytes {
-        [b'['] | [b'O'] => false,
-        [b'[', b'<', rest @ ..] => rest
-            .last()
-            .is_some_and(|byte| *byte == b'M' || *byte == b'm'),
-        [b'[', rest @ ..] => rest.last().is_some_and(
-            |byte| matches!(*byte, b'A'..=b'D' | b'F' | b'H' | b'P'..=b'S' | b'Z' | b'~'),
-        ),
-        [b'O', _] => true,
-        [_, ..] => true,
-        [] => false,
+        [b'[', b'<'] => true,
+        [b'[', b'<', rest @ ..] => {
+            let terminator_count = rest
+                .iter()
+                .filter(|byte| **byte == b'M' || **byte == b'm')
+                .count();
+            if terminator_count > 1 {
+                return false;
+            }
+
+            rest.iter().all(|byte| {
+                byte.is_ascii_digit() || *byte == b';' || *byte == b'M' || *byte == b'm'
+            })
+        }
+        _ => false,
     }
 }
 
@@ -604,11 +656,17 @@ mod tests {
 
     #[test]
     fn escape_completion_waits_for_arrow_and_mouse_terminators() {
-        assert!(!escape_sequence_complete(b"["));
-        assert!(!escape_sequence_complete(b"O"));
-        assert!(!escape_sequence_complete(b"[<0;4;5"));
-        assert!(escape_sequence_complete(b"[A"));
-        assert!(escape_sequence_complete(b"[3~"));
-        assert!(escape_sequence_complete(b"[<0;4;5M"));
+        assert!(is_known_escape_prefix(b"["));
+        assert!(is_known_escape_prefix(b"O"));
+        assert!(is_known_escape_prefix(b"[<0;4;5"));
+        assert_eq!(
+            decode_known_escape_sequence(b"[A"),
+            Some(Event::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers: Modifiers::default(),
+            }))
+        );
+        assert!(decode_known_escape_sequence(b"[3~").is_some());
+        assert!(decode_known_escape_sequence(b"[<0;4;5M").is_some());
     }
 }

@@ -303,10 +303,12 @@ What currently works in the Rust prototype:
 Important limitation:
 
 - only the common VT SGR mouse path is implemented so far
-- the escape-sequence reader now waits more conservatively for complete VT
-  sequences so arrow keys and mouse reports do not get collapsed into a plain
-  `Escape`, but it is still a pragmatic prototype rather than a fully general
-  parser
+- the Unix/VT input path now reads stdin bytes directly and keeps its own
+  pending-byte buffer, avoiding Rust stdio buffering conflicts while parsing
+  escape sequences
+- escape-prefixed keys are now matched by known-sequence prefixes in the same
+  general spirit as the Pascal Unix keyboard layer, instead of relying only on
+  ad-hoc timing heuristics
 - release events are currently normalized conservatively for the existing
   button model rather than preserving every backend-specific detail
 - Windows-specific console input remains future work
