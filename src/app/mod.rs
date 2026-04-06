@@ -73,6 +73,22 @@ impl Application {
     /// This is the first interactive milestone: enough to try the retained
     /// tree by hand without committing us to a final runtime or backend model.
     pub fn run(&mut self) -> io::Result<()> {
+        self.run_with_loop(|_| false).map(|_| ())
+    }
+
+    /// Runs until the user exits explicitly or a widget emits a command.
+    ///
+    /// This is the first small step toward Turbo Vision style modal execution:
+    /// dialogs often want to stop the loop and hand the activating command
+    /// back to the caller.
+    pub fn run_until_command(&mut self) -> io::Result<Option<CommandId>> {
+        self.run_with_loop(|_| true)
+    }
+
+    fn run_with_loop(
+        &mut self,
+        stop_on_command: impl Fn(CommandId) -> bool,
+    ) -> io::Result<Option<CommandId>> {
         let mut backend = AnsiBackend::new();
 
         backend.with_raw_mode(|backend| {
@@ -82,13 +98,15 @@ impl Application {
 
                 let event = backend.read_event()?;
                 if should_exit(&event) {
-                    break;
+                    return Ok(None);
                 }
 
-                let _ = self.handle_event(&event);
+                if let Some(command) = self.handle_event(&event) {
+                    if stop_on_command(command) {
+                        return Ok(Some(command));
+                    }
+                }
             }
-
-            Ok(())
         })
     }
 }

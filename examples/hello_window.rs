@@ -32,5 +32,6 @@ fn main() -> std::io::Result<()> {
         );
 
     app.root_mut().push_child(window.into());
-    app.run()
+    let _ = app.run_until_command()?;
+    Ok(())
 }

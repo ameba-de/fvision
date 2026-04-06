@@ -142,13 +142,15 @@ model.
 Current practical status:
 
 - the backend remains internal-only
-- the current Unix/VT prototype decodes keyboard input but not terminal mouse
-  reporting yet
-- the widget runtime is now ahead of the backend here: it already supports
-  hit-testing, pointer capture, click-to-focus, and press/release routing for
-  synthetic `MouseEvent`s
-- this separation is intentional so backend-specific mouse decoding can be
-  added later without changing the retained tree model again
+- the current Unix/VT prototype now decodes keyboard input plus common SGR
+  mouse reporting sequences
+- raw mode enables VT mouse reporting while the interactive loop is active and
+  disables it again on teardown
+- the widget runtime and backend now meet at the same internal `MouseEvent`
+  model, so terminal click input reaches the retained tree without another
+  runtime redesign
+- this is still intentionally a Unix/VT prototype path, not a final
+  cross-platform input solution
 
 ### 3. Declarative Layer
 
@@ -254,6 +256,14 @@ Current implemented subset:
 - modal execution support
 - command loop orchestration
 
+Current implemented app-loop detail:
+
+- `Application::run()` keeps the previous "run until explicit exit key" model
+- `Application::run_until_command()` is now the first modal-style helper and
+  returns when a widget emits a `CommandId`
+- the hello-window example uses `run_until_command()` so keyboard activation
+  and mouse activation have the same visible outcome
+
 `examples`
 
 - demos that mirror Pascal examples where useful
@@ -269,7 +279,9 @@ What currently works in the Rust prototype:
 - retained widget tree rendering into `Surface`
 - clipping and parent-relative child coordinates
 - interactive Unix raw-mode loop
+- modal-style `run_until_command()` loop for dialog-like examples
 - keyboard decoding for common navigation keys
+- SGR mouse decoding in the Unix/VT backend
 - focus traversal with `Tab`, `Shift-Tab`, arrows, `Home`, `End`
 - hit-tested mouse-style routing inside the widget tree
 - click-to-focus and click-to-activate button behavior
@@ -278,9 +290,12 @@ What currently works in the Rust prototype:
 
 Important limitation:
 
-- terminal mouse escape-sequence decoding is not implemented yet, so pointer
-  routing is currently validated through unit tests and the runtime model
-  rather than through live terminal mouse interaction
+- only the common VT SGR mouse path is implemented so far
+- the escape-sequence reader now waits briefly for complete VT sequences, but
+  it is still a pragmatic prototype rather than a fully general parser
+- release events are currently normalized conservatively for the existing
+  button model rather than preserving every backend-specific detail
+- Windows-specific console input remains future work
 
 ## Pascal to Rust Mapping
 

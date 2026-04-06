@@ -8,7 +8,9 @@
 use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
-use crate::core::{Color, Event, KeyCode, KeyEvent, Modifiers, Style, Surface};
+use crate::core::{
+    Color, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Style, Surface,
+};
 
 /// The internal contract between the runtime and terminal I/O code.
 ///
@@ -30,6 +32,9 @@ pub(crate) struct AnsiBackend {
 }
 
 impl AnsiBackend {
+    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1000h\x1b[?1006h";
+    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1000l";
+
     #[must_use]
     pub fn new() -> Self {
         Self { last_style: None }
@@ -47,6 +52,7 @@ impl AnsiBackend {
         operation: impl FnOnce(&mut Self) -> io::Result<T>,
     ) -> io::Result<T> {
         let _raw_mode = RawModeGuard::new()?;
+        let _mouse_reporting = MouseReportingGuard::new()?;
         operation(self)
     }
 
@@ -147,6 +153,10 @@ struct RawModeGuard {
 }
 
 #[cfg(unix)]
+#[derive(Debug)]
+struct MouseReportingGuard;
+
+#[cfg(unix)]
 impl RawModeGuard {
     fn new() -> io::Result<Self> {
         let original_mode = run_stty(["-g"])?;
@@ -158,9 +168,24 @@ impl RawModeGuard {
 }
 
 #[cfg(unix)]
+impl MouseReportingGuard {
+    fn new() -> io::Result<Self> {
+        write_control_sequence(AnsiBackend::ENABLE_MOUSE_REPORTING)?;
+        Ok(Self)
+    }
+}
+
+#[cfg(unix)]
 impl Drop for RawModeGuard {
     fn drop(&mut self) {
         let _ = run_stty([self.original_mode.as_str()]);
+    }
+}
+
+#[cfg(unix)]
+impl Drop for MouseReportingGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(AnsiBackend::DISABLE_MOUSE_REPORTING);
     }
 }
 
@@ -181,6 +206,14 @@ fn run_stty<const N: usize>(args: [&str; N]) -> io::Result<String> {
     }
 
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+#[cfg(unix)]
+fn write_control_sequence(sequence: &[u8]) -> io::Result<()> {
+    let stdout = io::stdout();
+    let mut handle = stdout.lock();
+    handle.write_all(sequence)?;
+    handle.flush()
 }
 
 fn read_event_from_stdin() -> io::Result<Event> {
@@ -233,6 +266,10 @@ fn decode_escape_sequence(bytes: &[u8]) -> Event {
         });
     }
 
+    if let Some(mouse) = decode_sgr_mouse_sequence(bytes) {
+        return Event::Mouse(mouse);
+    }
+
     let code = match bytes {
         [b'[', b'A'] => Some(KeyCode::Up),
         [b'[', b'B'] => Some(KeyCode::Down),
@@ -261,6 +298,69 @@ fn decode_escape_sequence(bytes: &[u8]) -> Event {
         code: KeyCode::Escape,
         modifiers: Modifiers::default(),
     })
+}
+
+fn decode_sgr_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
+    let [b'[', b'<', rest @ ..] = bytes else {
+        return None;
+    };
+    if rest.is_empty() {
+        return None;
+    }
+
+    let terminator = *rest.last()?;
+    if terminator != b'M' && terminator != b'm' {
+        return None;
+    }
+
+    let payload = std::str::from_utf8(&rest[..rest.len() - 1]).ok()?;
+    let mut parts = payload.split(';');
+    let button_code: u16 = parts.next()?.parse().ok()?;
+    let column: i32 = parts.next()?.parse().ok()?;
+    let row: i32 = parts.next()?.parse().ok()?;
+
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let position = Point::new(column - 1, row - 1);
+    if button_code & 64 != 0 {
+        return Some(decode_wheel_event(button_code, position));
+    }
+
+    if terminator == b'm' {
+        return Some(MouseEvent::Up {
+            button: MouseButton::Left,
+            position,
+        });
+    }
+
+    if button_code & 32 != 0 {
+        return Some(MouseEvent::Move { position });
+    }
+
+    Some(MouseEvent::Down {
+        button: decode_mouse_button(button_code)?,
+        position,
+    })
+}
+
+fn decode_mouse_button(button_code: u16) -> Option<MouseButton> {
+    match button_code & 0b11 {
+        0 => Some(MouseButton::Left),
+        1 => Some(MouseButton::Middle),
+        2 => Some(MouseButton::Right),
+        3 => None,
+        _ => None,
+    }
+}
+
+fn decode_wheel_event(button_code: u16, position: Point) -> MouseEvent {
+    if button_code & 0b1 == 0 {
+        MouseEvent::ScrollUp { position }
+    } else {
+        MouseEvent::ScrollDown { position }
+    }
 }
 
 fn read_escape_suffix<R: Read>(reader: &mut R) -> io::Result<Vec<u8>> {
@@ -292,27 +392,70 @@ fn read_escape_suffix_unix<R: Read>(reader: &mut R) -> io::Result<Vec<u8>> {
         return Err(io::Error::last_os_error());
     }
 
-    let mut suffix = Vec::new();
-    let mut buffer = [0_u8; 1];
-
-    loop {
-        match reader.read(&mut buffer) {
-            Ok(0) => break,
-            Ok(_) => suffix.push(buffer[0]),
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
-            Err(error) => {
-                let _ = unsafe { libc::fcntl(fd, libc::F_SETFL, previous_flags) };
-                return Err(error);
-            }
-        }
-    }
+    let read_result = read_escape_suffix_nonblocking(reader, fd);
 
     let restore_result = unsafe { libc::fcntl(fd, libc::F_SETFL, previous_flags) };
     if restore_result < 0 {
         return Err(io::Error::last_os_error());
     }
 
+    read_result
+}
+
+#[cfg(unix)]
+fn read_escape_suffix_nonblocking<R: Read>(reader: &mut R, fd: i32) -> io::Result<Vec<u8>> {
+    let mut suffix = Vec::new();
+    let mut buffer = [0_u8; 1];
+
+    // Escape-prefixed terminal sequences can arrive a few bytes at a time. We
+    // wait briefly for the first continuation byte and then for subsequent
+    // bytes so clicks are not misread as a lone Escape key.
+    while suffix.len() < 32 {
+        let timeout_ms = if suffix.is_empty() { 25 } else { 5 };
+        if !wait_for_input(fd, timeout_ms)? {
+            break;
+        }
+
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(_) => {
+                suffix.push(buffer[0]);
+                if escape_sequence_complete(&suffix) {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => continue,
+            Err(error) => return Err(error),
+        }
+    }
+
     Ok(suffix)
+}
+
+#[cfg(unix)]
+fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<bool> {
+    let mut pollfd = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+
+    let result = unsafe { libc::poll(&mut pollfd, 1, timeout_ms) };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    Ok(result > 0 && pollfd.revents & libc::POLLIN != 0)
+}
+
+#[cfg(unix)]
+fn escape_sequence_complete(bytes: &[u8]) -> bool {
+    match bytes {
+        [b'[', rest @ ..] => rest.last().is_some_and(|byte| (0x40..=0x7e).contains(byte)),
+        [b'O', _] => true,
+        [_, ..] => true,
+        [] => false,
+    }
 }
 
 #[cfg(test)]
@@ -401,6 +544,46 @@ mod tests {
             Event::Key(KeyEvent {
                 code: KeyCode::Delete,
                 modifiers: Modifiers::default(),
+            })
+        );
+    }
+
+    #[test]
+    fn decodes_sgr_mouse_press_release_and_move() {
+        assert_eq!(
+            decode_escape_sequence(b"[<0;4;5M"),
+            Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(3, 4),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[<0;4;5m"),
+            Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(3, 4),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[<32;12;9M"),
+            Event::Mouse(MouseEvent::Move {
+                position: Point::new(11, 8),
+            })
+        );
+    }
+
+    #[test]
+    fn decodes_sgr_mouse_wheel_events() {
+        assert_eq!(
+            decode_escape_sequence(b"[<64;7;3M"),
+            Event::Mouse(MouseEvent::ScrollUp {
+                position: Point::new(6, 2),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[<65;7;3M"),
+            Event::Mouse(MouseEvent::ScrollDown {
+                position: Point::new(6, 2),
             })
         );
     }
