@@ -34,8 +34,10 @@ pub(crate) struct AnsiBackend {
 }
 
 impl AnsiBackend {
-    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1000h\x1b[?1006h";
-    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1000l";
+    // Drag selection needs button-motion reports, not only press/release
+    // notifications. SGR (`1006`) keeps the coordinates unambiguous.
+    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1002h\x1b[?1006h";
+    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1002l";
 
     #[must_use]
     pub fn new() -> Self {
@@ -318,6 +320,10 @@ fn write_control_sequence(sequence: &[u8]) -> io::Result<()> {
 
 fn decode_byte(byte: u8) -> Event {
     match byte {
+        0x08 | 0x7f => Event::Key(KeyEvent {
+            code: KeyCode::Backspace,
+            modifiers: Modifiers::default(),
+        }),
         b'\t' => Event::Key(KeyEvent {
             code: KeyCode::Tab,
             modifiers: Modifiers::default(),
@@ -357,6 +363,10 @@ fn decode_known_escape_sequence(bytes: &[u8]) -> Option<Event> {
         return Some(Event::Mouse(mouse));
     }
 
+    if let Some(key) = decode_modified_csi_key(bytes) {
+        return Some(Event::Key(key));
+    }
+
     let code = match bytes {
         [b'[', b'A'] | [b'O', b'A'] => Some(KeyCode::Up),
         [b'[', b'B'] | [b'O', b'B'] => Some(KeyCode::Down),
@@ -378,6 +388,50 @@ fn decode_known_escape_sequence(bytes: &[u8]) -> Option<Event> {
         code,
         modifiers: Modifiers::default(),
     }))
+}
+
+fn decode_modified_csi_key(bytes: &[u8]) -> Option<KeyEvent> {
+    let [b'[', rest @ ..] = bytes else {
+        return None;
+    };
+    let terminator = *rest.last()?;
+    let payload = std::str::from_utf8(&rest[..rest.len() - 1]).ok()?;
+    let mut parts = payload.split(';');
+    let first: u16 = parts.next()?.parse().ok()?;
+    let modifier: u16 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let modifiers = decode_xterm_modifiers(modifier)?;
+    let code = match (first, terminator) {
+        (1, b'A') => KeyCode::Up,
+        (1, b'B') => KeyCode::Down,
+        (1, b'C') => KeyCode::Right,
+        (1, b'D') => KeyCode::Left,
+        (1, b'H') => KeyCode::Home,
+        (1, b'F') => KeyCode::End,
+        (2, b'~') => KeyCode::Insert,
+        (3, b'~') => KeyCode::Delete,
+        (5, b'~') => KeyCode::PageUp,
+        (6, b'~') => KeyCode::PageDown,
+        _ => return None,
+    };
+
+    Some(KeyEvent { code, modifiers })
+}
+
+fn decode_xterm_modifiers(modifier: u16) -> Option<Modifiers> {
+    let encoded = modifier.checked_sub(1)?;
+    if encoded > 7 {
+        return None;
+    }
+
+    Some(Modifiers {
+        shift: encoded & 0b001 != 0,
+        alt: encoded & 0b010 != 0,
+        control: encoded & 0b100 != 0,
+    })
 }
 
 fn decode_sgr_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
@@ -502,6 +556,7 @@ fn is_known_escape_prefix(bytes: &[u8]) -> bool {
         .iter()
         .any(|sequence| sequence.starts_with(bytes))
         || is_sgr_mouse_prefix(bytes)
+        || is_modified_csi_prefix(bytes)
 }
 
 fn is_sgr_mouse_prefix(bytes: &[u8]) -> bool {
@@ -522,6 +577,19 @@ fn is_sgr_mouse_prefix(bytes: &[u8]) -> bool {
         }
         _ => false,
     }
+}
+
+fn is_modified_csi_prefix(bytes: &[u8]) -> bool {
+    let [b'[', rest @ ..] = bytes else {
+        return false;
+    };
+    if rest.is_empty() {
+        return false;
+    }
+
+    rest.iter().all(|byte| {
+        byte.is_ascii_digit() || *byte == b';' || matches!(*byte, b'A'..=b'D' | b'F' | b'H' | b'~')
+    })
 }
 
 #[cfg(test)]
@@ -655,10 +723,48 @@ mod tests {
     }
 
     #[test]
+    fn decodes_shifted_cursor_keys() {
+        assert_eq!(
+            decode_escape_sequence(b"[1;2D"),
+            Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: false,
+                },
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[1;2C"),
+            Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: false,
+                },
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[1;2H"),
+            Event::Key(KeyEvent {
+                code: KeyCode::Home,
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: false,
+                },
+            })
+        );
+    }
+
+    #[test]
     fn escape_completion_waits_for_arrow_and_mouse_terminators() {
         assert!(is_known_escape_prefix(b"["));
         assert!(is_known_escape_prefix(b"O"));
         assert!(is_known_escape_prefix(b"[<0;4;5"));
+        assert!(is_known_escape_prefix(b"[1;2"));
         assert_eq!(
             decode_known_escape_sequence(b"[A"),
             Some(Event::Key(KeyEvent {

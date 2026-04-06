@@ -1,5 +1,7 @@
 //! High-level widget building blocks.
 
+use std::borrow::Cow;
+
 use crate::core::{
     Cell, Color, CommandId, Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Point, Rect, Style,
     Surface,
@@ -7,6 +9,104 @@ use crate::core::{
 
 const SHADOW_OFFSET_X: i32 = 2;
 const SHADOW_OFFSET_Y: i32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum EventResult {
+    Ignored,
+    Handled {
+        focus: Option<WidgetId>,
+        feedback: Option<FeedbackUpdate>,
+    },
+    Command {
+        command: CommandId,
+        focus: Option<WidgetId>,
+        feedback: Option<FeedbackUpdate>,
+    },
+}
+
+impl EventResult {
+    const fn ignored() -> Self {
+        Self::Ignored
+    }
+
+    const fn handled() -> Self {
+        Self::Handled {
+            focus: None,
+            feedback: None,
+        }
+    }
+
+    const fn command(command: CommandId) -> Self {
+        Self::Command {
+            command,
+            focus: None,
+            feedback: None,
+        }
+    }
+
+    fn with_focus(self, target: WidgetId) -> Self {
+        match self {
+            Self::Ignored => Self::Handled {
+                focus: Some(target),
+                feedback: None,
+            },
+            Self::Handled { feedback, .. } => Self::Handled {
+                focus: Some(target),
+                feedback,
+            },
+            Self::Command {
+                command, feedback, ..
+            } => Self::Command {
+                command,
+                focus: Some(target),
+                feedback,
+            },
+        }
+    }
+
+    fn with_feedback(self, feedback: FeedbackUpdate) -> Self {
+        match self {
+            Self::Ignored => Self::Handled {
+                focus: None,
+                feedback: Some(feedback),
+            },
+            Self::Handled { focus, .. } => Self::Handled {
+                focus,
+                feedback: Some(feedback),
+            },
+            Self::Command { command, focus, .. } => Self::Command {
+                command,
+                focus,
+                feedback: Some(feedback),
+            },
+        }
+    }
+
+    const fn command_id(&self) -> Option<CommandId> {
+        match self {
+            Self::Command { command, .. } => Some(*command),
+            Self::Ignored | Self::Handled { .. } => None,
+        }
+    }
+
+    const fn is_handled(&self) -> bool {
+        !matches!(self, Self::Ignored)
+    }
+
+    const fn focus(&self) -> Option<WidgetId> {
+        match self {
+            Self::Handled { focus, .. } | Self::Command { focus, .. } => *focus,
+            Self::Ignored => None,
+        }
+    }
+
+    const fn feedback(&self) -> Option<&FeedbackUpdate> {
+        match self {
+            Self::Handled { feedback, .. } | Self::Command { feedback, .. } => feedback.as_ref(),
+            Self::Ignored => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct FrameGlyphs {
@@ -74,15 +174,93 @@ pub enum ButtonRole {
     Cancel,
 }
 
+/// Severity for generic application feedback.
+///
+/// This is kept separate from any one widget so the same signal can later
+/// drive a status line, menu bar styling, dialogs, or logging.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FeedbackLevel {
+    Info,
+    Warning,
+    Error,
+}
+
+/// The result of validating an input field's current text.
+///
+/// The validation message is stored for later use by rendering and future
+/// dialog/status-line feedback, not just to return a boolean.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValidationResult {
+    Valid,
+    Invalid(Cow<'static, str>),
+}
+
+/// A small, portable validation hook for `InputLine`.
+///
+/// Function pointers keep the first validation API simple and cloneable while
+/// we are still shaping the widget runtime. If we later need richer captured
+/// validators, we can widen this boundary deliberately.
+pub type InputValidator = fn(&str) -> ValidationResult;
+
+/// A generic feedback message emitted by widgets or containers.
+///
+/// The optional source lets the runtime clear stale feedback when the same
+/// control becomes valid again, without assuming there is only one producer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Feedback {
+    source: Option<WidgetId>,
+    level: FeedbackLevel,
+    message: Cow<'static, str>,
+}
+
+impl Feedback {
+    #[must_use]
+    pub fn error(message: impl Into<Cow<'static, str>>) -> Self {
+        Self {
+            source: None,
+            level: FeedbackLevel::Error,
+            message: message.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_source(mut self, source: WidgetId) -> Self {
+        self.source = Some(source);
+        self
+    }
+
+    #[must_use]
+    pub const fn source(&self) -> Option<WidgetId> {
+        self.source
+    }
+
+    #[must_use]
+    pub const fn level(&self) -> FeedbackLevel {
+        self.level
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FeedbackUpdate {
+    Set(Feedback),
+    ClearFrom(WidgetId),
+}
+
 /// The current retained widget tree.
 ///
 /// This starts as an enum because it keeps the first rendering path simple
 /// while we are still learning what abstraction the runtime really wants.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum WidgetNode {
     Window(Window),
     Dialog(Dialog),
     Label(Label),
+    InputLine(InputLine),
     Button(Button),
 }
 
@@ -93,6 +271,7 @@ impl WidgetNode {
             Self::Window(window) => window.id(),
             Self::Dialog(dialog) => dialog.id(),
             Self::Label(label) => label.id(),
+            Self::InputLine(input_line) => input_line.id(),
             Self::Button(button) => button.id(),
         }
     }
@@ -103,6 +282,7 @@ impl WidgetNode {
             Self::Window(window) => window.bounds(),
             Self::Dialog(dialog) => dialog.bounds(),
             Self::Label(label) => label.bounds(),
+            Self::InputLine(input_line) => input_line.bounds(),
             Self::Button(button) => button.bounds(),
         }
     }
@@ -123,6 +303,9 @@ impl WidgetNode {
                 dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin),
+            Self::InputLine(input_line) => {
+                input_line.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::Button(button) => {
                 button.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -134,16 +317,40 @@ impl WidgetNode {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::Label(_) => {}
+            Self::InputLine(input_line) => ids.push(input_line.id()),
             Self::Button(button) => ids.push(button.id()),
         }
     }
 
-    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         match self {
             Self::Window(window) => window.route_event_to(target, event),
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
-            Self::Label(_) => None,
+            Self::Label(_) => EventResult::ignored(),
+            Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::Button(button) => button.route_event_to(target, event),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        match self {
+            Self::Window(window) => {
+                window.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::Dialog(dialog) => {
+                dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::Label(_) => EventResult::ignored(),
+            Self::InputLine(input_line) => {
+                input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::Button(button) => button.route_event_to(target, &Event::Mouse(mouse)),
         }
     }
 
@@ -152,6 +359,7 @@ impl WidgetNode {
             Self::Window(window) => window.hit_test(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
+            Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
     }
@@ -161,6 +369,7 @@ impl WidgetNode {
             Self::Window(window) => window.focus_target_at(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
             Self::Label(_) => None,
+            Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
     }
@@ -170,6 +379,7 @@ impl WidgetNode {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::Label(_) => false,
+            Self::InputLine(_) => false,
             Self::Button(button) => button.cancel_pointer_interaction(target),
         }
     }
@@ -179,6 +389,7 @@ impl WidgetNode {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::Label(_) => None,
+            Self::InputLine(input_line) => Some(input_line.id()),
             Self::Button(button) => Some(button.id()),
         }
     }
@@ -187,7 +398,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.find_button_by_role(role),
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
-            Self::Label(_) => None,
+            Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.role() == role).then_some(button.id()),
         }
     }
@@ -196,8 +407,35 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.command_for(target),
             Self::Dialog(dialog) => dialog.command_for(target),
-            Self::Label(_) => None,
+            Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.command()),
+        }
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        match self {
+            Self::Window(window) => window.role_for(target),
+            Self::Dialog(dialog) => dialog.role_for(target),
+            Self::Label(_) | Self::InputLine(_) => None,
+            Self::Button(button) => (button.id() == target).then_some(button.role()),
+        }
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.first_invalid(),
+            Self::Dialog(dialog) => dialog.first_invalid(),
+            Self::Label(_) | Self::Button(_) => None,
+            Self::InputLine(input_line) => input_line.first_invalid(),
+        }
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        match self {
+            Self::Window(window) => window.feedback_for(target),
+            Self::Dialog(dialog) => dialog.feedback_for(target),
+            Self::Label(_) | Self::Button(_) => None,
+            Self::InputLine(input_line) => input_line.feedback_for(target),
         }
     }
 }
@@ -220,6 +458,12 @@ impl From<Label> for WidgetNode {
     }
 }
 
+impl From<InputLine> for WidgetNode {
+    fn from(value: InputLine) -> Self {
+        Self::InputLine(value)
+    }
+}
+
 impl From<Button> for WidgetNode {
     fn from(value: Button) -> Self {
         Self::Button(value)
@@ -230,13 +474,14 @@ impl From<Button> for WidgetNode {
 ///
 /// The root establishes the coordinate space that a rendered surface covers and
 /// owns the top-level widgets that will later correspond to desktop contents.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Root {
     bounds: Rect,
     children: Vec<WidgetNode>,
     background: Cell,
     focused: Option<WidgetId>,
     pointer_capture: Option<WidgetId>,
+    feedback: Option<Feedback>,
 }
 
 impl Root {
@@ -248,6 +493,7 @@ impl Root {
             background: Cell::default(),
             focused: None,
             pointer_capture: None,
+            feedback: None,
         }
     }
 
@@ -266,6 +512,11 @@ impl Root {
         self.focused
     }
 
+    #[must_use]
+    pub fn feedback(&self) -> Option<&Feedback> {
+        self.feedback.as_ref()
+    }
+
     /// Routes an event through the retained tree.
     ///
     /// Keyboard events still default to the focused widget, but pointer events
@@ -278,16 +529,15 @@ impl Root {
             return self.handle_mouse_event(*mouse);
         }
 
-        if self.handle_focus_navigation(event) {
-            return None;
+        if let Some(focused) = self.focused {
+            let focused_result = self.route_event_to(focused, event);
+            if focused_result.is_handled() {
+                return self.apply_event_result(focused_result);
+            }
         }
 
-        let focused = self.focused?;
-
-        for child in &mut self.children {
-            if let Some(command) = child.route_event_to(focused, event) {
-                return Some(command);
-            }
+        if self.handle_focus_navigation(event) {
+            return None;
         }
 
         None
@@ -312,6 +562,8 @@ impl Root {
                 self.focused,
             );
         }
+
+        self.draw_feedback(surface);
     }
 
     fn ensure_focus(&mut self) {
@@ -414,7 +666,13 @@ impl Root {
 
                 let target = self.hit_test(position)?;
                 self.pointer_capture = Some(target);
-                self.route_event_to(target, &Event::Mouse(mouse))
+                let result = self.route_mouse_event_to(target, mouse);
+                self.apply_event_result(result)
+            }
+            MouseEvent::Move { .. } => {
+                let captured = self.pointer_capture?;
+                let result = self.route_mouse_event_to(captured, mouse);
+                self.apply_event_result(result)
             }
             MouseEvent::Up {
                 button: MouseButton::Left,
@@ -424,28 +682,104 @@ impl Root {
                 let release_target = self.hit_test(position);
 
                 if release_target == Some(captured) {
-                    return self.route_event_to(captured, &Event::Mouse(mouse));
+                    let result = self.route_mouse_event_to(captured, mouse);
+                    return self.apply_event_result(result);
                 }
 
                 self.cancel_pointer_interaction_for(captured);
                 None
             }
-            MouseEvent::Move { .. }
-            | MouseEvent::ScrollUp { .. }
+            MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. }
             | MouseEvent::Down { .. }
             | MouseEvent::Up { .. } => None,
         }
     }
 
-    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         for child in &mut self.children {
-            if let Some(command) = child.route_event_to(target, event) {
-                return Some(command);
+            let result = child.route_event_to(target, event);
+            if result.is_handled() {
+                return result;
             }
         }
 
-        None
+        EventResult::ignored()
+    }
+
+    fn route_mouse_event_to(&mut self, target: WidgetId, mouse: MouseEvent) -> EventResult {
+        for child in &mut self.children {
+            let result =
+                child.route_mouse_event_to(target, mouse, self.bounds.origin, self.bounds);
+            if result.is_handled() {
+                return result;
+            }
+        }
+
+        EventResult::ignored()
+    }
+
+    fn apply_event_result(&mut self, result: EventResult) -> Option<CommandId> {
+        if let Some(focus_target) = result.focus() {
+            self.focused = Some(focus_target);
+        }
+
+        if let Some(feedback) = result.feedback() {
+            self.apply_feedback_update(feedback.clone());
+        }
+
+        result.command_id()
+    }
+
+    fn apply_feedback_update(&mut self, update: FeedbackUpdate) {
+        match update {
+            FeedbackUpdate::Set(feedback) => self.feedback = Some(feedback),
+            FeedbackUpdate::ClearFrom(source) => {
+                if self.feedback.as_ref().is_some_and(|feedback| feedback.source() == Some(source)) {
+                    self.feedback = None;
+                }
+            }
+        }
+    }
+
+    fn draw_feedback(&self, surface: &mut Surface) {
+        let Some(feedback) = self.feedback.as_ref() else {
+            return;
+        };
+        if self.bounds.size.height == 0 {
+            return;
+        }
+
+        let row_y = self.bounds.bottom() - 1;
+        let style = match feedback.level() {
+            FeedbackLevel::Info => Style::new(Color::Indexed(0), Color::Indexed(7)),
+            FeedbackLevel::Warning => Style::new(Color::Indexed(0), Color::Indexed(3)),
+            FeedbackLevel::Error => Style::new(Color::Indexed(15), Color::Indexed(1)).with_bold(true),
+        };
+
+        let line_bounds = Rect::new(self.bounds.left(), row_y, self.bounds.size.width, 1);
+        for x in line_bounds.left()..line_bounds.right() {
+            let _ = surface.write_cell(
+                Point::new(x, row_y),
+                Cell::new(" ", style),
+                self.bounds.origin,
+                line_bounds,
+            );
+        }
+
+        let prefix = match feedback.level() {
+            FeedbackLevel::Info => "Info: ",
+            FeedbackLevel::Warning => "Warning: ",
+            FeedbackLevel::Error => "Error: ",
+        };
+        let text = format!("{prefix}{}", feedback.message());
+        surface.write_text(
+            Point::new(self.bounds.left(), row_y),
+            &text,
+            style,
+            self.bounds.origin,
+            line_bounds,
+        );
     }
 
     fn hit_test(&self, point: Point) -> Option<WidgetId> {
@@ -541,6 +875,439 @@ impl Label {
         let hit_bounds = absolute_bounds.intersect(clip)?;
 
         hit_bounds.contains(point).then_some(self.id)
+    }
+}
+
+/// A single-line editable text field.
+///
+/// This is the first dialog control that meaningfully separates "focused
+/// control handles the key" from "dialog default button handles Enter". It is
+/// intentionally small at first: local editing, visible focus, and no
+/// horizontal scrolling yet.
+#[derive(Debug, Clone)]
+pub struct InputLine {
+    id: WidgetId,
+    bounds: Rect,
+    max_len: usize,
+    text: String,
+    cursor: usize,
+    selection_anchor: Option<usize>,
+    validator: Option<InputValidator>,
+    validation_message: Option<Cow<'static, str>>,
+    style: Style,
+    focused_style: Style,
+    invalid_style: Style,
+    selection_style: Style,
+    cursor_style: Style,
+}
+
+impl InputLine {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
+        Self {
+            id,
+            bounds,
+            max_len,
+            text: String::new(),
+            cursor: 0,
+            selection_anchor: None,
+            validator: None,
+            validation_message: None,
+            style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            focused_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            invalid_style: Style::new(Color::Indexed(15), Color::Indexed(1)).with_bold(true),
+            selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+            cursor_style: Style::new(Color::Indexed(0), Color::Indexed(7)).with_reverse(true),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self.clamp_state();
+        let _ = self.revalidate();
+        self
+    }
+
+    #[must_use]
+    pub fn with_validator(mut self, validator: InputValidator) -> Self {
+        self.validator = Some(validator);
+        let _ = self.revalidate();
+        self
+    }
+
+    #[must_use]
+    pub const fn is_valid(&self) -> bool {
+        self.validation_message.is_none()
+    }
+
+    #[must_use]
+    pub fn validation_message(&self) -> Option<&str> {
+        self.validation_message.as_deref()
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        let width = absolute_bounds.size.width as usize;
+        let base_style = if !self.is_valid() {
+            self.invalid_style
+        } else if focused == Some(self.id) {
+            self.focused_style
+        } else {
+            self.style
+        };
+        let selection = self.selection_range();
+
+        // The first input-line version keeps the whole string visible and
+        // relies on callers to choose a sensible max length for the field.
+        let visible: Vec<char> = self.text.chars().take(width).collect();
+        for offset in 0..width {
+            let position = absolute_bounds.origin.offset(offset as i32, 0);
+            let symbol = visible.get(offset).copied().unwrap_or(' ');
+            let mut style = if selection.is_some_and(|(start, end)| (start..end).contains(&offset))
+            {
+                self.selection_style
+            } else {
+                base_style
+            };
+
+            if focused == Some(self.id) && offset == self.cursor.min(width.saturating_sub(1)) {
+                style = if selection.is_some_and(|(start, end)| (start..end).contains(&offset)) {
+                    style.with_underline(true)
+                } else {
+                    self.cursor_style
+                };
+            }
+            let _ = surface.write_cell(
+                position,
+                Cell::new(symbol.to_string(), style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                ..
+            }) => {
+                self.cursor = self.char_len();
+                self.selection_anchor = None;
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers,
+            }) if !modifiers.control && !modifiers.alt => {
+                let feedback = self.insert_char(*ch);
+                self.result_with_validation_feedback(feedback)
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Backspace,
+                ..
+            }) => {
+                let feedback = self.backspace();
+                self.result_with_validation_feedback(feedback)
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Delete,
+                ..
+            }) => {
+                let feedback = self.delete();
+                self.result_with_validation_feedback(feedback)
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers,
+            }) => {
+                self.move_cursor_left(modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers,
+            }) => {
+                self.move_cursor_right(modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Home,
+                modifiers,
+            }) => {
+                self.move_cursor_to(0, modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::End,
+                modifiers,
+            }) => {
+                self.move_cursor_to(self.char_len(), modifiers.shift);
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(_) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                self.cursor = self.mouse_cursor(position, absolute_bounds);
+                self.selection_anchor = Some(self.cursor);
+                EventResult::handled()
+            }
+            MouseEvent::Move { position } => {
+                // Drag selection should continue to work even after the pointer
+                // leaves the field, so the position is clamped to the input's
+                // horizontal extent rather than rejected outside its bounds.
+                let new_cursor = self.mouse_cursor(position, absolute_bounds);
+                self.move_cursor_to(new_cursor, true);
+                EventResult::handled()
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let new_cursor = self.mouse_cursor(position, absolute_bounds);
+                self.move_cursor_to(new_cursor, true);
+                if self.selection_range().is_none() {
+                    self.selection_anchor = None;
+                }
+                EventResult::handled()
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+
+        hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn clamp_state(&mut self) {
+        let len = self.char_len();
+        if len > self.max_len {
+            self.text = self.text.chars().take(self.max_len).collect();
+        }
+
+        self.cursor = self.cursor.min(self.char_len());
+        self.selection_anchor = self
+            .selection_anchor
+            .map(|anchor| anchor.min(self.char_len()));
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        (!self.revalidate()).then_some(self.id)
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        (self.id == target).then(|| {
+            Feedback::error(
+                self.validation_message
+                    .clone()
+                    .unwrap_or_else(|| Cow::Borrowed("Input is not valid.")),
+            )
+            .with_source(self.id)
+        })
+    }
+
+    fn char_len(&self) -> usize {
+        self.text.chars().count()
+    }
+
+    fn insert_char(&mut self, ch: char) -> Option<FeedbackUpdate> {
+        if ch.is_control() {
+            return None;
+        }
+
+        let selection_feedback = self.delete_selection();
+        if self.char_len() >= self.max_len {
+            return selection_feedback;
+        }
+
+        let mut chars: Vec<char> = self.text.chars().collect();
+        chars.insert(self.cursor, ch);
+        self.cursor += 1;
+        self.text = chars.into_iter().collect();
+        self.selection_anchor = None;
+        self.validation_feedback_update()
+    }
+
+    fn backspace(&mut self) -> Option<FeedbackUpdate> {
+        if let Some(feedback) = self.delete_selection() {
+            return Some(feedback);
+        }
+
+        if self.cursor == 0 {
+            return None;
+        }
+
+        let mut chars: Vec<char> = self.text.chars().collect();
+        self.cursor -= 1;
+        chars.remove(self.cursor);
+        self.text = chars.into_iter().collect();
+        self.selection_anchor = None;
+        self.validation_feedback_update()
+    }
+
+    fn delete(&mut self) -> Option<FeedbackUpdate> {
+        if let Some(feedback) = self.delete_selection() {
+            return Some(feedback);
+        }
+
+        let mut chars: Vec<char> = self.text.chars().collect();
+        if self.cursor >= chars.len() {
+            return None;
+        }
+
+        chars.remove(self.cursor);
+        self.text = chars.into_iter().collect();
+        self.selection_anchor = None;
+        self.validation_feedback_update()
+    }
+
+    fn move_cursor_left(&mut self, extend_selection: bool) {
+        self.move_cursor_to(self.cursor.saturating_sub(1), extend_selection);
+    }
+
+    fn move_cursor_right(&mut self, extend_selection: bool) {
+        self.move_cursor_to((self.cursor + 1).min(self.char_len()), extend_selection);
+    }
+
+    fn move_cursor_to(&mut self, new_cursor: usize, extend_selection: bool) {
+        if extend_selection {
+            let anchor = self.selection_anchor.get_or_insert(self.cursor);
+            self.cursor = new_cursor;
+            if *anchor == self.cursor {
+                self.selection_anchor = None;
+            }
+        } else {
+            self.cursor = new_cursor;
+            self.selection_anchor = None;
+        }
+    }
+
+    fn mouse_cursor(&self, position: Point, absolute_bounds: Rect) -> usize {
+        let relative_x = (position.x - absolute_bounds.left()).clamp(0, absolute_bounds.size.width as i32);
+        (relative_x as usize).min(self.char_len())
+    }
+
+    fn selection_range(&self) -> Option<(usize, usize)> {
+        let anchor = self.selection_anchor?;
+        if anchor == self.cursor {
+            return None;
+        }
+
+        Some((anchor.min(self.cursor), anchor.max(self.cursor)))
+    }
+
+    fn delete_selection(&mut self) -> Option<FeedbackUpdate> {
+        let Some((start, end)) = self.selection_range() else {
+            return None;
+        };
+
+        let mut chars: Vec<char> = self.text.chars().collect();
+        chars.drain(start..end);
+        self.text = chars.into_iter().collect();
+        self.cursor = start;
+        self.selection_anchor = None;
+        self.validation_feedback_update()
+    }
+
+    fn revalidate(&mut self) -> bool {
+        let Some(validator) = self.validator else {
+            self.validation_message = None;
+            return true;
+        };
+
+        match validator(&self.text) {
+            ValidationResult::Valid => {
+                self.validation_message = None;
+                true
+            }
+            ValidationResult::Invalid(message) => {
+                self.validation_message = Some(message);
+                false
+            }
+        }
+    }
+
+    fn validation_feedback_update(&mut self) -> Option<FeedbackUpdate> {
+        let was_valid = self.validation_message.is_none();
+        let is_valid = self.revalidate();
+
+        if is_valid {
+            if !was_valid {
+                return Some(FeedbackUpdate::ClearFrom(self.id));
+            }
+            return None;
+        }
+
+        self.validation_message.clone().map(|message| {
+            FeedbackUpdate::Set(Feedback::error(message).with_source(self.id))
+        })
+    }
+
+    fn result_with_validation_feedback(&self, feedback: Option<FeedbackUpdate>) -> EventResult {
+        let result = EventResult::handled();
+        match feedback {
+            Some(feedback) => result.with_feedback(feedback),
+            None => result,
+        }
     }
 }
 
@@ -673,9 +1440,9 @@ impl Button {
         );
     }
 
-    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         if self.id != target {
-            return None;
+            return EventResult::ignored();
         }
 
         match event {
@@ -684,7 +1451,7 @@ impl Button {
                 ..
             }) => {
                 self.pressed = true;
-                None
+                EventResult::handled()
             }
             Event::Mouse(MouseEvent::Up {
                 button: MouseButton::Left,
@@ -692,13 +1459,17 @@ impl Button {
             }) => {
                 let was_pressed = self.pressed;
                 self.pressed = false;
-                was_pressed.then_some(self.command)
+                if was_pressed {
+                    EventResult::command(self.command)
+                } else {
+                    EventResult::handled()
+                }
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter | KeyCode::Char(' '),
                 ..
-            }) => Some(self.command),
-            _ => None,
+            }) => EventResult::command(self.command),
+            _ => EventResult::ignored(),
         }
     }
 
@@ -722,7 +1493,7 @@ impl Button {
 /// A top-level framed region that can host other widgets.
 ///
 /// This is the Rust starting point for the `TWindow` family in Free Vision.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Window {
     id: WidgetId,
     title: String,
@@ -812,14 +1583,48 @@ impl Window {
         }
     }
 
-    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         for child in &mut self.children {
-            if let Some(command) = child.route_event_to(target, event) {
-                return Some(command);
+            let result = child.route_event_to(target, event);
+            if result.is_handled() {
+                return result;
             }
         }
 
-        None
+        EventResult::ignored()
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return EventResult::ignored();
+        };
+
+        for child in &mut self.children {
+            let result = child.route_mouse_event_to(target, mouse, content_origin, content_clip);
+            if result.is_handled() {
+                return result;
+            }
+        }
+
+        EventResult::ignored()
     }
 
     fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
@@ -894,6 +1699,18 @@ impl Window {
         self.children
             .iter()
             .find_map(|child| child.command_for(target))
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.children.iter().find_map(|child| child.role_for(target))
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.children.iter_mut().find_map(WidgetNode::first_invalid)
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        self.children.iter().find_map(|child| child.feedback_for(target))
     }
 
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
@@ -1210,7 +2027,7 @@ impl Window {
 /// they change the meaning of `Enter`, `Esc`, and the available frame
 /// controls. Keeping `Dialog` distinct in Rust preserves that behavioral seam
 /// instead of burying it inside a generic window type.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Dialog {
     window: Window,
 }
@@ -1262,9 +2079,9 @@ impl Dialog {
         self.window.collect_focusable_ids(ids);
     }
 
-    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         if !self.window.contains_id(target) && self.id() != target {
-            return None;
+            return EventResult::ignored();
         }
 
         match event {
@@ -1276,11 +2093,13 @@ impl Dialog {
                 ..
             }) => {
                 if self.command_for(target).is_some() {
-                    return self.window.route_event_to(target, event);
+                    let result = self.window.route_event_to(target, event);
+                    return self.finalize_dialog_result(target, result);
                 }
 
                 if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
-                    return self.window.route_event_to(default_button, event);
+                    let result = self.window.route_event_to(default_button, event);
+                    return self.finalize_dialog_result(default_button, result);
                 }
             }
             // Escape is dialog cancellation. Returning the cancel command lets
@@ -1291,13 +2110,33 @@ impl Dialog {
                 ..
             }) => {
                 if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
-                    return self.command_for(cancel_button);
+                    if let Some(command) = self.command_for(cancel_button) {
+                        return EventResult::command(command);
+                    }
                 }
             }
             _ => {}
         }
 
-        self.window.route_event_to(target, event)
+        let result = self.window.route_event_to(target, event);
+        self.finalize_dialog_result(target, result)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.window.contains_id(target) && self.id() != target {
+            return EventResult::ignored();
+        }
+
+        let result = self
+            .window
+            .route_mouse_event_to(target, mouse, parent_origin, clip);
+        self.finalize_dialog_result(target, result)
     }
 
     fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
@@ -1335,6 +2174,42 @@ impl Dialog {
     fn command_for(&self, target: WidgetId) -> Option<CommandId> {
         self.window.command_for(target)
     }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.window.role_for(target)
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.window.first_invalid()
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        self.window.feedback_for(target)
+    }
+
+    fn finalize_dialog_result(&mut self, source: WidgetId, result: EventResult) -> EventResult {
+        let Some(command) = result.command_id() else {
+            return result;
+        };
+
+        if self.role_for(source) == Some(ButtonRole::Cancel) {
+            return EventResult::command(command);
+        }
+
+        // Dialog acceptance should be vetoable by validating child controls.
+        // Returning a focus target instead of a command keeps the modal loop
+        // alive and steers the user back to the field that needs attention.
+        if let Some(invalid) = self.first_invalid() {
+            let feedback = self
+                .feedback_for(invalid)
+                .unwrap_or_else(|| Feedback::error("Input is not valid.").with_source(invalid));
+            return EventResult::handled()
+                .with_focus(invalid)
+                .with_feedback(FeedbackUpdate::Set(feedback));
+        }
+
+        EventResult::command(command)
+    }
 }
 
 impl WidgetNode {
@@ -1350,7 +2225,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(|child| child.contains_id(id)),
-            Self::Label(_) | Self::Button(_) => false,
+            Self::Label(_) | Self::InputLine(_) | Self::Button(_) => false,
         }
     }
 }
@@ -1359,6 +2234,14 @@ impl WidgetNode {
 mod tests {
     use super::*;
     use crate::core::Modifiers;
+
+    fn require_non_empty(value: &str) -> ValidationResult {
+        if value.trim().is_empty() {
+            ValidationResult::Invalid("required".into())
+        } else {
+            ValidationResult::Valid
+        }
+    }
 
     #[test]
     fn renders_window_frame_and_child_label() {
@@ -1465,6 +2348,281 @@ mod tests {
         }));
 
         assert_eq!(command, Some(CommandId::new(42)));
+    }
+
+    #[test]
+    fn input_line_accepts_text_and_editing_keys() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 6, 1), 6);
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('h'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('i'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Backspace,
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('!'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(input.text(), "h!");
+    }
+
+    #[test]
+    fn input_line_handles_cursor_keys_without_changing_focus() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_text("abc")
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .into(),
+            );
+
+        root.push_child(window.into());
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Left,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        let surface = root.render();
+        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
+        assert!(surface.get(5, 3).unwrap().style.reverse);
+    }
+
+    #[test]
+    fn input_line_supports_shift_selection_and_rendering() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                .with_text("abcd")
+                .into(),
+        );
+
+        root.push_child(window.into());
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Left,
+            modifiers: Modifiers {
+                shift: true,
+                control: false,
+                alt: false,
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Left,
+            modifiers: Modifiers {
+                shift: true,
+                control: false,
+                alt: false,
+            },
+        }));
+
+        let surface = root.render();
+        assert_eq!(surface.get(4, 3).unwrap().symbol, "b");
+        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
+        assert_eq!(
+            surface.get(5, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            surface.get(6, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert!(surface.get(5, 3).unwrap().style.underline);
+    }
+
+    #[test]
+    fn input_line_replaces_selection_when_typing() {
+        let mut input =
+            InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8).with_text("abcd");
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::End,
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: false,
+                },
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: false,
+                },
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('X'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(input.text(), "abX");
+    }
+
+    #[test]
+    fn input_line_tracks_validation_state() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+            .with_validator(require_non_empty);
+
+        assert!(!input.is_valid());
+        assert_eq!(input.validation_message(), Some("required"));
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(input.is_valid());
+        assert_eq!(input.validation_message(), None);
+    }
+
+    #[test]
+    fn invalid_input_line_uses_invalid_style() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 8));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
+            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 6, 1), 6)
+                .with_validator(require_non_empty)
+                .into(),
+        );
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(4, 3).unwrap().style.background, Color::Indexed(1));
+    }
+
+    #[test]
+    fn mouse_click_places_input_line_cursor() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                .with_text("abcd")
+                .into(),
+        );
+
+        root.push_child(window.into());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(5, 3),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(5, 3),
+        }));
+
+        let surface = root.render();
+        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
+        assert!(surface.get(5, 3).unwrap().style.reverse);
+    }
+
+    #[test]
+    fn mouse_drag_selects_input_line_text() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                .with_text("abcd")
+                .into(),
+        );
+
+        root.push_child(window.into());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(4, 3),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(6, 3),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(6, 3),
+        }));
+
+        let surface = root.render();
+        assert_eq!(surface.get(4, 3).unwrap().symbol, "b");
+        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            surface.get(5, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert_eq!(surface.get(6, 3).unwrap().symbol, "d");
+        assert!(surface.get(6, 3).unwrap().style.reverse);
+    }
+
+    #[test]
+    fn focused_input_line_renders_cursor() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 8));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
+            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 6, 1), 6)
+                .with_text("abc")
+                .into(),
+        );
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(3, 3).unwrap().symbol, "a");
+        assert!(surface.get(3, 3).unwrap().style.reverse);
     }
 
     #[test]
@@ -1731,7 +2889,244 @@ mod tests {
             }),
         );
 
+        assert_eq!(command.command_id(), Some(CommandId::new(10)));
+    }
+
+    #[test]
+    fn dialog_enter_falls_back_to_default_button_for_input_line() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_validator(require_non_empty)
+                    .with_text("ok")
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(10, 3, 10, 1),
+                    "Cancel",
+                    CommandId::new(20),
+                )
+                .cancel()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+
         assert_eq!(command, Some(CommandId::new(10)));
+    }
+
+    #[test]
+    fn dialog_blocks_default_command_when_input_is_invalid() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_validator(require_non_empty)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(10, 3, 10, 1),
+                    "Cancel",
+                    CommandId::new(20),
+                )
+                .cancel()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert_eq!(root.feedback().map(Feedback::message), Some("required"));
+    }
+
+    #[test]
+    fn dialog_clicking_ok_refocuses_invalid_input() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_validator(require_non_empty)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(10, 3, 10, 1),
+                    "Cancel",
+                    CommandId::new(20),
+                )
+                .cancel()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(3, 5),
+        }));
+        let command = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(3, 5),
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert_eq!(root.feedback().map(Feedback::message), Some("required"));
+    }
+
+    #[test]
+    fn invalid_dialog_feedback_renders_on_root_status_line() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_validator(require_non_empty)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+
+        let surface = root.render();
+        assert_eq!(surface.get(0, 9).unwrap().symbol, "E");
+        assert_eq!(surface.get(0, 9).unwrap().style.background, Color::Indexed(1));
+        assert!(surface.get(0, 9).unwrap().style.bold);
+    }
+
+    #[test]
+    fn valid_input_clears_its_own_feedback() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_validator(require_non_empty)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.feedback().is_some());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('x'),
+            modifiers: Modifiers::default(),
+        }));
+
+        assert!(root.feedback().is_none());
+    }
+
+    #[test]
+    fn dialog_cancel_bypasses_validation() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_validator(require_non_empty)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(10, 3, 10, 1),
+                    "Cancel",
+                    CommandId::new(20),
+                )
+                .cancel()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, Some(CommandId::new(20)));
     }
 
     #[test]

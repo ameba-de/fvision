@@ -1,4 +1,14 @@
-use fvision::{Application, Button, CommandId, Dialog, Label, Rect, WidgetId};
+use fvision::{
+    Application, Button, CommandId, Dialog, InputLine, Label, Rect, ValidationResult, WidgetId,
+};
+
+fn require_non_empty(value: &str) -> ValidationResult {
+    if value.trim().is_empty() {
+        ValidationResult::Invalid("Please enter a value before pressing OK.".into())
+    } else {
+        ValidationResult::Valid
+    }
+}
 
 fn main() -> std::io::Result<()> {
     let mut app = Application::new("fvision demo", Rect::new(0, 0, 60, 12));
@@ -7,15 +17,21 @@ fn main() -> std::io::Result<()> {
         .with_child(
             Label::new(
                 WidgetId::new(2),
-                Rect::new(1, 1, 26, 1),
-                "Enter = default, Esc = cancel",
+                Rect::new(1, 1, 28, 1),
+                "Type here. Empty blocks OK.",
             )
             .into(),
         )
         .with_child(
+            InputLine::new(WidgetId::new(3), Rect::new(1, 2, 20, 1), 20)
+                .with_text("fvision")
+                .with_validator(require_non_empty)
+                .into(),
+        )
+        .with_child(
             Button::new(
-                WidgetId::new(3),
-                Rect::new(1, 3, 8, 1),
+                WidgetId::new(4),
+                Rect::new(1, 4, 8, 1),
                 "OK",
                 CommandId::new(1),
             )
@@ -24,8 +40,8 @@ fn main() -> std::io::Result<()> {
         )
         .with_child(
             Button::new(
-                WidgetId::new(4),
-                Rect::new(10, 3, 10, 1),
+                WidgetId::new(5),
+                Rect::new(10, 4, 10, 1),
                 "Cancel",
                 CommandId::new(2),
             )

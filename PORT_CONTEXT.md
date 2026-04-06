@@ -144,8 +144,8 @@ Current practical status:
 - the backend remains internal-only
 - the current Unix/VT prototype now decodes keyboard input plus common SGR
   mouse reporting sequences
-- raw mode enables VT mouse reporting while the interactive loop is active and
-  disables it again on teardown
+- raw mode enables VT drag-reporting mouse mode (`1002` + `1006`) while the
+  interactive loop is active and disables it again on teardown
 - the widget runtime and backend now meet at the same internal `MouseEvent`
   model, so terminal click input reaches the retained tree without another
   runtime redesign
@@ -244,8 +244,23 @@ Current implemented subset:
 - `Label`
 - `Button` with keyboard activation, pointer press/release state, and
   dialog-oriented roles (`Normal`, `Default`, `Cancel`)
+- `InputLine` with:
+  - basic text entry
+  - backspace/delete editing
+  - cursor movement on `Left`/`Right`/`Home`/`End`
+  - keyboard selection on `Shift+Left`/`Shift+Right`/`Shift+Home`/`Shift+End`
+  - mouse click-to-place cursor positioning
+  - mouse drag selection
+  - selection-aware replacement and deletion
+  - first validation hook via function pointer plus stored validation message
+  - invalid-state rendering
+- root-level feedback channel with a first status-line-style rendering on the
+  last row of the root surface
 - windows and dialogs now paint their client area explicitly instead of
   leaving the interior as whatever background happened to already be present
+- mouse/hit-testing work must continue to respect future terminal-resize
+  handling, because Free Vision had to solve dynamic console sizes that DOS
+  Turbo Vision did not face in the same way
 
 `declarative`
 
@@ -289,16 +304,47 @@ What currently works in the Rust prototype:
 - modal-style `run_until_command()` loop for dialog-like examples
 - keyboard decoding for common navigation keys
 - SGR mouse decoding in the Unix/VT backend
+- terminal resize remains a first-class future requirement for layout and
+  pointer correctness, not just a backend nicety
 - focus traversal with `Tab`, `Shift-Tab`, arrows, `Home`, `End`
 - hit-tested mouse-style routing inside the widget tree
 - click-to-focus and click-to-activate button behavior
 - pointer-capture-based cancellation when press and release happen on different
   widgets
+- mouse events now have a geometry-aware dispatch path, because controls like
+  `InputLine` must translate absolute terminal coordinates into local widget
+  positions instead of guessing from focus alone
+- pointer-captured mouse moves are now routed to the captured widget, which is
+  what makes drag selection in `InputLine` work even though the runtime still
+  stores mouse positions in root terminal coordinates
 - dialog-specific default/cancel semantics:
   - `Enter` activates the focused button when focus is already on a button
   - otherwise `Enter` falls back to the dialog's default button
   - `Esc` returns the cancel command
   - dialogs omit zoom/grow affordances that ordinary windows still expose
+- dialog acceptance now follows Pascal/FV shape more closely:
+  - non-cancel completion is gated by child validation
+  - cancel bypasses validation
+  - failed validation returns focus to the first invalid child instead of
+    emitting the completion command
+  - failed validation also emits generic application feedback rather than
+    relying only on widget-local styling
+- event routing now distinguishes between:
+  - ignored events, which may continue to root/container navigation
+  - handled events with no command
+  - handled events that emit a command
+- this was needed to make focused controls like `InputLine` own arrow/home/end
+  keys without fighting the root-level focus traversal fallback
+- the Unix/VT backend now decodes common shifted cursor-key CSI sequences so
+  keyboard selection works interactively, not only in unit tests
+- the first validation API uses function pointers rather than closures with
+  captured state so the widget layer can stay cloneable and simple while the
+  runtime architecture is still settling
+- feedback messages carry an optional source widget id, which lets the root
+  clear stale feedback only when the same control becomes valid again
+- the first visible feedback presentation is a root status-line bar, but the
+  intent is broader: the same feedback state should later be able to drive
+  other app chrome such as menu/status styling in a more Free Vision-like way
 
 Important limitation:
 

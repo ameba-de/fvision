@@ -13,7 +13,7 @@ use crate::{
 /// This will eventually own the desktop shell, event loop, and top-level UI
 /// state. For now it gives the crate an explicit place for lifecycle code to
 /// grow.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Application {
     title: String,
     bounds: Rect,

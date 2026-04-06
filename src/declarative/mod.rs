@@ -6,7 +6,7 @@ use crate::widgets::{Button, Label, Window};
 ///
 /// This is intentionally small; it gives us a place to evolve a builder-style
 /// declarative layer without committing to a larger DSL yet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum Node {
     Label(Label),
     Button(Button),
