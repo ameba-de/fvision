@@ -5,7 +5,7 @@ use std::io;
 use crate::{
     backend::{AnsiBackend, Backend},
     core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect},
-    widgets::Root,
+    widgets::{Root, StatusLine},
 };
 
 /// The root application object.
@@ -47,6 +47,10 @@ impl Application {
 
     pub fn root_mut(&mut self) -> &mut Root {
         &mut self.root
+    }
+
+    pub fn set_status_line(&mut self, status_line: StatusLine) {
+        self.root.set_status_line(status_line);
     }
 
     /// Routes an event into the retained tree and returns a command when a

@@ -185,6 +185,16 @@ pub enum FeedbackLevel {
     Error,
 }
 
+/// A help-context identifier used to select context-sensitive UI affordances.
+///
+/// Free Vision uses help-context ranges to switch status-line content and
+/// hints. Keeping that concept early gives us a stable hook for local command
+/// sets without coupling them to concrete widget ids.
+pub type HelpContext = u16;
+
+/// The absence of a more specific help context.
+pub const HC_NO_CONTEXT: HelpContext = 0;
+
 /// The result of validating an input field's current text.
 ///
 /// The validation message is stored for later use by rendering and future
@@ -249,6 +259,260 @@ impl Feedback {
 enum FeedbackUpdate {
     Set(Feedback),
     ClearFrom(WidgetId),
+}
+
+/// A status-line item that advertises and triggers a command.
+///
+/// The display text is developer-defined so we can support a more faithful FV
+/// text/mnemonic format later without first locking in a parser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusItem {
+    text: String,
+    key: KeyEvent,
+    command: CommandId,
+}
+
+impl StatusItem {
+    #[must_use]
+    pub fn new(text: impl Into<String>, key: KeyEvent, command: CommandId) -> Self {
+        Self {
+            text: text.into(),
+            key,
+            command,
+        }
+    }
+}
+
+/// A context range plus the status items that should be visible inside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusDef {
+    min: HelpContext,
+    max: HelpContext,
+    items: Vec<StatusItem>,
+}
+
+impl StatusDef {
+    #[must_use]
+    pub fn new(min: HelpContext, max: HelpContext, items: Vec<StatusItem>) -> Self {
+        Self { min, max, items }
+    }
+
+    const fn matches(&self, help_ctx: HelpContext) -> bool {
+        help_ctx >= self.min && help_ctx <= self.max
+    }
+}
+
+pub type StatusHintProvider = fn(HelpContext) -> Option<Cow<'static, str>>;
+
+/// A context-sensitive command bar shown on the bottom row.
+///
+/// This mirrors Free Vision's model more closely than the temporary feedback
+/// strip did: developer-defined status items stay visible, while hints and
+/// generic feedback share the remainder of the bar.
+#[derive(Debug, Clone)]
+pub struct StatusLine {
+    defs: Vec<StatusDef>,
+    hint_provider: Option<StatusHintProvider>,
+    normal_style: Style,
+    selected_style: Style,
+    feedback_error_style: Style,
+    separator_style: Style,
+    pressed_index: Option<usize>,
+}
+
+impl StatusLine {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            defs: Vec::new(),
+            hint_provider: None,
+            normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            selected_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
+            feedback_error_style: Style::new(Color::Indexed(15), Color::Indexed(1)).with_bold(true),
+            separator_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            pressed_index: None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_def(mut self, def: StatusDef) -> Self {
+        self.defs.push(def);
+        self
+    }
+
+    #[must_use]
+    pub fn with_hint_provider(mut self, hint_provider: StatusHintProvider) -> Self {
+        self.hint_provider = Some(hint_provider);
+        self
+    }
+
+    fn active_items(&self, help_ctx: HelpContext) -> &[StatusItem] {
+        self.defs
+            .iter()
+            .find(|def| def.matches(help_ctx))
+            .map(|def| def.items.as_slice())
+            .unwrap_or(&[])
+    }
+
+    fn hint_text(&self, help_ctx: HelpContext, feedback: Option<&Feedback>) -> Option<Cow<'static, str>> {
+        if let Some(feedback) = feedback {
+            return Some(Cow::Owned(format!("Error: {}", feedback.message())));
+        }
+
+        self.hint_provider.and_then(|provider| provider(help_ctx))
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        surface_origin: Point,
+        help_ctx: HelpContext,
+        feedback: Option<&Feedback>,
+    ) {
+        if bounds.size.height == 0 {
+            return;
+        }
+
+        let items = self.active_items(help_ctx);
+        let hint = self.hint_text(help_ctx, feedback);
+        let base_style = if feedback.is_some() {
+            self.feedback_error_style
+        } else {
+            self.normal_style
+        };
+        let row_y = bounds.top();
+
+        for x in bounds.left()..bounds.right() {
+            let _ = surface.write_cell(
+                Point::new(x, row_y),
+                Cell::new(" ", base_style),
+                surface_origin,
+                bounds,
+            );
+        }
+
+        let mut x = bounds.left();
+        for (index, item) in items.iter().enumerate() {
+            let style = if self.pressed_index == Some(index) {
+                self.selected_style
+            } else {
+                self.normal_style
+            };
+            let text = format!(" {} ", item.text);
+            surface.write_text(Point::new(x, row_y), &text, style, surface_origin, bounds);
+            x += text.chars().count() as i32;
+        }
+
+        if let Some(hint) = hint {
+            if x < bounds.right() {
+                let separator = " | ";
+                surface.write_text(
+                    Point::new(x, row_y),
+                    separator,
+                    self.separator_style,
+                    surface_origin,
+                    bounds,
+                );
+                x += separator.chars().count() as i32;
+            }
+
+            if x < bounds.right() {
+                let hint_style = if feedback.is_some() {
+                    self.feedback_error_style
+                } else {
+                    self.normal_style
+                };
+                surface.write_text(
+                    Point::new(x, row_y),
+                    &hint,
+                    hint_style,
+                    surface_origin,
+                    bounds,
+                );
+            }
+        }
+    }
+
+    fn handle_key_event(&self, key: KeyEvent, help_ctx: HelpContext) -> EventResult {
+        self.active_items(help_ctx)
+            .iter()
+            .find(|item| item.key == key)
+            .map(|item| EventResult::command(item.command))
+            .unwrap_or_else(EventResult::ignored)
+    }
+
+    fn handle_mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        bounds: Rect,
+        help_ctx: HelpContext,
+    ) -> EventResult {
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                self.pressed_index = self.item_index_at(position, bounds, help_ctx);
+                if self.pressed_index.is_some() {
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::Move { position } => {
+                if self.pressed_index.is_none() {
+                    return EventResult::ignored();
+                }
+
+                self.pressed_index = self.item_index_at(position, bounds, help_ctx);
+                EventResult::handled()
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let released = self.item_index_at(position, bounds, help_ctx);
+                let pressed = self.pressed_index.take();
+                if let Some(index) = pressed.filter(|index| Some(*index) == released) {
+                    if let Some(item) = self.active_items(help_ctx).get(index) {
+                        return EventResult::command(item.command);
+                    }
+                }
+                EventResult::handled()
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => {
+                self.pressed_index = None;
+                EventResult::ignored()
+            }
+        }
+    }
+
+    fn item_index_at(&self, position: Point, bounds: Rect, help_ctx: HelpContext) -> Option<usize> {
+        if !bounds.contains(position) {
+            return None;
+        }
+
+        let mut x = bounds.left();
+        for (index, item) in self.active_items(help_ctx).iter().enumerate() {
+            let width = format!(" {} ", item.text).chars().count() as i32;
+            if position.x >= x && position.x < x + width {
+                return Some(index);
+            }
+            x += width;
+        }
+
+        None
+    }
+}
+
+impl Default for StatusLine {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// The current retained widget tree.
@@ -438,6 +702,16 @@ impl WidgetNode {
             Self::InputLine(input_line) => input_line.feedback_for(target),
         }
     }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        match self {
+            Self::Window(window) => window.help_ctx_for(target),
+            Self::Dialog(dialog) => dialog.help_ctx_for(target),
+            Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
+            Self::InputLine(input_line) => (input_line.id() == target).then_some(input_line.help_ctx()),
+            Self::Button(button) => (button.id() == target).then_some(button.help_ctx()),
+        }
+    }
 }
 
 impl From<Window> for WidgetNode {
@@ -482,6 +756,7 @@ pub struct Root {
     focused: Option<WidgetId>,
     pointer_capture: Option<WidgetId>,
     feedback: Option<Feedback>,
+    status_line: Option<StatusLine>,
 }
 
 impl Root {
@@ -494,6 +769,7 @@ impl Root {
             focused: None,
             pointer_capture: None,
             feedback: None,
+            status_line: None,
         }
     }
 
@@ -505,6 +781,15 @@ impl Root {
     pub fn push_child(&mut self, child: WidgetNode) {
         self.children.push(child);
         self.ensure_focus();
+    }
+
+    pub fn set_status_line(&mut self, status_line: StatusLine) {
+        self.status_line = Some(status_line);
+    }
+
+    #[must_use]
+    pub fn status_line(&self) -> Option<&StatusLine> {
+        self.status_line.as_ref()
     }
 
     #[must_use]
@@ -526,7 +811,18 @@ impl Root {
         self.ensure_focus();
 
         if let Event::Mouse(mouse) = event {
+            if self
+                .status_line
+                .as_ref()
+                .is_some_and(|_| self.status_line_bounds().contains(Self::mouse_position(*mouse)))
+            {
+                return self.handle_status_line_event(event);
+            }
             return self.handle_mouse_event(*mouse);
+        }
+
+        if let Some(command) = self.handle_status_line_event(event) {
+            return Some(command);
         }
 
         if let Some(focused) = self.focused {
@@ -552,18 +848,27 @@ impl Root {
 
     pub fn render_into(&self, surface: &mut Surface) {
         surface.clear(self.background.clone());
+        let content_bounds = self.content_bounds();
 
         for child in &self.children {
             child.draw(
                 surface,
                 self.bounds.origin,
-                self.bounds,
+                content_bounds,
                 self.bounds.origin,
                 self.focused,
             );
         }
 
-        self.draw_feedback(surface);
+        if let Some(status_line) = &self.status_line {
+            status_line.draw(
+                surface,
+                self.status_line_bounds(),
+                self.bounds.origin,
+                self.current_help_ctx(),
+                self.feedback.as_ref(),
+            );
+        }
     }
 
     fn ensure_focus(&mut self) {
@@ -708,9 +1013,9 @@ impl Root {
     }
 
     fn route_mouse_event_to(&mut self, target: WidgetId, mouse: MouseEvent) -> EventResult {
+        let content_bounds = self.content_bounds();
         for child in &mut self.children {
-            let result =
-                child.route_mouse_event_to(target, mouse, self.bounds.origin, self.bounds);
+            let result = child.route_mouse_event_to(target, mouse, self.bounds.origin, content_bounds);
             if result.is_handled() {
                 return result;
             }
@@ -742,58 +1047,82 @@ impl Root {
         }
     }
 
-    fn draw_feedback(&self, surface: &mut Surface) {
-        let Some(feedback) = self.feedback.as_ref() else {
-            return;
+    fn content_bounds(&self) -> Rect {
+        if self.status_line.is_some() && self.bounds.size.height > 0 {
+            Rect::new(
+                self.bounds.left(),
+                self.bounds.top(),
+                self.bounds.size.width,
+                self.bounds.size.height - 1,
+            )
+        } else {
+            self.bounds
+        }
+    }
+
+    fn status_line_bounds(&self) -> Rect {
+        Rect::new(
+            self.bounds.left(),
+            self.bounds.bottom() - 1,
+            self.bounds.size.width,
+            1,
+        )
+    }
+
+    fn current_help_ctx(&self) -> HelpContext {
+        let Some(focused) = self.focused else {
+            return HC_NO_CONTEXT;
         };
-        if self.bounds.size.height == 0 {
-            return;
+
+        self.children
+            .iter()
+            .rev()
+            .find_map(|child| child.help_ctx_for(focused))
+            .unwrap_or(HC_NO_CONTEXT)
+    }
+
+    fn handle_status_line_event(&mut self, event: &Event) -> Option<CommandId> {
+        let help_ctx = self.current_help_ctx();
+        let bounds = self.status_line_bounds();
+        let Some(status_line) = self.status_line.as_mut() else {
+            return None;
+        };
+
+        let result = match event {
+            Event::Key(key) => status_line.handle_key_event(*key, help_ctx),
+            Event::Mouse(mouse) => status_line.handle_mouse_event(*mouse, bounds, help_ctx),
+            _ => EventResult::ignored(),
+        };
+
+        if result.is_handled() {
+            return self.apply_event_result(result);
         }
 
-        let row_y = self.bounds.bottom() - 1;
-        let style = match feedback.level() {
-            FeedbackLevel::Info => Style::new(Color::Indexed(0), Color::Indexed(7)),
-            FeedbackLevel::Warning => Style::new(Color::Indexed(0), Color::Indexed(3)),
-            FeedbackLevel::Error => Style::new(Color::Indexed(15), Color::Indexed(1)).with_bold(true),
-        };
+        None
+    }
 
-        let line_bounds = Rect::new(self.bounds.left(), row_y, self.bounds.size.width, 1);
-        for x in line_bounds.left()..line_bounds.right() {
-            let _ = surface.write_cell(
-                Point::new(x, row_y),
-                Cell::new(" ", style),
-                self.bounds.origin,
-                line_bounds,
-            );
+    fn mouse_position(mouse: MouseEvent) -> Point {
+        match mouse {
+            MouseEvent::Down { position, .. }
+            | MouseEvent::Up { position, .. }
+            | MouseEvent::Move { position }
+            | MouseEvent::ScrollUp { position }
+            | MouseEvent::ScrollDown { position } => position,
         }
-
-        let prefix = match feedback.level() {
-            FeedbackLevel::Info => "Info: ",
-            FeedbackLevel::Warning => "Warning: ",
-            FeedbackLevel::Error => "Error: ",
-        };
-        let text = format!("{prefix}{}", feedback.message());
-        surface.write_text(
-            Point::new(self.bounds.left(), row_y),
-            &text,
-            style,
-            self.bounds.origin,
-            line_bounds,
-        );
     }
 
     fn hit_test(&self, point: Point) -> Option<WidgetId> {
         self.children
             .iter()
             .rev()
-            .find_map(|child| child.hit_test(point, self.bounds.origin, self.bounds))
+            .find_map(|child| child.hit_test(point, self.bounds.origin, self.content_bounds()))
     }
 
     fn resolve_focus_target(&self, point: Point) -> Option<WidgetId> {
         self.children
             .iter()
             .rev()
-            .find_map(|child| child.focus_target_at(point, self.bounds.origin, self.bounds))
+            .find_map(|child| child.focus_target_at(point, self.bounds.origin, self.content_bounds()))
     }
 
     fn cancel_pointer_interaction(&mut self) {
@@ -819,6 +1148,7 @@ impl Root {
 pub struct Label {
     id: WidgetId,
     bounds: Rect,
+    help_ctx: HelpContext,
     text: String,
     style: Style,
 }
@@ -829,6 +1159,7 @@ impl Label {
         Self {
             id,
             bounds,
+            help_ctx: HC_NO_CONTEXT,
             text: text.into(),
             style: Style::new(Color::Default, Color::Default),
         }
@@ -845,8 +1176,19 @@ impl Label {
     }
 
     #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
     pub const fn with_style(mut self, style: Style) -> Self {
         self.style = style;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
         self
     }
 
@@ -888,6 +1230,7 @@ impl Label {
 pub struct InputLine {
     id: WidgetId,
     bounds: Rect,
+    help_ctx: HelpContext,
     max_len: usize,
     text: String,
     cursor: usize,
@@ -907,6 +1250,7 @@ impl InputLine {
         Self {
             id,
             bounds,
+            help_ctx: HC_NO_CONTEXT,
             max_len,
             text: String::new(),
             cursor: 0,
@@ -932,6 +1276,11 @@ impl InputLine {
     }
 
     #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
     pub fn text(&self) -> &str {
         &self.text
     }
@@ -948,6 +1297,12 @@ impl InputLine {
     pub fn with_validator(mut self, validator: InputValidator) -> Self {
         self.validator = Some(validator);
         let _ = self.revalidate();
+        self
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
         self
     }
 
@@ -1319,6 +1674,7 @@ impl InputLine {
 pub struct Button {
     id: WidgetId,
     bounds: Rect,
+    help_ctx: HelpContext,
     label: String,
     command: CommandId,
     role: ButtonRole,
@@ -1334,6 +1690,7 @@ impl Button {
         Self {
             id,
             bounds,
+            help_ctx: HC_NO_CONTEXT,
             label: label.into(),
             command,
             role: ButtonRole::Normal,
@@ -1367,6 +1724,11 @@ impl Button {
     }
 
     #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
     pub const fn role(&self) -> ButtonRole {
         self.role
     }
@@ -1392,6 +1754,12 @@ impl Button {
     #[must_use]
     pub const fn with_role(mut self, role: ButtonRole) -> Self {
         self.role = role;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
         self
     }
 
@@ -1498,6 +1866,7 @@ pub struct Window {
     id: WidgetId,
     title: String,
     bounds: Rect,
+    help_ctx: HelpContext,
     active_frame_style: Style,
     inactive_frame_style: Style,
     active_title_style: Style,
@@ -1519,6 +1888,7 @@ impl Window {
             id,
             title: title.into(),
             bounds,
+            help_ctx: HC_NO_CONTEXT,
             active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
             inactive_frame_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
             active_title_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
@@ -1549,6 +1919,11 @@ impl Window {
         self.bounds
     }
 
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
     pub fn push_child(&mut self, child: WidgetNode) {
         self.children.push(child);
     }
@@ -1574,6 +1949,12 @@ impl Window {
     #[must_use]
     pub const fn with_inactive_frame_style(mut self, style: Style) -> Self {
         self.inactive_frame_style = style;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
         self
     }
 
@@ -1711,6 +2092,19 @@ impl Window {
 
     fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
         self.children.iter().find_map(|child| child.feedback_for(target))
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if self.id == target {
+            return Some(self.help_ctx);
+        }
+
+        let child_ctx = self.children.iter().find_map(|child| child.help_ctx_for(target))?;
+        if child_ctx == HC_NO_CONTEXT {
+            Some(self.help_ctx)
+        } else {
+            Some(child_ctx)
+        }
     }
 
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
@@ -2065,6 +2459,11 @@ impl Dialog {
         self.window.bounds()
     }
 
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.window.help_ctx()
+    }
+
     pub fn push_child(&mut self, child: WidgetNode) {
         self.window.push_child(child);
     }
@@ -2072,6 +2471,12 @@ impl Dialog {
     #[must_use]
     pub fn with_child(mut self, child: WidgetNode) -> Self {
         self.push_child(child);
+        self
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.window = self.window.with_help_ctx(help_ctx);
         self
     }
 
@@ -2187,6 +2592,10 @@ impl Dialog {
         self.window.feedback_for(target)
     }
 
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        self.window.help_ctx_for(target)
+    }
+
     fn finalize_dialog_result(&mut self, source: WidgetId, result: EventResult) -> EventResult {
         let Some(command) = result.command_id() else {
             return result;
@@ -2240,6 +2649,14 @@ mod tests {
             ValidationResult::Invalid("required".into())
         } else {
             ValidationResult::Valid
+        }
+    }
+
+    fn test_hint(help_ctx: HelpContext) -> Option<Cow<'static, str>> {
+        match help_ctx {
+            10 => Some("Input hint".into()),
+            20 => Some("Button hint".into()),
+            _ => Some("Default hint".into()),
         }
     }
 
@@ -2646,6 +3063,125 @@ mod tests {
     }
 
     #[test]
+    fn status_line_draws_items_and_default_hint() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        root.set_status_line(
+            StatusLine::new()
+                .with_def(StatusDef::new(
+                    0,
+                    u16::MAX,
+                    vec![StatusItem::new(
+                        "F1 Help",
+                        KeyEvent {
+                            code: KeyCode::Function(1),
+                            modifiers: Modifiers::default(),
+                        },
+                        CommandId::new(99),
+                    )],
+                ))
+                .with_hint_provider(test_hint),
+        );
+
+        let surface = root.render();
+        assert_eq!(surface.get(0, 5).unwrap().symbol, " ");
+        assert_eq!(surface.get(1, 5).unwrap().symbol, "F");
+        assert_eq!(surface.get(10, 5).unwrap().symbol, "|");
+    }
+
+    #[test]
+    fn status_line_switches_items_by_help_context() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_status_line(
+            StatusLine::new()
+                .with_def(StatusDef::new(
+                    10,
+                    10,
+                    vec![StatusItem::new(
+                        "Input",
+                        KeyEvent {
+                            code: KeyCode::Function(1),
+                            modifiers: Modifiers::default(),
+                        },
+                        CommandId::new(1),
+                    )],
+                ))
+                .with_def(StatusDef::new(
+                    20,
+                    20,
+                    vec![StatusItem::new(
+                        "Button",
+                        KeyEvent {
+                            code: KeyCode::Function(2),
+                            modifiers: Modifiers::default(),
+                        },
+                        CommandId::new(2),
+                    )],
+                ))
+                .with_hint_provider(test_hint),
+        );
+
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 5))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_help_ctx(10)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 3, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .with_help_ctx(20)
+                .into(),
+            );
+
+        root.push_child(window.into());
+        let surface = root.render();
+        assert_eq!(surface.get(1, 7).unwrap().symbol, "I");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+        let surface = root.render();
+        assert_eq!(surface.get(1, 7).unwrap().symbol, "B");
+    }
+
+    #[test]
+    fn status_line_click_emits_command() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Quit",
+                KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(77),
+            )],
+        )));
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(1, 5),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(1, 5),
+            })),
+            Some(CommandId::new(77))
+        );
+    }
+
+    #[test]
     fn window_shadow_affects_cells_outside_window_bounds() {
         let mut root = Root::new(Rect::new(0, 0, 20, 8));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 10, 4));
@@ -3025,6 +3561,7 @@ mod tests {
     #[test]
     fn invalid_dialog_feedback_renders_on_root_status_line() {
         let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        root.set_status_line(StatusLine::new());
         let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
             .with_child(
                 InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
@@ -3049,9 +3586,10 @@ mod tests {
         }));
 
         let surface = root.render();
-        assert_eq!(surface.get(0, 9).unwrap().symbol, "E");
-        assert_eq!(surface.get(0, 9).unwrap().style.background, Color::Indexed(1));
-        assert!(surface.get(0, 9).unwrap().style.bold);
+        assert_eq!(surface.get(1, 9).unwrap().symbol, "|");
+        assert_eq!(surface.get(3, 9).unwrap().symbol, "E");
+        assert_eq!(surface.get(3, 9).unwrap().style.background, Color::Indexed(1));
+        assert!(surface.get(3, 9).unwrap().style.bold);
     }
 
     #[test]

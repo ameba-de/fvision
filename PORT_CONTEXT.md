@@ -230,6 +230,7 @@ not separate crates by default.
 - labels
 - buttons
 - input lines
+- status line
 - list widgets
 - scrollbars
 - dialogs
@@ -254,8 +255,14 @@ Current implemented subset:
   - selection-aware replacement and deletion
   - first validation hook via function pointer plus stored validation message
   - invalid-state rendering
-- root-level feedback channel with a first status-line-style rendering on the
-  last row of the root surface
+- `StatusLine` as a real widget concept rather than a temporary root paint
+  strip:
+  - developer-defined status items
+  - context-switched item sets by help-context range
+  - hint provider callback keyed by current help context
+  - click and keyboard activation for status items
+  - generic feedback currently occupies the hint area rather than replacing
+    the command items
 - windows and dialogs now paint their client area explicitly instead of
   leaving the interior as whatever background happened to already be present
 - mouse/hit-testing work must continue to respect future terminal-resize
@@ -329,6 +336,8 @@ What currently works in the Rust prototype:
     emitting the completion command
   - failed validation also emits generic application feedback rather than
     relying only on widget-local styling
+- root layout now reserves the last row for an optional status line; child
+  widgets render and hit-test only in the remaining content area
 - event routing now distinguishes between:
   - ignored events, which may continue to root/container navigation
   - handled events with no command
@@ -342,9 +351,13 @@ What currently works in the Rust prototype:
   runtime architecture is still settling
 - feedback messages carry an optional source widget id, which lets the root
   clear stale feedback only when the same control becomes valid again
-- the first visible feedback presentation is a root status-line bar, but the
-  intent is broader: the same feedback state should later be able to drive
-  other app chrome such as menu/status styling in a more Free Vision-like way
+- help context is now an explicit concept in the widget layer, because Free
+  Vision uses it to switch status-line definitions and derive hints from the
+  current focused/top view
+- feedback is still broader than the status line: the current renderer shows
+  it in the status line's hint area, but the same root-level feedback state
+  should later be able to drive other app chrome such as menu/status styling
+  in a more Free Vision-like way
 
 Important limitation:
 

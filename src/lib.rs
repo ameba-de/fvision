@@ -16,6 +16,7 @@ pub use core::{
     Cell, Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, Point, Rect, Size, Style, Surface,
 };
 pub use widgets::{
-    Button, ButtonRole, Dialog, Feedback, FeedbackLevel, InputLine, InputValidator, Label, Root,
-    ValidationResult, WidgetId, WidgetNode, Window,
+    Button, ButtonRole, Dialog, Feedback, FeedbackLevel, HC_NO_CONTEXT, HelpContext, InputLine,
+    InputValidator, Label, Root, StatusDef, StatusItem, StatusLine, ValidationResult, WidgetId,
+    WidgetNode, Window,
 };
