@@ -1,7 +1,8 @@
 //! High-level widget building blocks.
 
 use crate::core::{
-    Cell, Color, CommandId, Event, KeyCode, KeyEvent, Point, Rect, Style, Surface,
+    Cell, Color, CommandId, Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Point, Rect, Style,
+    Surface,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -124,6 +125,38 @@ impl WidgetNode {
             Self::Button(button) => button.route_event_to(target, event),
         }
     }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.hit_test(point, parent_origin, clip),
+            Self::Label(label) => label.hit_test(point, parent_origin, clip),
+            Self::Button(button) => button.hit_test(point, parent_origin, clip),
+        }
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.focus_target_at(point, parent_origin, clip),
+            Self::Label(_) => None,
+            Self::Button(button) => button.hit_test(point, parent_origin, clip),
+        }
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        match self {
+            Self::Window(window) => window.cancel_pointer_interaction(target),
+            Self::Label(_) => false,
+            Self::Button(button) => button.cancel_pointer_interaction(target),
+        }
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.first_focusable(),
+            Self::Label(_) => None,
+            Self::Button(button) => Some(button.id()),
+        }
+    }
 }
 
 impl From<Window> for WidgetNode {
@@ -154,6 +187,7 @@ pub struct Root {
     children: Vec<WidgetNode>,
     background: Cell,
     focused: Option<WidgetId>,
+    pointer_capture: Option<WidgetId>,
 }
 
 impl Root {
@@ -164,6 +198,7 @@ impl Root {
             children: Vec::new(),
             background: Cell::default(),
             focused: None,
+            pointer_capture: None,
         }
     }
 
@@ -184,11 +219,15 @@ impl Root {
 
     /// Routes an event through the retained tree.
     ///
-    /// For now we support focus traversal and targeted delivery to the focused
-    /// widget. That is enough to establish the runtime model before pointer and
-    /// broadcast-style routing are added.
+    /// Keyboard events still default to the focused widget, but pointer events
+    /// now use hit-testing so the tree can evolve toward real Turbo Vision
+    /// style dispatch instead of a focus-only shortcut.
     pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
         self.ensure_focus();
+
+        if let Event::Mouse(mouse) = event {
+            return self.handle_mouse_event(*mouse);
+        }
 
         if self.handle_focus_navigation(event) {
             return None;
@@ -311,6 +350,82 @@ impl Root {
     fn focus_last(&mut self) {
         self.focused = self.focusable_ids().last().copied();
     }
+
+    fn handle_mouse_event(&mut self, mouse: MouseEvent) -> Option<CommandId> {
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                self.cancel_pointer_interaction();
+
+                if let Some(focus_target) = self.resolve_focus_target(position) {
+                    self.focused = Some(focus_target);
+                }
+
+                let target = self.hit_test(position)?;
+                self.pointer_capture = Some(target);
+                self.route_event_to(target, &Event::Mouse(mouse))
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let captured = self.pointer_capture.take()?;
+                let release_target = self.hit_test(position);
+
+                if release_target == Some(captured) {
+                    return self.route_event_to(captured, &Event::Mouse(mouse));
+                }
+
+                self.cancel_pointer_interaction_for(captured);
+                None
+            }
+            MouseEvent::Move { .. }
+            | MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => None,
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> Option<CommandId> {
+        for child in &mut self.children {
+            if let Some(command) = child.route_event_to(target, event) {
+                return Some(command);
+            }
+        }
+
+        None
+    }
+
+    fn hit_test(&self, point: Point) -> Option<WidgetId> {
+        self.children
+            .iter()
+            .rev()
+            .find_map(|child| child.hit_test(point, self.bounds.origin, self.bounds))
+    }
+
+    fn resolve_focus_target(&self, point: Point) -> Option<WidgetId> {
+        self.children
+            .iter()
+            .rev()
+            .find_map(|child| child.focus_target_at(point, self.bounds.origin, self.bounds))
+    }
+
+    fn cancel_pointer_interaction(&mut self) {
+        if let Some(target) = self.pointer_capture.take() {
+            self.cancel_pointer_interaction_for(target);
+        }
+    }
+
+    fn cancel_pointer_interaction_for(&mut self, target: WidgetId) {
+        for child in &mut self.children {
+            if child.cancel_pointer_interaction(target) {
+                return;
+            }
+        }
+    }
 }
 
 /// A simple static text widget.
@@ -357,16 +472,8 @@ impl Label {
         &self.text
     }
 
-    fn draw(
-        &self,
-        surface: &mut Surface,
-        parent_origin: Point,
-        clip: Rect,
-        surface_origin: Point,
-    ) {
-        let absolute_bounds = self
-            .bounds
-            .translate(parent_origin.x, parent_origin.y);
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
             return;
         };
@@ -378,6 +485,13 @@ impl Label {
             surface_origin,
             clipped_bounds,
         );
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+
+        hit_bounds.contains(point).then_some(self.id)
     }
 }
 
@@ -393,6 +507,8 @@ pub struct Button {
     command: CommandId,
     style: Style,
     focused_style: Style,
+    pressed_style: Style,
+    pressed: bool,
 }
 
 impl Button {
@@ -405,6 +521,10 @@ impl Button {
             command,
             style: Style::new(Color::Default, Color::Default),
             focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
+            pressed_style: Style::new(Color::Default, Color::Default)
+                .with_reverse(true)
+                .with_bold(true),
+            pressed: false,
         }
     }
 
@@ -440,6 +560,12 @@ impl Button {
         self
     }
 
+    #[must_use]
+    pub const fn with_pressed_style(mut self, style: Style) -> Self {
+        self.pressed_style = style;
+        self
+    }
+
     fn draw(
         &self,
         surface: &mut Surface,
@@ -453,7 +579,9 @@ impl Button {
             return;
         };
 
-        let style = if focused == Some(self.id) {
+        let style = if self.pressed {
+            self.pressed_style
+        } else if focused == Some(self.id) {
             self.focused_style
         } else {
             self.style
@@ -475,12 +603,43 @@ impl Button {
         }
 
         match event {
+            Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                ..
+            }) => {
+                self.pressed = true;
+                None
+            }
+            Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                ..
+            }) => {
+                let was_pressed = self.pressed;
+                self.pressed = false;
+                was_pressed.then_some(self.command)
+            }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter | KeyCode::Char(' '),
                 ..
             }) => Some(self.command),
             _ => None,
         }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+
+        hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id != target {
+            return false;
+        }
+
+        self.pressed = false;
+        true
     }
 }
 
@@ -577,6 +736,74 @@ impl Window {
         None
     }
 
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if !window_clip.contains(point) {
+            return None;
+        }
+
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip);
+
+        if let Some(content_clip) = content_clip {
+            for child in self.children.iter().rev() {
+                if let Some(target) = child.hit_test(point, content_origin, content_clip) {
+                    return Some(target);
+                }
+            }
+        }
+
+        Some(self.id)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if !window_clip.contains(point) {
+            return None;
+        }
+
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip);
+
+        if let Some(content_clip) = content_clip {
+            for child in self.children.iter().rev() {
+                if let Some(target) = child.focus_target_at(point, content_origin, content_clip) {
+                    return Some(target);
+                }
+            }
+        }
+
+        self.first_focusable()
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        self.children.iter().find_map(WidgetNode::first_focusable)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        for child in &mut self.children {
+            if child.cancel_pointer_interaction(target) {
+                return true;
+            }
+        }
+
+        false
+    }
+
     fn draw(
         &self,
         surface: &mut Surface,
@@ -585,9 +812,7 @@ impl Window {
         surface_origin: Point,
         focused: Option<WidgetId>,
     ) {
-        let absolute_bounds = self
-            .bounds
-            .translate(parent_origin.x, parent_origin.y);
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let Some(window_clip) = absolute_bounds.intersect(clip) else {
             return;
         };
@@ -612,7 +837,15 @@ impl Window {
         if self.has_shadow {
             self.draw_shadow(surface, absolute_bounds, clip, surface_origin);
         }
-        self.draw_frame(surface, absolute_bounds, window_clip, surface_origin, frame_style, title_style, glyphs);
+        self.draw_frame(
+            surface,
+            absolute_bounds,
+            window_clip,
+            surface_origin,
+            frame_style,
+            title_style,
+            glyphs,
+        );
 
         // Child coordinates are relative to the inner content area, not the
         // outer frame, so widgets do not need to care about border thickness.
@@ -628,7 +861,13 @@ impl Window {
         };
 
         for child in &self.children {
-            child.draw(surface, content_origin, content_clip, surface_origin, focused);
+            child.draw(
+                surface,
+                content_origin,
+                content_clip,
+                surface_origin,
+                focused,
+            );
         }
     }
 
@@ -640,13 +879,7 @@ impl Window {
         self.children.iter().any(|child| child.contains_id(focused))
     }
 
-    fn draw_shadow(
-        &self,
-        surface: &mut Surface,
-        bounds: Rect,
-        clip: Rect,
-        surface_origin: Point,
-    ) {
+    fn draw_shadow(&self, surface: &mut Surface, bounds: Rect, clip: Rect, surface_origin: Point) {
         // Turbo Vision shadows affect cells outside the window proper. We keep
         // that idea here so later shadow refinement can stay compatible with
         // the Pascal rendering model instead of being bolted on afterwards.
@@ -882,12 +1115,22 @@ mod tests {
         let mut root = Root::new(Rect::new(0, 0, 30, 10));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
             .with_child(
-                Button::new(WidgetId::new(2), Rect::new(1, 1, 6, 1), "One", CommandId::new(10))
-                    .into(),
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 6, 1),
+                    "One",
+                    CommandId::new(10),
+                )
+                .into(),
             )
             .with_child(
-                Button::new(WidgetId::new(3), Rect::new(1, 2, 6, 1), "Two", CommandId::new(20))
-                    .into(),
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 2, 6, 1),
+                    "Two",
+                    CommandId::new(20),
+                )
+                .into(),
             );
 
         root.push_child(window.into());
@@ -910,8 +1153,13 @@ mod tests {
     fn focused_button_emits_command_on_enter() {
         let mut root = Root::new(Rect::new(0, 0, 20, 8));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
-            Button::new(WidgetId::new(2), Rect::new(1, 1, 5, 1), "Run", CommandId::new(42))
-                .into(),
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 5, 1),
+                "Run",
+                CommandId::new(42),
+            )
+            .into(),
         );
 
         root.push_child(window.into());
@@ -927,8 +1175,13 @@ mod tests {
     fn focused_button_uses_focused_style_when_rendered() {
         let mut root = Root::new(Rect::new(0, 0, 20, 8));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
-            Button::new(WidgetId::new(2), Rect::new(1, 1, 5, 1), "Run", CommandId::new(42))
-                .into(),
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 5, 1),
+                "Run",
+                CommandId::new(42),
+            )
+            .into(),
         );
 
         root.push_child(window.into());
@@ -947,9 +1200,15 @@ mod tests {
         let surface = root.render();
 
         assert_eq!(surface.get(11, 2).unwrap().symbol, " ");
-        assert_eq!(surface.get(11, 2).unwrap().style.background, Color::Indexed(8));
+        assert_eq!(
+            surface.get(11, 2).unwrap().style.background,
+            Color::Indexed(8)
+        );
         assert_eq!(surface.get(3, 5).unwrap().symbol, " ");
-        assert_eq!(surface.get(3, 5).unwrap().style.background, Color::Indexed(8));
+        assert_eq!(
+            surface.get(3, 5).unwrap().style.background,
+            Color::Indexed(8)
+        );
     }
 
     #[test]
@@ -957,12 +1216,22 @@ mod tests {
         let mut root = Root::new(Rect::new(0, 0, 30, 10));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
             .with_child(
-                Button::new(WidgetId::new(2), Rect::new(1, 1, 6, 1), "One", CommandId::new(10))
-                    .into(),
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 6, 1),
+                    "One",
+                    CommandId::new(10),
+                )
+                .into(),
             )
             .with_child(
-                Button::new(WidgetId::new(3), Rect::new(1, 2, 6, 1), "Two", CommandId::new(20))
-                    .into(),
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 2, 6, 1),
+                    "Two",
+                    CommandId::new(20),
+                )
+                .into(),
             );
 
         root.push_child(window.into());
@@ -984,5 +1253,113 @@ mod tests {
             modifiers: Default::default(),
         }));
         assert_eq!(root.focused(), Some(WidgetId::new(3)));
+    }
+
+    #[test]
+    fn mouse_click_focuses_and_activates_button() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
+            .with_child(
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 6, 1),
+                    "One",
+                    CommandId::new(10),
+                )
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 2, 6, 1),
+                    "Two",
+                    CommandId::new(20),
+                )
+                .into(),
+            );
+
+        root.push_child(window.into());
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let press = Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(3, 4),
+        });
+        assert_eq!(root.handle_event(&press), None);
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+
+        let release = Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(3, 4),
+        });
+        assert_eq!(root.handle_event(&release), Some(CommandId::new(20)));
+    }
+
+    #[test]
+    fn mouse_release_outside_button_cancels_press() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 6, 1),
+                "Run",
+                CommandId::new(42),
+            )
+            .into(),
+        );
+
+        root.push_child(window.into());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(3, 3),
+        }));
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(15, 7),
+            })),
+            None
+        );
+
+        let surface = root.render();
+        assert!(!surface.get(3, 3).unwrap().style.bold);
+    }
+
+    #[test]
+    fn clicking_window_frame_focuses_first_control_in_window() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
+            .with_child(
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 6, 1),
+                    "One",
+                    CommandId::new(10),
+                )
+                .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(1, 2, 6, 1),
+                    "Two",
+                    CommandId::new(20),
+                )
+                .into(),
+            );
+
+        root.push_child(window.into());
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Default::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(2, 1),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
     }
 }

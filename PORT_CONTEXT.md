@@ -139,6 +139,17 @@ The original Pascal code has per-platform backends in FPC's `rtl-console`, but
 the Rust port should aim for a smaller backend surface with a unified internal
 model.
 
+Current practical status:
+
+- the backend remains internal-only
+- the current Unix/VT prototype decodes keyboard input but not terminal mouse
+  reporting yet
+- the widget runtime is now ahead of the backend here: it already supports
+  hit-testing, pointer capture, click-to-focus, and press/release routing for
+  synthetic `MouseEvent`s
+- this separation is intentional so backend-specific mouse decoding can be
+  added later without changing the retained tree model again
+
 ### 3. Declarative Layer
 
 The Pascal API is imperative. The Rust API should not be.
@@ -223,6 +234,13 @@ not separate crates by default.
 - menus
 - status line
 
+Current implemented subset:
+
+- `Root` with retained children, focus tracking, and pointer capture
+- `Window` with Unicode frame drawing, title, basic shadow, and child routing
+- `Label`
+- `Button` with keyboard activation and pointer press/release state
+
 `declarative`
 
 - builder or DSL layer
@@ -243,6 +261,26 @@ not separate crates by default.
 If later we discover a genuinely reusable subcomponent with a stable interface,
 we can still split it out. But that should be driven by real usage, not done up
 front.
+
+## Current Runtime Milestones
+
+What currently works in the Rust prototype:
+
+- retained widget tree rendering into `Surface`
+- clipping and parent-relative child coordinates
+- interactive Unix raw-mode loop
+- keyboard decoding for common navigation keys
+- focus traversal with `Tab`, `Shift-Tab`, arrows, `Home`, `End`
+- hit-tested mouse-style routing inside the widget tree
+- click-to-focus and click-to-activate button behavior
+- pointer-capture-based cancellation when press and release happen on different
+  widgets
+
+Important limitation:
+
+- terminal mouse escape-sequence decoding is not implemented yet, so pointer
+  routing is currently validated through unit tests and the runtime model
+  rather than through live terminal mouse interaction
 
 ## Pascal to Rust Mapping
 

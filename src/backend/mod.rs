@@ -42,13 +42,19 @@ impl AnsiBackend {
     /// This is a pragmatic prototype choice, not the intended final backend
     /// implementation strategy.
     #[cfg(unix)]
-    pub fn with_raw_mode<T>(&mut self, operation: impl FnOnce(&mut Self) -> io::Result<T>) -> io::Result<T> {
+    pub fn with_raw_mode<T>(
+        &mut self,
+        operation: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
         let _raw_mode = RawModeGuard::new()?;
         operation(self)
     }
 
     #[cfg(not(unix))]
-    pub fn with_raw_mode<T>(&mut self, _operation: impl FnOnce(&mut Self) -> io::Result<T>) -> io::Result<T> {
+    pub fn with_raw_mode<T>(
+        &mut self,
+        _operation: impl FnOnce(&mut Self) -> io::Result<T>,
+    ) -> io::Result<T> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "interactive raw mode is only implemented for unix-like terminals so far",

@@ -13,7 +13,6 @@ pub mod widgets;
 
 pub use app::Application;
 pub use core::{
-    Cell, Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, Point, Rect, Size, Style,
-    Surface,
+    Cell, Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, Point, Rect, Size, Style, Surface,
 };
 pub use widgets::{Button, Label, Root, WidgetId, WidgetNode, Window};
