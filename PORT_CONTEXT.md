@@ -142,11 +142,23 @@ keeping a smaller unified internal model above it.
 Current practical status:
 
 - the backend remains internal-only
+- the backend now has an internal `TerminalEvent` layer distinct from the
+  widget/runtime `Event` type, so terminal-originated resize/focus/close
+  signals have a clean place to live before the app decides how to route them
 - the current Unix/VT prototype now decodes keyboard input plus common SGR
   mouse reporting sequences
 - it now also decodes common VT function-key escape sequences and treats
   `Esc` + printable byte as an `Alt`-modified key event, which is necessary
   for menu mnemonics on terminals where `Alt+f` arrives as `Esc` then `f`
+- terminal size is now queried through the backend itself rather than being
+  left implicit in the app bounds
+- Unix resize handling now uses `SIGWINCH` plus terminal-size re-querying,
+  and the blocking stdin read path is resize-aware so a terminal resize can
+  wake the loop immediately instead of waiting for another keypress
+- the Unix resize wakeup path now uses a self-pipe behind the signal handler
+  rather than relying only on interrupted reads; this is important for macOS
+  and other Unix systems where blocking terminal reads may be transparently
+  restarted across signals
 - raw mode now enables VT any-event mouse tracking (`1003` + `1006`) while the
   interactive loop is active and disables it again on teardown; this was
   needed so menu hover can work without a mouse button being held down
@@ -332,6 +344,11 @@ Current implemented app-loop detail:
 - `Application::run()` keeps the previous "run until explicit exit key" model
 - `Application::run_until_command()` is now the first modal-style helper and
   returns when a widget emits a `CommandId`
+- the app loop now asks the backend for the current terminal size when an
+  interactive session starts and resizes the root accordingly
+- backend resize events are now handled before widget dispatch, so terminal
+  size changes update application/root bounds immediately rather than being
+  forced through widget-level event routing
 - the app loop now routes events before checking global exit keys, so dialogs
   can treat `Esc` as cancel instead of losing it to the application shell
 - the app loop now also tracks whether the root consumed an event even when no
@@ -359,8 +376,18 @@ What currently works in the Rust prototype:
 - modal-style `run_until_command()` loop for dialog-like examples
 - keyboard decoding for common navigation keys
 - SGR mouse decoding in the Unix/VT backend
-- terminal resize remains a first-class future requirement for layout and
-  pointer correctness, not just a backend nicety
+- terminal resize is now a backend-driven runtime concern rather than only a
+  future requirement:
+  - `Application` and `Root` bounds update from backend-reported terminal size
+  - transient coordinate-sensitive state such as open popups is cleared on
+    resize because it is no longer trustworthy after the terminal geometry
+    changes
+  - top-level views now apply different resize policies by kind:
+    - `Dialog` recentres itself within the usable desktop area between the
+      menu bar and status line
+    - ordinary `Window` instances keep their old size/position unless they
+      would drift too far off-screen, in which case they are clamped just
+      enough to keep some frame reachable
 - focus traversal with `Tab`, `Shift-Tab`, arrows, `Home`, `End`
 - hit-tested mouse-style routing inside the widget tree
 - click-to-focus and click-to-activate button behavior

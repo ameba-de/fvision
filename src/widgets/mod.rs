@@ -1569,6 +1569,25 @@ fn draw_menu_text(
     }
 }
 
+fn clamp_window_origin(window_bounds: Rect, desktop_bounds: Rect) -> Point {
+    if desktop_bounds.size.is_empty() {
+        return window_bounds.origin;
+    }
+
+    // Keep at least part of the frame reachable after a terminal resize.
+    // For ordinary windows we do not recentre or resize them automatically,
+    // but we also do not allow them to drift completely outside the desktop.
+    let min_x = desktop_bounds.left() - window_bounds.size.width as i32 + 1;
+    let max_x = desktop_bounds.right() - 1;
+    let min_y = desktop_bounds.top();
+    let max_y = desktop_bounds.bottom() - 1;
+
+    Point::new(
+        window_bounds.origin.x.clamp(min_x, max_x),
+        window_bounds.origin.y.clamp(min_y, max_y),
+    )
+}
+
 /// The current retained widget tree.
 ///
 /// This starts as an enum because it keeps the first rendering path simple
@@ -1602,6 +1621,14 @@ impl WidgetNode {
             Self::Label(label) => label.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::Button(button) => button.bounds(),
+        }
+    }
+
+    fn apply_root_resize(&mut self, desktop_bounds: Rect) {
+        match self {
+            Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
+            Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
+            Self::Label(_) | Self::InputLine(_) | Self::Button(_) => {}
         }
     }
 
@@ -1832,6 +1859,22 @@ impl Root {
     #[must_use]
     pub const fn bounds(&self) -> Rect {
         self.bounds
+    }
+
+    /// Updates the root coordinate space after the terminal itself changes.
+    ///
+    /// Resizing is a terminal-level concern, so the root treats it as a layout
+    /// reset point: transient chrome like popups and pointer capture are
+    /// cleared because their coordinates are no longer trustworthy.
+    pub(crate) fn set_bounds(&mut self, bounds: Rect) {
+        self.bounds = bounds;
+        let desktop_bounds = self.content_bounds();
+        for child in &mut self.children {
+            child.apply_root_resize(desktop_bounds);
+        }
+        self.pointer_capture = None;
+        self.reset_menu_state();
+        self.ensure_focus();
     }
 
     pub fn push_child(&mut self, child: WidgetNode) {
@@ -3324,6 +3367,10 @@ impl Window {
         self
     }
 
+    fn keep_grabbable_within(&mut self, desktop_bounds: Rect) {
+        self.bounds.origin = clamp_window_origin(self.bounds, desktop_bounds);
+    }
+
     fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
         for child in &self.children {
             child.collect_focusable_ids(ids);
@@ -3851,6 +3898,23 @@ impl Dialog {
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.window = self.window.with_help_ctx(help_ctx);
         self
+    }
+
+    fn recenter_within(&mut self, desktop_bounds: Rect) {
+        let width = self.window.bounds.size.width as i32;
+        let height = self.window.bounds.size.height as i32;
+        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
+        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
+
+        self.window.bounds.origin = clamp_window_origin(
+            Rect::new(
+                centered_x,
+                centered_y,
+                self.window.bounds.size.width,
+                self.window.bounds.size.height,
+            ),
+            desktop_bounds,
+        );
     }
 
     fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
@@ -4928,6 +4992,66 @@ mod tests {
         assert_eq!(result, EventDispatch::Consumed(None));
         assert_eq!(root.menu_popup.len(), 1);
         assert!(root.menu_bar.as_ref().is_some_and(MenuBar::is_active));
+    }
+
+    #[test]
+    fn root_resize_clears_transient_menu_state() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("Quit", CommandId::new(93), 240)],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        assert_eq!(root.menu_popup.len(), 1);
+
+        root.set_bounds(Rect::new(0, 0, 60, 20));
+
+        assert_eq!(root.bounds(), Rect::new(0, 0, 60, 20));
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn root_resize_recenters_dialog_within_desktop_area() {
+        let mut root = Root::new(Rect::new(0, 0, 80, 25));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::new(
+            "~File~",
+            CommandId::new(1),
+            100,
+        )]));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            0xffff,
+            vec![StatusItem::new(
+                "Exit",
+                KeyEvent {
+                    code: KeyCode::Escape,
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(2),
+            )],
+        )));
+        root.push_child(Dialog::new(WidgetId::new(1), "Dialog", Rect::new(2, 2, 20, 6)).into());
+
+        root.set_bounds(Rect::new(0, 0, 100, 30));
+
+        let dialog_bounds = root.children[0].bounds();
+        assert_eq!(dialog_bounds, Rect::new(40, 12, 20, 6));
+    }
+
+    #[test]
+    fn root_resize_keeps_window_frame_reachable() {
+        let mut root = Root::new(Rect::new(0, 0, 80, 25));
+        root.push_child(Window::new(WidgetId::new(1), "Main", Rect::new(70, 20, 20, 6)).into());
+
+        root.set_bounds(Rect::new(0, 0, 40, 10));
+
+        let window_bounds = root.children[0].bounds();
+        assert_eq!(window_bounds, Rect::new(39, 9, 20, 6));
     }
 
     #[test]

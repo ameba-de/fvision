@@ -3,8 +3,8 @@
 use std::io;
 
 use crate::{
-    backend::{AnsiBackend, Backend},
-    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect},
+    backend::{AnsiBackend, Backend, TerminalEvent},
+    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size},
     widgets::{EventDispatch, MenuBar, Root, StatusLine},
 };
 
@@ -63,6 +63,17 @@ impl Application {
         self.root.handle_event(event)
     }
 
+    fn set_terminal_size(&mut self, size: Size) {
+        let bounds = Rect::new(
+            self.bounds.left(),
+            self.bounds.top(),
+            size.width,
+            size.height,
+        );
+        self.bounds = bounds;
+        self.root.set_bounds(bounds);
+    }
+
     /// Renders the current application state once using the internal ANSI
     /// backend.
     ///
@@ -100,23 +111,37 @@ impl Application {
         let mut backend = AnsiBackend::new();
 
         backend.with_raw_mode(|backend| {
+            self.set_terminal_size(backend.terminal_size()?);
+
             loop {
                 let surface = self.root.render();
                 backend.render(&surface)?;
 
-                let event = backend.read_event()?;
-                match self.root.dispatch_event(&event) {
-                    EventDispatch::Consumed(Some(command)) => {
-                        if stop_on_command(command) {
-                            return Ok(Some(command));
-                        }
+                let terminal_event = backend.read_terminal_event()?;
+                match terminal_event {
+                    TerminalEvent::Resize(size) => {
+                        self.set_terminal_size(size);
+                        continue;
                     }
-                    EventDispatch::Consumed(None) => continue,
-                    EventDispatch::Continue => {
-                        // Let modal widgets, especially dialogs, see Escape before
-                        // the application treats it as a global exit key.
-                        if should_exit(&event) {
-                            return Ok(None);
+                    other => {
+                        let Some(event) = other.into_runtime_event() else {
+                            continue;
+                        };
+
+                        match self.root.dispatch_event(&event) {
+                            EventDispatch::Consumed(Some(command)) => {
+                                if stop_on_command(command) {
+                                    return Ok(Some(command));
+                                }
+                            }
+                            EventDispatch::Consumed(None) => continue,
+                            EventDispatch::Continue => {
+                                // Let modal widgets, especially dialogs, see Escape before
+                                // the application treats it as a global exit key.
+                                if should_exit(&event) {
+                                    return Ok(None);
+                                }
+                            }
                         }
                     }
                 }
@@ -173,5 +198,15 @@ mod tests {
             code: KeyCode::Tab,
             modifiers: Modifiers::default(),
         })));
+    }
+
+    #[test]
+    fn resize_updates_application_and_root_bounds() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+
+        app.set_terminal_size(Size::new(100, 30));
+
+        assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
+        assert_eq!(app.root().bounds(), Rect::new(0, 0, 100, 30));
     }
 }
