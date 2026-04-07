@@ -34,10 +34,10 @@ pub(crate) struct AnsiBackend {
 }
 
 impl AnsiBackend {
-    // Drag selection needs button-motion reports, not only press/release
-    // notifications. SGR (`1006`) keeps the coordinates unambiguous.
-    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1002h\x1b[?1006h";
-    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1002l";
+    // Menu hover and text selection both need motion reports. `1003` enables
+    // any-event tracking, while SGR (`1006`) keeps coordinates unambiguous.
+    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1003h\x1b[?1006h";
+    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1003l";
 
     #[must_use]
     pub fn new() -> Self {
@@ -176,6 +176,12 @@ impl AnsiBackend {
                 modifiers: Modifiers::default(),
             }));
         };
+
+        if next_byte != b'[' && next_byte != b'O' {
+            if let Some(event) = decode_alt_byte(next_byte) {
+                return Ok(event);
+            }
+        }
 
         let mut suffix = vec![next_byte];
 
@@ -354,6 +360,20 @@ fn decode_escape_sequence(bytes: &[u8]) -> Event {
     }))
 }
 
+fn decode_alt_byte(byte: u8) -> Option<Event> {
+    let Event::Key(mut key) = decode_byte(byte) else {
+        return None;
+    };
+
+    match key.code {
+        KeyCode::Char(_) | KeyCode::Enter | KeyCode::Tab | KeyCode::Backspace => {
+            key.modifiers.alt = true;
+            Some(Event::Key(key))
+        }
+        _ => None,
+    }
+}
+
 fn decode_known_escape_sequence(bytes: &[u8]) -> Option<Event> {
     if bytes.is_empty() {
         return None;
@@ -368,6 +388,10 @@ fn decode_known_escape_sequence(bytes: &[u8]) -> Option<Event> {
     }
 
     let code = match bytes {
+        [b'O', b'P'] => Some(KeyCode::Function(1)),
+        [b'O', b'Q'] => Some(KeyCode::Function(2)),
+        [b'O', b'R'] => Some(KeyCode::Function(3)),
+        [b'O', b'S'] => Some(KeyCode::Function(4)),
         [b'[', b'A'] | [b'O', b'A'] => Some(KeyCode::Up),
         [b'[', b'B'] | [b'O', b'B'] => Some(KeyCode::Down),
         [b'[', b'C'] | [b'O', b'C'] => Some(KeyCode::Right),
@@ -375,6 +399,18 @@ fn decode_known_escape_sequence(bytes: &[u8]) -> Option<Event> {
         [b'[', b'H'] | [b'O', b'H'] => Some(KeyCode::Home),
         [b'[', b'F'] | [b'O', b'F'] => Some(KeyCode::End),
         [b'[', b'Z'] => Some(KeyCode::BackTab),
+        [b'[', b'1', b'1', b'~'] => Some(KeyCode::Function(1)),
+        [b'[', b'1', b'2', b'~'] => Some(KeyCode::Function(2)),
+        [b'[', b'1', b'3', b'~'] => Some(KeyCode::Function(3)),
+        [b'[', b'1', b'4', b'~'] => Some(KeyCode::Function(4)),
+        [b'[', b'1', b'5', b'~'] => Some(KeyCode::Function(5)),
+        [b'[', b'1', b'7', b'~'] => Some(KeyCode::Function(6)),
+        [b'[', b'1', b'8', b'~'] => Some(KeyCode::Function(7)),
+        [b'[', b'1', b'9', b'~'] => Some(KeyCode::Function(8)),
+        [b'[', b'2', b'0', b'~'] => Some(KeyCode::Function(9)),
+        [b'[', b'2', b'1', b'~'] => Some(KeyCode::Function(10)),
+        [b'[', b'2', b'3', b'~'] => Some(KeyCode::Function(11)),
+        [b'[', b'2', b'4', b'~'] => Some(KeyCode::Function(12)),
         [b'[', b'2', b'~'] => Some(KeyCode::Insert),
         [b'[', b'3', b'~'] => Some(KeyCode::Delete),
         [b'[', b'5', b'~'] => Some(KeyCode::PageUp),
@@ -484,8 +520,10 @@ const ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS: i32 = 25;
 const ESCAPE_SEQUENCE_MAX_BYTES: usize = 64;
 
 const KNOWN_ESCAPE_SEQUENCES: &[&[u8]] = &[
-    b"[A", b"[B", b"[C", b"[D", b"OA", b"OB", b"OC", b"OD", b"[H", b"[F", b"OH", b"OF", b"[Z",
-    b"[2~", b"[3~", b"[5~", b"[6~", b"[1~", b"[7~", b"[4~", b"[8~",
+    b"OP", b"OQ", b"OR", b"OS", b"[A", b"[B", b"[C", b"[D", b"OA", b"OB", b"OC", b"OD", b"[H",
+    b"[F", b"OH", b"OF", b"[Z", b"[11~", b"[12~", b"[13~", b"[14~", b"[15~", b"[17~", b"[18~",
+    b"[19~", b"[20~", b"[21~", b"[23~", b"[24~", b"[2~", b"[3~", b"[5~", b"[6~", b"[1~", b"[7~",
+    b"[4~", b"[8~",
 ];
 
 fn decode_mouse_button(button_code: u16) -> Option<MouseButton> {
@@ -680,6 +718,28 @@ mod tests {
                 modifiers: Modifiers::default(),
             })
         );
+        assert_eq!(
+            decode_escape_sequence(b"[21~"),
+            Event::Key(KeyEvent {
+                code: KeyCode::Function(10),
+                modifiers: Modifiers::default(),
+            })
+        );
+    }
+
+    #[test]
+    fn decodes_alt_modified_bytes() {
+        assert_eq!(
+            decode_alt_byte(b'f'),
+            Some(Event::Key(KeyEvent {
+                code: KeyCode::Char('f'),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: false,
+                    alt: true,
+                },
+            }))
+        );
     }
 
     #[test]
@@ -765,6 +825,7 @@ mod tests {
         assert!(is_known_escape_prefix(b"O"));
         assert!(is_known_escape_prefix(b"[<0;4;5"));
         assert!(is_known_escape_prefix(b"[1;2"));
+        assert!(is_known_escape_prefix(b"[21"));
         assert_eq!(
             decode_known_escape_sequence(b"[A"),
             Some(Event::Key(KeyEvent {

@@ -1,6 +1,7 @@
 use fvision::{
     Application, Button, CommandId, Dialog, HelpContext, InputLine, KeyCode, KeyEvent, Label,
-    Modifiers, Rect, StatusDef, StatusItem, StatusLine, ValidationResult, WidgetId,
+    MenuBar, MenuItem, Modifiers, Rect, StatusDef, StatusItem, StatusLine, ValidationResult,
+    WidgetId,
 };
 
 fn require_non_empty(value: &str) -> ValidationResult {
@@ -16,12 +17,47 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         100 => Some("Enter text, or drag to select.".into()),
         110 => Some("Accept the dialog when the field is valid.".into()),
         120 => Some("Cancel the dialog without validation.".into()),
+        200 => Some("Open the File menu from the menu bar.".into()),
+        210 => Some("Show the About command from the File menu.".into()),
+        220 => Some("Quit from the File menu or with F3.".into()),
+        230 => Some("Open the Recent submenu.".into()),
+        231 => Some("Open the first recent-project command.".into()),
+        232 => Some("This recent-project entry is intentionally disabled.".into()),
         _ => Some("Click a status item or use its shortcut key.".into()),
     }
 }
 
 fn main() -> std::io::Result<()> {
     let mut app = Application::new("fvision demo", Rect::new(0, 0, 60, 12));
+    app.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+        "~File~",
+        200,
+        vec![
+            MenuItem::new("~About~", CommandId::new(3), 210).with_hotkey(
+                "F2",
+                KeyEvent {
+                    code: KeyCode::Function(2),
+                    modifiers: Modifiers::default(),
+                },
+            ),
+            MenuItem::separator(),
+            MenuItem::submenu(
+                "~Recent~",
+                230,
+                vec![
+                    MenuItem::new("Project A", CommandId::new(9), 231),
+                    MenuItem::new("Project B", CommandId::new(10), 232).disabled(),
+                ],
+            ),
+            MenuItem::new("~Quit~", CommandId::new(2), 220).with_hotkey(
+                "F3",
+                KeyEvent {
+                    code: KeyCode::Function(3),
+                    modifiers: Modifiers::default(),
+                },
+            ),
+        ],
+    )]));
     app.set_status_line(
         StatusLine::new()
             .with_def(StatusDef::new(

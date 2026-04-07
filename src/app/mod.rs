@@ -5,7 +5,7 @@ use std::io;
 use crate::{
     backend::{AnsiBackend, Backend},
     core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect},
-    widgets::{Root, StatusLine},
+    widgets::{EventDispatch, MenuBar, Root, StatusLine},
 };
 
 /// The root application object.
@@ -51,6 +51,10 @@ impl Application {
 
     pub fn set_status_line(&mut self, status_line: StatusLine) {
         self.root.set_status_line(status_line);
+    }
+
+    pub fn set_menu_bar(&mut self, menu_bar: MenuBar) {
+        self.root.set_menu_bar(menu_bar);
     }
 
     /// Routes an event into the retained tree and returns a command when a
@@ -101,16 +105,20 @@ impl Application {
                 backend.render(&surface)?;
 
                 let event = backend.read_event()?;
-                if let Some(command) = self.handle_event(&event) {
-                    if stop_on_command(command) {
-                        return Ok(Some(command));
+                match self.root.dispatch_event(&event) {
+                    EventDispatch::Consumed(Some(command)) => {
+                        if stop_on_command(command) {
+                            return Ok(Some(command));
+                        }
                     }
-                }
-
-                // Let modal widgets, especially dialogs, see Escape before
-                // the application treats it as a global exit key.
-                if should_exit(&event) {
-                    return Ok(None);
+                    EventDispatch::Consumed(None) => continue,
+                    EventDispatch::Continue => {
+                        // Let modal widgets, especially dialogs, see Escape before
+                        // the application treats it as a global exit key.
+                        if should_exit(&event) {
+                            return Ok(None);
+                        }
+                    }
                 }
             }
         })

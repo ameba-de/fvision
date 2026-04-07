@@ -111,8 +111,8 @@ Suggested Rust concepts:
 
 ### 2. Backend Interface
 
-The runtime should depend on a small terminal backend trait rather than being
-hard-wired to one implementation.
+The runtime still needs a clear backend boundary, but that boundary is
+internal-only for now rather than a public trait promised to library users.
 
 Suggested backend responsibilities:
 
@@ -125,27 +125,31 @@ Suggested backend responsibilities:
 - flush cell buffer diffs to terminal
 - optionally support alternate screen
 
-Suggested abstraction:
+Suggested internal abstraction:
 
-- `TerminalBackend` trait
-- `BackendEvent`
-- `BackendCapabilities`
+- terminal backend boundary inside `backend`
+- normalized backend event types
+- backend capability descriptions as needed
 
-Possible first backend implementation:
+Current first backend implementation:
 
 - ANSI/VT terminal backend for Unix-like systems and modern Windows terminals
 
-The original Pascal code has per-platform backends in FPC's `rtl-console`, but
-the Rust port should aim for a smaller backend surface with a unified internal
-model.
+The original Pascal code has per-platform backends in FPC's `rtl-console`. The
+Rust port should eventually do the same at the implementation level while
+keeping a smaller unified internal model above it.
 
 Current practical status:
 
 - the backend remains internal-only
 - the current Unix/VT prototype now decodes keyboard input plus common SGR
   mouse reporting sequences
-- raw mode enables VT drag-reporting mouse mode (`1002` + `1006`) while the
-  interactive loop is active and disables it again on teardown
+- it now also decodes common VT function-key escape sequences and treats
+  `Esc` + printable byte as an `Alt`-modified key event, which is necessary
+  for menu mnemonics on terminals where `Alt+f` arrives as `Esc` then `f`
+- raw mode now enables VT any-event mouse tracking (`1003` + `1006`) while the
+  interactive loop is active and disables it again on teardown; this was
+  needed so menu hover can work without a mouse button being held down
 - the widget runtime and backend now meet at the same internal `MouseEvent`
   model, so terminal click input reaches the retained tree without another
   runtime redesign
@@ -230,6 +234,7 @@ not separate crates by default.
 - labels
 - buttons
 - input lines
+- menu bar
 - status line
 - list widgets
 - scrollbars
@@ -263,6 +268,46 @@ Current implemented subset:
   - click and keyboard activation for status items
   - generic feedback currently occupies the hint area rather than replacing
     the command items
+- `MenuBar` as a real widget concept:
+  - reserved top row in the root layout
+  - popup-menu support for top-level submenu items
+  - popup menus are now stored as a stack, not a single optional popup, so
+    cascading submenu chains can be rendered and closed one level at a time
+  - menu items now model separator rows, disabled state, explicit hotkeys, and
+    help contexts
+  - click activation plus popup dismissal on outside click
+  - clicking a top-level submenu item is expected to open its popup on mouse
+    down, matching the Pascal/FV interaction model
+  - mouse events in the menu-bar row are now routed to the menu bar before an
+    already-open popup sees them; this prevents the popup from closing itself
+    on mouse-up before the top-level menu click is completed
+  - keyboard navigation once active (`Left`/`Right`/`Home`/`End`, `Up`/`Down`,
+    `Enter`, `Escape`)
+  - `Right`/`Enter` on a submenu item now open a child popup to the side,
+    creating a real cascading submenu chain
+  - moving the mouse over a submenu item now also opens its child popup, and
+    moving back onto a plain item collapses the deeper branch again
+  - cascading popups are now positioned adjacent to their parent item without
+    overlap, because free-hover menu tracking becomes unstable if a child
+    popup can steal mouse-move events that still belong to the parent row
+  - free-hover selection is now sticky: the active menu item only changes when
+    the pointer lands on another real enabled item, not when it drifts into
+    popup borders, disabled rows, separators, or other dead space
+  - `F10` now activates the menu bar, while `Alt+<mnemonic>` opens the
+    matching top-level menu directly
+  - while menu mode is active, `Escape` and `F10` are reserved menu-control
+    keys: `Escape` closes the active menu level and `F10` toggles menu mode
+    off instead of being allowed to fall through to status-line or program
+    handlers
+  - visible `~` mnemonics are now rendered underlined so top-level hotkeys are
+    discoverable in the UI
+  - once the menu bar or popup menu is active, ordinary keyboard input is
+    consumed by menu handling rather than being forwarded to the focused
+    program widget; status-line shortcuts still get first crack because that
+    matches FV's preprocess-style behavior
+  - popup routing now allows outside clicks to continue to the underlying
+    widget after dismissing the menu, which matches an important FV behavior
+  - status-line shortcuts remain active while a popup is open
 - windows and dialogs now paint their client area explicitly instead of
   leaving the interior as whatever background happened to already be present
 - mouse/hit-testing work must continue to respect future terminal-resize
@@ -289,6 +334,9 @@ Current implemented app-loop detail:
   returns when a widget emits a `CommandId`
 - the app loop now routes events before checking global exit keys, so dialogs
   can treat `Esc` as cancel instead of losing it to the application shell
+- the app loop now also tracks whether the root consumed an event even when no
+  command was emitted, so UI chrome like menus can use `Esc` for local close
+  behavior without accidentally triggering the global application-exit rule
 - the hello-window example now uses `Dialog` plus `run_until_command()` so
   keyboard activation and mouse activation have the same visible outcome
 
@@ -338,6 +386,8 @@ What currently works in the Rust prototype:
     relying only on widget-local styling
 - root layout now reserves the last row for an optional status line; child
   widgets render and hit-test only in the remaining content area
+- root layout now also reserves the first row for an optional menu bar; child
+  widgets render and hit-test only between the menu bar and status line
 - event routing now distinguishes between:
   - ignored events, which may continue to root/container navigation
   - handled events with no command
@@ -354,10 +404,33 @@ What currently works in the Rust prototype:
 - help context is now an explicit concept in the widget layer, because Free
   Vision uses it to switch status-line definitions and derive hints from the
   current focused/top view
+- current help-context precedence is now:
+  - open popup-menu item, if a popup menu is active
+  - active menu-bar item, if the menu bar is active
+  - otherwise the focused widget's help context, with container fallback
 - feedback is still broader than the status line: the current renderer shows
   it in the status line's hint area, but the same root-level feedback state
   should later be able to drive other app chrome such as menu/status styling
   in a more Free Vision-like way
+- the menu model now follows Pascal/FV more closely:
+  - popup separators are real rows and are skipped by keyboard traversal
+  - disabled items can still be shown but do not execute
+  - popup up/down navigation now also skips disabled items; this is based on
+    observed behavior in a real FV application on FreeBSD and intentionally
+    overrides an earlier source-reading assumption
+  - nested submenu popups now close one level at a time on `Escape` and on
+    `Left`, leaving ancestor menu levels active
+  - free-hover submenu tracking is intentionally kept as a modern deviation
+    from FV's more drag-oriented menu tracking, but it has to remain
+    geometry-stable: parent-row hover must keep working even while a child
+    popup is open, and dead-space motion must not reset selection to some
+    default item
+  - top-level menus can also be disabled; current menu-bar activation avoids
+    landing on a disabled top-level item when using `F10` or left/right
+    keyboard traversal
+  - explicit menu hotkeys are matched recursively across menu items
+  - `~` markers in menu text are now treated as mnemonics for display and
+    matching
 
 Important limitation:
 

@@ -354,7 +354,11 @@ impl StatusLine {
             .unwrap_or(&[])
     }
 
-    fn hint_text(&self, help_ctx: HelpContext, feedback: Option<&Feedback>) -> Option<Cow<'static, str>> {
+    fn hint_text(
+        &self,
+        help_ctx: HelpContext,
+        feedback: Option<&Feedback>,
+    ) -> Option<Cow<'static, str>> {
         if let Some(feedback) = feedback {
             return Some(Cow::Owned(format!("Error: {}", feedback.message())));
         }
@@ -515,6 +519,1056 @@ impl Default for StatusLine {
     }
 }
 
+/// A keyboard shortcut advertised and handled by a menu item.
+///
+/// Free Vision stores both the raw keycode and the right-aligned label shown
+/// inside popup menus, so the Rust model keeps those two concerns together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MenuShortcut {
+    key: KeyEvent,
+    label: String,
+}
+
+/// A top-level or popup menu item.
+///
+/// This deliberately mirrors the Pascal menu record more closely than the
+/// earlier command-only version: items can be separators, can advertise a
+/// keyboard shortcut, and can be disabled without disappearing from the menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuItem {
+    text: String,
+    help_ctx: HelpContext,
+    enabled: bool,
+    shortcut: Option<MenuShortcut>,
+    kind: MenuItemKind,
+}
+
+impl MenuItem {
+    #[must_use]
+    pub fn new(text: impl Into<String>, command: CommandId, help_ctx: HelpContext) -> Self {
+        Self {
+            text: text.into(),
+            help_ctx,
+            enabled: true,
+            shortcut: None,
+            kind: MenuItemKind::Command(command),
+        }
+    }
+
+    #[must_use]
+    pub fn submenu(text: impl Into<String>, help_ctx: HelpContext, items: Vec<MenuItem>) -> Self {
+        Self {
+            text: text.into(),
+            help_ctx,
+            enabled: true,
+            shortcut: None,
+            kind: MenuItemKind::SubMenu(items),
+        }
+    }
+
+    #[must_use]
+    pub fn separator() -> Self {
+        Self {
+            text: String::new(),
+            help_ctx: HC_NO_CONTEXT,
+            enabled: false,
+            shortcut: None,
+            kind: MenuItemKind::Separator,
+        }
+    }
+
+    #[must_use]
+    pub fn disabled(mut self) -> Self {
+        self.enabled = false;
+        self
+    }
+
+    #[must_use]
+    pub fn with_hotkey(mut self, label: impl Into<String>, key: KeyEvent) -> Self {
+        self.shortcut = Some(MenuShortcut {
+            key,
+            label: label.into(),
+        });
+        self
+    }
+
+    fn display_text(&self) -> Cow<'_, str> {
+        if !self.text.contains('~') {
+            return Cow::Borrowed(&self.text);
+        }
+
+        Cow::Owned(self.text.chars().filter(|ch| *ch != '~').collect())
+    }
+
+    fn mnemonic(&self) -> Option<char> {
+        let mut chars = self.text.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '~' {
+                return chars.next().map(|mnemonic| mnemonic.to_ascii_uppercase());
+            }
+        }
+        None
+    }
+
+    fn command(&self) -> Option<CommandId> {
+        match self.kind {
+            MenuItemKind::Command(command) => Some(command),
+            MenuItemKind::Separator | MenuItemKind::SubMenu(_) => None,
+        }
+    }
+
+    fn submenu_items(&self) -> Option<&[MenuItem]> {
+        match &self.kind {
+            MenuItemKind::Separator | MenuItemKind::Command(_) => None,
+            MenuItemKind::SubMenu(items) => Some(items),
+        }
+    }
+
+    fn is_separator(&self) -> bool {
+        matches!(self.kind, MenuItemKind::Separator)
+    }
+
+    fn is_enabled(&self) -> bool {
+        !self.is_separator() && self.enabled
+    }
+
+    fn matches_mnemonic(&self, ch: char) -> bool {
+        self.is_enabled()
+            && self
+                .mnemonic()
+                .is_some_and(|mnemonic| mnemonic == ch.to_ascii_uppercase())
+    }
+
+    fn matches_hotkey(&self, key: KeyEvent) -> bool {
+        self.is_enabled()
+            && self
+                .shortcut
+                .as_ref()
+                .is_some_and(|shortcut| shortcut.key == key)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum MenuItemKind {
+    Separator,
+    Command(CommandId),
+    SubMenu(Vec<MenuItem>),
+}
+
+/// A top-level menu bar.
+///
+/// The current implementation covers the first retained menu-bar milestone:
+/// a selectable top row with help contexts and command activation. Popup menu
+/// boxes can later grow out of this model instead of replacing it.
+#[derive(Debug, Clone)]
+pub struct MenuBar {
+    items: Vec<MenuItem>,
+    active_index: Option<usize>,
+    pressed_index: Option<usize>,
+    normal_style: Style,
+    selected_style: Style,
+    disabled_style: Style,
+    selected_disabled_style: Style,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuBarAction {
+    Ignored,
+    Handled,
+    OpenPopup(usize),
+    Command(CommandId),
+    Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PopupAction {
+    Ignored,
+    Handled,
+    Command(CommandId),
+    OpenSubMenu(usize),
+    NavigateLeft,
+    NavigateRight,
+    Close,
+    CloseAndContinue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PopupDispatch {
+    Consumed(Option<CommandId>),
+    Continue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EventDispatch {
+    Consumed(Option<CommandId>),
+    Continue,
+}
+
+#[derive(Debug, Clone)]
+struct MenuPopup {
+    items: Vec<MenuItem>,
+    active_index: Option<usize>,
+    pressed_index: Option<usize>,
+    bounds: Rect,
+    normal_style: Style,
+    selected_style: Style,
+    disabled_style: Style,
+    selected_disabled_style: Style,
+    frame_style: Style,
+}
+
+#[derive(Debug, Clone, Default)]
+struct PopupStack(Vec<MenuPopup>);
+
+impl PopupStack {
+    fn is_some(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    #[cfg(test)]
+    fn is_none(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn as_ref(&self) -> Option<&MenuPopup> {
+        self.0.last()
+    }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    fn pop(&mut self) -> Option<MenuPopup> {
+        self.0.pop()
+    }
+
+    fn push(&mut self, popup: MenuPopup) {
+        self.0.push(popup);
+    }
+
+    fn truncate(&mut self, len: usize) {
+        self.0.truncate(len);
+    }
+
+    fn get(&self, index: usize) -> Option<&MenuPopup> {
+        self.0.get(index)
+    }
+
+    fn get_mut(&mut self, index: usize) -> Option<&mut MenuPopup> {
+        self.0.get_mut(index)
+    }
+
+    fn iter(&self) -> impl Iterator<Item = &MenuPopup> {
+        self.0.iter()
+    }
+
+    fn rposition_contains(&self, position: Point) -> Option<usize> {
+        self.0.iter().rposition(|popup| popup.contains(position))
+    }
+}
+
+impl MenuPopup {
+    fn new(items: &[MenuItem], bounds: Rect) -> Self {
+        let width = popup_width(items);
+        let height = items.len() as u16 + 2;
+        let popup_bounds = Rect::new(
+            bounds.left(),
+            bounds.top(),
+            width.min(bounds.size.width.max(1)),
+            height.min(bounds.size.height.max(1)),
+        );
+
+        Self {
+            items: items.to_vec(),
+            active_index: first_navigable_index(items),
+            pressed_index: None,
+            bounds: popup_bounds,
+            normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            selected_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
+            disabled_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
+            selected_disabled_style: Style::new(Color::Indexed(8), Color::Indexed(4))
+                .with_bold(true),
+            frame_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+        }
+    }
+
+    fn reposition_below(item_bounds: Rect, root_bounds: Rect, items: &[MenuItem]) -> Self {
+        let width = i32::from(popup_width(items));
+        let height = items.len() as i32 + 2;
+        let mut left = item_bounds.left();
+        let mut top = item_bounds.bottom();
+        if left + width > root_bounds.right() {
+            left = (root_bounds.right() - width).max(root_bounds.left());
+        }
+        if top + height > root_bounds.bottom() {
+            top = (root_bounds.bottom() - height).max(root_bounds.top() + 1);
+        }
+
+        Self::new(
+            items,
+            Rect::new(left, top, width.max(1) as u16, height.max(1) as u16),
+        )
+    }
+
+    fn reposition_right(item_bounds: Rect, root_bounds: Rect, items: &[MenuItem]) -> Self {
+        let width = i32::from(popup_width(items));
+        let height = items.len() as i32 + 2;
+        // Keep cascading popups visually adjacent but non-overlapping so the
+        // parent item continues to own hover tracking right up to its border.
+        let mut left = item_bounds.right() + 1;
+        let mut top = item_bounds.top();
+
+        if left + width > root_bounds.right() {
+            left = (item_bounds.left() - width - 1).max(root_bounds.left());
+        }
+        if top + height > root_bounds.bottom() {
+            top = (root_bounds.bottom() - height).max(root_bounds.top());
+        }
+
+        Self::new(
+            items,
+            Rect::new(left, top, width.max(1) as u16, height.max(1) as u16),
+        )
+    }
+
+    fn draw(&self, surface: &mut Surface, surface_origin: Point, clip: Rect) {
+        let Some(bounds) = self.bounds.intersect(clip) else {
+            return;
+        };
+
+        let left = self.bounds.left();
+        let right = self.bounds.right() - 1;
+        let top = self.bounds.top();
+        let bottom = self.bounds.bottom() - 1;
+
+        let _ = surface.write_cell(
+            Point::new(left, top),
+            Cell::new("┌", self.frame_style),
+            surface_origin,
+            bounds,
+        );
+        let _ = surface.write_cell(
+            Point::new(right, top),
+            Cell::new("┐", self.frame_style),
+            surface_origin,
+            bounds,
+        );
+        let _ = surface.write_cell(
+            Point::new(left, bottom),
+            Cell::new("└", self.frame_style),
+            surface_origin,
+            bounds,
+        );
+        let _ = surface.write_cell(
+            Point::new(right, bottom),
+            Cell::new("┘", self.frame_style),
+            surface_origin,
+            bounds,
+        );
+
+        for x in (left + 1)..right {
+            let _ = surface.write_cell(
+                Point::new(x, top),
+                Cell::new("─", self.frame_style),
+                surface_origin,
+                bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(x, bottom),
+                Cell::new("─", self.frame_style),
+                surface_origin,
+                bounds,
+            );
+        }
+        for y in (top + 1)..bottom {
+            let _ = surface.write_cell(
+                Point::new(left, y),
+                Cell::new("│", self.frame_style),
+                surface_origin,
+                bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(right, y),
+                Cell::new("│", self.frame_style),
+                surface_origin,
+                bounds,
+            );
+        }
+
+        for (index, item) in self.items.iter().enumerate() {
+            let row_y = top + 1 + index as i32;
+            if item.is_separator() {
+                let _ = surface.write_cell(
+                    Point::new(left, row_y),
+                    Cell::new("├", self.frame_style),
+                    surface_origin,
+                    bounds,
+                );
+                for x in (left + 1)..right {
+                    let _ = surface.write_cell(
+                        Point::new(x, row_y),
+                        Cell::new("─", self.frame_style),
+                        surface_origin,
+                        bounds,
+                    );
+                }
+                let _ = surface.write_cell(
+                    Point::new(right, row_y),
+                    Cell::new("┤", self.frame_style),
+                    surface_origin,
+                    bounds,
+                );
+                continue;
+            }
+
+            let style = self.item_style(index, item);
+            for x in (left + 1)..right {
+                let _ = surface.write_cell(
+                    Point::new(x, row_y),
+                    Cell::new(" ", style),
+                    surface_origin,
+                    bounds,
+                );
+            }
+
+            let text = format!(" {} ", item.display_text());
+            let _ = surface.write_cell(
+                Point::new(left + 1, row_y),
+                Cell::new(" ", style),
+                surface_origin,
+                bounds,
+            );
+            draw_menu_text(
+                surface,
+                Point::new(left + 2, row_y),
+                &item.text,
+                style,
+                surface_origin,
+                bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(left + text.chars().count() as i32, row_y),
+                Cell::new(" ", style),
+                surface_origin,
+                bounds,
+            );
+
+            if let Some(shortcut) = &item.shortcut {
+                let shortcut_x = right - shortcut.label.chars().count() as i32 - 2;
+                if shortcut_x > left + 1 {
+                    surface.write_text(
+                        Point::new(shortcut_x, row_y),
+                        &shortcut.label,
+                        style,
+                        surface_origin,
+                        bounds,
+                    );
+                }
+            }
+
+            if item.submenu_items().is_some() {
+                let _ = surface.write_cell(
+                    Point::new(right - 2, row_y),
+                    Cell::new("▶", style),
+                    surface_origin,
+                    bounds,
+                );
+            }
+        }
+    }
+
+    fn help_ctx(&self) -> Option<HelpContext> {
+        self.active_index
+            .and_then(|index| self.items.get(index))
+            .map(|item| item.help_ctx)
+    }
+
+    fn contains(&self, position: Point) -> bool {
+        self.bounds.contains(position)
+    }
+
+    fn handle_key_event(&mut self, key: KeyEvent) -> PopupAction {
+        if let Some(command) = find_hotkey_in_items(&self.items, key) {
+            return PopupAction::Command(command);
+        }
+
+        match key.code {
+            KeyCode::Up => {
+                self.move_active(-1);
+                PopupAction::Handled
+            }
+            KeyCode::Down => {
+                self.move_active(1);
+                PopupAction::Handled
+            }
+            KeyCode::Home => {
+                self.active_index = first_navigable_index(&self.items);
+                PopupAction::Handled
+            }
+            KeyCode::End => {
+                self.active_index = last_navigable_index(&self.items);
+                PopupAction::Handled
+            }
+            KeyCode::Enter => self.current_action(),
+            KeyCode::Left => PopupAction::NavigateLeft,
+            KeyCode::Right => PopupAction::NavigateRight,
+            KeyCode::Escape => PopupAction::Close,
+            KeyCode::Char(ch) => {
+                if let Some(index) = self.items.iter().position(|item| item.matches_mnemonic(ch)) {
+                    self.active_index = Some(index);
+                    self.current_action()
+                } else {
+                    PopupAction::Ignored
+                }
+            }
+            _ => PopupAction::Ignored,
+        }
+    }
+
+    fn handle_mouse_event(&mut self, mouse: MouseEvent) -> PopupAction {
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                if !self.contains(position) {
+                    return PopupAction::CloseAndContinue;
+                }
+                if let Some(index) = self.mouse_hover_index(position) {
+                    self.active_index = Some(index);
+                }
+                self.pressed_index = self.active_index;
+                PopupAction::Handled
+            }
+            MouseEvent::Move { position } => {
+                if self.contains(position) {
+                    let Some(index) = self.mouse_hover_index(position) else {
+                        return PopupAction::Handled;
+                    };
+                    if self.active_index == Some(index) {
+                        return if self.items[index].submenu_items().is_some() {
+                            PopupAction::OpenSubMenu(index)
+                        } else {
+                            PopupAction::Handled
+                        };
+                    }
+                    self.active_index = Some(index);
+                    if self.pressed_index.is_some() {
+                        self.pressed_index = self.active_index;
+                    }
+
+                    if let Some(index) = self.active_submenu_index() {
+                        PopupAction::OpenSubMenu(index)
+                    } else {
+                        PopupAction::Handled
+                    }
+                } else {
+                    if self.pressed_index.is_some() {
+                        PopupAction::Handled
+                    } else {
+                        PopupAction::Ignored
+                    }
+                }
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                if !self.contains(position) {
+                    self.pressed_index = None;
+                    return PopupAction::CloseAndContinue;
+                }
+                let released = self.mouse_hover_index(position);
+                let pressed = self.pressed_index.take();
+                self.active_index = released.or(self.active_index);
+                if pressed == released {
+                    return self.current_action();
+                }
+                PopupAction::Handled
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => PopupAction::Ignored,
+        }
+    }
+
+    fn current_action(&self) -> PopupAction {
+        let Some(index) = self.active_index else {
+            return PopupAction::Ignored;
+        };
+        let Some(item) = self.items.get(index) else {
+            return PopupAction::Ignored;
+        };
+        if !item.is_enabled() {
+            return PopupAction::Handled;
+        }
+        if item.submenu_items().is_some() {
+            PopupAction::OpenSubMenu(index)
+        } else if let Some(command) = item.command() {
+            PopupAction::Command(command)
+        } else {
+            PopupAction::Ignored
+        }
+    }
+
+    fn item_index_at(&self, position: Point) -> Option<usize> {
+        if !self.contains(position) {
+            return None;
+        }
+        let row = position.y - self.bounds.top() - 1;
+        if row < 0 {
+            return None;
+        }
+        let index = row as usize;
+        self.items.get(index).map(|_| index)
+    }
+
+    fn mouse_hover_index(&self, position: Point) -> Option<usize> {
+        let index = self.item_index_at(position)?;
+        let item = &self.items[index];
+        (!item.is_separator() && item.is_enabled()).then_some(index)
+    }
+
+    fn move_active(&mut self, delta: i32) {
+        let selectable = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| item.is_enabled().then_some(index))
+            .collect::<Vec<_>>();
+        if selectable.is_empty() {
+            self.active_index = None;
+            return;
+        }
+        let current_slot = self
+            .active_index
+            .and_then(|current| selectable.iter().position(|index| *index == current))
+            .unwrap_or(0) as i32;
+        let next_slot = (current_slot + delta).rem_euclid(selectable.len() as i32) as usize;
+        self.active_index = Some(selectable[next_slot]);
+    }
+
+    fn item_style(&self, index: usize, item: &MenuItem) -> Style {
+        match (self.active_index == Some(index), item.is_enabled()) {
+            (true, true) => self.selected_style,
+            (false, true) => self.normal_style,
+            (true, false) => self.selected_disabled_style,
+            (false, false) => self.disabled_style,
+        }
+    }
+
+    fn item_bounds(&self, index: usize) -> Option<Rect> {
+        self.items.get(index)?;
+        let row_y = self.bounds.top() + 1 + index as i32;
+        Some(Rect::new(
+            self.bounds.left() + 1,
+            row_y,
+            self.bounds.size.width.saturating_sub(2),
+            1,
+        ))
+    }
+
+    fn active_submenu_index(&self) -> Option<usize> {
+        let index = self.active_index?;
+        self.items
+            .get(index)
+            .and_then(MenuItem::submenu_items)
+            .map(|_| index)
+    }
+}
+
+impl MenuBar {
+    #[must_use]
+    pub fn new(items: Vec<MenuItem>) -> Self {
+        Self {
+            items,
+            active_index: None,
+            pressed_index: None,
+            normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            selected_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
+            disabled_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
+            selected_disabled_style: Style::new(Color::Indexed(8), Color::Indexed(4))
+                .with_bold(true),
+        }
+    }
+
+    #[must_use]
+    pub fn items(&self) -> &[MenuItem] {
+        &self.items
+    }
+
+    fn item(&self, index: usize) -> Option<&MenuItem> {
+        self.items.get(index)
+    }
+
+    fn draw(&self, surface: &mut Surface, bounds: Rect, surface_origin: Point) {
+        if bounds.size.height == 0 {
+            return;
+        }
+
+        for x in bounds.left()..bounds.right() {
+            let _ = surface.write_cell(
+                Point::new(x, bounds.top()),
+                Cell::new(" ", self.normal_style),
+                surface_origin,
+                bounds,
+            );
+        }
+
+        let mut x = bounds.left();
+        for (index, item) in self.items.iter().enumerate() {
+            let style = match (self.active_index == Some(index), item.is_enabled()) {
+                (true, true) => self.selected_style,
+                (false, true) => self.normal_style,
+                (true, false) => self.selected_disabled_style,
+                (false, false) => self.disabled_style,
+            };
+            let text = format!(" {} ", item.display_text());
+            let _ = surface.write_cell(
+                Point::new(x, bounds.top()),
+                Cell::new(" ", style),
+                surface_origin,
+                bounds,
+            );
+            draw_menu_text(
+                surface,
+                Point::new(x + 1, bounds.top()),
+                &item.text,
+                style,
+                surface_origin,
+                bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(x + text.chars().count() as i32 - 1, bounds.top()),
+                Cell::new(" ", style),
+                surface_origin,
+                bounds,
+            );
+            x += text.chars().count() as i32;
+        }
+    }
+
+    fn handle_key_event(&mut self, key: KeyEvent) -> MenuBarAction {
+        if key.code == KeyCode::Function(10) && key.modifiers == crate::core::Modifiers::default() {
+            let Some(first_enabled) = first_enabled_item_index(&self.items) else {
+                return MenuBarAction::Ignored;
+            };
+            self.active_index = Some(self.active_index.unwrap_or(first_enabled));
+            self.pressed_index = None;
+            return MenuBarAction::Handled;
+        }
+
+        if let Some(command) = find_hotkey_in_items(&self.items, key) {
+            return MenuBarAction::Command(command);
+        }
+
+        if key.modifiers.alt {
+            if let Some(index) = self.items.iter().position(|item| match key.code {
+                KeyCode::Char(ch) => item.matches_mnemonic(ch),
+                _ => false,
+            }) {
+                self.active_index = Some(index);
+                return self.item_action(index);
+            }
+        }
+
+        if !self.is_active() {
+            return MenuBarAction::Ignored;
+        }
+
+        match key.code {
+            KeyCode::Char(ch) => {
+                if let Some(index) = self.items.iter().position(|item| item.matches_mnemonic(ch)) {
+                    self.active_index = Some(index);
+                    self.item_action(index)
+                } else {
+                    MenuBarAction::Handled
+                }
+            }
+            KeyCode::Left => {
+                if self.items.is_empty() {
+                    return MenuBarAction::Ignored;
+                }
+                self.activate_relative(-1);
+                MenuBarAction::Handled
+            }
+            KeyCode::Right => {
+                if self.items.is_empty() {
+                    return MenuBarAction::Ignored;
+                }
+                self.activate_relative(1);
+                MenuBarAction::Handled
+            }
+            KeyCode::Home => {
+                if self.items.is_empty() {
+                    return MenuBarAction::Ignored;
+                }
+                self.active_index = Some(0);
+                MenuBarAction::Handled
+            }
+            KeyCode::End => {
+                if self.items.is_empty() {
+                    return MenuBarAction::Ignored;
+                }
+                self.active_index = Some(self.items.len() - 1);
+                MenuBarAction::Handled
+            }
+            KeyCode::Enter | KeyCode::Down => {
+                let Some(active) = self.active_index else {
+                    return MenuBarAction::Ignored;
+                };
+                self.item_action(active)
+            }
+            KeyCode::Escape => {
+                if self.active_index.take().is_some() {
+                    self.pressed_index = None;
+                    MenuBarAction::Close
+                } else {
+                    MenuBarAction::Ignored
+                }
+            }
+            _ => MenuBarAction::Handled,
+        }
+    }
+
+    fn handle_mouse_event(&mut self, mouse: MouseEvent, bounds: Rect) -> MenuBarAction {
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                self.active_index = self.mouse_hover_index(position, bounds);
+                self.pressed_index = self.active_index;
+                if let Some(index) = self.active_index {
+                    if self.item(index).and_then(MenuItem::submenu_items).is_some() {
+                        MenuBarAction::OpenPopup(index)
+                    } else {
+                        MenuBarAction::Handled
+                    }
+                } else {
+                    MenuBarAction::Ignored
+                }
+            }
+            MouseEvent::Move { position } => {
+                if self.pressed_index.is_none() && self.active_index.is_none() {
+                    return MenuBarAction::Ignored;
+                }
+
+                let hovered = self.mouse_hover_index(position, bounds);
+                self.pressed_index = hovered;
+
+                let Some(index) = hovered else {
+                    return MenuBarAction::Handled;
+                };
+
+                if self.active_index == Some(index) {
+                    return MenuBarAction::Handled;
+                }
+
+                self.active_index = Some(index);
+                if self.item(index).and_then(MenuItem::submenu_items).is_some() {
+                    MenuBarAction::OpenPopup(index)
+                } else {
+                    MenuBarAction::Handled
+                }
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let released = self.mouse_hover_index(position, bounds);
+                let pressed = self.pressed_index.take();
+                self.active_index = released.or(self.active_index);
+                if let Some(index) = pressed.filter(|index| Some(*index) == released) {
+                    return self.item_action(index);
+                }
+                MenuBarAction::Handled
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => MenuBarAction::Ignored,
+        }
+    }
+
+    fn active_help_ctx(&self) -> Option<HelpContext> {
+        self.active_index
+            .and_then(|index| self.items.get(index))
+            .map(|item| item.help_ctx)
+    }
+
+    fn is_active(&self) -> bool {
+        self.active_index.is_some()
+    }
+
+    fn deactivate(&mut self) {
+        self.active_index = None;
+        self.pressed_index = None;
+    }
+
+    fn item_index_at(&self, position: Point, bounds: Rect) -> Option<usize> {
+        if !bounds.contains(position) {
+            return None;
+        }
+
+        let mut x = bounds.left();
+        for (index, item) in self.items.iter().enumerate() {
+            let width = format!(" {} ", item.display_text()).chars().count() as i32;
+            if position.x >= x && position.x < x + width {
+                return Some(index);
+            }
+            x += width;
+        }
+
+        None
+    }
+
+    fn mouse_hover_index(&self, position: Point, bounds: Rect) -> Option<usize> {
+        let index = self.item_index_at(position, bounds)?;
+        self.items[index].is_enabled().then_some(index)
+    }
+
+    fn activate_relative(&mut self, delta: i32) {
+        let selectable = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| item.is_enabled().then_some(index))
+            .collect::<Vec<_>>();
+        if selectable.is_empty() {
+            self.active_index = None;
+            return;
+        }
+
+        let current_slot = self
+            .active_index
+            .and_then(|current| selectable.iter().position(|index| *index == current))
+            .unwrap_or(0) as i32;
+        let next_slot = (current_slot + delta).rem_euclid(selectable.len() as i32) as usize;
+        self.active_index = Some(selectable[next_slot]);
+    }
+
+    fn item_bounds(&self, index: usize, bounds: Rect) -> Option<Rect> {
+        let mut x = bounds.left();
+        for (current, item) in self.items.iter().enumerate() {
+            let width = format!(" {} ", item.display_text()).chars().count() as i32;
+            if current == index {
+                return Some(Rect::new(x, bounds.top(), width as u16, 1));
+            }
+            x += width;
+        }
+        None
+    }
+
+    fn item_action(&self, index: usize) -> MenuBarAction {
+        let Some(item) = self.item(index) else {
+            return MenuBarAction::Ignored;
+        };
+        if !item.is_enabled() {
+            return MenuBarAction::Handled;
+        }
+        if item.submenu_items().is_some() {
+            MenuBarAction::OpenPopup(index)
+        } else if let Some(command) = item.command() {
+            MenuBarAction::Command(command)
+        } else {
+            MenuBarAction::Ignored
+        }
+    }
+}
+
+fn popup_width(items: &[MenuItem]) -> u16 {
+    let width = items
+        .iter()
+        .map(|item| {
+            if item.is_separator() {
+                0
+            } else {
+                let text_width = item.display_text().chars().count();
+                let shortcut_width = item
+                    .shortcut
+                    .as_ref()
+                    .map(|shortcut| shortcut.label.chars().count() + 1)
+                    .unwrap_or(0);
+                let submenu_width = usize::from(item.submenu_items().is_some()) * 2;
+                text_width + shortcut_width + submenu_width
+            }
+        })
+        .max()
+        .unwrap_or(0)
+        + 4;
+    width as u16
+}
+
+fn first_navigable_index(items: &[MenuItem]) -> Option<usize> {
+    items.iter().position(MenuItem::is_enabled)
+}
+
+fn last_navigable_index(items: &[MenuItem]) -> Option<usize> {
+    items.iter().rposition(MenuItem::is_enabled)
+}
+
+fn find_hotkey_in_items(items: &[MenuItem], key: KeyEvent) -> Option<CommandId> {
+    for item in items {
+        if item.matches_hotkey(key) {
+            return item.command();
+        }
+        if let Some(children) = item.submenu_items() {
+            if let Some(command) = find_hotkey_in_items(children, key) {
+                return Some(command);
+            }
+        }
+    }
+
+    None
+}
+
+fn first_enabled_item_index(items: &[MenuItem]) -> Option<usize> {
+    items.iter().position(MenuItem::is_enabled)
+}
+
+fn draw_menu_text(
+    surface: &mut Surface,
+    position: Point,
+    raw_text: &str,
+    base_style: Style,
+    surface_origin: Point,
+    clip: Rect,
+) {
+    let mut x = position.x;
+    let mut chars = raw_text.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '~' {
+            if let Some(mnemonic) = chars.next() {
+                let _ = surface.write_cell(
+                    Point::new(x, position.y),
+                    Cell::new(
+                        mnemonic.to_string(),
+                        base_style.with_underline(true).with_bold(true),
+                    ),
+                    surface_origin,
+                    clip,
+                );
+                x += 1;
+            }
+            continue;
+        }
+
+        let _ = surface.write_cell(
+            Point::new(x, position.y),
+            Cell::new(ch.to_string(), base_style),
+            surface_origin,
+            clip,
+        );
+        x += 1;
+    }
+}
+
 /// The current retained widget tree.
 ///
 /// This starts as an enum because it keeps the first rendering path simple
@@ -604,12 +1658,8 @@ impl WidgetNode {
         clip: Rect,
     ) -> EventResult {
         match self {
-            Self::Window(window) => {
-                window.route_mouse_event_to(target, mouse, parent_origin, clip)
-            }
-            Self::Dialog(dialog) => {
-                dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
-            }
+            Self::Window(window) => window.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::Dialog(dialog) => dialog.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::Label(_) => EventResult::ignored(),
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -708,7 +1758,9 @@ impl WidgetNode {
             Self::Window(window) => window.help_ctx_for(target),
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
-            Self::InputLine(input_line) => (input_line.id() == target).then_some(input_line.help_ctx()),
+            Self::InputLine(input_line) => {
+                (input_line.id() == target).then_some(input_line.help_ctx())
+            }
             Self::Button(button) => (button.id() == target).then_some(button.help_ctx()),
         }
     }
@@ -756,6 +1808,8 @@ pub struct Root {
     focused: Option<WidgetId>,
     pointer_capture: Option<WidgetId>,
     feedback: Option<Feedback>,
+    menu_bar: Option<MenuBar>,
+    menu_popup: PopupStack,
     status_line: Option<StatusLine>,
 }
 
@@ -769,6 +1823,8 @@ impl Root {
             focused: None,
             pointer_capture: None,
             feedback: None,
+            menu_bar: None,
+            menu_popup: PopupStack::default(),
             status_line: None,
         }
     }
@@ -792,6 +1848,15 @@ impl Root {
         self.status_line.as_ref()
     }
 
+    pub fn set_menu_bar(&mut self, menu_bar: MenuBar) {
+        self.menu_bar = Some(menu_bar);
+    }
+
+    #[must_use]
+    pub fn menu_bar(&self) -> Option<&MenuBar> {
+        self.menu_bar.as_ref()
+    }
+
     #[must_use]
     pub const fn focused(&self) -> Option<WidgetId> {
         self.focused
@@ -807,36 +1872,116 @@ impl Root {
     /// Keyboard events still default to the focused widget, but pointer events
     /// now use hit-testing so the tree can evolve toward real Turbo Vision
     /// style dispatch instead of a focus-only shortcut.
-    pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
+    pub(crate) fn dispatch_event(&mut self, event: &Event) -> EventDispatch {
         self.ensure_focus();
 
-        if let Event::Mouse(mouse) = event {
-            if self
-                .status_line
-                .as_ref()
-                .is_some_and(|_| self.status_line_bounds().contains(Self::mouse_position(*mouse)))
-            {
-                return self.handle_status_line_event(event);
+        if self.should_handle_menu_control_key(event) {
+            if let Some(dispatch) = self.handle_menu_control_key(event) {
+                return dispatch;
             }
-            return self.handle_mouse_event(*mouse);
+        }
+
+        if let Event::Mouse(mouse) = event {
+            if self.menu_bar.as_ref().is_some_and(|_| {
+                self.menu_bar_bounds()
+                    .contains(Self::mouse_position(*mouse))
+            }) {
+                return self.handle_menu_bar_event(event);
+            }
+            if self.menu_popup.is_some() {
+                match self.handle_menu_popup_event(event) {
+                    Some(PopupDispatch::Consumed(result)) => {
+                        return EventDispatch::Consumed(result);
+                    }
+                    Some(PopupDispatch::Continue) | None => {}
+                }
+            }
+            if self.status_line.as_ref().is_some_and(|_| {
+                self.status_line_bounds()
+                    .contains(Self::mouse_position(*mouse))
+            }) {
+                return self
+                    .handle_status_line_event(event)
+                    .map_or(EventDispatch::Continue, |command| {
+                        EventDispatch::Consumed(Some(command))
+                    });
+            }
+            return self
+                .handle_mouse_event(*mouse)
+                .map_or(EventDispatch::Continue, |command| {
+                    EventDispatch::Consumed(Some(command))
+                });
         }
 
         if let Some(command) = self.handle_status_line_event(event) {
-            return Some(command);
+            return EventDispatch::Consumed(Some(command));
+        }
+
+        if self.menu_popup.is_some() {
+            match self.handle_menu_popup_event(event) {
+                Some(PopupDispatch::Consumed(result)) => {
+                    return EventDispatch::Consumed(result);
+                }
+                Some(PopupDispatch::Continue) | None => {}
+            }
+        }
+
+        match self.handle_menu_bar_event(event) {
+            EventDispatch::Consumed(result) => return EventDispatch::Consumed(result),
+            EventDispatch::Continue => {}
         }
 
         if let Some(focused) = self.focused {
             let focused_result = self.route_event_to(focused, event);
             if focused_result.is_handled() {
-                return self.apply_event_result(focused_result);
+                return EventDispatch::Consumed(self.apply_event_result(focused_result));
             }
         }
 
         if self.handle_focus_navigation(event) {
-            return None;
+            return EventDispatch::Consumed(None);
         }
 
-        None
+        EventDispatch::Continue
+    }
+
+    fn should_handle_menu_control_key(&self, event: &Event) -> bool {
+        matches!(
+            event,
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape | KeyCode::Function(10),
+                modifiers,
+            }) if *modifiers == crate::core::Modifiers::default()
+        ) && (self.menu_popup.is_some() || self.menu_bar.as_ref().is_some_and(MenuBar::is_active))
+    }
+
+    fn handle_menu_control_key(&mut self, event: &Event) -> Option<EventDispatch> {
+        let Event::Key(key) = event else {
+            return None;
+        };
+
+        match key.code {
+            KeyCode::Escape => {
+                if self.menu_popup.is_some() {
+                    self.menu_popup.pop();
+                } else if let Some(menu_bar) = self.menu_bar.as_mut() {
+                    menu_bar.deactivate();
+                }
+                Some(EventDispatch::Consumed(None))
+            }
+            KeyCode::Function(10) => {
+                self.reset_menu_state();
+                Some(EventDispatch::Consumed(None))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
+        match self.dispatch_event(event) {
+            EventDispatch::Consumed(result) => result,
+            EventDispatch::Continue => None,
+        }
     }
 
     #[must_use]
@@ -850,6 +1995,10 @@ impl Root {
         surface.clear(self.background.clone());
         let content_bounds = self.content_bounds();
 
+        if let Some(menu_bar) = &self.menu_bar {
+            menu_bar.draw(surface, self.menu_bar_bounds(), self.bounds.origin);
+        }
+
         for child in &self.children {
             child.draw(
                 surface,
@@ -858,6 +2007,10 @@ impl Root {
                 self.bounds.origin,
                 self.focused,
             );
+        }
+
+        for menu_popup in self.menu_popup.iter() {
+            menu_popup.draw(surface, self.bounds.origin, self.content_bounds());
         }
 
         if let Some(status_line) = &self.status_line {
@@ -1015,7 +2168,8 @@ impl Root {
     fn route_mouse_event_to(&mut self, target: WidgetId, mouse: MouseEvent) -> EventResult {
         let content_bounds = self.content_bounds();
         for child in &mut self.children {
-            let result = child.route_mouse_event_to(target, mouse, self.bounds.origin, content_bounds);
+            let result =
+                child.route_mouse_event_to(target, mouse, self.bounds.origin, content_bounds);
             if result.is_handled() {
                 return result;
             }
@@ -1033,14 +2187,22 @@ impl Root {
             self.apply_feedback_update(feedback.clone());
         }
 
-        result.command_id()
+        let command = result.command_id();
+        if command.is_some() {
+            self.reset_menu_state();
+        }
+        command
     }
 
     fn apply_feedback_update(&mut self, update: FeedbackUpdate) {
         match update {
             FeedbackUpdate::Set(feedback) => self.feedback = Some(feedback),
             FeedbackUpdate::ClearFrom(source) => {
-                if self.feedback.as_ref().is_some_and(|feedback| feedback.source() == Some(source)) {
+                if self
+                    .feedback
+                    .as_ref()
+                    .is_some_and(|feedback| feedback.source() == Some(source))
+                {
                     self.feedback = None;
                 }
             }
@@ -1048,16 +2210,35 @@ impl Root {
     }
 
     fn content_bounds(&self) -> Rect {
-        if self.status_line.is_some() && self.bounds.size.height > 0 {
-            Rect::new(
-                self.bounds.left(),
-                self.bounds.top(),
-                self.bounds.size.width,
-                self.bounds.size.height - 1,
-            )
+        let top_offset = if self.menu_bar.is_some() && self.bounds.size.height > 0 {
+            1
         } else {
+            0
+        };
+        let bottom_offset = if self.status_line.is_some() && self.bounds.size.height > 0 {
+            1
+        } else {
+            0
+        };
+
+        Rect::new(
+            self.bounds.left(),
+            self.bounds.top() + top_offset,
+            self.bounds.size.width,
             self.bounds
-        }
+                .size
+                .height
+                .saturating_sub((top_offset + bottom_offset) as u16),
+        )
+    }
+
+    fn menu_bar_bounds(&self) -> Rect {
+        Rect::new(
+            self.bounds.left(),
+            self.bounds.top(),
+            self.bounds.size.width,
+            1,
+        )
     }
 
     fn status_line_bounds(&self) -> Rect {
@@ -1070,6 +2251,13 @@ impl Root {
     }
 
     fn current_help_ctx(&self) -> HelpContext {
+        if let Some(help_ctx) = self.menu_popup.as_ref().and_then(MenuPopup::help_ctx) {
+            return help_ctx;
+        }
+        if let Some(help_ctx) = self.menu_bar.as_ref().and_then(MenuBar::active_help_ctx) {
+            return help_ctx;
+        }
+
         let Some(focused) = self.focused else {
             return HC_NO_CONTEXT;
         };
@@ -1101,6 +2289,57 @@ impl Root {
         None
     }
 
+    fn handle_menu_bar_event(&mut self, event: &Event) -> EventDispatch {
+        let bounds = self.menu_bar_bounds();
+        let Some(menu_bar) = self.menu_bar.as_mut() else {
+            return EventDispatch::Continue;
+        };
+
+        let result = match event {
+            Event::Key(key) => menu_bar.handle_key_event(*key),
+            Event::Mouse(mouse) => menu_bar.handle_mouse_event(*mouse, bounds),
+            _ => MenuBarAction::Ignored,
+        };
+
+        self.apply_menu_bar_action(result, bounds)
+    }
+
+    fn handle_menu_popup_event(&mut self, event: &Event) -> Option<PopupDispatch> {
+        let popup_index = match event {
+            Event::Key(_) => self.menu_popup.len().checked_sub(1)?,
+            Event::Mouse(mouse) => {
+                let position = Self::mouse_position(*mouse);
+                if let Some(index) = self.menu_popup.rposition_contains(position) {
+                    index
+                } else {
+                    return Some(match mouse {
+                        MouseEvent::Down { .. } | MouseEvent::Up { .. } => self.apply_popup_action(
+                            self.menu_popup.len().saturating_sub(1),
+                            PopupAction::CloseAndContinue,
+                        ),
+                        MouseEvent::Move { .. }
+                        | MouseEvent::ScrollUp { .. }
+                        | MouseEvent::ScrollDown { .. } => PopupDispatch::Consumed(None),
+                    });
+                }
+            }
+            _ => return Some(PopupDispatch::Consumed(None)),
+        };
+
+        let action = {
+            let Some(menu_popup) = self.menu_popup.get_mut(popup_index) else {
+                return None;
+            };
+            match event {
+                Event::Key(key) => menu_popup.handle_key_event(*key),
+                Event::Mouse(mouse) => menu_popup.handle_mouse_event(*mouse),
+                _ => PopupAction::Ignored,
+            }
+        };
+
+        Some(self.apply_popup_action(popup_index, action))
+    }
+
     fn mouse_position(mouse: MouseEvent) -> Point {
         match mouse {
             MouseEvent::Down { position, .. }
@@ -1111,6 +2350,133 @@ impl Root {
         }
     }
 
+    fn reset_menu_state(&mut self) {
+        self.menu_popup.clear();
+        if let Some(menu_bar) = self.menu_bar.as_mut() {
+            menu_bar.deactivate();
+        }
+    }
+
+    fn apply_menu_bar_action(&mut self, action: MenuBarAction, bounds: Rect) -> EventDispatch {
+        match action {
+            MenuBarAction::Ignored => EventDispatch::Continue,
+            MenuBarAction::Handled => EventDispatch::Consumed(None),
+            MenuBarAction::Close => {
+                self.reset_menu_state();
+                EventDispatch::Consumed(None)
+            }
+            MenuBarAction::Command(command) => {
+                self.reset_menu_state();
+                EventDispatch::Consumed(Some(command))
+            }
+            MenuBarAction::OpenPopup(index) => {
+                self.open_popup_for_menu_index(index, bounds);
+                EventDispatch::Consumed(None)
+            }
+        }
+    }
+
+    fn apply_popup_action(&mut self, popup_index: usize, action: PopupAction) -> PopupDispatch {
+        match action {
+            PopupAction::Ignored => PopupDispatch::Consumed(None),
+            PopupAction::Handled => {
+                self.menu_popup.truncate(popup_index + 1);
+                PopupDispatch::Consumed(None)
+            }
+            PopupAction::Command(command) => {
+                self.reset_menu_state();
+                PopupDispatch::Consumed(Some(command))
+            }
+            PopupAction::Close => {
+                self.menu_popup.truncate(popup_index);
+                PopupDispatch::Consumed(None)
+            }
+            PopupAction::CloseAndContinue => {
+                self.reset_menu_state();
+                PopupDispatch::Continue
+            }
+            PopupAction::OpenSubMenu(item_index) => {
+                self.open_child_popup_for_item(popup_index, item_index);
+                PopupDispatch::Consumed(None)
+            }
+            PopupAction::NavigateLeft => {
+                if popup_index == 0 {
+                    let bounds = self.menu_bar_bounds();
+                    if let Some(menu_bar) = self.menu_bar.as_mut() {
+                        menu_bar.activate_relative(-1);
+                        if let Some(index) = menu_bar.active_index {
+                            self.open_popup_for_menu_index(index, bounds);
+                        }
+                    }
+                } else {
+                    self.menu_popup.truncate(popup_index);
+                }
+                PopupDispatch::Consumed(None)
+            }
+            PopupAction::NavigateRight => {
+                let has_submenu = self
+                    .menu_popup
+                    .get(popup_index)
+                    .and_then(MenuPopup::active_submenu_index);
+                if let Some(item_index) = has_submenu {
+                    self.open_child_popup_for_item(popup_index, item_index);
+                } else if popup_index == 0 {
+                    let bounds = self.menu_bar_bounds();
+                    if let Some(menu_bar) = self.menu_bar.as_mut() {
+                        menu_bar.activate_relative(1);
+                        if let Some(index) = menu_bar.active_index {
+                            self.open_popup_for_menu_index(index, bounds);
+                        }
+                    }
+                }
+                PopupDispatch::Consumed(None)
+            }
+        }
+    }
+
+    fn open_popup_for_menu_index(&mut self, index: usize, bounds: Rect) {
+        let Some(menu_bar) = self.menu_bar.as_ref() else {
+            return;
+        };
+        let Some(item) = menu_bar.item(index) else {
+            return;
+        };
+        let Some(items) = item.submenu_items() else {
+            self.menu_popup.clear();
+            return;
+        };
+        let Some(item_bounds) = menu_bar.item_bounds(index, bounds) else {
+            return;
+        };
+
+        self.menu_popup.clear();
+        self.menu_popup.push(MenuPopup::reposition_below(
+            item_bounds,
+            self.content_bounds(),
+            items,
+        ));
+    }
+
+    fn open_child_popup_for_item(&mut self, popup_index: usize, item_index: usize) {
+        let Some(parent_popup) = self.menu_popup.get(popup_index) else {
+            return;
+        };
+        let Some(item) = parent_popup.items.get(item_index) else {
+            return;
+        };
+        let Some(items) = item.submenu_items() else {
+            self.menu_popup.truncate(popup_index + 1);
+            return;
+        };
+        let Some(item_bounds) = parent_popup.item_bounds(item_index) else {
+            return;
+        };
+
+        let popup = MenuPopup::reposition_right(item_bounds, self.content_bounds(), items);
+        self.menu_popup.truncate(popup_index + 1);
+        self.menu_popup.push(popup);
+    }
+
     fn hit_test(&self, point: Point) -> Option<WidgetId> {
         self.children
             .iter()
@@ -1119,10 +2485,9 @@ impl Root {
     }
 
     fn resolve_focus_target(&self, point: Point) -> Option<WidgetId> {
-        self.children
-            .iter()
-            .rev()
-            .find_map(|child| child.focus_target_at(point, self.bounds.origin, self.content_bounds()))
+        self.children.iter().rev().find_map(|child| {
+            child.focus_target_at(point, self.bounds.origin, self.content_bounds())
+        })
     }
 
     fn cancel_pointer_interaction(&mut self) {
@@ -1597,7 +2962,8 @@ impl InputLine {
     }
 
     fn mouse_cursor(&self, position: Point, absolute_bounds: Rect) -> usize {
-        let relative_x = (position.x - absolute_bounds.left()).clamp(0, absolute_bounds.size.width as i32);
+        let relative_x =
+            (position.x - absolute_bounds.left()).clamp(0, absolute_bounds.size.width as i32);
         (relative_x as usize).min(self.char_len())
     }
 
@@ -1652,9 +3018,9 @@ impl InputLine {
             return None;
         }
 
-        self.validation_message.clone().map(|message| {
-            FeedbackUpdate::Set(Feedback::error(message).with_source(self.id))
-        })
+        self.validation_message
+            .clone()
+            .map(|message| FeedbackUpdate::Set(Feedback::error(message).with_source(self.id)))
     }
 
     fn result_with_validation_feedback(&self, feedback: Option<FeedbackUpdate>) -> EventResult {
@@ -2083,7 +3449,9 @@ impl Window {
     }
 
     fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
-        self.children.iter().find_map(|child| child.role_for(target))
+        self.children
+            .iter()
+            .find_map(|child| child.role_for(target))
     }
 
     fn first_invalid(&mut self) -> Option<WidgetId> {
@@ -2091,7 +3459,9 @@ impl Window {
     }
 
     fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
-        self.children.iter().find_map(|child| child.feedback_for(target))
+        self.children
+            .iter()
+            .find_map(|child| child.feedback_for(target))
     }
 
     fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
@@ -2099,7 +3469,10 @@ impl Window {
             return Some(self.help_ctx);
         }
 
-        let child_ctx = self.children.iter().find_map(|child| child.help_ctx_for(target))?;
+        let child_ctx = self
+            .children
+            .iter()
+            .find_map(|child| child.help_ctx_for(target))?;
         if child_ctx == HC_NO_CONTEXT {
             Some(self.help_ctx)
         } else {
@@ -2656,6 +4029,8 @@ mod tests {
         match help_ctx {
             10 => Some("Input hint".into()),
             20 => Some("Button hint".into()),
+            200 => Some("File hint".into()),
+            210 => Some("Help hint".into()),
             _ => Some("Default hint".into()),
         }
     }
@@ -2962,7 +4337,10 @@ mod tests {
         root.push_child(window.into());
         let surface = root.render();
 
-        assert_eq!(surface.get(4, 3).unwrap().style.background, Color::Indexed(1));
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.background,
+            Color::Indexed(1)
+        );
     }
 
     #[test]
@@ -3179,6 +4557,822 @@ mod tests {
             })),
             Some(CommandId::new(77))
         );
+    }
+
+    #[test]
+    fn menu_bar_draws_on_top_row_and_reserves_content_space() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::new(
+            "File",
+            CommandId::new(1),
+            200,
+        )]));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(0, 1, 12, 5))
+            .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 5, 1), "Hello").into());
+        root.push_child(window.into());
+
+        let surface = root.render();
+        assert_eq!(surface.get(1, 0).unwrap().symbol, "F");
+        assert_eq!(surface.get(2, 3).unwrap().symbol, "H");
+    }
+
+    #[test]
+    fn menu_bar_click_emits_command() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::new(
+            "Quit",
+            CommandId::new(77),
+            200,
+        )]));
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(1, 0),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(1, 0),
+            })),
+            Some(CommandId::new(77))
+        );
+    }
+
+    #[test]
+    fn active_menu_bar_item_drives_status_line_hint() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 8));
+        root.set_menu_bar(MenuBar::new(vec![
+            MenuItem::new("File", CommandId::new(1), 200),
+            MenuItem::new("Help", CommandId::new(2), 210),
+        ]));
+        root.set_status_line(
+            StatusLine::new()
+                .with_def(StatusDef::new(0, u16::MAX, vec![]))
+                .with_hint_provider(test_hint),
+        );
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let surface = root.render();
+        assert_eq!(surface.get(3, 7).unwrap().symbol, "F");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+        let surface = root.render();
+        assert_eq!(surface.get(3, 7).unwrap().symbol, "H");
+    }
+
+    #[test]
+    fn menu_hotkey_emits_command_without_opening_the_menu() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![
+                MenuItem::new("~Quit~", CommandId::new(77), 210).with_hotkey(
+                    "F3",
+                    KeyEvent {
+                        code: KeyCode::Function(3),
+                        modifiers: Modifiers::default(),
+                    },
+                ),
+            ],
+        )]));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(3),
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, Some(CommandId::new(77)));
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn f10_activates_menu_bar_and_down_opens_popup() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Function(10),
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(
+            root.menu_bar
+                .as_ref()
+                .and_then(|menu_bar| menu_bar.active_index),
+            Some(0)
+        );
+        assert!(root.menu_popup.is_none());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.menu_popup.is_some());
+    }
+
+    #[test]
+    fn popup_right_opens_cascading_submenu() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(root.menu_popup.len(), 2);
+        assert_eq!(root.current_help_ctx(), 220);
+    }
+
+    #[test]
+    fn popup_mouse_hover_opens_cascading_submenu() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 2),
+        }));
+
+        assert_eq!(root.menu_popup.len(), 2);
+        assert_eq!(root.current_help_ctx(), 220);
+    }
+
+    #[test]
+    fn popup_mouse_hover_closes_deeper_branch_on_plain_item() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![
+                MenuItem::submenu(
+                    "~Recent~",
+                    210,
+                    vec![MenuItem::new("Project", CommandId::new(91), 220)],
+                ),
+                MenuItem::new("About", CommandId::new(92), 230),
+            ],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 2),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 3),
+        }));
+
+        assert_eq!(root.menu_popup.len(), 1);
+        assert_eq!(root.current_help_ctx(), 230);
+    }
+
+    #[test]
+    fn popup_mouse_hover_on_same_submenu_keeps_branch_open() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 2),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(6, 2),
+        }));
+
+        assert_eq!(root.menu_popup.len(), 2);
+        assert_eq!(root.current_help_ctx(), 220);
+    }
+
+    #[test]
+    fn popup_mouse_hover_parent_row_stays_selectable_with_open_submenu() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![
+                MenuItem::new("About", CommandId::new(92), 230),
+                MenuItem::submenu(
+                    "~Recent~",
+                    210,
+                    vec![MenuItem::new("Project", CommandId::new(91), 220)],
+                ),
+                MenuItem::new("Quit", CommandId::new(93), 240),
+            ],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 3),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+        assert_eq!(root.current_help_ctx(), 220);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(8, 4),
+        }));
+
+        assert_eq!(root.menu_popup.len(), 1);
+        assert_eq!(root.current_help_ctx(), 240);
+    }
+
+    #[test]
+    fn popup_mouse_hover_dead_space_keeps_last_real_item_active() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![
+                MenuItem::new("About", CommandId::new(92), 230),
+                MenuItem::new("Quit", CommandId::new(93), 240),
+            ],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 3),
+        }));
+        assert_eq!(root.current_help_ctx(), 240);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 0),
+        }));
+
+        assert_eq!(root.menu_popup.len(), 1);
+        assert_eq!(root.current_help_ctx(), 240);
+    }
+
+    #[test]
+    fn nested_popup_escape_closes_only_one_level() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+
+        let result = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(result, EventDispatch::Consumed(None));
+        assert_eq!(root.menu_popup.len(), 1);
+        assert!(root.menu_bar.as_ref().is_some_and(MenuBar::is_active));
+    }
+
+    #[test]
+    fn nested_popup_left_closes_only_one_level() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+
+        let result = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Left,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(result, EventDispatch::Consumed(None));
+        assert_eq!(root.menu_popup.len(), 1);
+        assert!(root.menu_bar.as_ref().is_some_and(MenuBar::is_active));
+    }
+
+    #[test]
+    fn active_menu_bar_enter_opens_popup_without_hitting_dialog_default() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
+                .with_child(
+                    Button::new(
+                        WidgetId::new(2),
+                        Rect::new(1, 1, 6, 1),
+                        "OK",
+                        CommandId::new(10),
+                    )
+                    .default()
+                    .into(),
+                )
+                .into(),
+        );
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, None);
+        assert!(root.menu_popup.is_some());
+    }
+
+    #[test]
+    fn alt_mnemonic_opens_top_level_menu() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('f'),
+            modifiers: Modifiers {
+                shift: false,
+                control: false,
+                alt: true,
+            },
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(
+            root.menu_bar
+                .as_ref()
+                .and_then(|menu_bar| menu_bar.active_index),
+            Some(0)
+        );
+        assert!(root.menu_popup.is_some());
+    }
+
+    #[test]
+    fn menu_bar_renders_mnemonic_as_underlined() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 4));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let surface = root.render();
+        let cell = surface.get(1, 0).unwrap();
+        assert_eq!(cell.symbol, "F");
+        assert!(cell.style.underline);
+    }
+
+    #[test]
+    fn disabled_top_level_menu_is_not_activated_by_f10() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![
+            MenuItem::submenu(
+                "~File~",
+                200,
+                vec![MenuItem::new("About", CommandId::new(90), 210)],
+            )
+            .disabled(),
+            MenuItem::submenu(
+                "~Help~",
+                300,
+                vec![MenuItem::new("Index", CommandId::new(91), 310)],
+            ),
+        ]));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(
+            root.menu_bar
+                .as_ref()
+                .and_then(|menu_bar| menu_bar.active_index),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn menu_bar_mouse_down_opens_popup_immediately() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(1, 0),
+            })),
+            None
+        );
+        assert!(root.menu_popup.is_some());
+    }
+
+    #[test]
+    fn menu_bar_full_click_keeps_popup_open() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        assert!(root.menu_popup.is_some());
+        assert_eq!(
+            root.menu_bar
+                .as_ref()
+                .and_then(|menu_bar| menu_bar.active_index),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn popup_escape_is_consumed_and_closes_menu() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.menu_popup.is_some());
+
+        let result = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(result, EventDispatch::Consumed(None));
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn active_menu_bar_escape_is_consumed_and_deactivates_menu_bar() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let _ = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.menu_bar.as_ref().is_some_and(MenuBar::is_active));
+
+        let result = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(result, EventDispatch::Consumed(None));
+        assert!(
+            root.menu_bar
+                .as_ref()
+                .is_some_and(|menu_bar| !menu_bar.is_active())
+        );
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn f10_toggles_active_menu_bar_off() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let _ = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.menu_bar.as_ref().is_some_and(MenuBar::is_active));
+
+        let result = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(result, EventDispatch::Consumed(None));
+        assert!(
+            root.menu_bar
+                .as_ref()
+                .is_some_and(|menu_bar| !menu_bar.is_active())
+        );
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn menu_control_keys_beat_status_line_esc_shortcut() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Esc Cancel",
+                KeyEvent {
+                    code: KeyCode::Escape,
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(77),
+            )],
+        )));
+
+        let _ = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.menu_popup.is_some());
+
+        let result = root.dispatch_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(result, EventDispatch::Consumed(None));
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn popup_outside_click_closes_and_continues_to_underlying_widget() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Confirm", Rect::new(2, 2, 24, 7))
+                .with_child(
+                    Button::new(
+                        WidgetId::new(2),
+                        Rect::new(1, 2, 8, 1),
+                        "OK",
+                        CommandId::new(10),
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        assert!(root.menu_popup.is_some());
+
+        let button_pos = Point::new(4, 5);
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: button_pos,
+            })),
+            None
+        );
+        assert!(root.menu_popup.is_none());
+
+        let command = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: button_pos,
+        }));
+        assert_eq!(command, Some(CommandId::new(10)));
+    }
+
+    #[test]
+    fn status_line_shortcut_stays_active_while_popup_is_open() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "q Quit",
+                KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(77),
+            )],
+        )));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        assert!(root.menu_popup.is_some());
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('q'),
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, Some(CommandId::new(77)));
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn popup_separator_is_not_selectable_by_keyboard_navigation() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![
+                MenuItem::new("Open", CommandId::new(1), 210),
+                MenuItem::separator(),
+                MenuItem::new("Save", CommandId::new(2), 220),
+            ],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(
+            root.menu_popup
+                .as_ref()
+                .and_then(|popup| popup.active_index),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn popup_keyboard_navigation_skips_disabled_items() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![
+                MenuItem::new("Open", CommandId::new(1), 210),
+                MenuItem::new("Save", CommandId::new(2), 220).disabled(),
+                MenuItem::new("Close", CommandId::new(3), 230),
+            ],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(
+            root.menu_popup
+                .as_ref()
+                .and_then(|popup| popup.active_index),
+            Some(2)
+        );
+    }
+
+    #[test]
+    fn disabled_popup_item_does_not_emit_command() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("Quit", CommandId::new(77), 210).disabled()],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, None);
+        assert!(root.menu_popup.is_some());
     }
 
     #[test]
@@ -3588,7 +5782,10 @@ mod tests {
         let surface = root.render();
         assert_eq!(surface.get(1, 9).unwrap().symbol, "|");
         assert_eq!(surface.get(3, 9).unwrap().symbol, "E");
-        assert_eq!(surface.get(3, 9).unwrap().style.background, Color::Indexed(1));
+        assert_eq!(
+            surface.get(3, 9).unwrap().style.background,
+            Color::Indexed(1)
+        );
         assert!(surface.get(3, 9).unwrap().style.bold);
     }
 
