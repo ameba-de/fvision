@@ -6,10 +6,13 @@
 #![allow(dead_code)]
 
 use std::collections::VecDeque;
+use std::env;
+use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::process::{Command, Stdio};
 #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core::{
     Color, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Size, Style,
@@ -51,7 +54,7 @@ impl TerminalEvent {
 pub(crate) trait Backend {
     fn terminal_size(&mut self) -> io::Result<Size>;
     fn read_terminal_event(&mut self) -> io::Result<TerminalEvent>;
-    fn render(&mut self, surface: &Surface) -> io::Result<()>;
+    fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()>;
 }
 
 /// Placeholder backend for the first ANSI/VT implementation.
@@ -62,6 +65,7 @@ pub(crate) trait Backend {
 #[derive(Debug, Default)]
 pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
+    last_surface: Option<Surface>,
     pending_input: VecDeque<u8>,
     last_known_size: Option<Size>,
 }
@@ -74,15 +78,18 @@ enum ByteRead {
 }
 
 impl AnsiBackend {
-    // Menu hover and text selection both need motion reports. `1003` enables
-    // any-event tracking, while SGR (`1006`) keeps coordinates unambiguous.
-    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1003h\x1b[?1006h";
-    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1003l";
+    // Some terminals do not reliably deliver the initial press event unless
+    // basic click tracking is enabled alongside motion reporting. We enable
+    // both the base button-report mode (`1000`) and any-event tracking
+    // (`1003`), with SGR (`1006`) for unambiguous coordinates.
+    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1000h\x1b[?1003h\x1b[?1006h";
+    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1003l\x1b[?1000l";
 
     #[must_use]
     pub fn new() -> Self {
         Self {
             last_style: None,
+            last_surface: None,
             pending_input: VecDeque::new(),
             last_known_size: None,
         }
@@ -100,6 +107,7 @@ impl AnsiBackend {
         operation: impl FnOnce(&mut Self) -> io::Result<T>,
     ) -> io::Result<T> {
         let _raw_mode = RawModeGuard::new()?;
+        let _cursor_visibility = CursorVisibilityGuard::new()?;
         let _mouse_reporting = MouseReportingGuard::new()?;
         let _resize_signal = ResizeSignalGuard::new()?;
         operation(self)
@@ -118,27 +126,65 @@ impl AnsiBackend {
 
     /// Renders the current surface using ANSI/VT escape sequences.
     ///
-    /// This is the first concrete backend path. It performs a full repaint on
-    /// every frame so the runtime/backend split can be exercised before any
-    /// diffing logic is introduced.
-    fn render_to<W: Write>(&mut self, writer: &mut W, surface: &Surface) -> io::Result<()> {
+    /// This backend now keeps the previous frame and only repaints changed
+    /// cells. That avoids the visible flicker of clear-and-redraw rendering
+    /// and is a much closer fit to FV's buffered screen model.
+    fn render_to<W: Write>(
+        &mut self,
+        writer: &mut W,
+        surface: &Surface,
+        cursor_position: Option<Point>,
+    ) -> io::Result<()> {
         self.last_style = None;
+        writer.write_all(b"\x1b[?25l")?;
 
-        writer.write_all(b"\x1b[?25l\x1b[H\x1b[2J")?;
+        let full_repaint = self
+            .last_surface
+            .as_ref()
+            .is_none_or(|previous| previous.size() != surface.size());
 
-        for (row_index, row) in surface.rows().enumerate() {
-            if row_index > 0 {
-                writer.write_all(b"\r\n")?;
+        if full_repaint {
+            writer.write_all(b"\x1b[H\x1b[2J")?;
+            for (row_index, row) in surface.rows().enumerate() {
+                self.write_cursor_position(writer, row_index as u16, 0)?;
+                for cell in row {
+                    self.write_style(writer, cell.style)?;
+                    writer.write_all(cell.symbol.as_bytes())?;
+                }
             }
+        } else if let Some(previous) = self.last_surface.clone() {
+            for y in 0..surface.size().height {
+                for x in 0..surface.size().width {
+                    let current = surface.get(x, y).expect("surface cell in bounds");
+                    let prior = previous.get(x, y).expect("previous surface cell in bounds");
+                    if current == prior {
+                        continue;
+                    }
 
-            for cell in row {
-                self.write_style(writer, cell.style)?;
-                writer.write_all(cell.symbol.as_bytes())?;
+                    self.write_cursor_position(writer, y, x)?;
+                    self.write_style(writer, current.style)?;
+                    writer.write_all(current.symbol.as_bytes())?;
+                }
             }
         }
 
-        writer.write_all(b"\x1b[0m\x1b[?25h")?;
-        writer.flush()
+        writer.write_all(b"\x1b[0m")?;
+        if let Some(cursor) = cursor_position {
+            self.write_cursor_position(writer, cursor.y as u16, cursor.x as u16)?;
+            writer.write_all(b"\x1b[?25h")?;
+        }
+        writer.flush()?;
+        self.last_surface = Some(surface.clone());
+        Ok(())
+    }
+
+    fn write_cursor_position<W: Write>(
+        &self,
+        writer: &mut W,
+        row: u16,
+        column: u16,
+    ) -> io::Result<()> {
+        write!(writer, "\x1b[{};{}H", row + 1, column + 1)
     }
 
     fn write_style<W: Write>(&mut self, writer: &mut W, style: Style) -> io::Result<()> {
@@ -201,6 +247,7 @@ impl AnsiBackend {
     fn read_terminal_event_from_stdin(&mut self) -> io::Result<TerminalEvent> {
         if take_resize_pending() {
             let size = self.refresh_terminal_size()?;
+            trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
             return Ok(TerminalEvent::Resize(size));
         }
 
@@ -208,12 +255,15 @@ impl AnsiBackend {
             ByteRead::Byte(byte) => byte,
             ByteRead::Resize => {
                 let size = self.refresh_terminal_size()?;
+                trace_terminal_event(&TerminalEvent::Resize(size), "resize-read");
                 return Ok(TerminalEvent::Resize(size));
             }
             ByteRead::Timeout => unreachable!("blocking reads do not time out"),
         };
         if first_byte != 0x1b {
-            return Ok(decode_byte(first_byte));
+            let (bytes, event) = self.read_text_event(first_byte)?;
+            trace_bytes("byte", &bytes, &event);
+            return Ok(event);
         }
 
         self.read_escape_event()
@@ -234,7 +284,15 @@ impl AnsiBackend {
             }));
         }
 
-        Ok(decode_byte(byte[0]))
+        if let Some(expected_len) = utf8_sequence_len(byte[0]) {
+            let mut bytes = vec![byte[0]];
+            let mut continuation = vec![0_u8; expected_len - 1];
+            handle.read_exact(&mut continuation)?;
+            bytes.extend_from_slice(&continuation);
+            Ok(decode_text_bytes(&bytes).unwrap_or_else(|| decode_byte(byte[0])))
+        } else {
+            Ok(decode_byte(byte[0]))
+        }
     }
 
     #[cfg(unix)]
@@ -242,20 +300,28 @@ impl AnsiBackend {
         let next_byte = match self.read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS)? {
             ByteRead::Byte(byte) => byte,
             ByteRead::Timeout => {
-                return Ok(TerminalEvent::Key(KeyEvent {
+                let event = TerminalEvent::Key(KeyEvent {
                     code: KeyCode::Escape,
                     modifiers: Modifiers::default(),
-                }));
+                });
+                trace_bytes("escape-timeout", &[0x1b], &event);
+                return Ok(event);
             }
             ByteRead::Resize => {
                 self.unread_bytes(&[0x1b]);
                 let size = self.refresh_terminal_size()?;
+                trace_terminal_event(&TerminalEvent::Resize(size), "escape-resize");
                 return Ok(TerminalEvent::Resize(size));
             }
         };
 
         if next_byte != b'[' && next_byte != b'O' {
-            if let Some(event) = decode_alt_byte(next_byte) {
+            let (bytes, event) = self.read_alt_text_event(next_byte)?;
+            if let Some(event) = event {
+                let mut traced = Vec::with_capacity(bytes.len() + 1);
+                traced.push(0x1b);
+                traced.extend_from_slice(&bytes);
+                trace_bytes("alt-byte", &traced, &event);
                 return Ok(event);
             }
         }
@@ -264,6 +330,10 @@ impl AnsiBackend {
 
         loop {
             if let Some(event) = decode_known_escape_sequence(&suffix) {
+                let mut bytes = Vec::with_capacity(suffix.len() + 1);
+                bytes.push(0x1b);
+                bytes.extend_from_slice(&suffix);
+                trace_bytes("escape-sequence", &bytes, &event);
                 return Ok(event);
             }
 
@@ -280,15 +350,18 @@ impl AnsiBackend {
                     ByteRead::Byte(byte) => byte,
                     ByteRead::Timeout => {
                         self.unread_bytes(&suffix);
-                        return Ok(TerminalEvent::Key(KeyEvent {
+                        let event = TerminalEvent::Key(KeyEvent {
                             code: KeyCode::Escape,
                             modifiers: Modifiers::default(),
-                        }));
+                        });
+                        trace_bytes("escape-prefix-timeout", &[0x1b], &event);
+                        return Ok(event);
                     }
                     ByteRead::Resize => {
                         self.unread_bytes(&suffix);
                         self.unread_bytes(&[0x1b]);
                         let size = self.refresh_terminal_size()?;
+                        trace_terminal_event(&TerminalEvent::Resize(size), "escape-prefix-resize");
                         return Ok(TerminalEvent::Resize(size));
                     }
                 };
@@ -333,6 +406,89 @@ impl AnsiBackend {
             self.pending_input.push_front(*byte);
         }
     }
+
+    #[cfg(unix)]
+    fn read_text_event(&mut self, first_byte: u8) -> io::Result<(Vec<u8>, TerminalEvent)> {
+        let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
+        let mut bytes = vec![first_byte];
+
+        for _ in 1..expected_len {
+            match self.read_byte_blocking()? {
+                ByteRead::Byte(byte) => bytes.push(byte),
+                ByteRead::Resize => {
+                    self.unread_bytes(&bytes);
+                    let size = self.refresh_terminal_size()?;
+                    return Ok((Vec::new(), TerminalEvent::Resize(size)));
+                }
+                ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+            }
+        }
+
+        let event = decode_text_bytes(&bytes).unwrap_or_else(|| decode_byte(first_byte));
+        Ok((bytes, event))
+    }
+
+    #[cfg(unix)]
+    fn read_alt_text_event(
+        &mut self,
+        first_byte: u8,
+    ) -> io::Result<(Vec<u8>, Option<TerminalEvent>)> {
+        let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
+        let mut bytes = vec![first_byte];
+
+        for _ in 1..expected_len {
+            let next_byte =
+                match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
+                    ByteRead::Byte(byte) => byte,
+                    ByteRead::Timeout => return Ok((bytes, None)),
+                    ByteRead::Resize => {
+                        self.unread_bytes(&bytes);
+                        return Ok((Vec::new(), None));
+                    }
+                };
+            bytes.push(next_byte);
+        }
+
+        Ok((bytes.clone(), decode_alt_bytes(&bytes)))
+    }
+}
+
+fn trace_enabled() -> bool {
+    env::var_os("FVISION_TRACE_INPUT").is_some()
+}
+
+fn trace_path() -> String {
+    env::var("FVISION_TRACE_INPUT_FILE")
+        .unwrap_or_else(|_| "/tmp/fvision_input_trace.log".to_string())
+}
+
+fn write_trace_line(line: &str) {
+    if !trace_enabled() {
+        return;
+    }
+
+    let path = trace_path();
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let timestamp_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_millis())
+            .unwrap_or(0);
+        let _ = writeln!(file, "[{timestamp_ms}] {line}");
+    }
+}
+
+fn trace_terminal_event(event: &TerminalEvent, source: &str) {
+    write_trace_line(&format!("[fvision:{source}] {event:?}"));
+}
+
+fn trace_bytes(source: &str, bytes: &[u8], event: &TerminalEvent) {
+    write_trace_line(&format!(
+        "[fvision:{source}] bytes={bytes:?} event={event:?}"
+    ));
+}
+
+fn trace_raw_byte(source: &str, byte: u8) {
+    write_trace_line(&format!("[fvision:{source}] raw-byte={byte}"));
 }
 
 impl Backend for AnsiBackend {
@@ -344,10 +500,10 @@ impl Backend for AnsiBackend {
         self.read_terminal_event_from_stdin()
     }
 
-    fn render(&mut self, surface: &Surface) -> io::Result<()> {
+    fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
         let stdout = io::stdout();
         let mut handle = stdout.lock();
-        self.render_to(&mut handle, surface)
+        self.render_to(&mut handle, surface, cursor_position)
     }
 }
 
@@ -360,6 +516,10 @@ struct RawModeGuard {
 #[cfg(unix)]
 #[derive(Debug)]
 struct MouseReportingGuard;
+
+#[cfg(unix)]
+#[derive(Debug)]
+struct CursorVisibilityGuard;
 
 #[cfg(unix)]
 #[derive(Debug)]
@@ -384,6 +544,14 @@ impl RawModeGuard {
 impl MouseReportingGuard {
     fn new() -> io::Result<Self> {
         write_control_sequence(AnsiBackend::ENABLE_MOUSE_REPORTING)?;
+        Ok(Self)
+    }
+}
+
+#[cfg(unix)]
+impl CursorVisibilityGuard {
+    fn new() -> io::Result<Self> {
+        write_control_sequence(b"\x1b[?25l")?;
         Ok(Self)
     }
 }
@@ -428,6 +596,13 @@ impl Drop for RawModeGuard {
 impl Drop for MouseReportingGuard {
     fn drop(&mut self) {
         let _ = write_control_sequence(AnsiBackend::DISABLE_MOUSE_REPORTING);
+    }
+}
+
+#[cfg(unix)]
+impl Drop for CursorVisibilityGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(b"\x1b[?25h");
     }
 }
 
@@ -627,6 +802,34 @@ fn decode_byte(byte: u8) -> TerminalEvent {
     }
 }
 
+fn utf8_sequence_len(first_byte: u8) -> Option<usize> {
+    match first_byte {
+        0x00..=0x7f => None,
+        0xc2..=0xdf => Some(2),
+        0xe0..=0xef => Some(3),
+        0xf0..=0xf4 => Some(4),
+        _ => None,
+    }
+}
+
+fn decode_text_bytes(bytes: &[u8]) -> Option<TerminalEvent> {
+    if bytes.len() == 1 && bytes[0] < 0x80 {
+        return Some(decode_byte(bytes[0]));
+    }
+
+    let decoded = std::str::from_utf8(bytes).ok()?;
+    let mut chars = decoded.chars();
+    let ch = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+
+    Some(TerminalEvent::Key(KeyEvent {
+        code: KeyCode::Char(ch),
+        modifiers: Modifiers::default(),
+    }))
+}
+
 fn decode_escape_sequence(bytes: &[u8]) -> TerminalEvent {
     decode_known_escape_sequence(bytes).unwrap_or(TerminalEvent::Key(KeyEvent {
         code: KeyCode::Escape,
@@ -635,7 +838,11 @@ fn decode_escape_sequence(bytes: &[u8]) -> TerminalEvent {
 }
 
 fn decode_alt_byte(byte: u8) -> Option<TerminalEvent> {
-    let TerminalEvent::Key(mut key) = decode_byte(byte) else {
+    decode_alt_bytes(&[byte])
+}
+
+fn decode_alt_bytes(bytes: &[u8]) -> Option<TerminalEvent> {
+    let TerminalEvent::Key(mut key) = decode_text_bytes(bytes)? else {
         return None;
     };
 
@@ -651,6 +858,10 @@ fn decode_alt_byte(byte: u8) -> Option<TerminalEvent> {
 fn decode_known_escape_sequence(bytes: &[u8]) -> Option<TerminalEvent> {
     if bytes.is_empty() {
         return None;
+    }
+
+    if let Some(mouse) = decode_x10_mouse_sequence(bytes) {
+        return Some(TerminalEvent::Mouse(mouse));
     }
 
     if let Some(mouse) = decode_sgr_mouse_sequence(bytes) {
@@ -789,8 +1000,46 @@ fn decode_sgr_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
     })
 }
 
-const ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS: i32 = 60;
-const ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS: i32 = 25;
+fn decode_x10_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
+    let [b'[', b'M', button, column, row] = *bytes else {
+        return None;
+    };
+
+    let button_code = u16::from(button.checked_sub(32)?);
+    let position = Point::new(
+        i32::from(column.checked_sub(33)?),
+        i32::from(row.checked_sub(33)?),
+    );
+
+    if button_code & 64 != 0 {
+        return Some(decode_wheel_event(button_code, position));
+    }
+
+    if button_code & 32 != 0 {
+        return Some(MouseEvent::Move { position });
+    }
+
+    match button_code & 0b11 {
+        0..=2 => Some(MouseEvent::Down {
+            button: decode_mouse_button(button_code)?,
+            position,
+        }),
+        3 => Some(MouseEvent::Up {
+            button: MouseButton::Left,
+            position,
+        }),
+        _ => None,
+    }
+}
+
+// `Esc`-prefixed Meta/Alt fallback is meant to be usable by humans typing
+// `Esc` followed by a mnemonic, not only by terminals emitting both bytes
+// nearly back-to-back. A more generous first-byte timeout makes that portable
+// fallback practical on Unix/macOS terminals at the cost of delaying a lone
+// `Esc` slightly, which is acceptable now that `Esc` is no longer a global
+// application-exit key.
+const ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS: i32 = 300;
+const ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS: i32 = 40;
 const ESCAPE_SEQUENCE_MAX_BYTES: usize = 64;
 
 const KNOWN_ESCAPE_SEQUENCES: &[&[u8]] = &[
@@ -883,6 +1132,7 @@ fn read_stdin_byte_blocking() -> io::Result<ByteRead> {
     loop {
         let read_result = unsafe { libc::read(libc::STDIN_FILENO, byte.as_mut_ptr().cast(), 1) };
         if read_result == 1 {
+            trace_raw_byte("stdin", byte[0]);
             return Ok(ByteRead::Byte(byte[0]));
         }
         if read_result == 0 {
@@ -913,8 +1163,17 @@ fn is_known_escape_prefix(bytes: &[u8]) -> bool {
     KNOWN_ESCAPE_SEQUENCES
         .iter()
         .any(|sequence| sequence.starts_with(bytes))
+        || is_x10_mouse_prefix(bytes)
         || is_sgr_mouse_prefix(bytes)
         || is_modified_csi_prefix(bytes)
+}
+
+fn is_x10_mouse_prefix(bytes: &[u8]) -> bool {
+    match bytes {
+        [b'['] | [b'[', b'M'] => true,
+        [b'[', b'M', ..] => bytes.len() <= 5,
+        _ => false,
+    }
 }
 
 fn is_sgr_mouse_prefix(bytes: &[u8]) -> bool {
@@ -956,7 +1215,7 @@ mod tests {
     use crate::core::{Cell, Size};
 
     #[test]
-    fn ansi_renderer_emits_clear_and_cell_content() {
+    fn ansi_renderer_emits_initial_clear_and_cell_content() {
         let mut surface = Surface::new(Size::new(2, 1));
         let _ = surface.set(0, 0, Cell::new("A", Style::default()));
         let _ = surface.set(
@@ -967,13 +1226,53 @@ mod tests {
 
         let mut backend = AnsiBackend::new();
         let mut output = Vec::new();
-        backend.render_to(&mut output, &surface).unwrap();
+        backend.render_to(&mut output, &surface, None).unwrap();
 
         let rendered = String::from_utf8(output).unwrap();
         assert!(rendered.contains("\x1b[H\x1b[2J"));
         assert!(rendered.contains('A'));
         assert!(rendered.contains('B'));
         assert!(rendered.contains("\x1b[0m"));
+    }
+
+    #[test]
+    fn ansi_renderer_only_emits_changed_cells_after_first_frame() {
+        let mut surface = Surface::new(Size::new(2, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        let _ = surface.set(1, 0, Cell::new("C", Style::default()));
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let rendered = String::from_utf8(second).unwrap();
+        assert!(!rendered.contains("\x1b[H\x1b[2J"));
+        assert!(!rendered.contains('A'));
+        assert!(rendered.contains('C'));
+        assert!(rendered.contains("\x1b[1;2H"));
+    }
+
+    #[test]
+    fn ansi_renderer_only_shows_terminal_cursor_when_requested() {
+        let surface = Surface::new(Size::new(2, 1));
+        let mut backend = AnsiBackend::new();
+
+        let mut hidden = Vec::new();
+        backend.render_to(&mut hidden, &surface, None).unwrap();
+        let hidden_rendered = String::from_utf8(hidden).unwrap();
+        assert!(!hidden_rendered.contains("\x1b[?25h"));
+
+        let mut shown = Vec::new();
+        backend
+            .render_to(&mut shown, &surface, Some(Point::new(1, 0)))
+            .unwrap();
+        let shown_rendered = String::from_utf8(shown).unwrap();
+        assert!(shown_rendered.contains("\x1b[1;2H"));
+        assert!(shown_rendered.contains("\x1b[?25h"));
     }
 
     #[test]
@@ -1063,6 +1362,32 @@ mod tests {
     }
 
     #[test]
+    fn decodes_utf8_characters() {
+        assert_eq!(
+            decode_text_bytes("ƒ".as_bytes()),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('ƒ'),
+                modifiers: Modifiers::default(),
+            }))
+        );
+    }
+
+    #[test]
+    fn decodes_alt_modified_utf8_characters() {
+        assert_eq!(
+            decode_alt_bytes("ƒ".as_bytes()),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('ƒ'),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: false,
+                    alt: true,
+                },
+            }))
+        );
+    }
+
+    #[test]
     fn decodes_sgr_mouse_press_release_and_move() {
         assert_eq!(
             decode_escape_sequence(b"[<0;4;5M"),
@@ -1082,6 +1407,17 @@ mod tests {
             decode_escape_sequence(b"[<32;12;9M"),
             TerminalEvent::Mouse(MouseEvent::Move {
                 position: Point::new(11, 8),
+            })
+        );
+    }
+
+    #[test]
+    fn decodes_x10_mouse_press() {
+        assert_eq!(
+            decode_escape_sequence(&[b'[', b'M', 32, 37, 38]),
+            TerminalEvent::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(4, 5),
             })
         );
     }

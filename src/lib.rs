@@ -13,7 +13,10 @@ pub mod widgets;
 
 pub use app::Application;
 pub use core::{
-    Cell, Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, Point, Rect, Size, Style, Surface,
+    ButtonChrome, ButtonTheme, Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    FrameGlyphs, FrameTheme, InputLineTheme, KeyCode, KeyEvent, LabelTheme, MenuBarTheme,
+    MenuPopupGlyphs, MenuPopupTheme, Modifiers, Point, Rect, Size, StatusLineTheme, Style, Surface,
+    TextEmphasis, Theme, ThemeMode,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, Feedback, FeedbackLevel, HC_NO_CONTEXT, HelpContext, InputLine,

@@ -4,7 +4,7 @@ use std::io;
 
 use crate::{
     backend::{AnsiBackend, Backend, TerminalEvent},
-    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size},
+    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme},
     widgets::{EventDispatch, MenuBar, Root, StatusLine},
 };
 
@@ -49,6 +49,10 @@ impl Application {
         &mut self.root
     }
 
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.root.set_theme(theme);
+    }
+
     pub fn set_status_line(&mut self, status_line: StatusLine) {
         self.root.set_status_line(status_line);
     }
@@ -83,7 +87,7 @@ impl Application {
     pub fn render_once(&self) -> io::Result<()> {
         let mut backend = AnsiBackend::new();
         let surface = self.root.render();
-        backend.render(&surface)
+        backend.render(&surface, self.root.text_cursor_position())
     }
 
     /// Runs a small synchronous event/render loop using the internal ANSI
@@ -115,7 +119,7 @@ impl Application {
 
             loop {
                 let surface = self.root.render();
-                backend.render(&surface)?;
+                backend.render(&surface, self.root.text_cursor_position())?;
 
                 let terminal_event = backend.read_terminal_event()?;
                 match terminal_event {
@@ -136,8 +140,6 @@ impl Application {
                             }
                             EventDispatch::Consumed(None) => continue,
                             EventDispatch::Continue => {
-                                // Let modal widgets, especially dialogs, see Escape before
-                                // the application treats it as a global exit key.
                                 if should_exit(&event) {
                                     return Ok(None);
                                 }
@@ -160,12 +162,6 @@ fn should_exit(event: &Event) -> bool {
     matches!(
         event,
         Event::Key(KeyEvent {
-            code: KeyCode::Escape,
-            modifiers,
-        }) if *modifiers == Modifiers::default()
-    ) || matches!(
-        event,
-        Event::Key(KeyEvent {
             code: KeyCode::Char('q' | 'Q'),
             modifiers,
         }) if *modifiers == Modifiers::default()
@@ -177,8 +173,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn escape_exits_loop() {
-        assert!(should_exit(&Event::Key(KeyEvent {
+    fn escape_does_not_exit_loop() {
+        assert!(!should_exit(&Event::Key(KeyEvent {
             code: KeyCode::Escape,
             modifiers: Modifiers::default(),
         })));

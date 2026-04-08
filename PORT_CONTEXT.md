@@ -162,9 +162,38 @@ Current practical status:
 - raw mode now enables VT any-event mouse tracking (`1003` + `1006`) while the
   interactive loop is active and disables it again on teardown; this was
   needed so menu hover can work without a mouse button being held down
+- the Unix backend now also enables base button tracking (`1000`) alongside
+  motion reporting, because some terminals do not reliably deliver the
+  initial mouse-down event with motion mode alone
+- the backend now also decodes the older `ESC [ M ...` X10/VT200 mouse packet
+  format as a fallback, because some terminals appear to report the initial
+  button press in that legacy form even when SGR mouse support is enabled
+- earlier stderr-based input tracing turned out to be unreliable during
+  alternate-screen/raw-mode rendering, because trace lines can be visually
+  scrambled or lost while the app repaints
+- the backend now supports file-based tracing instead:
+  - enable with `FVISION_TRACE_INPUT=1`
+  - optional path override with `FVISION_TRACE_INPUT_FILE=...`
+  - default trace path is `/tmp/fvision_input_trace.log`
+- terminal cursor handling is now split correctly:
+  - the generic terminal text cursor stays hidden for non-text-focused UI
+  - focused text-entry controls such as `InputLine` export a real caret
+    position to the backend
+  - the backend only shows the terminal cursor when such a caret position is
+    present, and places it at that logical cell
+  - this avoids the stray block/outline cursor artifact the user saw when the
+    terminal window was active/inactive
 - the widget runtime and backend now meet at the same internal `MouseEvent`
   model, so terminal click input reaches the retained tree without another
   runtime redesign
+- rendering is no longer a full "clear screen and repaint everything" pass on
+  every frame
+  - the ANSI backend now keeps the previous `Surface` and emits only changed
+    cells after the first frame
+  - full clears happen only on the first frame or when the surface size
+    changes
+  - this was done because the old brute-force repaint path caused visible
+    flicker during mouse movement, especially in Alacritty
 - this is still intentionally a Unix/VT prototype path, not a final
   cross-platform input solution
 
@@ -415,6 +444,16 @@ What currently works in the Rust prototype:
   widgets render and hit-test only in the remaining content area
 - root layout now also reserves the first row for an optional menu bar; child
   widgets render and hit-test only between the menu bar and status line
+- labels are no longer treated as dead static text only:
+  - a label can now link to a target widget id
+  - clicking a linked label focuses that target
+  - `Alt+<mnemonic>` on a linked label text also focuses that target
+  - linked labels can brighten when their target control has focus
+  - optional marker rendering is supported so FV-style focused-label markers
+    can appear only in the linked-focused state
+  - the hello-window example now uses a real linked `~N~ame` label next to the
+    input field, so the feature is exercised interactively rather than only in
+    tests
 - event routing now distinguishes between:
   - ignored events, which may continue to root/container navigation
   - handled events with no command
@@ -474,6 +513,350 @@ Important limitation:
 - dialogs are still an early approximation of Free Vision behavior: they have
   the key semantic split from windows now, but not yet the fuller validation,
   broadcast, and control interaction model from Pascal
+
+## Palette And Theme Findings
+
+Free Vision's palette system is hierarchical and index-based, not style-object
+based.
+
+- `TPalette` is literally a Pascal `String` of byte entries in
+  `views.pas`
+- each widget class returns a short palette mapping string from `GetPalette()`
+- `TView.GetColor()` resolves a requested color index by walking up the owner
+  chain and remapping through each parent's palette
+- this means local widget palettes are mostly palette-index maps into larger
+  owner/application palettes, not independent full themes
+
+Built-in application palette modes:
+
+- `app.pas` defines `apColor`, `apBlackWhite`, and `apMonochrome`
+- `TProgram.GetPalette()` selects among `CAppColor`, `CAppBlackWhite`, and
+  `CAppMonochrome`
+- however, `TProgram.InitScreen()` on current FV ports only auto-selects
+  `apColor` or `apBlackWhite`
+- the source explicitly says monochrome mode cannot really be handled there
+  because of current video-unit limitations, so `apMonochrome` still exists
+  but is not auto-detected in normal startup
+
+Built-in sub-palettes:
+
+- windows choose among built-in blue/cyan/gray window palettes in
+  `views.pas`
+- dialogs choose among built-in blue/cyan/gray dialog palettes in
+  `dialogs.pas`
+- controls like buttons, labels, input lines, menus, and status lines each
+  expose their own short palette maps that resolve through owner/application
+  palettes
+
+Important monochrome finding:
+
+- FV's old-school monochrome presentation is not just a palette swap
+- some of it is palette-driven (`CAppMonochrome`, per-widget palette maps)
+- but some of it is structural rendering behavior:
+  - shadows are controlled separately via `sfShadow`, `ShadowSize`, and
+    `ShadowAttr`
+  - selected/default/shortcut markers use `ShowMarkers` and `SpecialChars`
+    from `views.pas`
+  - button/default-button appearance uses separate drawing logic in
+    `dialogs.pas`, including shadow cells and different edge treatment
+  - frame/window controls are drawn from dedicated frame/control glyph logic in
+    `views.pas`, not from the palette alone
+- conclusion: if Rust wants a faithful monochrome mode, it should be modeled
+  as a full visual mode/theme variant with behavioral/rendering switches, not
+  merely as a different color palette
+
+Custom palette support in FV:
+
+- application programmers can override `GetPalette()` and can choose built-in
+  dialog/window palette variants through palette fields
+- there is also a `colorsel.pas` skeleton showing palette editing by numeric
+  palette indices
+- but `colorsel.pas` is clearly incomplete in current FV; it should not be
+  treated as a finished theme-management API
+
+Rust design implication:
+
+- keep color tokens/theme roles separate from concrete terminal styles
+- support multiple full theme modes, at least:
+  - default color theme
+  - monochrome theme
+  - future dark theme
+- allow custom palettes/themes from application code
+- do not model monochrome as "same widgets, different RGB values only"
+
+## Implemented Theme Architecture
+
+The first real Rust theme system now exists in `src/core/theme.rs`.
+
+Important structure:
+
+- `Theme` is the top-level visual definition
+- built-in presets currently exist for:
+  - `Theme::color()`
+  - `Theme::black_white()`
+  - `Theme::monochrome()`
+  - `Theme::dark()`
+- `ThemeMode` is carried explicitly because some theme differences are
+  structural, not just stylistic
+- the theme is split into role groups:
+  - `LabelTheme`
+  - `InputLineTheme`
+  - `ButtonTheme`
+  - `FrameTheme` for `Window`/`Dialog`
+  - `MenuBarTheme`
+  - `MenuPopupTheme`
+  - `StatusLineTheme`
+- visual-mode data that is not "just color" lives there too:
+  - `FrameGlyphs`
+  - `MenuPopupGlyphs`
+  - `ButtonChrome`
+  - desktop background pattern
+  - shadow enablement per frame theme
+
+Important runtime wiring:
+
+- `Root` now owns the current `Theme`
+- `Root::set_theme()` reapplies the theme to:
+  - existing top-level widgets
+  - menu bar
+  - status line
+  - any currently open popup menus
+  - the root background cell
+- `Application::set_theme()` forwards to the root
+- widgets created later are also themed because:
+  - constructors start from `Theme::default()`
+  - `Root::push_child()`, `set_menu_bar()`, and `set_status_line()` reapply
+    the current root theme on insertion
+  - newly created popup menus are themed from the current root theme before
+    being shown
+- control theming is now owner-contextual rather than purely global:
+  - `Theme` carries `desktop_controls`, `window_controls`, and
+    `dialog_controls`
+  - `Window` propagates the window control family to its child controls
+  - `Dialog` propagates the dialog control family to its child controls
+  - top-level bare controls still get the desktop control family
+- this was added because FV palette resolution is owner-chain based, so a
+  button/input/label inside a dialog does not have the same effective palette
+  as the same control type in some other container
+
+Important override rule:
+
+- widget styling no longer stores only a raw `Style`
+- many visual fields now use a private "themed default plus optional local
+  override" helper
+- this is important because it lets global theme changes propagate without
+  erasing explicit per-widget overrides made via builder methods like
+  `with_style(...)`
+- this is the current compromise between:
+  - centralizing the look-and-feel
+  - preserving room for local customization
+  - avoiding a giant redraw-signature refactor in one step
+
+Current built-in visual-mode behavior:
+
+- the desktop background is now modeled after Pascal `TBackground`:
+  - it uses the patterned fill character `#176`, mapped to Unicode `░`
+  - it draws with the theme's background style instead of a plain blank cell
+  - menu bar, status line, windows, and dialogs paint over that patterned
+    desktop just like they do over Free Vision's background view
+  - the default color-theme desktop was corrected to blue-on-light-gray
+    rather than the earlier mistaken red/pink-on-gray interpretation
+
+- `Theme::monochrome()` is already more than a palette swap:
+  - shadows are disabled for windows/dialogs
+  - default buttons use different chrome (`<OK>`)
+  - popup menu glyphs switch to simpler ASCII-style characters
+- `Theme::dark()` is present as an early built-in alternative palette family
+- the theme layer now also owns mnemonic/highlight emphasis through a small
+  modifier object (`TextEmphasis`) instead of widgets hardcoding
+  `underline + bold` ad hoc
+- buttons still render `~...~` mnemonics through the old theme-driven
+  emphasis path for now
+- labels, menu bar, popup menus, and status line no longer use underline-based
+  mnemonic rendering by default in color mode
+  - they now use explicit hotkey palette roles/styles instead, which is much
+    closer to Pascal `MoveCStr` behavior where `~` swaps between two palette
+    entries rather than toggling underline
+- important `MoveCStr` detail: `~` does not mean "highlight the next
+  character only"; it toggles highlighted mode on and off
+- that means `~Q~uit` highlights only `Q`, but `~ESC~ Cancel` highlights the
+  full `ESC` span
+  - this shift was done because the underline-heavy look made the demo feel
+    visibly unlike a real FV program
+  - monochrome still needs to be treated as its own visual policy rather than
+    assuming the color-mode hotkey presentation applies there unchanged
+  - when refining menus, status line, labels, and button mnemonics further,
+    do not "port the color result and recolor it"; check or infer the
+    monochrome-specific glyph, marker, and emphasis rules separately
+- the color theme now maps the most visible FV palette roles directly from the
+  Pascal DOS attribute bytes instead of approximating them with bold text:
+  - menu bar / popup / status line normal text: `0x70`
+  - menu bar / popup / status line hotkey text: `0x74`
+  - selected menu/status text: `0x20`
+  - selected menu/status hotkey text: `0x24`
+  - disabled menu/status text: `0x78`
+  - selected disabled menu/status text: `0x28`
+  - dialog label normal/light/hotkey text: `0x70` / `0x7F` / `0x7E`
+  - dialog input normal/focused/selection: `0x70` / `0x70` / `0x2F`
+  - dialog button normal/default/focused: `0x20` / `0x2B` / `0x2F`
+- practical consequence:
+  - active menu selection is black text on green, with red hotkeys on green
+  - normal menu/status bars are black text on light gray, with red hotkeys on
+    light gray
+  - linked dialog labels use the FV light/yellow-on-gray relationship instead
+    of bold/underline approximations
+- popup menu shortcut layout now follows the Pascal `TMenuBox` sizing rule:
+  - width is computed from `" " + Name + " "` plus `" - " + Param` when a
+    visible shortcut/parameter exists, then FV adds 5 more cells of popup
+    chrome
+  - the shortcut text itself is rendered right-aligned at `Size.X - 3 - Len`
+    inside the popup row
+  - in practice this means popup shortcut labels share one right edge/column
+    even when the left item names have very different lengths
+- backend input now decodes UTF-8 text as real `char` key events instead of
+  byte-by-byte pseudo-ASCII
+  - plain multibyte UTF-8 input and Alt-prefixed UTF-8 input both work at the
+    decoder level now
+  - this matters for modern terminal use in general, not only for macOS
+- important macOS/SSH implication:
+  - when a Mac terminal is *not* configured to send Option as Meta, the app
+    does not receive a distinct "Option modifier"; it receives the UTF-8 bytes
+    for the character produced by the terminal/input method
+  - this stays true over SSH: the remote side sees the same UTF-8 character
+    bytes, not a magical Alt key event
+  - an attempted Option-to-Alt compatibility layer was removed again, because
+    it cannot work reliably when some Option combinations emit UTF-8 text,
+    others emit nothing at all, and behavior varies by layout/terminal
+- concrete observed macOS-layout trace from this project:
+  - `Option-F` emitted no bytes at all on the user's current terminal/layout,
+    so it cannot be translated in-app
+  - `Option-N` is the key that produced the dash-like UTF-8 character on this
+    setup
+  - any Option-to-Alt compatibility only works for keys that actually emit
+    bytes; keys that produce nothing are not recoverable inside the TUI
+- the reliable portable fallback remains the standard terminal Meta path:
+  `Esc` immediately followed by the mnemonic key, or a terminal configured
+  to send Option as Meta
+- in the `hello_window` demo specifically:
+  - the Cancel button was changed from a dialog cancel-role button to a plain
+    button command
+  - the status-line `ESC Cancel` shortcut was removed
+  - reason: the user wanted `Esc` to stop terminating the demo application
+- runtime policy change:
+  - bare `Esc` is no longer treated as a global application-exit key in
+    `Application`
+  - only explicit widget/menu/status handling or other configured commands
+    should act on `Esc`
+  - the remaining built-in global exit shortcut is plain `q` / `Q`
+- backend usability tweak:
+  - the `Esc`-prefix timeout for Meta/Alt fallback was widened substantially
+    so `Esc` followed by a mnemonic is usable by a human, not only by a
+    terminal that emits both bytes almost immediately
+  - current values:
+    - initial `Esc` follower timeout: `300 ms`
+    - continuation timeout: `40 ms`
+  - this is an intentional tradeoff now that a lone `Esc` is no longer the
+    application's built-in quit key
+- status-line items now also render `~...~` mnemonics through the shared text
+  drawer instead of writing raw strings
+- status-line items now have their own enabled/disabled state:
+  - disabled status items render with disabled palette roles
+  - disabled status items do not emit commands on click or key activation
+  - the hello-window example now uses mnemonic-marked status items too
+    (`~E~sc Cancel`, `~Q~uit`) so status-line emphasis is visible in the demo
+- the default status-line hint separator now uses a vertical box-drawing bar
+  (`│`) instead of plain ASCII `|`
+- the built-in color/dark frame family now uses a more Turbo Vision-like
+  split:
+  - active dialogs/windows use double-line frame glyphs
+  - inactive windows still use the lighter single-line family
+  - monochrome stays structurally simpler
+- the Rust frame-theme model now explicitly carries three visual states:
+  - active
+  - inactive
+  - dragging
+- dragging is not interactive yet, but the code no longer assumes a frame is
+  only active/inactive; this was added specifically because Pascal `TFrame`
+  changes both colors and glyph family while moving
+- the default dialog active frame/title foreground was corrected away from the
+  old placeholder black-on-gray look so it now behaves more like the Pascal
+  dialog palette family
+- dialog-contained controls now also use their own contextual palette family:
+  - dialog labels are dark-on-gray
+  - dialog input lines use a dialog-specific field palette
+  - dialog buttons use dialog-button colors instead of the previous generic
+    control defaults
+- button theming now has a dedicated `default_style`, because in FV the
+  default-button look is not just "normal button plus bold"
+- button theming now also carries:
+  - `shadow_style`
+  - `shadows_enabled`
+- this matters because FV-style buttons are not bracketed in color mode:
+  - color / black-white / dark buttons now draw as a filled raised body with
+    an internal right/bottom shadow
+  - monochrome buttons keep structural edge markers (`[OK]`, `<OK>`) and
+    suppress the raised shadow treatment
+- the raised shadow now follows Pascal `TButton.Draw` more closely:
+  - the right edge uses DOS `#220`, which maps to Unicode `▄`
+  - the lower edge uses DOS `#223`, which maps to Unicode `▀`
+  - pressed buttons now keep the normal button palette, but the geometry must
+    follow Pascal exactly rather than a naive "draw it lower-right" idea
+  - in color modes, the pressed body shifts right within the button footprint:
+    the leftmost top cell becomes shadow-colored, the rest of the top row is
+    redrawn with the normal button palette, and the lower row becomes plain
+    shadow cells
+  - this matters because the pressed/released transition must repaint the same
+    footprint cleanly; otherwise a stray shadow-colored cell can be left to
+    the right of the button after release
+  - the currently accepted visual rule for color-mode pressed buttons is:
+    preserve the normal palette, keep the top row to the owner background, and
+    redraw the visible body on the lower row so the button appears sunk into
+    its shadow
+  - important detail: the FV-like pressed path does not switch to a separate
+    pressed palette; it keeps the normal/default/focused button colors and
+    only changes geometry
+  - this pressed geometry change happens immediately on `MouseDown`, not only
+    after a long hold, so even a normal click shows a short visible press
+  - important palette detail: the half-block edge is not drawn as a dark
+    background fill
+  - instead, the glyph foreground carries the dark edge while the background
+    stays the owner surface color, which is why dialog buttons need black on
+    gray rather than "dark gray background"
+- monochrome press behavior now also follows the shared Pascal draw logic:
+  - there is no raised half-block shadow in monochrome mode
+  - instead, the pressed state reserves the leftmost cell for the monochrome
+    shadow style and shifts the visible button content right while the mouse
+    is held down
+  - this was implemented from source rather than memory, because neither side
+    was certain about the exact old Turbo Vision feel anymore
+- this split was added intentionally because the user called out that FV
+  monochrome buttons are structurally different, not just recolored
+
+Current intentional limitation:
+
+- the Pascal/FV frame drawing also changes while a window is being dragged;
+  the new theme model is ready for more glyph families, but live drag-state
+  rendering is not implemented yet because window dragging itself is not in
+  place yet
+- important Pascal finding from `views.pas`:
+  - `TFrame.Draw` has three distinct visual states, not two
+  - dragging: `sfDragging <> 0` uses a different frame/title palette and
+    `F := 0`, which selects the lighter single-line frame family
+  - inactive: `sfActive = 0` also uses `F := 0`, but with a different
+    palette entry from dragging
+  - active: uses `F := 9`, which selects the heavier/double-line family
+  - so "dragging" must eventually be modeled as its own frame visual state,
+    not merely as active/inactive plus a color tweak
+
+Current tests now explicitly verify:
+
+- theme changes reach existing menu/status widgets
+- monochrome theme changes default-button chrome
+- monochrome theme suppresses old shadow styling
+- active dialogs render with the new double-line frame family in the default
+  color theme
+- color dialog buttons render as a raised body with an explicit shadow rather
+  than the old placeholder `[]` chrome
 
 ## Pascal to Rust Mapping
 

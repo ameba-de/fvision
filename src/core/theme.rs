@@ -1,0 +1,767 @@
+//! Theme roles and visual modes shared across the widget layer.
+//!
+//! Free Vision's palette handling is more than a bag of colors: some modes
+//! also change shadows, glyph choices, and button chrome. This module keeps
+//! those concerns together so widgets can ask for intent-level roles instead
+//! of baking visual policy into each control.
+
+use super::{Color, Style};
+
+/// Converts a classic DOS text-mode attribute byte into the equivalent
+/// indexed terminal style.
+///
+/// Free Vision palettes are authored in these attribute bytes, so using the
+/// same encoding here lets the Rust theme stay aligned with the Pascal source
+/// instead of approximating the colors by hand.
+const fn dos_color_index(index: u8) -> u8 {
+    match index & 0x0F {
+        0x0 => 0,
+        0x1 => 4,
+        0x2 => 2,
+        0x3 => 6,
+        0x4 => 1,
+        0x5 => 5,
+        0x6 => 3,
+        0x7 => 7,
+        0x8 => 8,
+        0x9 => 12,
+        0xA => 10,
+        0xB => 14,
+        0xC => 9,
+        0xD => 13,
+        0xE => 11,
+        _ => 15,
+    }
+}
+
+const fn dos_style(attribute: u8) -> Style {
+    Style::new(
+        Color::Indexed(dos_color_index(attribute & 0x0F)),
+        Color::Indexed(dos_color_index((attribute >> 4) & 0x0F)),
+    )
+}
+
+/// High-level visual mode for the built-in theme families.
+///
+/// The mode is carried alongside resolved styles because some themes differ in
+/// structure as well as color. Monochrome is the clearest example: it wants a
+/// different button/shadow treatment, not just different palette entries.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ThemeMode {
+    #[default]
+    Color,
+    BlackWhite,
+    Monochrome,
+    Dark,
+}
+
+/// A style modifier used for mnemonics and other highlighted text spans.
+///
+/// Widgets apply this on top of their current base style so highlighted text
+/// stays visually coherent in normal, selected, disabled, and pressed states.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TextEmphasis {
+    pub bold: bool,
+    pub underline: bool,
+    pub reverse: bool,
+}
+
+impl TextEmphasis {
+    #[must_use]
+    pub const fn apply(self, base: Style) -> Style {
+        base.with_bold(self.bold || base.bold)
+            .with_underline(self.underline || base.underline)
+            .with_reverse(self.reverse || base.reverse)
+    }
+}
+
+/// Frame-drawing glyphs for windows and other bordered regions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FrameGlyphs {
+    pub top_left: char,
+    pub top_right: char,
+    pub bottom_left: char,
+    pub bottom_right: char,
+    pub horizontal: char,
+    pub vertical: char,
+    pub close: char,
+    pub zoom: char,
+    pub grow: char,
+}
+
+impl FrameGlyphs {
+    pub const WINDOW_ACTIVE: Self = Self {
+        top_left: '╔',
+        top_right: '╗',
+        bottom_left: '╚',
+        bottom_right: '╝',
+        horizontal: '═',
+        vertical: '║',
+        close: '■',
+        zoom: '↑',
+        grow: '◢',
+    };
+
+    pub const WINDOW_INACTIVE: Self = Self {
+        top_left: '┌',
+        top_right: '┐',
+        bottom_left: '└',
+        bottom_right: '┘',
+        horizontal: '─',
+        vertical: '│',
+        close: '·',
+        zoom: '·',
+        grow: '·',
+    };
+
+    pub const MONO_ACTIVE: Self = Self {
+        top_left: '┌',
+        top_right: '┐',
+        bottom_left: '└',
+        bottom_right: '┘',
+        horizontal: '─',
+        vertical: '│',
+        close: '■',
+        zoom: '■',
+        grow: '■',
+    };
+
+    pub const MONO_INACTIVE: Self = Self {
+        top_left: '┌',
+        top_right: '┐',
+        bottom_left: '└',
+        bottom_right: '┘',
+        horizontal: '─',
+        vertical: '│',
+        close: '·',
+        zoom: '·',
+        grow: '·',
+    };
+}
+
+/// Popup menu frame and marker glyphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MenuPopupGlyphs {
+    pub top_left: char,
+    pub top_right: char,
+    pub bottom_left: char,
+    pub bottom_right: char,
+    pub horizontal: char,
+    pub vertical: char,
+    pub separator_left: char,
+    pub separator_right: char,
+    pub separator_horizontal: char,
+    pub submenu_marker: char,
+}
+
+impl MenuPopupGlyphs {
+    pub const BOX: Self = Self {
+        top_left: '┌',
+        top_right: '┐',
+        bottom_left: '└',
+        bottom_right: '┘',
+        horizontal: '─',
+        vertical: '│',
+        separator_left: '├',
+        separator_right: '┤',
+        separator_horizontal: '─',
+        submenu_marker: '▶',
+    };
+
+    pub const MONO: Self = Self {
+        top_left: '+',
+        top_right: '+',
+        bottom_left: '+',
+        bottom_right: '+',
+        horizontal: '-',
+        vertical: '|',
+        separator_left: '+',
+        separator_right: '+',
+        separator_horizontal: '-',
+        submenu_marker: '>',
+    };
+}
+
+/// Button-edge characters for normal and default buttons.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ButtonChrome {
+    pub normal_left: char,
+    pub normal_right: char,
+    pub default_left: char,
+    pub default_right: char,
+}
+
+impl ButtonChrome {
+    pub const BRACKETS: Self = Self {
+        normal_left: ' ',
+        normal_right: ' ',
+        default_left: ' ',
+        default_right: ' ',
+    };
+
+    pub const MONO: Self = Self {
+        normal_left: '[',
+        normal_right: ']',
+        default_left: '<',
+        default_right: '>',
+    };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LabelTheme {
+    pub normal_style: Style,
+    pub light_style: Style,
+    pub hotkey_style: Style,
+    pub marker_char: char,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct InputLineTheme {
+    pub normal_style: Style,
+    pub focused_style: Style,
+    pub invalid_style: Style,
+    pub selection_style: Style,
+    pub cursor_style: Style,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ButtonTheme {
+    pub normal_style: Style,
+    pub default_style: Style,
+    pub focused_style: Style,
+    pub pressed_style: Style,
+    pub shadow_style: Style,
+    pub chrome: ButtonChrome,
+    pub default_emphasis: TextEmphasis,
+    pub hotkey_emphasis: TextEmphasis,
+    pub shadows_enabled: bool,
+}
+
+/// Contextual control palette family inherited from an owning container.
+///
+/// FV resolves most control colors through the owner chain, so the same
+/// control type does not always have one global visual style. This groups the
+/// control themes that tend to travel together inside a window/dialog family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ControlThemeSet {
+    pub label: LabelTheme,
+    pub input_line: InputLineTheme,
+    pub button: ButtonTheme,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FrameTheme {
+    pub active_frame_style: Style,
+    pub inactive_frame_style: Style,
+    pub dragging_frame_style: Style,
+    pub active_title_style: Style,
+    pub inactive_title_style: Style,
+    pub dragging_title_style: Style,
+    pub active_content_style: Style,
+    pub inactive_content_style: Style,
+    pub dragging_content_style: Style,
+    pub shadow_style: Style,
+    pub active_glyphs: FrameGlyphs,
+    pub inactive_glyphs: FrameGlyphs,
+    pub dragging_glyphs: FrameGlyphs,
+    pub shadows_enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MenuBarTheme {
+    pub normal_style: Style,
+    pub normal_hotkey_style: Style,
+    pub selected_style: Style,
+    pub selected_hotkey_style: Style,
+    pub disabled_style: Style,
+    pub selected_disabled_style: Style,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MenuPopupTheme {
+    pub normal_style: Style,
+    pub normal_hotkey_style: Style,
+    pub selected_style: Style,
+    pub selected_hotkey_style: Style,
+    pub disabled_style: Style,
+    pub selected_disabled_style: Style,
+    pub frame_style: Style,
+    pub glyphs: MenuPopupGlyphs,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct StatusLineTheme {
+    pub normal_style: Style,
+    pub normal_hotkey_style: Style,
+    pub selected_style: Style,
+    pub selected_hotkey_style: Style,
+    pub disabled_style: Style,
+    pub selected_disabled_style: Style,
+    pub feedback_error_style: Style,
+    pub separator_style: Style,
+    pub separator_text: &'static str,
+}
+
+/// Complete visual definition for the built-in widget set.
+///
+/// Applications can start from one of the built-in presets and then adjust the
+/// individual role structs to produce custom palettes or full visual modes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Theme {
+    pub mode: ThemeMode,
+    pub background_style: Style,
+    pub background_pattern: char,
+    pub desktop_controls: ControlThemeSet,
+    pub window_controls: ControlThemeSet,
+    pub dialog_controls: ControlThemeSet,
+    pub window: FrameTheme,
+    pub dialog: FrameTheme,
+    pub menu_bar: MenuBarTheme,
+    pub menu_popup: MenuPopupTheme,
+    pub status_line: StatusLineTheme,
+}
+
+impl Theme {
+    #[must_use]
+    pub fn color() -> Self {
+        Self {
+            mode: ThemeMode::Color,
+            background_style: Style::new(Color::Indexed(4), Color::Indexed(7)),
+            background_pattern: '░',
+            desktop_controls: ControlThemeSet {
+                label: LabelTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    light_style: Style::new(Color::Default, Color::Default).with_bold(true),
+                    hotkey_style: Style::new(Color::Default, Color::Default).with_bold(true),
+                    marker_char: '»',
+                },
+                input_line: InputLineTheme {
+                    normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                    focused_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                    invalid_style: Style::new(Color::Indexed(15), Color::Indexed(1))
+                        .with_bold(true),
+                    selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                    cursor_style: Style::new(Color::Indexed(0), Color::Indexed(7))
+                        .with_reverse(true),
+                },
+                button: ButtonTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    default_style: Style::new(Color::Default, Color::Default),
+                    focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
+                    pressed_style: Style::new(Color::Default, Color::Default)
+                        .with_reverse(true)
+                        .with_bold(true),
+                    shadow_style: Style::new(Color::Indexed(0), Color::Default),
+                    chrome: ButtonChrome::BRACKETS,
+                    default_emphasis: TextEmphasis {
+                        bold: true,
+                        underline: false,
+                        reverse: false,
+                    },
+                    hotkey_emphasis: TextEmphasis {
+                        bold: true,
+                        underline: true,
+                        reverse: false,
+                    },
+                    shadows_enabled: true,
+                },
+            },
+            window_controls: ControlThemeSet {
+                label: LabelTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    light_style: Style::new(Color::Default, Color::Default).with_bold(true),
+                    hotkey_style: Style::new(Color::Default, Color::Default).with_bold(true),
+                    marker_char: '»',
+                },
+                input_line: InputLineTheme {
+                    normal_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+                    focused_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+                    invalid_style: Style::new(Color::Indexed(15), Color::Indexed(4))
+                        .with_bold(true),
+                    selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                    cursor_style: Style::new(Color::Indexed(15), Color::Indexed(1))
+                        .with_reverse(true),
+                },
+                button: ButtonTheme {
+                    normal_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+                    default_style: Style::new(Color::Indexed(15), Color::Indexed(1))
+                        .with_bold(true),
+                    focused_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                    pressed_style: Style::new(Color::Indexed(15), Color::Indexed(4))
+                        .with_bold(true),
+                    shadow_style: Style::new(Color::Indexed(0), Color::Indexed(1)),
+                    chrome: ButtonChrome::BRACKETS,
+                    default_emphasis: TextEmphasis {
+                        bold: true,
+                        underline: false,
+                        reverse: false,
+                    },
+                    hotkey_emphasis: TextEmphasis {
+                        bold: true,
+                        underline: true,
+                        reverse: false,
+                    },
+                    shadows_enabled: true,
+                },
+            },
+            dialog_controls: ControlThemeSet {
+                label: LabelTheme {
+                    normal_style: dos_style(0x70),
+                    light_style: dos_style(0x7F),
+                    hotkey_style: dos_style(0x7E),
+                    marker_char: '»',
+                },
+                input_line: InputLineTheme {
+                    normal_style: dos_style(0x70),
+                    focused_style: dos_style(0x70),
+                    invalid_style: Style::new(Color::Indexed(15), Color::Indexed(4))
+                        .with_bold(true),
+                    selection_style: dos_style(0x2F),
+                    cursor_style: dos_style(0x70).with_reverse(true),
+                },
+                button: ButtonTheme {
+                    normal_style: dos_style(0x20),
+                    default_style: dos_style(0x2B),
+                    focused_style: dos_style(0x2F),
+                    pressed_style: Style::new(Color::Indexed(0), Color::Indexed(7)).with_bold(true),
+                    shadow_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                    chrome: ButtonChrome::BRACKETS,
+                    default_emphasis: TextEmphasis {
+                        bold: false,
+                        underline: false,
+                        reverse: false,
+                    },
+                    hotkey_emphasis: TextEmphasis {
+                        bold: true,
+                        underline: true,
+                        reverse: false,
+                    },
+                    shadows_enabled: true,
+                },
+            },
+            window: FrameTheme {
+                active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                inactive_frame_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
+                dragging_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                active_title_style: Style::new(Color::Indexed(15), Color::Indexed(4))
+                    .with_bold(true),
+                inactive_title_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
+                dragging_title_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                active_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+                inactive_content_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
+                dragging_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+                shadow_style: Style::new(Color::Default, Color::Indexed(8)),
+                active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
+                inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+                dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+                shadows_enabled: true,
+            },
+            dialog: FrameTheme {
+                active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(7)),
+                inactive_frame_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
+                dragging_frame_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                active_title_style: Style::new(Color::Indexed(15), Color::Indexed(7))
+                    .with_bold(true),
+                inactive_title_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
+                dragging_title_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                active_content_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                inactive_content_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
+                dragging_content_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                shadow_style: Style::new(Color::Default, Color::Indexed(8)),
+                active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
+                inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+                dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+                shadows_enabled: true,
+            },
+            menu_bar: MenuBarTheme {
+                normal_style: dos_style(0x70),
+                normal_hotkey_style: dos_style(0x74),
+                selected_style: dos_style(0x20),
+                selected_hotkey_style: dos_style(0x24),
+                disabled_style: dos_style(0x78),
+                selected_disabled_style: dos_style(0x28),
+            },
+            menu_popup: MenuPopupTheme {
+                normal_style: dos_style(0x70),
+                normal_hotkey_style: dos_style(0x74),
+                selected_style: dos_style(0x20),
+                selected_hotkey_style: dos_style(0x24),
+                disabled_style: dos_style(0x78),
+                selected_disabled_style: dos_style(0x28),
+                frame_style: dos_style(0x70),
+                glyphs: MenuPopupGlyphs::BOX,
+            },
+            status_line: StatusLineTheme {
+                normal_style: dos_style(0x70),
+                normal_hotkey_style: dos_style(0x74),
+                selected_style: dos_style(0x20),
+                selected_hotkey_style: dos_style(0x24),
+                disabled_style: dos_style(0x78),
+                selected_disabled_style: dos_style(0x28),
+                feedback_error_style: Style::new(Color::Indexed(15), Color::Indexed(1))
+                    .with_bold(true),
+                separator_style: dos_style(0x70),
+                separator_text: " │ ",
+            },
+        }
+    }
+
+    #[must_use]
+    pub fn black_white() -> Self {
+        let mut theme = Self::color();
+        theme.mode = ThemeMode::BlackWhite;
+        theme.background_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.label.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.label.light_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.label.hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.input_line.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.input_line.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.input_line.cursor_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_reverse(true);
+        theme.desktop_controls.button.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.button.default_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.button.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_reverse(true);
+        theme.desktop_controls.button.pressed_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0))
+                .with_reverse(true)
+                .with_bold(true);
+        theme.desktop_controls.button.shadow_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.button.shadows_enabled = true;
+        theme.window_controls = theme.desktop_controls;
+        theme.dialog_controls.label.normal_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog_controls.label.light_style =
+            Style::new(Color::Indexed(15), Color::Indexed(7)).with_bold(true);
+        theme.dialog_controls.label.hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(7)).with_bold(true);
+        theme.dialog_controls.input_line.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.input_line.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.input_line.selection_style =
+            Style::new(Color::Indexed(15), Color::Indexed(7));
+        theme.dialog_controls.input_line.cursor_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_reverse(true);
+        theme.dialog_controls.button.normal_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog_controls.button.default_style =
+            Style::new(Color::Indexed(15), Color::Indexed(7));
+        theme.dialog_controls.button.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(7)).with_reverse(true);
+        theme.dialog_controls.button.pressed_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7)).with_bold(true);
+        theme.dialog_controls.button.shadow_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog_controls.button.shadows_enabled = true;
+        theme.window.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.window.active_title_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.window.active_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.window.inactive_frame_style = Style::new(Color::Indexed(7), Color::Indexed(0));
+        theme.window.inactive_title_style = Style::new(Color::Indexed(7), Color::Indexed(0));
+        theme.window.inactive_content_style = Style::new(Color::Indexed(7), Color::Indexed(0));
+        theme.window.dragging_frame_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.window.dragging_title_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.window.dragging_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(7));
+        theme.dialog.active_title_style =
+            Style::new(Color::Indexed(15), Color::Indexed(7)).with_bold(true);
+        theme.dialog.active_content_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog.dragging_frame_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog.dragging_title_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog.dragging_content_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.status_line.disabled_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.status_line.selected_disabled_style =
+            Style::new(Color::Indexed(8), Color::Indexed(7)).with_bold(true);
+        theme
+    }
+
+    #[must_use]
+    pub fn monochrome() -> Self {
+        let mut theme = Self::black_white();
+        theme.mode = ThemeMode::Monochrome;
+        theme.background_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.button.chrome = ButtonChrome::MONO;
+        theme.window_controls.button.chrome = ButtonChrome::MONO;
+        theme.dialog_controls.button.chrome = ButtonChrome::MONO;
+        theme.desktop_controls.button.shadows_enabled = false;
+        theme.window_controls.button.shadows_enabled = false;
+        theme.dialog_controls.button.shadows_enabled = false;
+        theme.desktop_controls.button.shadow_style = Style::new(Color::Indexed(0), Color::Default);
+        theme.window_controls.button.shadow_style =
+            Style::new(Color::Indexed(0), Color::Indexed(0));
+        theme.dialog_controls.button.shadow_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.button.focused_style =
+            theme.desktop_controls.button.focused_style.with_bold(true);
+        theme.window_controls.button.focused_style =
+            theme.window_controls.button.focused_style.with_bold(true);
+        theme.dialog_controls.button.focused_style =
+            theme.dialog_controls.button.focused_style.with_bold(true);
+        theme.desktop_controls.button.hotkey_emphasis = TextEmphasis {
+            bold: true,
+            underline: false,
+            reverse: false,
+        };
+        theme.window_controls.button.hotkey_emphasis =
+            theme.desktop_controls.button.hotkey_emphasis;
+        theme.dialog_controls.button.hotkey_emphasis =
+            theme.desktop_controls.button.hotkey_emphasis;
+        theme.menu_popup.glyphs = MenuPopupGlyphs::MONO;
+        theme.window.active_glyphs = FrameGlyphs::MONO_ACTIVE;
+        theme.window.inactive_glyphs = FrameGlyphs::MONO_INACTIVE;
+        theme.dialog.active_glyphs = FrameGlyphs::MONO_ACTIVE;
+        theme.dialog.inactive_glyphs = FrameGlyphs::MONO_INACTIVE;
+        theme.window.shadows_enabled = false;
+        theme.dialog.shadows_enabled = false;
+        theme.window.shadow_style = Style::new(Color::Default, Color::Default);
+        theme.dialog.shadow_style = Style::new(Color::Default, Color::Default);
+        theme.status_line.selected_style = theme.status_line.selected_style.with_reverse(true);
+        theme.menu_bar.selected_style = theme.menu_bar.selected_style.with_reverse(true);
+        theme.menu_popup.selected_style = theme.menu_popup.selected_style.with_reverse(true);
+        theme.menu_bar.normal_hotkey_style = theme.menu_bar.normal_style.with_bold(true);
+        theme.menu_bar.selected_hotkey_style = theme.menu_bar.selected_style.with_bold(true);
+        theme.menu_popup.normal_hotkey_style = theme.menu_popup.normal_style.with_bold(true);
+        theme.menu_popup.selected_hotkey_style = theme.menu_popup.selected_style.with_bold(true);
+        theme.status_line.normal_hotkey_style = theme.status_line.normal_style.with_bold(true);
+        theme.status_line.selected_hotkey_style = theme.status_line.selected_style.with_bold(true);
+        theme.desktop_controls.label.marker_char = ' ';
+        theme.window_controls.label.marker_char = ' ';
+        theme.dialog_controls.label.marker_char = ' ';
+        theme
+    }
+
+    #[must_use]
+    pub fn dark() -> Self {
+        let mut theme = Self::color();
+        theme.mode = ThemeMode::Dark;
+        theme.background_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.desktop_controls.label.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.label.light_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.label.hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.input_line.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.input_line.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.input_line.cursor_style =
+            Style::new(Color::Indexed(0), Color::Indexed(15));
+        theme.desktop_controls.button.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.button.default_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.button.focused_style =
+            Style::new(Color::Indexed(0), Color::Indexed(6));
+        theme.desktop_controls.button.pressed_style =
+            Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true);
+        theme.desktop_controls.button.shadow_style =
+            Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.desktop_controls.button.shadows_enabled = true;
+        theme.window_controls = theme.desktop_controls;
+        theme.dialog_controls.label.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.label.light_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.dialog_controls.label.hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.dialog_controls.input_line.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.input_line.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.input_line.selection_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6));
+        theme.dialog_controls.input_line.cursor_style =
+            Style::new(Color::Indexed(0), Color::Indexed(15));
+        theme.dialog_controls.button.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(4));
+        theme.dialog_controls.button.default_style =
+            Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true);
+        theme.dialog_controls.button.focused_style =
+            Style::new(Color::Indexed(0), Color::Indexed(6));
+        theme.dialog_controls.button.pressed_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.dialog_controls.button.shadow_style =
+            Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.dialog_controls.button.shadows_enabled = true;
+        theme.window.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(6));
+        theme.window.active_title_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.window.active_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.window.inactive_frame_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.window.inactive_title_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.window.inactive_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(4));
+        theme.dialog.active_title_style =
+            Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true);
+        theme.dialog.active_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog.inactive_frame_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.dialog.inactive_title_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.dialog.inactive_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.menu_bar.normal_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.menu_bar.normal_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.menu_bar.selected_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.menu_bar.selected_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.menu_bar.disabled_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.menu_bar.selected_disabled_style =
+            Style::new(Color::Indexed(8), Color::Indexed(6)).with_bold(true);
+        theme.menu_popup.normal_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.menu_popup.normal_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.menu_popup.selected_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.menu_popup.selected_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.menu_popup.disabled_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.menu_popup.selected_disabled_style =
+            Style::new(Color::Indexed(8), Color::Indexed(6)).with_bold(true);
+        theme.menu_popup.frame_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.status_line.normal_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.status_line.normal_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.status_line.selected_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.status_line.selected_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.status_line.disabled_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.status_line.selected_disabled_style =
+            Style::new(Color::Indexed(8), Color::Indexed(6)).with_bold(true);
+        theme.status_line.separator_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme
+    }
+
+    #[must_use]
+    pub const fn control_themes(&self, context: ControlThemeContext) -> &ControlThemeSet {
+        match context {
+            ControlThemeContext::Desktop => &self.desktop_controls,
+            ControlThemeContext::Window => &self.window_controls,
+            ControlThemeContext::Dialog => &self.dialog_controls,
+        }
+    }
+}
+
+/// Owner context used to choose contextual control palettes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ControlThemeContext {
+    Desktop,
+    Window,
+    Dialog,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self::color()
+    }
+}

@@ -3,8 +3,9 @@
 use std::borrow::Cow;
 
 use crate::core::{
-    Cell, Color, CommandId, Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Point, Rect, Style,
-    Surface,
+    ButtonChrome, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs,
+    KeyCode, KeyEvent, MenuPopupGlyphs, MouseButton, MouseEvent, Point, Rect, Style, Surface,
+    TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -22,6 +23,19 @@ enum EventResult {
         focus: Option<WidgetId>,
         feedback: Option<FeedbackUpdate>,
     },
+}
+
+/// Visual state for framed top-level views.
+///
+/// Free Vision distinguishes active, inactive, and dragging frames. The drag
+/// state is not interactive yet in Rust, but the draw path should already
+/// model it explicitly so later window movement does not require another
+/// theming refactor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameVisualState {
+    Inactive,
+    Active,
+    Dragging,
 }
 
 impl EventResult {
@@ -108,43 +122,36 @@ impl EventResult {
     }
 }
 
+/// A themed value with an optional control-specific override.
+///
+/// This keeps the first theming refactor practical: widgets can participate in
+/// global theme changes while still allowing explicit per-widget styling to
+/// survive instead of being overwritten every time the root theme changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct FrameGlyphs {
-    top_left: char,
-    top_right: char,
-    bottom_left: char,
-    bottom_right: char,
-    horizontal: char,
-    vertical: char,
-    close: char,
-    zoom: char,
-    grow: char,
+struct Themed<T> {
+    themed: T,
+    local_override: Option<T>,
 }
 
-impl FrameGlyphs {
-    const ACTIVE: Self = Self {
-        top_left: '┌',
-        top_right: '┐',
-        bottom_left: '└',
-        bottom_right: '┘',
-        horizontal: '─',
-        vertical: '│',
-        close: '×',
-        zoom: '□',
-        grow: '◢',
-    };
+impl<T: Copy> Themed<T> {
+    const fn new(themed: T) -> Self {
+        Self {
+            themed,
+            local_override: None,
+        }
+    }
 
-    const INACTIVE: Self = Self {
-        top_left: '┌',
-        top_right: '┐',
-        bottom_left: '└',
-        bottom_right: '┘',
-        horizontal: '─',
-        vertical: '│',
-        close: '·',
-        zoom: '·',
-        grow: '·',
-    };
+    fn resolve(&self) -> T {
+        self.local_override.unwrap_or(self.themed)
+    }
+
+    fn apply_theme(&mut self, themed: T) {
+        self.themed = themed;
+    }
+
+    fn set_override(&mut self, value: T) {
+        self.local_override = Some(value);
+    }
 }
 
 /// A stable widget identity inside the retained tree.
@@ -270,6 +277,7 @@ pub struct StatusItem {
     text: String,
     key: KeyEvent,
     command: CommandId,
+    enabled: bool,
 }
 
 impl StatusItem {
@@ -279,7 +287,26 @@ impl StatusItem {
             text: text.into(),
             key,
             command,
+            enabled: true,
         }
+    }
+
+    #[must_use]
+    pub fn disabled(mut self) -> Self {
+        self.enabled = false;
+        self
+    }
+
+    fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    fn display_text(&self) -> Cow<'_, str> {
+        if !self.text.contains('~') {
+            return Cow::Borrowed(&self.text);
+        }
+
+        Cow::Owned(self.text.chars().filter(|ch| *ch != '~').collect())
     }
 }
 
@@ -313,23 +340,34 @@ pub type StatusHintProvider = fn(HelpContext) -> Option<Cow<'static, str>>;
 pub struct StatusLine {
     defs: Vec<StatusDef>,
     hint_provider: Option<StatusHintProvider>,
-    normal_style: Style,
-    selected_style: Style,
-    feedback_error_style: Style,
-    separator_style: Style,
+    normal_style: Themed<Style>,
+    selected_style: Themed<Style>,
+    disabled_style: Themed<Style>,
+    selected_disabled_style: Themed<Style>,
+    feedback_error_style: Themed<Style>,
+    normal_hotkey_style: Themed<Style>,
+    selected_hotkey_style: Themed<Style>,
+    separator_style: Themed<Style>,
+    separator_text: Themed<&'static str>,
     pressed_index: Option<usize>,
 }
 
 impl StatusLine {
     #[must_use]
     pub fn new() -> Self {
+        let theme = Theme::default();
         Self {
             defs: Vec::new(),
             hint_provider: None,
-            normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
-            selected_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
-            feedback_error_style: Style::new(Color::Indexed(15), Color::Indexed(1)).with_bold(true),
-            separator_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            normal_style: Themed::new(theme.status_line.normal_style),
+            selected_style: Themed::new(theme.status_line.selected_style),
+            disabled_style: Themed::new(theme.status_line.disabled_style),
+            selected_disabled_style: Themed::new(theme.status_line.selected_disabled_style),
+            feedback_error_style: Themed::new(theme.status_line.feedback_error_style),
+            normal_hotkey_style: Themed::new(theme.status_line.normal_hotkey_style),
+            selected_hotkey_style: Themed::new(theme.status_line.selected_hotkey_style),
+            separator_style: Themed::new(theme.status_line.separator_style),
+            separator_text: Themed::new(theme.status_line.separator_text),
             pressed_index: None,
         }
     }
@@ -344,6 +382,27 @@ impl StatusLine {
     pub fn with_hint_provider(mut self, hint_provider: StatusHintProvider) -> Self {
         self.hint_provider = Some(hint_provider);
         self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.normal_style
+            .apply_theme(theme.status_line.normal_style);
+        self.selected_style
+            .apply_theme(theme.status_line.selected_style);
+        self.disabled_style
+            .apply_theme(theme.status_line.disabled_style);
+        self.selected_disabled_style
+            .apply_theme(theme.status_line.selected_disabled_style);
+        self.feedback_error_style
+            .apply_theme(theme.status_line.feedback_error_style);
+        self.normal_hotkey_style
+            .apply_theme(theme.status_line.normal_hotkey_style);
+        self.selected_hotkey_style
+            .apply_theme(theme.status_line.selected_hotkey_style);
+        self.separator_style
+            .apply_theme(theme.status_line.separator_style);
+        self.separator_text
+            .apply_theme(theme.status_line.separator_text);
     }
 
     fn active_items(&self, help_ctx: HelpContext) -> &[StatusItem] {
@@ -380,10 +439,16 @@ impl StatusLine {
 
         let items = self.active_items(help_ctx);
         let hint = self.hint_text(help_ctx, feedback);
+        let normal_style = self.normal_style.resolve();
+        let selected_style = self.selected_style.resolve();
+        let disabled_style = self.disabled_style.resolve();
+        let selected_disabled_style = self.selected_disabled_style.resolve();
+        let feedback_error_style = self.feedback_error_style.resolve();
+        let separator_style = self.separator_style.resolve();
         let base_style = if feedback.is_some() {
-            self.feedback_error_style
+            feedback_error_style
         } else {
-            self.normal_style
+            normal_style
         };
         let row_y = bounds.top();
 
@@ -398,23 +463,45 @@ impl StatusLine {
 
         let mut x = bounds.left();
         for (index, item) in items.iter().enumerate() {
-            let style = if self.pressed_index == Some(index) {
-                self.selected_style
-            } else {
-                self.normal_style
+            let (style, hotkey_style) = match (self.pressed_index == Some(index), item.is_enabled())
+            {
+                (true, true) => (selected_style, self.selected_hotkey_style.resolve()),
+                (false, true) => (normal_style, self.normal_hotkey_style.resolve()),
+                (true, false) => (selected_disabled_style, selected_disabled_style),
+                (false, false) => (disabled_style, disabled_style),
             };
-            let text = format!(" {} ", item.text);
-            surface.write_text(Point::new(x, row_y), &text, style, surface_origin, bounds);
+            let text = format!(" {} ", item.display_text());
+            let _ = surface.write_cell(
+                Point::new(x, row_y),
+                Cell::new(" ", style),
+                surface_origin,
+                bounds,
+            );
+            draw_menu_text(
+                surface,
+                Point::new(x + 1, row_y),
+                &item.text,
+                style,
+                hotkey_style,
+                surface_origin,
+                bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(x + text.chars().count() as i32 - 1, row_y),
+                Cell::new(" ", style),
+                surface_origin,
+                bounds,
+            );
             x += text.chars().count() as i32;
         }
 
         if let Some(hint) = hint {
             if x < bounds.right() {
-                let separator = " | ";
+                let separator = self.separator_text.resolve();
                 surface.write_text(
                     Point::new(x, row_y),
                     separator,
-                    self.separator_style,
+                    separator_style,
                     surface_origin,
                     bounds,
                 );
@@ -423,9 +510,9 @@ impl StatusLine {
 
             if x < bounds.right() {
                 let hint_style = if feedback.is_some() {
-                    self.feedback_error_style
+                    feedback_error_style
                 } else {
-                    self.normal_style
+                    normal_style
                 };
                 surface.write_text(
                     Point::new(x, row_y),
@@ -441,7 +528,7 @@ impl StatusLine {
     fn handle_key_event(&self, key: KeyEvent, help_ctx: HelpContext) -> EventResult {
         self.active_items(help_ctx)
             .iter()
-            .find(|item| item.key == key)
+            .find(|item| item.is_enabled() && item.key == key)
             .map(|item| EventResult::command(item.command))
             .unwrap_or_else(EventResult::ignored)
     }
@@ -480,7 +567,10 @@ impl StatusLine {
                 let pressed = self.pressed_index.take();
                 if let Some(index) = pressed.filter(|index| Some(*index) == released) {
                     if let Some(item) = self.active_items(help_ctx).get(index) {
-                        return EventResult::command(item.command);
+                        if item.is_enabled() {
+                            return EventResult::command(item.command);
+                        }
+                        return EventResult::handled();
                     }
                 }
                 EventResult::handled()
@@ -502,7 +592,7 @@ impl StatusLine {
 
         let mut x = bounds.left();
         for (index, item) in self.active_items(help_ctx).iter().enumerate() {
-            let width = format!(" {} ", item.text).chars().count() as i32;
+            let width = format!(" {} ", item.display_text()).chars().count() as i32;
             if position.x >= x && position.x < x + width {
                 return Some(index);
             }
@@ -665,10 +755,12 @@ pub struct MenuBar {
     items: Vec<MenuItem>,
     active_index: Option<usize>,
     pressed_index: Option<usize>,
-    normal_style: Style,
-    selected_style: Style,
-    disabled_style: Style,
-    selected_disabled_style: Style,
+    normal_style: Themed<Style>,
+    selected_style: Themed<Style>,
+    disabled_style: Themed<Style>,
+    selected_disabled_style: Themed<Style>,
+    normal_hotkey_style: Themed<Style>,
+    selected_hotkey_style: Themed<Style>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -710,11 +802,14 @@ struct MenuPopup {
     active_index: Option<usize>,
     pressed_index: Option<usize>,
     bounds: Rect,
-    normal_style: Style,
-    selected_style: Style,
-    disabled_style: Style,
-    selected_disabled_style: Style,
-    frame_style: Style,
+    normal_style: Themed<Style>,
+    selected_style: Themed<Style>,
+    disabled_style: Themed<Style>,
+    selected_disabled_style: Themed<Style>,
+    frame_style: Themed<Style>,
+    glyphs: Themed<MenuPopupGlyphs>,
+    normal_hotkey_style: Themed<Style>,
+    selected_hotkey_style: Themed<Style>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -773,6 +868,7 @@ impl PopupStack {
 
 impl MenuPopup {
     fn new(items: &[MenuItem], bounds: Rect) -> Self {
+        let theme = Theme::default();
         let width = popup_width(items);
         let height = items.len() as u16 + 2;
         let popup_bounds = Rect::new(
@@ -787,13 +883,31 @@ impl MenuPopup {
             active_index: first_navigable_index(items),
             pressed_index: None,
             bounds: popup_bounds,
-            normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
-            selected_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
-            disabled_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
-            selected_disabled_style: Style::new(Color::Indexed(8), Color::Indexed(4))
-                .with_bold(true),
-            frame_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+            normal_style: Themed::new(theme.menu_popup.normal_style),
+            selected_style: Themed::new(theme.menu_popup.selected_style),
+            disabled_style: Themed::new(theme.menu_popup.disabled_style),
+            selected_disabled_style: Themed::new(theme.menu_popup.selected_disabled_style),
+            frame_style: Themed::new(theme.menu_popup.frame_style),
+            glyphs: Themed::new(theme.menu_popup.glyphs),
+            normal_hotkey_style: Themed::new(theme.menu_popup.normal_hotkey_style),
+            selected_hotkey_style: Themed::new(theme.menu_popup.selected_hotkey_style),
         }
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.normal_style.apply_theme(theme.menu_popup.normal_style);
+        self.selected_style
+            .apply_theme(theme.menu_popup.selected_style);
+        self.disabled_style
+            .apply_theme(theme.menu_popup.disabled_style);
+        self.selected_disabled_style
+            .apply_theme(theme.menu_popup.selected_disabled_style);
+        self.frame_style.apply_theme(theme.menu_popup.frame_style);
+        self.glyphs.apply_theme(theme.menu_popup.glyphs);
+        self.normal_hotkey_style
+            .apply_theme(theme.menu_popup.normal_hotkey_style);
+        self.selected_hotkey_style
+            .apply_theme(theme.menu_popup.selected_hotkey_style);
     }
 
     fn reposition_below(item_bounds: Rect, root_bounds: Rect, items: &[MenuItem]) -> Self {
@@ -839,6 +953,8 @@ impl MenuPopup {
         let Some(bounds) = self.bounds.intersect(clip) else {
             return;
         };
+        let frame_style = self.frame_style.resolve();
+        let glyphs = self.glyphs.resolve();
 
         let left = self.bounds.left();
         let right = self.bounds.right() - 1;
@@ -847,25 +963,25 @@ impl MenuPopup {
 
         let _ = surface.write_cell(
             Point::new(left, top),
-            Cell::new("┌", self.frame_style),
+            Cell::new(glyphs.top_left.to_string(), frame_style),
             surface_origin,
             bounds,
         );
         let _ = surface.write_cell(
             Point::new(right, top),
-            Cell::new("┐", self.frame_style),
+            Cell::new(glyphs.top_right.to_string(), frame_style),
             surface_origin,
             bounds,
         );
         let _ = surface.write_cell(
             Point::new(left, bottom),
-            Cell::new("└", self.frame_style),
+            Cell::new(glyphs.bottom_left.to_string(), frame_style),
             surface_origin,
             bounds,
         );
         let _ = surface.write_cell(
             Point::new(right, bottom),
-            Cell::new("┘", self.frame_style),
+            Cell::new(glyphs.bottom_right.to_string(), frame_style),
             surface_origin,
             bounds,
         );
@@ -873,13 +989,13 @@ impl MenuPopup {
         for x in (left + 1)..right {
             let _ = surface.write_cell(
                 Point::new(x, top),
-                Cell::new("─", self.frame_style),
+                Cell::new(glyphs.horizontal.to_string(), frame_style),
                 surface_origin,
                 bounds,
             );
             let _ = surface.write_cell(
                 Point::new(x, bottom),
-                Cell::new("─", self.frame_style),
+                Cell::new(glyphs.horizontal.to_string(), frame_style),
                 surface_origin,
                 bounds,
             );
@@ -887,13 +1003,13 @@ impl MenuPopup {
         for y in (top + 1)..bottom {
             let _ = surface.write_cell(
                 Point::new(left, y),
-                Cell::new("│", self.frame_style),
+                Cell::new(glyphs.vertical.to_string(), frame_style),
                 surface_origin,
                 bounds,
             );
             let _ = surface.write_cell(
                 Point::new(right, y),
-                Cell::new("│", self.frame_style),
+                Cell::new(glyphs.vertical.to_string(), frame_style),
                 surface_origin,
                 bounds,
             );
@@ -904,21 +1020,21 @@ impl MenuPopup {
             if item.is_separator() {
                 let _ = surface.write_cell(
                     Point::new(left, row_y),
-                    Cell::new("├", self.frame_style),
+                    Cell::new(glyphs.separator_left.to_string(), frame_style),
                     surface_origin,
                     bounds,
                 );
                 for x in (left + 1)..right {
                     let _ = surface.write_cell(
                         Point::new(x, row_y),
-                        Cell::new("─", self.frame_style),
+                        Cell::new(glyphs.separator_horizontal.to_string(), frame_style),
                         surface_origin,
                         bounds,
                     );
                 }
                 let _ = surface.write_cell(
                     Point::new(right, row_y),
-                    Cell::new("┤", self.frame_style),
+                    Cell::new(glyphs.separator_right.to_string(), frame_style),
                     surface_origin,
                     bounds,
                 );
@@ -926,6 +1042,13 @@ impl MenuPopup {
             }
 
             let style = self.item_style(index, item);
+            let hotkey_style = if self.active_index == Some(index) && item.is_enabled() {
+                self.selected_hotkey_style.resolve()
+            } else if item.is_enabled() {
+                self.normal_hotkey_style.resolve()
+            } else {
+                style
+            };
             for x in (left + 1)..right {
                 let _ = surface.write_cell(
                     Point::new(x, row_y),
@@ -947,6 +1070,7 @@ impl MenuPopup {
                 Point::new(left + 2, row_y),
                 &item.text,
                 style,
+                hotkey_style,
                 surface_origin,
                 bounds,
             );
@@ -973,7 +1097,7 @@ impl MenuPopup {
             if item.submenu_items().is_some() {
                 let _ = surface.write_cell(
                     Point::new(right - 2, row_y),
-                    Cell::new("▶", style),
+                    Cell::new(glyphs.submenu_marker.to_string(), style),
                     surface_origin,
                     bounds,
                 );
@@ -1155,10 +1279,10 @@ impl MenuPopup {
 
     fn item_style(&self, index: usize, item: &MenuItem) -> Style {
         match (self.active_index == Some(index), item.is_enabled()) {
-            (true, true) => self.selected_style,
-            (false, true) => self.normal_style,
-            (true, false) => self.selected_disabled_style,
-            (false, false) => self.disabled_style,
+            (true, true) => self.selected_style.resolve(),
+            (false, true) => self.normal_style.resolve(),
+            (true, false) => self.selected_disabled_style.resolve(),
+            (false, false) => self.disabled_style.resolve(),
         }
     }
 
@@ -1185,15 +1309,17 @@ impl MenuPopup {
 impl MenuBar {
     #[must_use]
     pub fn new(items: Vec<MenuItem>) -> Self {
+        let theme = Theme::default();
         Self {
             items,
             active_index: None,
             pressed_index: None,
-            normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
-            selected_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
-            disabled_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
-            selected_disabled_style: Style::new(Color::Indexed(8), Color::Indexed(4))
-                .with_bold(true),
+            normal_style: Themed::new(theme.menu_bar.normal_style),
+            selected_style: Themed::new(theme.menu_bar.selected_style),
+            disabled_style: Themed::new(theme.menu_bar.disabled_style),
+            selected_disabled_style: Themed::new(theme.menu_bar.selected_disabled_style),
+            normal_hotkey_style: Themed::new(theme.menu_bar.normal_hotkey_style),
+            selected_hotkey_style: Themed::new(theme.menu_bar.selected_hotkey_style),
         }
     }
 
@@ -1206,15 +1332,33 @@ impl MenuBar {
         self.items.get(index)
     }
 
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.normal_style.apply_theme(theme.menu_bar.normal_style);
+        self.selected_style
+            .apply_theme(theme.menu_bar.selected_style);
+        self.disabled_style
+            .apply_theme(theme.menu_bar.disabled_style);
+        self.selected_disabled_style
+            .apply_theme(theme.menu_bar.selected_disabled_style);
+        self.normal_hotkey_style
+            .apply_theme(theme.menu_bar.normal_hotkey_style);
+        self.selected_hotkey_style
+            .apply_theme(theme.menu_bar.selected_hotkey_style);
+    }
+
     fn draw(&self, surface: &mut Surface, bounds: Rect, surface_origin: Point) {
         if bounds.size.height == 0 {
             return;
         }
+        let normal_style = self.normal_style.resolve();
+        let selected_style = self.selected_style.resolve();
+        let disabled_style = self.disabled_style.resolve();
+        let selected_disabled_style = self.selected_disabled_style.resolve();
 
         for x in bounds.left()..bounds.right() {
             let _ = surface.write_cell(
                 Point::new(x, bounds.top()),
-                Cell::new(" ", self.normal_style),
+                Cell::new(" ", normal_style),
                 surface_origin,
                 bounds,
             );
@@ -1222,11 +1366,12 @@ impl MenuBar {
 
         let mut x = bounds.left();
         for (index, item) in self.items.iter().enumerate() {
-            let style = match (self.active_index == Some(index), item.is_enabled()) {
-                (true, true) => self.selected_style,
-                (false, true) => self.normal_style,
-                (true, false) => self.selected_disabled_style,
-                (false, false) => self.disabled_style,
+            let (style, hotkey_style) = match (self.active_index == Some(index), item.is_enabled())
+            {
+                (true, true) => (selected_style, self.selected_hotkey_style.resolve()),
+                (false, true) => (normal_style, self.normal_hotkey_style.resolve()),
+                (true, false) => (selected_disabled_style, selected_disabled_style),
+                (false, false) => (disabled_style, disabled_style),
             };
             let text = format!(" {} ", item.display_text());
             let _ = surface.write_cell(
@@ -1240,6 +1385,7 @@ impl MenuBar {
                 Point::new(x + 1, bounds.top()),
                 &item.text,
                 style,
+                hotkey_style,
                 surface_origin,
                 bounds,
             );
@@ -1489,19 +1635,20 @@ fn popup_width(items: &[MenuItem]) -> u16 {
             if item.is_separator() {
                 0
             } else {
-                let text_width = item.display_text().chars().count();
-                let shortcut_width = item
-                    .shortcut
-                    .as_ref()
-                    .map(|shortcut| shortcut.label.chars().count() + 1)
-                    .unwrap_or(0);
-                let submenu_width = usize::from(item.submenu_items().is_some()) * 2;
-                text_width + shortcut_width + submenu_width
+                // Free Vision sizes popup menus from the textual item payload
+                // first, then adds a fixed chrome margin around it. For
+                // command items with a visible shortcut parameter that payload
+                // is `" " + Name + " - " + Param`, not just the left label.
+                let mut content_width = item.display_text().chars().count() + 2;
+                if let Some(shortcut) = &item.shortcut {
+                    content_width += shortcut.label.chars().count() + 3;
+                }
+                content_width
             }
         })
         .max()
         .unwrap_or(0)
-        + 4;
+        + 5;
     width as u16
 }
 
@@ -1537,36 +1684,33 @@ fn draw_menu_text(
     position: Point,
     raw_text: &str,
     base_style: Style,
+    hotkey_style: Style,
     surface_origin: Point,
     clip: Rect,
 ) {
     let mut x = position.x;
-    let mut chars = raw_text.chars();
-    while let Some(ch) = chars.next() {
+    let mut highlighted = false;
+    for ch in raw_text.chars() {
         if ch == '~' {
-            if let Some(mnemonic) = chars.next() {
-                let _ = surface.write_cell(
-                    Point::new(x, position.y),
-                    Cell::new(
-                        mnemonic.to_string(),
-                        base_style.with_underline(true).with_bold(true),
-                    ),
-                    surface_origin,
-                    clip,
-                );
-                x += 1;
-            }
+            highlighted = !highlighted;
             continue;
         }
 
         let _ = surface.write_cell(
             Point::new(x, position.y),
-            Cell::new(ch.to_string(), base_style),
+            Cell::new(
+                ch.to_string(),
+                if highlighted { hotkey_style } else { base_style },
+            ),
             surface_origin,
             clip,
         );
         x += 1;
     }
+}
+
+fn marked_text_width(raw_text: &str) -> usize {
+    raw_text.chars().filter(|ch| *ch != '~').count()
 }
 
 fn clamp_window_origin(window_bounds: Rect, desktop_bounds: Rect) -> Point {
@@ -1632,6 +1776,22 @@ impl WidgetNode {
         }
     }
 
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.apply_theme_in_context(theme, ControlThemeContext::Desktop);
+    }
+
+    fn apply_theme_in_context(&mut self, theme: &Theme, context: ControlThemeContext) {
+        match self {
+            Self::Window(window) => window.apply_theme(theme),
+            Self::Dialog(dialog) => dialog.apply_theme(theme),
+            Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
+            Self::InputLine(input_line) => {
+                input_line.apply_control_theme(theme.control_themes(context))
+            }
+            Self::Button(button) => button.apply_control_theme(theme.control_themes(context)),
+        }
+    }
+
     fn draw(
         &self,
         surface: &mut Surface,
@@ -1647,7 +1807,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => {
                 dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
-            Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin),
+            Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin, focused),
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -1687,11 +1847,11 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::Dialog(dialog) => dialog.route_mouse_event_to(target, mouse, parent_origin, clip),
-            Self::Label(_) => EventResult::ignored(),
+            Self::Label(label) => label.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::Button(button) => button.route_event_to(target, &Event::Mouse(mouse)),
+            Self::Button(button) => button.route_mouse_event_to(target, mouse, parent_origin, clip),
         }
     }
 
@@ -1791,6 +1951,31 @@ impl WidgetNode {
             Self::Button(button) => (button.id() == target).then_some(button.help_ctx()),
         }
     }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        match self {
+            Self::Window(window) => window.text_cursor_position(parent_origin, clip, focused),
+            Self::Dialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
+            Self::Label(_) | Self::Button(_) => None,
+            Self::InputLine(input_line) => {
+                input_line.text_cursor_position(parent_origin, clip, focused)
+            }
+        }
+    }
+
+    fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.label_hotkey_target(key),
+            Self::Dialog(dialog) => dialog.label_hotkey_target(key),
+            Self::Label(label) => label.matches_mnemonic(key),
+            Self::InputLine(_) | Self::Button(_) => None,
+        }
+    }
 }
 
 impl From<Window> for WidgetNode {
@@ -1830,6 +2015,7 @@ impl From<Button> for WidgetNode {
 #[derive(Debug, Clone)]
 pub struct Root {
     bounds: Rect,
+    theme: Theme,
     children: Vec<WidgetNode>,
     background: Cell,
     focused: Option<WidgetId>,
@@ -1843,10 +2029,12 @@ pub struct Root {
 impl Root {
     #[must_use]
     pub fn new(bounds: Rect) -> Self {
+        let theme = Theme::default();
         Self {
             bounds,
+            theme,
             children: Vec::new(),
-            background: Cell::default(),
+            background: Cell::new(theme.background_pattern.to_string(), theme.background_style),
             focused: None,
             pointer_capture: None,
             feedback: None,
@@ -1859,6 +2047,32 @@ impl Root {
     #[must_use]
     pub const fn bounds(&self) -> Rect {
         self.bounds
+    }
+
+    #[must_use]
+    pub const fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    /// Installs a new global theme for existing and future widgets.
+    ///
+    /// The root owns theme propagation because it is the one place that sees
+    /// the whole retained tree, menu chrome, and desktop background together.
+    pub fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+        self.background = Cell::new(theme.background_pattern.to_string(), theme.background_style);
+        for child in &mut self.children {
+            child.apply_theme(&theme);
+        }
+        if let Some(menu_bar) = self.menu_bar.as_mut() {
+            menu_bar.apply_theme(&theme);
+        }
+        if let Some(status_line) = self.status_line.as_mut() {
+            status_line.apply_theme(&theme);
+        }
+        for popup in &mut self.menu_popup.0 {
+            popup.apply_theme(&theme);
+        }
     }
 
     /// Updates the root coordinate space after the terminal itself changes.
@@ -1878,11 +2092,15 @@ impl Root {
     }
 
     pub fn push_child(&mut self, child: WidgetNode) {
+        let mut child = child;
+        child.apply_theme(&self.theme);
         self.children.push(child);
         self.ensure_focus();
     }
 
     pub fn set_status_line(&mut self, status_line: StatusLine) {
+        let mut status_line = status_line;
+        status_line.apply_theme(&self.theme);
         self.status_line = Some(status_line);
     }
 
@@ -1892,6 +2110,8 @@ impl Root {
     }
 
     pub fn set_menu_bar(&mut self, menu_bar: MenuBar) {
+        let mut menu_bar = menu_bar;
+        menu_bar.apply_theme(&self.theme);
         self.menu_bar = Some(menu_bar);
     }
 
@@ -1974,6 +2194,11 @@ impl Root {
             EventDispatch::Continue => {}
         }
 
+        if let Some(focus_target) = self.handle_label_hotkey(event) {
+            self.focused = Some(focus_target);
+            return EventDispatch::Consumed(None);
+        }
+
         if let Some(focused) = self.focused {
             let focused_result = self.route_event_to(focused, event);
             if focused_result.is_handled() {
@@ -2034,6 +2259,14 @@ impl Root {
         surface
     }
 
+    #[must_use]
+    pub fn text_cursor_position(&self) -> Option<Point> {
+        let content_bounds = self.content_bounds();
+        self.children.iter().find_map(|child| {
+            child.text_cursor_position(self.bounds.origin, content_bounds, self.focused)
+        })
+    }
+
     pub fn render_into(&self, surface: &mut Surface) {
         surface.clear(self.background.clone());
         let content_bounds = self.content_bounds();
@@ -2086,6 +2319,16 @@ impl Root {
             child.collect_focusable_ids(&mut ids);
         }
         ids
+    }
+
+    fn handle_label_hotkey(&self, event: &Event) -> Option<WidgetId> {
+        let Event::Key(key) = event else {
+            return None;
+        };
+
+        self.children
+            .iter()
+            .find_map(|child| child.label_hotkey_target(*key))
     }
 
     fn handle_focus_navigation(&mut self, event: &Event) -> bool {
@@ -2493,11 +2736,9 @@ impl Root {
         };
 
         self.menu_popup.clear();
-        self.menu_popup.push(MenuPopup::reposition_below(
-            item_bounds,
-            self.content_bounds(),
-            items,
-        ));
+        let mut popup = MenuPopup::reposition_below(item_bounds, self.content_bounds(), items);
+        popup.apply_theme(&self.theme);
+        self.menu_popup.push(popup);
     }
 
     fn open_child_popup_for_item(&mut self, popup_index: usize, item_index: usize) {
@@ -2515,7 +2756,8 @@ impl Root {
             return;
         };
 
-        let popup = MenuPopup::reposition_right(item_bounds, self.content_bounds(), items);
+        let mut popup = MenuPopup::reposition_right(item_bounds, self.content_bounds(), items);
+        popup.apply_theme(&self.theme);
         self.menu_popup.truncate(popup_index + 1);
         self.menu_popup.push(popup);
     }
@@ -2558,18 +2800,29 @@ pub struct Label {
     bounds: Rect,
     help_ctx: HelpContext,
     text: String,
-    style: Style,
+    linked_to: Option<WidgetId>,
+    show_markers: bool,
+    normal_style: Themed<Style>,
+    light_style: Themed<Style>,
+    hotkey_style: Themed<Style>,
+    marker_char: Themed<char>,
 }
 
 impl Label {
     #[must_use]
     pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+        let theme = Theme::default();
         Self {
             id,
             bounds,
             help_ctx: HC_NO_CONTEXT,
             text: text.into(),
-            style: Style::new(Color::Default, Color::Default),
+            linked_to: None,
+            show_markers: false,
+            normal_style: Themed::new(theme.desktop_controls.label.normal_style),
+            light_style: Themed::new(theme.desktop_controls.label.light_style),
+            hotkey_style: Themed::new(theme.desktop_controls.label.hotkey_style),
+            marker_char: Themed::new(theme.desktop_controls.label.marker_char),
         }
     }
 
@@ -2589,8 +2842,14 @@ impl Label {
     }
 
     #[must_use]
-    pub const fn with_style(mut self, style: Style) -> Self {
-        self.style = style;
+    pub fn with_style(mut self, style: Style) -> Self {
+        self.normal_style.set_override(style);
+        self
+    }
+
+    #[must_use]
+    pub fn with_light_style(mut self, style: Style) -> Self {
+        self.light_style.set_override(style);
         self
     }
 
@@ -2605,16 +2864,67 @@ impl Label {
         &self.text
     }
 
-    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+    #[must_use]
+    pub const fn with_link(mut self, target: WidgetId) -> Self {
+        self.linked_to = Some(target);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_markers(mut self, show_markers: bool) -> Self {
+        self.show_markers = show_markers;
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.normal_style.apply_theme(controls.label.normal_style);
+        self.light_style.apply_theme(controls.label.light_style);
+        self.hotkey_style.apply_theme(controls.label.hotkey_style);
+        self.marker_char.apply_theme(controls.label.marker_char);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
             return;
         };
 
-        surface.write_text(
-            absolute_bounds.origin,
+        let linked_is_focused = self.linked_to.is_some_and(|target| Some(target) == focused);
+        let style = if linked_is_focused {
+            self.light_style.resolve()
+        } else {
+            self.normal_style.resolve()
+        };
+        let text_origin = if self.show_markers {
+            let marker = if linked_is_focused {
+                self.marker_char.resolve()
+            } else {
+                ' '
+            };
+            let _ = surface.write_cell(
+                absolute_bounds.origin,
+                Cell::new(marker.to_string(), style),
+                surface_origin,
+                clipped_bounds,
+            );
+            absolute_bounds.origin.offset(1, 0)
+        } else {
+            absolute_bounds.origin
+        };
+
+        draw_menu_text(
+            surface,
+            text_origin,
             &self.text,
-            self.style,
+            style,
+            self.hotkey_style.resolve(),
             surface_origin,
             clipped_bounds,
         );
@@ -2625,6 +2935,59 @@ impl Label {
         let hit_bounds = absolute_bounds.intersect(clip)?;
 
         hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if hit_bounds.contains(position) => self
+                .linked_to
+                .map(|target| EventResult::handled().with_focus(target))
+                .unwrap_or_else(EventResult::handled),
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn matches_mnemonic(&self, key: KeyEvent) -> Option<WidgetId> {
+        let KeyEvent {
+            code: KeyCode::Char(ch),
+            modifiers,
+        } = key
+        else {
+            return None;
+        };
+        if !modifiers.alt {
+            return None;
+        }
+
+        let mut chars = self.text.chars();
+        while let Some(current) = chars.next() {
+            if current == '~' {
+                let mnemonic = chars.next()?.to_ascii_uppercase();
+                return (mnemonic == ch.to_ascii_uppercase())
+                    .then_some(self.linked_to)
+                    .flatten();
+            }
+        }
+
+        None
     }
 }
 
@@ -2645,16 +3008,17 @@ pub struct InputLine {
     selection_anchor: Option<usize>,
     validator: Option<InputValidator>,
     validation_message: Option<Cow<'static, str>>,
-    style: Style,
-    focused_style: Style,
-    invalid_style: Style,
-    selection_style: Style,
-    cursor_style: Style,
+    style: Themed<Style>,
+    focused_style: Themed<Style>,
+    invalid_style: Themed<Style>,
+    selection_style: Themed<Style>,
+    cursor_style: Themed<Style>,
 }
 
 impl InputLine {
     #[must_use]
     pub fn new(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
+        let theme = Theme::default();
         Self {
             id,
             bounds,
@@ -2665,11 +3029,11 @@ impl InputLine {
             selection_anchor: None,
             validator: None,
             validation_message: None,
-            style: Style::new(Color::Indexed(0), Color::Indexed(7)),
-            focused_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
-            invalid_style: Style::new(Color::Indexed(15), Color::Indexed(1)).with_bold(true),
-            selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-            cursor_style: Style::new(Color::Indexed(0), Color::Indexed(7)).with_reverse(true),
+            style: Themed::new(theme.desktop_controls.input_line.normal_style),
+            focused_style: Themed::new(theme.desktop_controls.input_line.focused_style),
+            invalid_style: Themed::new(theme.desktop_controls.input_line.invalid_style),
+            selection_style: Themed::new(theme.desktop_controls.input_line.selection_style),
+            cursor_style: Themed::new(theme.desktop_controls.input_line.cursor_style),
         }
     }
 
@@ -2724,6 +3088,18 @@ impl InputLine {
         self.validation_message.as_deref()
     }
 
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.style.apply_theme(controls.input_line.normal_style);
+        self.focused_style
+            .apply_theme(controls.input_line.focused_style);
+        self.invalid_style
+            .apply_theme(controls.input_line.invalid_style);
+        self.selection_style
+            .apply_theme(controls.input_line.selection_style);
+        self.cursor_style
+            .apply_theme(controls.input_line.cursor_style);
+    }
+
     fn draw(
         &self,
         surface: &mut Surface,
@@ -2739,11 +3115,11 @@ impl InputLine {
 
         let width = absolute_bounds.size.width as usize;
         let base_style = if !self.is_valid() {
-            self.invalid_style
+            self.invalid_style.resolve()
         } else if focused == Some(self.id) {
-            self.focused_style
+            self.focused_style.resolve()
         } else {
-            self.style
+            self.style.resolve()
         };
         let selection = self.selection_range();
 
@@ -2755,7 +3131,7 @@ impl InputLine {
             let symbol = visible.get(offset).copied().unwrap_or(' ');
             let mut style = if selection.is_some_and(|(start, end)| (start..end).contains(&offset))
             {
-                self.selection_style
+                self.selection_style.resolve()
             } else {
                 base_style
             };
@@ -2764,7 +3140,7 @@ impl InputLine {
                 style = if selection.is_some_and(|(start, end)| (start..end).contains(&offset)) {
                     style.with_underline(true)
                 } else {
-                    self.cursor_style
+                    self.cursor_style.resolve()
                 };
             }
             let _ = surface.write_cell(
@@ -3073,6 +3449,26 @@ impl InputLine {
             None => result,
         }
     }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        if focused != Some(self.id) || self.bounds.size.width == 0 {
+            return None;
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let clipped_bounds = absolute_bounds.intersect(clip)?;
+        let width = absolute_bounds.size.width as usize;
+        let cursor_x = absolute_bounds.left() + self.cursor.min(width.saturating_sub(1)) as i32;
+        let cursor_point = Point::new(cursor_x, absolute_bounds.top());
+        clipped_bounds
+            .contains(cursor_point)
+            .then_some(cursor_point)
+    }
 }
 
 /// A command-emitting button widget.
@@ -3087,15 +3483,22 @@ pub struct Button {
     label: String,
     command: CommandId,
     role: ButtonRole,
-    style: Style,
-    focused_style: Style,
-    pressed_style: Style,
+    style: Themed<Style>,
+    default_style: Themed<Style>,
+    focused_style: Themed<Style>,
+    pressed_style: Themed<Style>,
+    shadow_style: Themed<Style>,
+    chrome: Themed<ButtonChrome>,
+    default_emphasis: Themed<TextEmphasis>,
+    hotkey_emphasis: Themed<TextEmphasis>,
+    shadows_enabled: Themed<bool>,
     pressed: bool,
 }
 
 impl Button {
     #[must_use]
     pub fn new(id: WidgetId, bounds: Rect, label: impl Into<String>, command: CommandId) -> Self {
+        let theme = Theme::default();
         Self {
             id,
             bounds,
@@ -3103,11 +3506,15 @@ impl Button {
             label: label.into(),
             command,
             role: ButtonRole::Normal,
-            style: Style::new(Color::Default, Color::Default),
-            focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
-            pressed_style: Style::new(Color::Default, Color::Default)
-                .with_reverse(true)
-                .with_bold(true),
+            style: Themed::new(theme.desktop_controls.button.normal_style),
+            default_style: Themed::new(theme.desktop_controls.button.default_style),
+            focused_style: Themed::new(theme.desktop_controls.button.focused_style),
+            pressed_style: Themed::new(theme.desktop_controls.button.pressed_style),
+            shadow_style: Themed::new(theme.desktop_controls.button.shadow_style),
+            chrome: Themed::new(theme.desktop_controls.button.chrome),
+            default_emphasis: Themed::new(theme.desktop_controls.button.default_emphasis),
+            hotkey_emphasis: Themed::new(theme.desktop_controls.button.hotkey_emphasis),
+            shadows_enabled: Themed::new(theme.desktop_controls.button.shadows_enabled),
             pressed: false,
         }
     }
@@ -3143,20 +3550,20 @@ impl Button {
     }
 
     #[must_use]
-    pub const fn with_style(mut self, style: Style) -> Self {
-        self.style = style;
+    pub fn with_style(mut self, style: Style) -> Self {
+        self.style.set_override(style);
         self
     }
 
     #[must_use]
-    pub const fn with_focused_style(mut self, style: Style) -> Self {
-        self.focused_style = style;
+    pub fn with_focused_style(mut self, style: Style) -> Self {
+        self.focused_style.set_override(style);
         self
     }
 
     #[must_use]
-    pub const fn with_pressed_style(mut self, style: Style) -> Self {
-        self.pressed_style = style;
+    pub fn with_pressed_style(mut self, style: Style) -> Self {
+        self.pressed_style.set_override(style);
         self
     }
 
@@ -3184,6 +3591,24 @@ impl Button {
         self
     }
 
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.style.apply_theme(controls.button.normal_style);
+        self.default_style
+            .apply_theme(controls.button.default_style);
+        self.focused_style
+            .apply_theme(controls.button.focused_style);
+        self.pressed_style
+            .apply_theme(controls.button.pressed_style);
+        self.shadow_style.apply_theme(controls.button.shadow_style);
+        self.chrome.apply_theme(controls.button.chrome);
+        self.default_emphasis
+            .apply_theme(controls.button.default_emphasis);
+        self.hotkey_emphasis
+            .apply_theme(controls.button.hotkey_emphasis);
+        self.shadows_enabled
+            .apply_theme(controls.button.shadows_enabled);
+    }
+
     fn draw(
         &self,
         surface: &mut Surface,
@@ -3197,21 +3622,188 @@ impl Button {
             return;
         };
 
-        let style = if self.pressed {
-            self.pressed_style
-        } else if focused == Some(self.id) {
-            self.focused_style
+        let style = if focused == Some(self.id) {
+            self.focused_style.resolve()
         } else if self.role == ButtonRole::Default {
-            self.style.with_bold(true)
+            self.default_emphasis
+                .resolve()
+                .apply(self.default_style.resolve())
         } else {
-            self.style
+            self.style.resolve()
         };
 
-        let content = format!("[{}]", self.label);
-        surface.write_text(
-            absolute_bounds.origin,
-            &content,
+        let chrome = self.chrome.resolve();
+        let (left_chrome, right_chrome) = if self.role == ButtonRole::Default {
+            (chrome.default_left, chrome.default_right)
+        } else {
+            (chrome.normal_left, chrome.normal_right)
+        };
+
+        if absolute_bounds.size.width == 0 || absolute_bounds.size.height == 0 {
+            return;
+        }
+
+        let use_fv_shadow_body = self.shadows_enabled.resolve()
+            && left_chrome == ' '
+            && right_chrome == ' '
+            && absolute_bounds.size.width >= 2;
+        if use_fv_shadow_body {
+            self.draw_fv_shadow_button(
+                surface,
+                absolute_bounds,
+                clipped_bounds,
+                surface_origin,
+                style,
+            );
+            return;
+        }
+
+        for x in absolute_bounds.left()..absolute_bounds.right() {
+            let _ = surface.write_cell(
+                Point::new(x, absolute_bounds.top()),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+
+        let mut text_left = absolute_bounds.left();
+        let mut text_right = absolute_bounds.right();
+        if self.pressed && text_left < text_right {
+            let _ = surface.write_cell(
+                Point::new(text_left, absolute_bounds.top()),
+                Cell::new(" ", self.shadow_style.resolve()),
+                surface_origin,
+                clipped_bounds,
+            );
+            text_left += 1;
+        }
+
+        if left_chrome != ' ' && text_left < text_right {
+            let _ = surface.write_cell(
+                Point::new(text_left, absolute_bounds.top()),
+                Cell::new(left_chrome.to_string(), style),
+                surface_origin,
+                clipped_bounds,
+            );
+            text_left += 1;
+        }
+        if right_chrome != ' ' && text_left < text_right {
+            text_right -= 1;
+            let _ = surface.write_cell(
+                Point::new(text_right, absolute_bounds.top()),
+                Cell::new(right_chrome.to_string(), style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let available_width = (text_right - text_left).max(0);
+        let label_width = marked_text_width(&self.label) as i32;
+        let label_x = text_left + ((available_width - label_width).max(0) / 2);
+
+        draw_menu_text(
+            surface,
+            Point::new(label_x, absolute_bounds.top()),
+            &self.label,
             style,
+            self.hotkey_emphasis.resolve().apply(style),
+            surface_origin,
+            clipped_bounds,
+        );
+    }
+
+    fn draw_fv_shadow_button(
+        &self,
+        surface: &mut Surface,
+        absolute_bounds: Rect,
+        clipped_bounds: Rect,
+        surface_origin: Point,
+        style: Style,
+    ) {
+        let width = absolute_bounds.size.width as i32;
+        let height = absolute_bounds.size.height as i32;
+        let shadow_style = self.shadow_style.resolve();
+        let top_y = absolute_bounds.top();
+        let bottom_y = absolute_bounds.top() + 1;
+
+        // FV color buttons are not bracketed. They are a filled title row with
+        // a right/bottom half-block shadow that disappears into a lower-right
+        // pressed offset while the button is down.
+        if self.pressed {
+            if height > 1 {
+                for x in (absolute_bounds.left() + 1)..absolute_bounds.right() {
+                    let _ = surface.write_cell(
+                        Point::new(x, bottom_y),
+                        Cell::new(" ", style),
+                        surface_origin,
+                        clipped_bounds,
+                    );
+                }
+
+                let label_width = marked_text_width(&self.label) as i32;
+                let label_x = absolute_bounds.left() + 1 + ((width - label_width).max(0) / 2);
+                draw_menu_text(
+                    surface,
+                    Point::new(label_x, bottom_y),
+                    &self.label,
+                    style,
+                    self.hotkey_emphasis.resolve().apply(style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+
+            return;
+        }
+
+        let label_width = marked_text_width(&self.label) as i32;
+        let label_x = absolute_bounds.left() + ((width - label_width).max(0) / 2);
+        for x in absolute_bounds.left()..(absolute_bounds.right() - 1) {
+            let _ = surface.write_cell(
+                Point::new(x, top_y),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let _ = surface.write_cell(
+            Point::new(absolute_bounds.right() - 1, top_y),
+            Cell::new(" ", shadow_style),
+            surface_origin,
+            clipped_bounds,
+        );
+
+        draw_menu_text(
+            surface,
+            Point::new(label_x, top_y),
+            &self.label,
+            style,
+            self.hotkey_emphasis.resolve().apply(style),
+            surface_origin,
+            clipped_bounds,
+        );
+
+        if height <= 1 {
+            return;
+        }
+
+        let _ = surface.write_cell(
+            Point::new(absolute_bounds.left(), bottom_y),
+            Cell::new(" ", shadow_style),
+            surface_origin,
+            clipped_bounds,
+        );
+        for x in (absolute_bounds.left() + 1)..absolute_bounds.right() {
+            let _ = surface.write_cell(
+                Point::new(x, bottom_y),
+                Cell::new("▀", shadow_style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let _ = surface.write_cell(
+            Point::new(absolute_bounds.right() - 1, top_y),
+            Cell::new("▄", shadow_style),
             surface_origin,
             clipped_bounds,
         );
@@ -3250,6 +3842,56 @@ impl Button {
         }
     }
 
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                self.pressed = hit_bounds.contains(position);
+                EventResult::handled()
+            }
+            MouseEvent::Move { position } => {
+                let now_pressed = hit_bounds.contains(position);
+                if self.pressed != now_pressed {
+                    self.pressed = now_pressed;
+                }
+                EventResult::handled()
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.pressed;
+                self.pressed = false;
+                if was_pressed && hit_bounds.contains(position) {
+                    EventResult::command(self.command)
+                } else {
+                    EventResult::handled()
+                }
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
     fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let hit_bounds = absolute_bounds.intersect(clip)?;
@@ -3276,14 +3918,21 @@ pub struct Window {
     title: String,
     bounds: Rect,
     help_ctx: HelpContext,
-    active_frame_style: Style,
-    inactive_frame_style: Style,
-    active_title_style: Style,
-    inactive_title_style: Style,
-    active_content_style: Style,
-    inactive_content_style: Style,
-    shadow_style: Style,
-    has_shadow: bool,
+    active_frame_style: Themed<Style>,
+    inactive_frame_style: Themed<Style>,
+    dragging_frame_style: Themed<Style>,
+    active_title_style: Themed<Style>,
+    inactive_title_style: Themed<Style>,
+    dragging_title_style: Themed<Style>,
+    active_content_style: Themed<Style>,
+    inactive_content_style: Themed<Style>,
+    dragging_content_style: Themed<Style>,
+    shadow_style: Themed<Style>,
+    active_glyphs: Themed<FrameGlyphs>,
+    inactive_glyphs: Themed<FrameGlyphs>,
+    dragging_glyphs: Themed<FrameGlyphs>,
+    has_shadow: Themed<bool>,
+    is_dragging: bool,
     show_close: bool,
     show_zoom: bool,
     show_grow: bool,
@@ -3293,19 +3942,27 @@ pub struct Window {
 impl Window {
     #[must_use]
     pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
+        let theme = Theme::default();
         Self {
             id,
             title: title.into(),
             bounds,
             help_ctx: HC_NO_CONTEXT,
-            active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-            inactive_frame_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
-            active_title_style: Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true),
-            inactive_title_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
-            active_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
-            inactive_content_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
-            shadow_style: Style::new(Color::Default, Color::Indexed(8)),
-            has_shadow: true,
+            active_frame_style: Themed::new(theme.window.active_frame_style),
+            inactive_frame_style: Themed::new(theme.window.inactive_frame_style),
+            dragging_frame_style: Themed::new(theme.window.dragging_frame_style),
+            active_title_style: Themed::new(theme.window.active_title_style),
+            inactive_title_style: Themed::new(theme.window.inactive_title_style),
+            dragging_title_style: Themed::new(theme.window.dragging_title_style),
+            active_content_style: Themed::new(theme.window.active_content_style),
+            inactive_content_style: Themed::new(theme.window.inactive_content_style),
+            dragging_content_style: Themed::new(theme.window.dragging_content_style),
+            shadow_style: Themed::new(theme.window.shadow_style),
+            active_glyphs: Themed::new(theme.window.active_glyphs),
+            inactive_glyphs: Themed::new(theme.window.inactive_glyphs),
+            dragging_glyphs: Themed::new(theme.window.dragging_glyphs),
+            has_shadow: Themed::new(theme.window.shadows_enabled),
+            is_dragging: false,
             show_close: true,
             show_zoom: true,
             show_grow: true,
@@ -3344,20 +4001,20 @@ impl Window {
     }
 
     #[must_use]
-    pub const fn with_shadow(mut self, has_shadow: bool) -> Self {
-        self.has_shadow = has_shadow;
+    pub fn with_shadow(mut self, has_shadow: bool) -> Self {
+        self.has_shadow.set_override(has_shadow);
         self
     }
 
     #[must_use]
-    pub const fn with_active_frame_style(mut self, style: Style) -> Self {
-        self.active_frame_style = style;
+    pub fn with_active_frame_style(mut self, style: Style) -> Self {
+        self.active_frame_style.set_override(style);
         self
     }
 
     #[must_use]
-    pub const fn with_inactive_frame_style(mut self, style: Style) -> Self {
-        self.inactive_frame_style = style;
+    pub fn with_inactive_frame_style(mut self, style: Style) -> Self {
+        self.inactive_frame_style.set_override(style);
         self
     }
 
@@ -3365,6 +4022,39 @@ impl Window {
     pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    fn apply_frame_theme(&mut self, theme: &crate::core::FrameTheme) {
+        self.active_frame_style
+            .apply_theme(theme.active_frame_style);
+        self.inactive_frame_style
+            .apply_theme(theme.inactive_frame_style);
+        self.dragging_frame_style
+            .apply_theme(theme.dragging_frame_style);
+        self.active_title_style
+            .apply_theme(theme.active_title_style);
+        self.inactive_title_style
+            .apply_theme(theme.inactive_title_style);
+        self.dragging_title_style
+            .apply_theme(theme.dragging_title_style);
+        self.active_content_style
+            .apply_theme(theme.active_content_style);
+        self.inactive_content_style
+            .apply_theme(theme.inactive_content_style);
+        self.dragging_content_style
+            .apply_theme(theme.dragging_content_style);
+        self.shadow_style.apply_theme(theme.shadow_style);
+        self.active_glyphs.apply_theme(theme.active_glyphs);
+        self.inactive_glyphs.apply_theme(theme.inactive_glyphs);
+        self.dragging_glyphs.apply_theme(theme.dragging_glyphs);
+        self.has_shadow.apply_theme(theme.shadows_enabled);
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.apply_frame_theme(&theme.window);
+        for child in &mut self.children {
+            child.apply_theme_in_context(theme, ControlThemeContext::Window);
+        }
     }
 
     fn keep_grabbable_within(&mut self, desktop_bounds: Rect) {
@@ -3527,6 +4217,12 @@ impl Window {
         }
     }
 
+    fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.children
+            .iter()
+            .find_map(|child| child.label_hotkey_target(key))
+    }
+
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
         for child in &mut self.children {
             if child.cancel_pointer_interaction(target) {
@@ -3550,29 +4246,29 @@ impl Window {
             return;
         };
 
-        let is_active = self.contains_focus(focused);
-        let frame_style = if is_active {
-            self.active_frame_style
-        } else {
-            self.inactive_frame_style
+        let frame_state = self.frame_visual_state(focused);
+        let frame_style = match frame_state {
+            FrameVisualState::Inactive => self.inactive_frame_style.resolve(),
+            FrameVisualState::Active => self.active_frame_style.resolve(),
+            FrameVisualState::Dragging => self.dragging_frame_style.resolve(),
         };
-        let title_style = if is_active {
-            self.active_title_style
-        } else {
-            self.inactive_title_style
+        let title_style = match frame_state {
+            FrameVisualState::Inactive => self.inactive_title_style.resolve(),
+            FrameVisualState::Active => self.active_title_style.resolve(),
+            FrameVisualState::Dragging => self.dragging_title_style.resolve(),
         };
-        let content_style = if is_active {
-            self.active_content_style
-        } else {
-            self.inactive_content_style
+        let content_style = match frame_state {
+            FrameVisualState::Inactive => self.inactive_content_style.resolve(),
+            FrameVisualState::Active => self.active_content_style.resolve(),
+            FrameVisualState::Dragging => self.dragging_content_style.resolve(),
         };
-        let glyphs = if is_active {
-            FrameGlyphs::ACTIVE
-        } else {
-            FrameGlyphs::INACTIVE
+        let glyphs = match frame_state {
+            FrameVisualState::Inactive => self.inactive_glyphs.resolve(),
+            FrameVisualState::Active => self.active_glyphs.resolve(),
+            FrameVisualState::Dragging => self.dragging_glyphs.resolve(),
         };
 
-        if self.has_shadow {
+        if self.has_shadow.resolve() {
             self.draw_shadow(surface, absolute_bounds, clip, surface_origin);
         }
         self.draw_frame(
@@ -3625,6 +4321,38 @@ impl Window {
         self.children.iter().any(|child| child.contains_id(focused))
     }
 
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+
+        self.children
+            .iter()
+            .find_map(|child| child.text_cursor_position(content_origin, content_clip, focused))
+    }
+
+    fn frame_visual_state(&self, focused: Option<WidgetId>) -> FrameVisualState {
+        if self.is_dragging {
+            FrameVisualState::Dragging
+        } else if self.contains_focus(focused) {
+            FrameVisualState::Active
+        } else {
+            FrameVisualState::Inactive
+        }
+    }
+
     fn draw_shadow(&self, surface: &mut Surface, bounds: Rect, clip: Rect, surface_origin: Point) {
         // Turbo Vision shadows affect cells outside the window proper. We keep
         // that idea here so later shadow refinement can stay compatible with
@@ -3637,7 +4365,7 @@ impl Window {
             for x in vertical_shadow_x..(vertical_shadow_x + SHADOW_OFFSET_X) {
                 let _ = surface.write_cell(
                     Point::new(x, y),
-                    Cell::new(" ", self.shadow_style),
+                    Cell::new(" ", self.shadow_style.resolve()),
                     surface_origin,
                     clip,
                 );
@@ -3649,7 +4377,7 @@ impl Window {
             for x in (bounds.left() + SHADOW_OFFSET_X)..(bounds.right() + SHADOW_OFFSET_X) {
                 let _ = surface.write_cell(
                     Point::new(x, y),
-                    Cell::new(" ", self.shadow_style),
+                    Cell::new(" ", self.shadow_style.resolve()),
                     surface_origin,
                     clip,
                 );
@@ -3850,14 +4578,7 @@ impl Dialog {
     #[must_use]
     pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
         let mut window = Window::new(id, title, bounds);
-        window.active_frame_style = Style::new(Color::Indexed(0), Color::Indexed(7));
-        window.inactive_frame_style = Style::new(Color::Indexed(8), Color::Indexed(7));
-        window.active_title_style =
-            Style::new(Color::Indexed(0), Color::Indexed(7)).with_bold(true);
-        window.inactive_title_style = Style::new(Color::Indexed(8), Color::Indexed(7));
-        window.active_content_style = Style::new(Color::Indexed(0), Color::Indexed(7));
-        window.inactive_content_style = Style::new(Color::Indexed(8), Color::Indexed(7));
-        window.shadow_style = Style::new(Color::Default, Color::Indexed(8));
+        window.apply_frame_theme(&Theme::default().dialog);
         window.show_zoom = false;
         window.show_grow = false;
 
@@ -3919,6 +4640,13 @@ impl Dialog {
 
     fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
         self.window.collect_focusable_ids(ids);
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.window.apply_frame_theme(&theme.dialog);
+        for child in &mut self.window.children {
+            child.apply_theme_in_context(theme, ControlThemeContext::Dialog);
+        }
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
@@ -4009,6 +4737,16 @@ impl Dialog {
             .draw(surface, parent_origin, clip, surface_origin, focused);
     }
 
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        self.window
+            .text_cursor_position(parent_origin, clip, focused)
+    }
+
     fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
         self.window.find_button_by_role(role)
     }
@@ -4031,6 +4769,10 @@ impl Dialog {
 
     fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
         self.window.help_ctx_for(target)
+    }
+
+    fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.window.label_hotkey_target(key)
     }
 
     fn finalize_dialog_result(&mut self, source: WidgetId, result: EventResult) -> EventResult {
@@ -4079,7 +4821,7 @@ impl WidgetNode {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::Modifiers;
+    use crate::core::{Color, Modifiers, ThemeMode};
 
     fn require_non_empty(value: &str) -> ValidationResult {
         if value.trim().is_empty() {
@@ -4403,7 +5145,7 @@ mod tests {
 
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
-            Color::Indexed(1)
+            Color::Indexed(4)
         );
     }
 
@@ -4429,6 +5171,7 @@ mod tests {
         let surface = root.render();
         assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
         assert!(surface.get(5, 3).unwrap().style.reverse);
+        assert_eq!(root.text_cursor_position(), Some(Point::new(5, 3)));
     }
 
     #[test]
@@ -4485,6 +5228,75 @@ mod tests {
     }
 
     #[test]
+    fn linked_label_click_focuses_target_and_uses_light_style() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 8));
+        let dialog = Dialog::new(WidgetId::new(1), "Main", Rect::new(1, 1, 18, 5))
+            .with_child(
+                Label::new(WidgetId::new(2), Rect::new(1, 1, 10, 1), "~N~ame")
+                    .with_link(WidgetId::new(3))
+                    .with_markers(true)
+                    .into(),
+            )
+            .with_child(InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).into());
+
+        root.push_child(dialog.into());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(3, 3),
+        }));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+        let surface = root.render();
+        assert_eq!(surface.get(3, 3).unwrap().symbol, "»");
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.foreground,
+            Color::Indexed(11)
+        );
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert!(!surface.get(4, 3).unwrap().style.bold);
+    }
+
+    #[test]
+    fn linked_label_alt_hotkey_focuses_target() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 8));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 18, 5))
+            .with_child(
+                Label::new(WidgetId::new(2), Rect::new(1, 1, 10, 1), "~N~ame")
+                    .with_link(WidgetId::new(3))
+                    .into(),
+            )
+            .with_child(InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).into())
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(1, 3, 4, 1),
+                    "OK",
+                    CommandId::new(1),
+                )
+                .into(),
+            );
+
+        root.push_child(window.into());
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(4)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('n'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+    }
+
+    #[test]
     fn focused_button_uses_focused_style_when_rendered() {
         let mut root = Root::new(Rect::new(0, 0, 20, 8));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
@@ -4500,8 +5312,140 @@ mod tests {
         root.push_child(window.into());
         let surface = root.render();
 
-        assert_eq!(surface.get(3, 3).unwrap().symbol, "[");
-        assert!(surface.get(3, 3).unwrap().style.reverse);
+        assert_eq!(surface.get(4, 3).unwrap().symbol, "R");
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.foreground,
+            Color::Indexed(15)
+        );
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
+    }
+
+    #[test]
+    fn color_dialog_button_uses_raised_body_and_shadow() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 6)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 8, 2),
+                "OK",
+                CommandId::new(1),
+            )
+            .default()
+            .into(),
+        );
+        root.push_child(dialog.into());
+
+        let surface = root.render();
+
+        assert_eq!(surface.get(7, 5).unwrap().symbol, " ");
+        assert_eq!(
+            surface.get(7, 5).unwrap().style.background,
+            Color::Indexed(2)
+        );
+        assert_eq!(surface.get(14, 5).unwrap().symbol, "▄");
+        assert_eq!(
+            surface.get(14, 5).unwrap().style.foreground,
+            Color::Indexed(0)
+        );
+        assert_eq!(
+            surface.get(14, 5).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(surface.get(8, 6).unwrap().symbol, "▀");
+        assert_eq!(
+            surface.get(10, 6).unwrap().style.foreground,
+            Color::Indexed(0)
+        );
+        assert_eq!(
+            surface.get(10, 6).unwrap().style.background,
+            Color::Indexed(7)
+        );
+    }
+
+    #[test]
+    fn pressed_color_button_shifts_and_hides_raised_shadow() {
+        let mut button = Button::new(
+            WidgetId::new(2),
+            Rect::new(2, 2, 8, 2),
+            "OK",
+            CommandId::new(1),
+        )
+        .default();
+        let mut surface = Surface::new(crate::core::Size::new(20, 10));
+        let clip = Rect::new(0, 0, 20, 10);
+
+        let _ = button.route_event_to(
+            WidgetId::new(2),
+            &Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(2, 2),
+            }),
+        );
+        button.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0), None);
+
+        assert_eq!(surface.get(2, 2).unwrap().symbol, " ");
+        assert_eq!(surface.get(2, 2).unwrap().style.background, Color::Default);
+        assert_eq!(surface.get(9, 2).unwrap().symbol, " ");
+        assert_eq!(surface.get(3, 3).unwrap().symbol, " ");
+        assert_eq!(surface.get(6, 3).unwrap().symbol, "O");
+        assert_eq!(
+            surface.get(6, 3).unwrap().style.background,
+            button.default_style.resolve().background
+        );
+        assert_eq!(surface.get(2, 3).unwrap().style.foreground, Color::Default);
+        assert_eq!(surface.get(2, 3).unwrap().style.background, Color::Default);
+    }
+
+    #[test]
+    fn mouse_hold_tracks_pressed_visual_inside_and_outside_button() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 8, 2),
+                "OK",
+                CommandId::new(1),
+            )
+            .default()
+            .into(),
+        );
+        root.push_child(dialog.into());
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(7, 5),
+        }));
+        let pressed_surface = root.render();
+        assert_eq!(
+            pressed_surface.get(6, 5).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(pressed_surface.get(11, 6).unwrap().symbol, "O");
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 5),
+        }));
+        let released_surface = root.render();
+        assert_eq!(released_surface.get(6, 5).unwrap().symbol, " ");
+        assert_eq!(released_surface.get(14, 5).unwrap().symbol, "▄");
+        assert_eq!(released_surface.get(15, 5).unwrap().symbol, " ");
+        assert_eq!(
+            released_surface.get(15, 5).unwrap().style.background,
+            Color::Indexed(7)
+        );
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(7, 5),
+        }));
+        let repressed_surface = root.render();
+        assert_eq!(
+            repressed_surface.get(6, 5).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(repressed_surface.get(11, 6).unwrap().symbol, "O");
     }
 
     #[test]
@@ -4527,7 +5471,37 @@ mod tests {
         let surface = root.render();
         assert_eq!(surface.get(0, 5).unwrap().symbol, " ");
         assert_eq!(surface.get(1, 5).unwrap().symbol, "F");
-        assert_eq!(surface.get(10, 5).unwrap().symbol, "|");
+        assert_eq!(surface.get(10, 5).unwrap().symbol, "│");
+    }
+
+    #[test]
+    fn status_line_renders_disabled_items_with_disabled_style() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "~F1~ Help",
+                KeyEvent {
+                    code: KeyCode::Function(1),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(99),
+            )
+            .disabled()],
+        )));
+
+        let surface = root.render();
+        assert_eq!(surface.get(1, 5).unwrap().symbol, "F");
+        assert_eq!(
+            surface.get(1, 5).unwrap().style.foreground,
+            Color::Indexed(8)
+        );
+        assert_eq!(
+            surface.get(1, 5).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert!(!surface.get(1, 5).unwrap().style.underline);
     }
 
     #[test]
@@ -4620,6 +5594,32 @@ mod tests {
                 position: Point::new(1, 5),
             })),
             Some(CommandId::new(77))
+        );
+    }
+
+    #[test]
+    fn disabled_status_line_item_does_not_emit_command_on_key() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "~Q~uit",
+                KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(77),
+            )
+            .disabled()],
+        )));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: Modifiers::default(),
+            })),
+            None
         );
     }
 
@@ -5119,7 +6119,7 @@ mod tests {
     }
 
     #[test]
-    fn menu_bar_renders_mnemonic_as_underlined() {
+    fn menu_bar_renders_mnemonic_with_hotkey_style() {
         let mut root = Root::new(Rect::new(0, 0, 20, 4));
         root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
             "~File~",
@@ -5130,7 +6130,33 @@ mod tests {
         let surface = root.render();
         let cell = surface.get(1, 0).unwrap();
         assert_eq!(cell.symbol, "F");
-        assert!(cell.style.underline);
+        assert_eq!(cell.style.foreground, Color::Indexed(1));
+        assert_eq!(cell.style.background, Color::Indexed(7));
+        assert!(!cell.style.bold);
+    }
+
+    #[test]
+    fn active_menu_uses_fv_selected_palette_colors() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 6));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+
+        let surface = root.render();
+        let normal_cell = surface.get(0, 0).unwrap();
+        let hotkey_cell = surface.get(1, 0).unwrap();
+
+        assert_eq!(normal_cell.style.foreground, Color::Indexed(0));
+        assert_eq!(normal_cell.style.background, Color::Indexed(2));
+        assert_eq!(hotkey_cell.style.foreground, Color::Indexed(1));
+        assert_eq!(hotkey_cell.style.background, Color::Indexed(2));
     }
 
     #[test]
@@ -5474,6 +6500,52 @@ mod tests {
                 .and_then(|popup| popup.active_index),
             Some(2)
         );
+    }
+
+    #[test]
+    fn popup_shortcuts_share_one_right_aligned_column() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![
+                MenuItem::new("A", CommandId::new(1), 210).with_hotkey(
+                    "F2",
+                    KeyEvent {
+                        code: KeyCode::Function(2),
+                        modifiers: Modifiers::default(),
+                    },
+                ),
+                MenuItem::new("Longer item", CommandId::new(2), 220).with_hotkey(
+                    "Ctrl+X",
+                    KeyEvent {
+                        code: KeyCode::Char('x'),
+                        modifiers: Modifiers {
+                            control: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                ),
+            ],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        let popup = root.menu_popup.as_ref().unwrap();
+        let bounds = popup.bounds;
+        let surface = root.render();
+
+        let first_f2_end_x = (bounds.left() + 1..bounds.right())
+            .find(|&x| surface.get(x as u16, (bounds.top() + 1) as u16).unwrap().symbol == "2")
+            .unwrap();
+        let second_ctrl_end_x = (bounds.left() + 1..bounds.right())
+            .find(|&x| surface.get(x as u16, (bounds.top() + 2) as u16).unwrap().symbol == "X")
+            .unwrap();
+
+        assert_eq!(first_f2_end_x, second_ctrl_end_x);
     }
 
     #[test]
@@ -5904,7 +6976,7 @@ mod tests {
         }));
 
         let surface = root.render();
-        assert_eq!(surface.get(1, 9).unwrap().symbol, "|");
+        assert_eq!(surface.get(1, 9).unwrap().symbol, "│");
         assert_eq!(surface.get(3, 9).unwrap().symbol, "E");
         assert_eq!(
             surface.get(3, 9).unwrap().style.background,
@@ -6040,9 +7112,32 @@ mod tests {
         let surface = root.render();
 
         assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
-        assert_eq!(surface.get(4, 1).unwrap().symbol, "×");
+        assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
         assert_ne!(surface.get(12, 1).unwrap().symbol, "□");
         assert_ne!(surface.get(15, 5).unwrap().symbol, "◢");
+    }
+
+    #[test]
+    fn active_dialog_uses_double_line_frame_glyphs_in_color_theme() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 6, 1),
+                "OK",
+                CommandId::new(10),
+            )
+            .default()
+            .into(),
+        );
+
+        root.push_child(dialog.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(1, 1).unwrap().symbol, "╔");
+        assert_eq!(surface.get(16, 1).unwrap().symbol, "╗");
+        assert_eq!(surface.get(1, 5).unwrap().symbol, "╚");
+        assert_eq!(surface.get(16, 5).unwrap().symbol, "╝");
     }
 
     #[test]
@@ -6057,6 +7152,124 @@ mod tests {
         assert_eq!(
             surface.get(2, 2).unwrap().style.background,
             Color::Indexed(7)
+        );
+    }
+
+    #[test]
+    fn monochrome_theme_changes_default_button_chrome_and_disables_shadows() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 5)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 4, 1),
+                "OK",
+                CommandId::new(1),
+            )
+            .default()
+            .into(),
+        );
+        root.push_child(dialog.into());
+
+        root.set_theme(Theme::monochrome());
+        let surface = root.render();
+
+        assert_eq!(root.theme().mode, ThemeMode::Monochrome);
+        assert_eq!(surface.get(7, 5).unwrap().symbol, "<");
+        assert_eq!(surface.get(10, 5).unwrap().symbol, ">");
+        assert_eq!(surface.get(22, 3).unwrap().symbol, "░");
+        assert_eq!(
+            surface.get(22, 3).unwrap().style.background,
+            Color::Indexed(7)
+        );
+    }
+
+    #[test]
+    fn desktop_background_uses_fv_pattern_and_theme_style() {
+        let root = Root::new(Rect::new(0, 0, 8, 4));
+
+        let surface = root.render();
+
+        assert_eq!(surface.get(0, 0).unwrap().symbol, "░");
+        assert_eq!(
+            surface.get(0, 0).unwrap().style.foreground,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            surface.get(0, 0).unwrap().style.background,
+            Color::Indexed(7)
+        );
+    }
+
+    #[test]
+    fn dark_theme_updates_existing_status_line_and_menu_bar_styles() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::new(
+            "~File",
+            CommandId::new(1),
+            100,
+        )]));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            HC_NO_CONTEXT,
+            HC_NO_CONTEXT,
+            vec![StatusItem::new(
+                "F3 Quit",
+                KeyEvent {
+                    code: KeyCode::Function(3),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(3),
+            )],
+        )));
+
+        root.set_theme(Theme::dark());
+        let surface = root.render();
+
+        assert_eq!(root.theme().mode, ThemeMode::Dark);
+        assert_eq!(
+            surface.get(0, 0).unwrap().style.background,
+            Color::Indexed(0)
+        );
+        assert_eq!(
+            surface.get(0, 7).unwrap().style.foreground,
+            Color::Indexed(15)
+        );
+    }
+
+    #[test]
+    fn dialog_children_use_dialog_control_palette_family() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Palette", Rect::new(1, 1, 20, 6))
+            .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "Label").into())
+            .with_child(
+                InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8)
+                    .with_text("text")
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(1, 3, 4, 1),
+                    "OK",
+                    CommandId::new(1),
+                )
+                .default()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let surface = root.render();
+
+        assert_eq!(
+            surface.get(3, 3).unwrap().style.foreground,
+            Color::Indexed(0)
+        );
+        assert_eq!(
+            surface.get(3, 4).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(
+            surface.get(3, 5).unwrap().style.background,
+            Color::Indexed(2)
         );
     }
 }
