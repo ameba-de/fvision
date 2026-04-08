@@ -501,7 +501,7 @@ impl Theme {
                 feedback_error_style: Style::new(Color::Indexed(15), Color::Indexed(1))
                     .with_bold(true),
                 separator_style: dos_style(0x70),
-                separator_text: " │ ",
+                separator_text: "│ ",
             },
         }
     }

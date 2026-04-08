@@ -445,17 +445,12 @@ impl StatusLine {
         let selected_disabled_style = self.selected_disabled_style.resolve();
         let feedback_error_style = self.feedback_error_style.resolve();
         let separator_style = self.separator_style.resolve();
-        let base_style = if feedback.is_some() {
-            feedback_error_style
-        } else {
-            normal_style
-        };
         let row_y = bounds.top();
 
         for x in bounds.left()..bounds.right() {
             let _ = surface.write_cell(
                 Point::new(x, row_y),
-                Cell::new(" ", base_style),
+                Cell::new(" ", normal_style),
                 surface_origin,
                 bounds,
             );
@@ -497,15 +492,40 @@ impl StatusLine {
 
         if let Some(hint) = hint {
             if x < bounds.right() {
-                let separator = self.separator_text.resolve();
-                surface.write_text(
-                    Point::new(x, row_y),
-                    separator,
-                    separator_style,
-                    surface_origin,
-                    bounds,
-                );
-                x += separator.chars().count() as i32;
+                if feedback.is_some() {
+                    let separator = self.separator_text.resolve();
+                    let separator_glyph = separator.chars().next().unwrap_or('│');
+                    let _ = surface.write_cell(
+                        Point::new(x, row_y),
+                        Cell::new(separator_glyph.to_string(), separator_style),
+                        surface_origin,
+                        bounds,
+                    );
+                    x += 1;
+
+                    for fill_x in x..bounds.right() {
+                        let _ = surface.write_cell(
+                            Point::new(fill_x, row_y),
+                            Cell::new(" ", feedback_error_style),
+                            surface_origin,
+                            bounds,
+                        );
+                    }
+
+                    if x < bounds.right() {
+                        x += 1;
+                    }
+                } else {
+                    let separator = self.separator_text.resolve();
+                    surface.write_text(
+                        Point::new(x, row_y),
+                        separator,
+                        separator_style,
+                        surface_origin,
+                        bounds,
+                    );
+                    x += separator.chars().count() as i32;
+                }
             }
 
             if x < bounds.right() {
@@ -5471,7 +5491,7 @@ mod tests {
         let surface = root.render();
         assert_eq!(surface.get(0, 5).unwrap().symbol, " ");
         assert_eq!(surface.get(1, 5).unwrap().symbol, "F");
-        assert_eq!(surface.get(10, 5).unwrap().symbol, "│");
+        assert_eq!(surface.get(9, 5).unwrap().symbol, "│");
     }
 
     #[test]
@@ -5502,6 +5522,40 @@ mod tests {
             Color::Indexed(7)
         );
         assert!(!surface.get(1, 5).unwrap().style.underline);
+    }
+
+    #[test]
+    fn disabled_status_line_item_uses_selected_disabled_style_while_pressed() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "~Q~uit",
+                KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(77),
+            )
+            .disabled()],
+        )));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 5),
+        }));
+
+        let surface = root.render();
+        assert_eq!(surface.get(1, 5).unwrap().symbol, "Q");
+        assert_eq!(
+            surface.get(1, 5).unwrap().style.foreground,
+            Color::Indexed(8)
+        );
+        assert_eq!(
+            surface.get(1, 5).unwrap().style.background,
+            Color::Indexed(2)
+        );
     }
 
     #[test]
@@ -5624,6 +5678,39 @@ mod tests {
     }
 
     #[test]
+    fn disabled_status_line_item_does_not_emit_command_on_mouse_click() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "~Q~uit",
+                KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(77),
+            )
+            .disabled()],
+        )));
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(1, 5),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(1, 5),
+            })),
+            None
+        );
+    }
+
+    #[test]
     fn menu_bar_draws_on_top_row_and_reserves_content_space() {
         let mut root = Root::new(Rect::new(0, 0, 30, 8));
         root.set_menu_bar(MenuBar::new(vec![MenuItem::new(
@@ -5683,14 +5770,14 @@ mod tests {
             position: Point::new(1, 0),
         }));
         let surface = root.render();
-        assert_eq!(surface.get(3, 7).unwrap().symbol, "F");
+        assert_eq!(surface.get(2, 7).unwrap().symbol, "F");
 
         let _ = root.handle_event(&Event::Key(KeyEvent {
             code: KeyCode::Right,
             modifiers: Modifiers::default(),
         }));
         let surface = root.render();
-        assert_eq!(surface.get(3, 7).unwrap().symbol, "H");
+        assert_eq!(surface.get(2, 7).unwrap().symbol, "H");
     }
 
     #[test]
@@ -6443,6 +6530,49 @@ mod tests {
     }
 
     #[test]
+    fn status_line_mouse_click_stays_active_while_popup_is_open() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Quit",
+                KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(77),
+            )],
+        )));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        assert!(root.menu_popup.is_some());
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(1, 9),
+            })),
+            None
+        );
+        let command = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 9),
+        }));
+
+        assert_eq!(command, Some(CommandId::new(77)));
+        assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
     fn popup_separator_is_not_selectable_by_keyboard_navigation() {
         let mut root = Root::new(Rect::new(0, 0, 40, 10));
         root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
@@ -6976,13 +7106,23 @@ mod tests {
         }));
 
         let surface = root.render();
-        assert_eq!(surface.get(1, 9).unwrap().symbol, "│");
-        assert_eq!(surface.get(3, 9).unwrap().symbol, "E");
+        assert_eq!(surface.get(0, 9).unwrap().symbol, "│");
+        assert_eq!(surface.get(2, 9).unwrap().symbol, "E");
         assert_eq!(
-            surface.get(3, 9).unwrap().style.background,
+            surface.get(2, 9).unwrap().style.background,
             Color::Indexed(1)
         );
-        assert!(surface.get(3, 9).unwrap().style.bold);
+        assert!(surface.get(2, 9).unwrap().style.bold);
+        assert_eq!(surface.get(0, 9).unwrap().style.background, Color::Indexed(7));
+        assert_eq!(surface.get(1, 9).unwrap().symbol, " ");
+        assert_eq!(
+            surface.get(1, 9).unwrap().style.background,
+            Color::Indexed(1)
+        );
+        assert_eq!(
+            surface.get(29, 9).unwrap().style.background,
+            Color::Indexed(1)
+        );
     }
 
     #[test]

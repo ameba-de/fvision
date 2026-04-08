@@ -757,13 +757,31 @@ Current built-in visual-mode behavior:
     - continuation timeout: `40 ms`
   - this is an intentional tradeoff now that a lone `Esc` is no longer the
     application's built-in quit key
+- status-line layout was tightened to match Pascal more closely:
+  - FV writes one separator glyph cell and then leaves exactly one blank cell
+    before the hint text
+  - so the Rust status line now uses `"│ "` rather than the older `" │ "`
+    spacing
+  - this affects exact cell positions for hint text and feedback rendering
 - status-line items now also render `~...~` mnemonics through the shared text
   drawer instead of writing raw strings
 - status-line items now have their own enabled/disabled state:
   - disabled status items render with disabled palette roles
   - disabled status items do not emit commands on click or key activation
-  - the hello-window example now uses mnemonic-marked status items too
-    (`~E~sc Cancel`, `~Q~uit`) so status-line emphasis is visible in the demo
+  - there is explicit regression coverage for both disabled-key and
+    disabled-mouse activation paths
+  - disabled items still use the selected-disabled palette while the mouse is
+    held on them, matching the Pascal `CSelDisabled` path
+  - status-line shortcuts and mouse clicks stay active while a popup menu is
+    open and close the popup/menu state afterward
+  - the current hello-window example now only advertises `~Q~uit` on the
+    status line; the earlier `ESC Cancel` example shortcut was removed
+- status-line feedback now only styles the feedback text span itself:
+  - the separator glyph itself stays in the normal status-line palette
+  - but the blank cell after the separator and the entire remaining feedback
+    area use the feedback/error background
+  - this preserves a cleaner, stronger error block visually while keeping the
+    separator anchored in the normal bar style
 - the default status-line hint separator now uses a vertical box-drawing bar
   (`│`) instead of plain ASCII `|`
 - the built-in color/dark frame family now uses a more Turbo Vision-like
