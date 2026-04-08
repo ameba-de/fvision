@@ -154,6 +154,35 @@ impl<T: Copy> Themed<T> {
     }
 }
 
+fn write_shadow_overlay(
+    surface: &mut Surface,
+    position: Point,
+    shadow_style: Style,
+    surface_origin: Point,
+    clip: Rect,
+) {
+    if !clip.contains(position) {
+        return;
+    }
+
+    let local_x = position.x - surface_origin.x;
+    let local_y = position.y - surface_origin.y;
+    if local_x < 0 || local_y < 0 {
+        return;
+    }
+
+    let Some(existing) = surface.get(local_x as u16, local_y as u16).cloned() else {
+        return;
+    };
+
+    let _ = surface.write_cell(
+        position,
+        Cell::new(existing.symbol, shadow_style),
+        surface_origin,
+        clip,
+    );
+}
+
 /// A stable widget identity inside the retained tree.
 ///
 /// Free Vision relies heavily on stable object identity. We keep that concept
@@ -827,9 +856,11 @@ struct MenuPopup {
     disabled_style: Themed<Style>,
     selected_disabled_style: Themed<Style>,
     frame_style: Themed<Style>,
+    shadow_style: Themed<Style>,
     glyphs: Themed<MenuPopupGlyphs>,
     normal_hotkey_style: Themed<Style>,
     selected_hotkey_style: Themed<Style>,
+    shadows_enabled: Themed<bool>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -908,9 +939,11 @@ impl MenuPopup {
             disabled_style: Themed::new(theme.menu_popup.disabled_style),
             selected_disabled_style: Themed::new(theme.menu_popup.selected_disabled_style),
             frame_style: Themed::new(theme.menu_popup.frame_style),
+            shadow_style: Themed::new(theme.menu_popup.shadow_style),
             glyphs: Themed::new(theme.menu_popup.glyphs),
             normal_hotkey_style: Themed::new(theme.menu_popup.normal_hotkey_style),
             selected_hotkey_style: Themed::new(theme.menu_popup.selected_hotkey_style),
+            shadows_enabled: Themed::new(theme.menu_popup.shadows_enabled),
         }
     }
 
@@ -923,11 +956,14 @@ impl MenuPopup {
         self.selected_disabled_style
             .apply_theme(theme.menu_popup.selected_disabled_style);
         self.frame_style.apply_theme(theme.menu_popup.frame_style);
+        self.shadow_style.apply_theme(theme.menu_popup.shadow_style);
         self.glyphs.apply_theme(theme.menu_popup.glyphs);
         self.normal_hotkey_style
             .apply_theme(theme.menu_popup.normal_hotkey_style);
         self.selected_hotkey_style
             .apply_theme(theme.menu_popup.selected_hotkey_style);
+        self.shadows_enabled
+            .apply_theme(theme.menu_popup.shadows_enabled);
     }
 
     fn reposition_below(item_bounds: Rect, root_bounds: Rect, items: &[MenuItem]) -> Self {
@@ -970,6 +1006,10 @@ impl MenuPopup {
     }
 
     fn draw(&self, surface: &mut Surface, surface_origin: Point, clip: Rect) {
+        if self.shadows_enabled.resolve() {
+            self.draw_shadow(surface, surface_origin, clip);
+        }
+
         let Some(bounds) = self.bounds.intersect(clip) else {
             return;
         };
@@ -1122,6 +1162,29 @@ impl MenuPopup {
                     bounds,
                 );
             }
+        }
+    }
+
+    fn draw_shadow(&self, surface: &mut Surface, surface_origin: Point, clip: Rect) {
+        // Popup menus should use the same shadow geometry as dialogs/windows,
+        // so their lower edge lands two cells to the right and one row below.
+        let bounds = self.bounds;
+        let shadow_style = self.shadow_style.resolve();
+
+        for y in (bounds.top() + SHADOW_OFFSET_Y)..(bounds.bottom() + SHADOW_OFFSET_Y) {
+            for x in bounds.right()..(bounds.right() + SHADOW_OFFSET_X) {
+                write_shadow_overlay(surface, Point::new(x, y), shadow_style, surface_origin, clip);
+            }
+        }
+
+        for x in (bounds.left() + SHADOW_OFFSET_X)..(bounds.right() + SHADOW_OFFSET_X) {
+            write_shadow_overlay(
+                surface,
+                Point::new(x, bounds.bottom()),
+                shadow_style,
+                surface_origin,
+                clip,
+            );
         }
     }
 
@@ -4383,9 +4446,10 @@ impl Window {
 
         for y in vertical_shadow_top..vertical_shadow_bottom {
             for x in vertical_shadow_x..(vertical_shadow_x + SHADOW_OFFSET_X) {
-                let _ = surface.write_cell(
+                write_shadow_overlay(
+                    surface,
                     Point::new(x, y),
-                    Cell::new(" ", self.shadow_style.resolve()),
+                    self.shadow_style.resolve(),
                     surface_origin,
                     clip,
                 );
@@ -4395,9 +4459,10 @@ impl Window {
         let horizontal_shadow_y = bounds.bottom();
         for y in horizontal_shadow_y..(horizontal_shadow_y + SHADOW_OFFSET_Y) {
             for x in (bounds.left() + SHADOW_OFFSET_X)..(bounds.right() + SHADOW_OFFSET_X) {
-                let _ = surface.write_cell(
+                write_shadow_overlay(
+                    surface,
                     Point::new(x, y),
-                    Cell::new(" ", self.shadow_style.resolve()),
+                    self.shadow_style.resolve(),
                     surface_origin,
                     clip,
                 );
@@ -6709,15 +6774,66 @@ mod tests {
         root.push_child(window.into());
         let surface = root.render();
 
-        assert_eq!(surface.get(11, 2).unwrap().symbol, " ");
+        assert_eq!(surface.get(11, 2).unwrap().symbol, "░");
+        assert_eq!(surface.get(11, 2).unwrap().style.foreground, Color::Indexed(8));
+        assert_eq!(surface.get(11, 2).unwrap().style.background, Color::Indexed(0));
+        assert_eq!(surface.get(3, 5).unwrap().symbol, "░");
+        assert_eq!(surface.get(3, 5).unwrap().style.foreground, Color::Indexed(8));
+        assert_eq!(surface.get(3, 5).unwrap().style.background, Color::Indexed(0));
+    }
+
+    #[test]
+    fn popup_shadow_uses_same_two_by_one_offset_as_dialogs() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(90), 210)],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        let surface = root.render();
+        let popup = root.menu_popup.as_ref().unwrap();
+        let bounds = popup.bounds;
+        let right = u16::try_from(bounds.right()).unwrap();
+        let top_plus_one = u16::try_from(bounds.top() + 1).unwrap();
+        let bottom = u16::try_from(bounds.bottom()).unwrap();
+        let bottom_shadow_start = u16::try_from(bounds.left() + SHADOW_OFFSET_X).unwrap();
+        let before_bottom_shadow = u16::try_from(bounds.left() + SHADOW_OFFSET_X - 1).unwrap();
+
+        assert_eq!(surface.get(right, top_plus_one).unwrap().symbol, "░");
         assert_eq!(
-            surface.get(11, 2).unwrap().style.background,
+            surface.get(right, top_plus_one).unwrap().style.foreground,
             Color::Indexed(8)
         );
-        assert_eq!(surface.get(3, 5).unwrap().symbol, " ");
         assert_eq!(
-            surface.get(3, 5).unwrap().style.background,
+            surface.get(right, top_plus_one).unwrap().style.background,
+            Color::Indexed(0)
+        );
+        assert_eq!(surface.get(bottom_shadow_start, bottom).unwrap().symbol, "░");
+        assert_eq!(
+            surface
+                .get(bottom_shadow_start, bottom)
+                .unwrap()
+                .style
+                .foreground,
             Color::Indexed(8)
+        );
+        assert_eq!(
+            surface
+                .get(bottom_shadow_start, bottom)
+                .unwrap()
+                .style
+                .background,
+            Color::Indexed(0)
+        );
+        assert_ne!(
+            surface.get(before_bottom_shadow, bottom).unwrap().style.background,
+            Color::Indexed(0)
         );
     }
 

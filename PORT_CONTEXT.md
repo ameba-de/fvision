@@ -1253,4 +1253,20 @@ Concretely, the next implementation step should be:
 3. keep refining frame/border rendering against the Pascal source
 4. decide when to split Unix and Windows backend implementations internally
 
+## Recent Decisions
+
+- popup menus now draw shadows with the same geometry as dialogs/windows:
+  - 2 cells to the right
+  - 1 cell down
+- this is an intentional divergence from the quirky historical FV popup-shadow
+  feel the user disliked
+- popup shadows are theme-driven through `Theme.menu_popup.shadow_style` and
+  `Theme.menu_popup.shadows_enabled`, so monochrome and future custom themes
+  can still change the behavior without touching widget code
+- window/dialog/popup shadows now follow FV's compositor model more closely:
+  - preserve the underlying character
+  - replace only the cell style with the shadow attribute
+  - use the FV-equivalent shadow style (`$08`: dark gray on black) instead of
+    drawing solid blank cells with a dark background
+
 That will turn the current analysis into a concrete, reviewable code structure.

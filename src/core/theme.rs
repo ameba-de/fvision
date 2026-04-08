@@ -286,7 +286,9 @@ pub struct MenuPopupTheme {
     pub disabled_style: Style,
     pub selected_disabled_style: Style,
     pub frame_style: Style,
+    pub shadow_style: Style,
     pub glyphs: MenuPopupGlyphs,
+    pub shadows_enabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -450,7 +452,7 @@ impl Theme {
                 active_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
                 inactive_content_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
                 dragging_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
-                shadow_style: Style::new(Color::Default, Color::Indexed(8)),
+                shadow_style: dos_style(0x08),
                 active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
                 inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
                 dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
@@ -467,7 +469,7 @@ impl Theme {
                 active_content_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
                 inactive_content_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
                 dragging_content_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
-                shadow_style: Style::new(Color::Default, Color::Indexed(8)),
+                shadow_style: dos_style(0x08),
                 active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
                 inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
                 dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
@@ -489,7 +491,9 @@ impl Theme {
                 disabled_style: dos_style(0x78),
                 selected_disabled_style: dos_style(0x28),
                 frame_style: dos_style(0x70),
+                shadow_style: dos_style(0x08),
                 glyphs: MenuPopupGlyphs::BOX,
+                shadows_enabled: true,
             },
             status_line: StatusLineTheme {
                 normal_style: dos_style(0x70),
@@ -616,6 +620,8 @@ impl Theme {
         theme.dialog_controls.button.hotkey_emphasis =
             theme.desktop_controls.button.hotkey_emphasis;
         theme.menu_popup.glyphs = MenuPopupGlyphs::MONO;
+        theme.menu_popup.shadows_enabled = false;
+        theme.menu_popup.shadow_style = Style::new(Color::Default, Color::Default);
         theme.window.active_glyphs = FrameGlyphs::MONO_ACTIVE;
         theme.window.inactive_glyphs = FrameGlyphs::MONO_INACTIVE;
         theme.dialog.active_glyphs = FrameGlyphs::MONO_ACTIVE;
@@ -728,6 +734,8 @@ impl Theme {
         theme.menu_popup.selected_disabled_style =
             Style::new(Color::Indexed(8), Color::Indexed(6)).with_bold(true);
         theme.menu_popup.frame_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.menu_popup.shadow_style = dos_style(0x08);
+        theme.menu_popup.shadows_enabled = true;
         theme.status_line.normal_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.status_line.normal_hotkey_style =
             Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
