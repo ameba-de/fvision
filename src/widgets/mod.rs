@@ -10,6 +10,7 @@ use crate::core::{
 
 const SHADOW_OFFSET_X: i32 = 2;
 const SHADOW_OFFSET_Y: i32 = 1;
+const CM_CANCEL: CommandId = CommandId::new(11);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum EventResult {
@@ -4004,6 +4005,9 @@ pub struct Window {
     active_frame_style: Themed<Style>,
     inactive_frame_style: Themed<Style>,
     dragging_frame_style: Themed<Style>,
+    active_icon_style: Themed<Style>,
+    inactive_icon_style: Themed<Style>,
+    dragging_icon_style: Themed<Style>,
     active_title_style: Themed<Style>,
     inactive_title_style: Themed<Style>,
     dragging_title_style: Themed<Style>,
@@ -4016,6 +4020,7 @@ pub struct Window {
     dragging_glyphs: Themed<FrameGlyphs>,
     has_shadow: Themed<bool>,
     is_dragging: bool,
+    close_pressed: bool,
     show_close: bool,
     show_zoom: bool,
     show_grow: bool,
@@ -4034,6 +4039,9 @@ impl Window {
             active_frame_style: Themed::new(theme.window.active_frame_style),
             inactive_frame_style: Themed::new(theme.window.inactive_frame_style),
             dragging_frame_style: Themed::new(theme.window.dragging_frame_style),
+            active_icon_style: Themed::new(theme.window.active_icon_style),
+            inactive_icon_style: Themed::new(theme.window.inactive_icon_style),
+            dragging_icon_style: Themed::new(theme.window.dragging_icon_style),
             active_title_style: Themed::new(theme.window.active_title_style),
             inactive_title_style: Themed::new(theme.window.inactive_title_style),
             dragging_title_style: Themed::new(theme.window.dragging_title_style),
@@ -4046,6 +4054,7 @@ impl Window {
             dragging_glyphs: Themed::new(theme.window.dragging_glyphs),
             has_shadow: Themed::new(theme.window.shadows_enabled),
             is_dragging: false,
+            close_pressed: false,
             show_close: true,
             show_zoom: true,
             show_grow: true,
@@ -4114,6 +4123,11 @@ impl Window {
             .apply_theme(theme.inactive_frame_style);
         self.dragging_frame_style
             .apply_theme(theme.dragging_frame_style);
+        self.active_icon_style.apply_theme(theme.active_icon_style);
+        self.inactive_icon_style
+            .apply_theme(theme.inactive_icon_style);
+        self.dragging_icon_style
+            .apply_theme(theme.dragging_icon_style);
         self.active_title_style
             .apply_theme(theme.active_title_style);
         self.inactive_title_style
@@ -4151,6 +4165,16 @@ impl Window {
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if target == self.id {
+            return match event {
+                Event::Key(KeyEvent {
+                    code: KeyCode::Escape,
+                    ..
+                }) => EventResult::ignored(),
+                _ => EventResult::ignored(),
+            };
+        }
+
         for child in &mut self.children {
             let result = child.route_event_to(target, event);
             if result.is_handled() {
@@ -4172,6 +4196,10 @@ impl Window {
         let Some(window_clip) = absolute_bounds.intersect(clip) else {
             return EventResult::ignored();
         };
+
+        if target == self.id {
+            return self.handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+        }
 
         let content_origin = absolute_bounds.origin.offset(1, 1);
         let content_bounds = Rect::new(
@@ -4307,6 +4335,11 @@ impl Window {
     }
 
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id == target {
+            self.close_pressed = false;
+            return true;
+        }
+
         for child in &mut self.children {
             if child.cancel_pointer_interaction(target) {
                 return true;
@@ -4335,6 +4368,11 @@ impl Window {
             FrameVisualState::Active => self.active_frame_style.resolve(),
             FrameVisualState::Dragging => self.dragging_frame_style.resolve(),
         };
+        let icon_style = match frame_state {
+            FrameVisualState::Inactive => self.inactive_icon_style.resolve(),
+            FrameVisualState::Active => self.active_icon_style.resolve(),
+            FrameVisualState::Dragging => self.dragging_icon_style.resolve(),
+        };
         let title_style = match frame_state {
             FrameVisualState::Inactive => self.inactive_title_style.resolve(),
             FrameVisualState::Active => self.active_title_style.resolve(),
@@ -4360,6 +4398,7 @@ impl Window {
             window_clip,
             surface_origin,
             frame_style,
+            icon_style,
             title_style,
             glyphs,
         );
@@ -4499,6 +4538,7 @@ impl Window {
         clip: Rect,
         surface_origin: Point,
         frame_style: Style,
+        icon_style: Style,
         title_style: Style,
         glyphs: FrameGlyphs,
     ) {
@@ -4566,7 +4606,15 @@ impl Window {
             );
         }
 
-        self.draw_border_controls(surface, bounds, clip, surface_origin, frame_style, glyphs);
+        self.draw_border_controls(
+            surface,
+            bounds,
+            clip,
+            surface_origin,
+            frame_style,
+            icon_style,
+            glyphs,
+        );
         self.draw_title(surface, bounds, clip, surface_origin, title_style);
 
         if self.show_grow {
@@ -4588,15 +4636,29 @@ impl Window {
         bounds: Rect,
         clip: Rect,
         surface_origin: Point,
-        style: Style,
+        frame_style: Style,
+        icon_style: Style,
         glyphs: FrameGlyphs,
     ) {
         if self.show_close {
-            let close = format!("[{}]", glyphs.close);
-            surface.write_text(
-                Point::new(bounds.left() + 2, bounds.top()),
-                &close,
-                style,
+            let close_char = if self.close_pressed { '*' } else { glyphs.close };
+            let close_x = bounds.left() + 2;
+            let y = bounds.top();
+            let _ = surface.write_cell(
+                Point::new(close_x, y),
+                Cell::new("[", frame_style),
+                surface_origin,
+                clip,
+            );
+            let _ = surface.write_cell(
+                Point::new(close_x + 1, y),
+                Cell::new(close_char.to_string(), icon_style),
+                surface_origin,
+                clip,
+            );
+            let _ = surface.write_cell(
+                Point::new(close_x + 2, y),
+                Cell::new("]", frame_style),
                 surface_origin,
                 clip,
             );
@@ -4608,10 +4670,69 @@ impl Window {
             surface.write_text(
                 Point::new(zoom_x, bounds.top()),
                 &zoom,
-                style,
+                frame_style,
                 surface_origin,
                 clip,
             );
+        }
+    }
+
+    fn close_button_bounds(&self, bounds: Rect) -> Option<Rect> {
+        self.show_close
+            .then(|| Rect::new(bounds.left() + 2, bounds.top(), 3, 1))
+    }
+
+    fn handle_frame_mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        absolute_bounds: Rect,
+        clip: Rect,
+    ) -> EventResult {
+        let Some(close_bounds) = self.close_button_bounds(absolute_bounds) else {
+            return EventResult::ignored();
+        };
+        let Some(hit_bounds) = close_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                self.close_pressed = hit_bounds.contains(position);
+                if self.close_pressed {
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::Move { position } => {
+                if self.close_pressed {
+                    self.close_pressed = hit_bounds.contains(position);
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.close_pressed;
+                self.close_pressed = false;
+                if was_pressed && hit_bounds.contains(position) {
+                    EventResult::handled()
+                } else if was_pressed {
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
         }
     }
 
@@ -4786,6 +4907,35 @@ impl Dialog {
     ) -> EventResult {
         if !self.window.contains_id(target) && self.id() != target {
             return EventResult::ignored();
+        }
+
+        if target == self.id() {
+            let absolute_bounds = self
+                .window
+                .bounds
+                .translate(parent_origin.x, parent_origin.y);
+            let Some(window_clip) = absolute_bounds.intersect(clip) else {
+                return EventResult::ignored();
+            };
+            let close_activated = matches!(
+                mouse,
+                MouseEvent::Up {
+                    button: MouseButton::Left,
+                    position,
+                } if self
+                    .window
+                    .close_pressed
+                    && self
+                        .window
+                        .close_button_bounds(absolute_bounds)
+                        .and_then(|bounds| bounds.intersect(window_clip))
+                        .is_some_and(|bounds| bounds.contains(position))
+            );
+            let result = self.window.handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if close_activated {
+                return EventResult::command(CM_CANCEL);
+            }
+            return result;
         }
 
         let result = self
@@ -7369,8 +7519,38 @@ mod tests {
 
         assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
         assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
+        assert_eq!(surface.get(4, 1).unwrap().style.foreground, Color::Indexed(2));
+        assert_eq!(surface.get(4, 1).unwrap().style.background, Color::Indexed(7));
         assert_ne!(surface.get(12, 1).unwrap().symbol, "□");
         assert_ne!(surface.get(15, 5).unwrap().symbol, "◢");
+    }
+
+    #[test]
+    fn dialog_frame_close_click_emits_modal_cancel_result() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 10));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
+            .with_child(
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 6, 1),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(4, 1),
+        }));
+        let command = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(4, 1),
+        }));
+
+        assert_eq!(command, Some(CM_CANCEL));
     }
 
     #[test]

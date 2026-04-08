@@ -254,6 +254,9 @@ pub struct FrameTheme {
     pub active_frame_style: Style,
     pub inactive_frame_style: Style,
     pub dragging_frame_style: Style,
+    pub active_icon_style: Style,
+    pub inactive_icon_style: Style,
+    pub dragging_icon_style: Style,
     pub active_title_style: Style,
     pub inactive_title_style: Style,
     pub dragging_title_style: Style,
@@ -445,6 +448,9 @@ impl Theme {
                 active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
                 inactive_frame_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
                 dragging_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                active_icon_style: Style::new(Color::Indexed(2), Color::Indexed(4)),
+                inactive_icon_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
+                dragging_icon_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
                 active_title_style: Style::new(Color::Indexed(15), Color::Indexed(4))
                     .with_bold(true),
                 inactive_title_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
@@ -462,6 +468,9 @@ impl Theme {
                 active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(7)),
                 inactive_frame_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
                 dragging_frame_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                active_icon_style: Style::new(Color::Indexed(2), Color::Indexed(7)),
+                inactive_icon_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
+                dragging_icon_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
                 active_title_style: Style::new(Color::Indexed(15), Color::Indexed(7))
                     .with_bold(true),
                 inactive_title_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
@@ -566,20 +575,25 @@ impl Theme {
             Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog_controls.button.shadows_enabled = true;
         theme.window.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.window.active_icon_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.window.active_title_style =
             Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
         theme.window.active_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.window.inactive_frame_style = Style::new(Color::Indexed(7), Color::Indexed(0));
+        theme.window.inactive_icon_style = Style::new(Color::Indexed(7), Color::Indexed(0));
         theme.window.inactive_title_style = Style::new(Color::Indexed(7), Color::Indexed(0));
         theme.window.inactive_content_style = Style::new(Color::Indexed(7), Color::Indexed(0));
         theme.window.dragging_frame_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.window.dragging_icon_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.window.dragging_title_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.window.dragging_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(7));
+        theme.dialog.active_icon_style = Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog.active_title_style =
             Style::new(Color::Indexed(15), Color::Indexed(7)).with_bold(true);
         theme.dialog.active_content_style = Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog.dragging_frame_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog.dragging_icon_style = Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog.dragging_title_style = Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog.dragging_content_style = Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.status_line.disabled_style = Style::new(Color::Indexed(8), Color::Indexed(0));
@@ -626,6 +640,12 @@ impl Theme {
         theme.window.inactive_glyphs = FrameGlyphs::MONO_INACTIVE;
         theme.dialog.active_glyphs = FrameGlyphs::MONO_ACTIVE;
         theme.dialog.inactive_glyphs = FrameGlyphs::MONO_INACTIVE;
+        theme.window.active_icon_style = theme.window.active_frame_style;
+        theme.window.inactive_icon_style = theme.window.inactive_frame_style;
+        theme.window.dragging_icon_style = theme.window.dragging_frame_style;
+        theme.dialog.active_icon_style = theme.dialog.active_frame_style;
+        theme.dialog.inactive_icon_style = theme.dialog.inactive_frame_style;
+        theme.dialog.dragging_icon_style = theme.dialog.dragging_frame_style;
         theme.window.shadows_enabled = false;
         theme.dialog.shadows_enabled = false;
         theme.window.shadow_style = Style::new(Color::Default, Color::Default);
@@ -700,17 +720,21 @@ impl Theme {
             Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.dialog_controls.button.shadows_enabled = true;
         theme.window.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(6));
+        theme.window.active_icon_style = Style::new(Color::Indexed(15), Color::Indexed(6));
         theme.window.active_title_style =
             Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
         theme.window.active_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.window.inactive_frame_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.window.inactive_icon_style = Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.window.inactive_title_style = Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.window.inactive_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(4));
+        theme.dialog.active_icon_style = Style::new(Color::Indexed(2), Color::Indexed(4));
         theme.dialog.active_title_style =
             Style::new(Color::Indexed(15), Color::Indexed(4)).with_bold(true);
         theme.dialog.active_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog.inactive_frame_style = Style::new(Color::Indexed(8), Color::Indexed(0));
+        theme.dialog.inactive_icon_style = Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.dialog.inactive_title_style = Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.dialog.inactive_content_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.menu_bar.normal_style = Style::new(Color::Indexed(15), Color::Indexed(0));

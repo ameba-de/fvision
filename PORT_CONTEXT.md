@@ -1268,5 +1268,14 @@ Concretely, the next implementation step should be:
   - replace only the cell style with the shadow attribute
   - use the FV-equivalent shadow style (`$08`: dark gray on black) instead of
     drawing solid blank cells with a dark background
+- dialog close gadgets now follow the FV split-color model more closely:
+  - brackets use the frame color
+  - the inner square uses a separate frame-icon color
+  - in the default dialog theme this makes the square green on the gray frame
+- clicking the dialog close gadget now follows the dialog-cancel path instead
+  of being a dead visual ornament:
+  - mouse-down shows the pressed gadget state
+  - mouse-up on the gadget emits the modal cancel result directly (`11`,
+    matching FV `cmCancel`), instead of depending on a cancel-role button
 
 That will turn the current analysis into a concrete, reviewable code structure.
