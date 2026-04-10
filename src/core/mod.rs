@@ -12,6 +12,6 @@ pub use geometry::{Point, Rect, Size};
 pub use style::{Color, Style};
 pub use theme::{
     ButtonChrome, ButtonTheme, ControlThemeContext, ControlThemeSet, FrameGlyphs, FrameTheme,
-    InputLineTheme, LabelTheme, MenuBarTheme, MenuPopupGlyphs, MenuPopupTheme, StatusLineTheme,
-    TextEmphasis, Theme, ThemeMode,
+    InputLineTheme, LabelTheme, MenuBarTheme, MenuPopupGlyphs, MenuPopupTheme, ScrollBarTheme,
+    StatusLineTheme, TextEmphasis, Theme, ThemeMode,
 };

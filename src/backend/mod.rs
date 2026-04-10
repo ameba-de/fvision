@@ -932,6 +932,22 @@ fn decode_modified_csi_key(bytes: &[u8]) -> Option<KeyEvent> {
         (1, b'D') => KeyCode::Left,
         (1, b'H') => KeyCode::Home,
         (1, b'F') => KeyCode::End,
+        (1, b'P') => KeyCode::Function(1),
+        (1, b'Q') => KeyCode::Function(2),
+        (1, b'R') => KeyCode::Function(3),
+        (1, b'S') => KeyCode::Function(4),
+        (11, b'~') => KeyCode::Function(1),
+        (12, b'~') => KeyCode::Function(2),
+        (13, b'~') => KeyCode::Function(3),
+        (14, b'~') => KeyCode::Function(4),
+        (15, b'~') => KeyCode::Function(5),
+        (17, b'~') => KeyCode::Function(6),
+        (18, b'~') => KeyCode::Function(7),
+        (19, b'~') => KeyCode::Function(8),
+        (20, b'~') => KeyCode::Function(9),
+        (21, b'~') => KeyCode::Function(10),
+        (23, b'~') => KeyCode::Function(11),
+        (24, b'~') => KeyCode::Function(12),
         (2, b'~') => KeyCode::Insert,
         (3, b'~') => KeyCode::Delete,
         (5, b'~') => KeyCode::PageUp,
@@ -1205,7 +1221,9 @@ fn is_modified_csi_prefix(bytes: &[u8]) -> bool {
     }
 
     rest.iter().all(|byte| {
-        byte.is_ascii_digit() || *byte == b';' || matches!(*byte, b'A'..=b'D' | b'F' | b'H' | b'~')
+        byte.is_ascii_digit()
+            || *byte == b';'
+            || matches!(*byte, b'A'..=b'D' | b'F'..=b'H' | b'P'..=b'S' | b'~')
     })
 }
 
@@ -1476,12 +1494,39 @@ mod tests {
     }
 
     #[test]
+    fn decodes_control_modified_function_key() {
+        assert_eq!(
+            decode_escape_sequence(b"[15;5~"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: false,
+                },
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[1;5Q"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(2),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: false,
+                },
+            })
+        );
+    }
+
+    #[test]
     fn escape_completion_waits_for_arrow_and_mouse_terminators() {
         assert!(is_known_escape_prefix(b"["));
         assert!(is_known_escape_prefix(b"O"));
         assert!(is_known_escape_prefix(b"[<0;4;5"));
         assert!(is_known_escape_prefix(b"[1;2"));
         assert!(is_known_escape_prefix(b"[21"));
+        assert!(is_known_escape_prefix(b"[1;5Q"));
         assert_eq!(
             decode_known_escape_sequence(b"[A"),
             Some(TerminalEvent::Key(KeyEvent {

@@ -1,22 +1,13 @@
 use fvision::{
-    Application, Button, CommandId, Dialog, HelpContext, InputLine, KeyCode, KeyEvent, Label,
-    MenuBar, MenuItem, Modifiers, Rect, StatusDef, StatusItem, StatusLine, ValidationResult,
-    WidgetId,
+    Application, CommandId, HelpContext, KeyCode, KeyEvent, MenuBar, MenuItem, Modifiers, Rect,
+    Scroller, StandardScrollBarOptions, StatusDef, StatusItem, StatusLine, WidgetId, Window,
 };
-
-fn require_non_empty(value: &str) -> ValidationResult {
-    if value.trim().is_empty() {
-        ValidationResult::Invalid("Please enter a value before pressing OK.".into())
-    } else {
-        ValidationResult::Valid
-    }
-}
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
-        100 => Some("Enter text, or use Alt+N to focus the field.".into()),
-        110 => Some("Accept the dialog when the field is valid.".into()),
-        120 => Some("Close the dialog with the Cancel button.".into()),
+        100 => {
+            Some("This window uses a real scrolling view with standard frame scrollbars.".into())
+        }
         200 => Some("Open the File menu from the menu bar.".into()),
         210 => Some("Show the About command from the File menu.".into()),
         220 => Some("Quit from the File menu or with F3.".into()),
@@ -34,10 +25,13 @@ fn main() -> std::io::Result<()> {
         200,
         vec![
             MenuItem::new("~A~bout", CommandId::new(3), 210).with_hotkey(
-                "F2",
+                "Ctrl+F9",
                 KeyEvent {
-                    code: KeyCode::Function(2),
-                    modifiers: Modifiers::default(),
+                    code: KeyCode::Function(9),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
                 },
             ),
             MenuItem::separator(),
@@ -63,21 +57,45 @@ fn main() -> std::io::Result<()> {
             .with_def(StatusDef::new(
                 0,
                 u16::MAX,
-                vec![
-                    StatusItem::new(
-                        "~Q~uit",
-                        KeyEvent {
-                            code: KeyCode::Char('q'),
-                            modifiers: Modifiers::default(),
-                        },
-                        CommandId::new(2),
-                    ),
-                ],
+                vec![StatusItem::new(
+                    "~Q~uit",
+                    KeyEvent {
+                        code: KeyCode::Char('q'),
+                        modifiers: Modifiers::default(),
+                    },
+                    CommandId::new(2),
+                )],
             ))
             .with_hint_provider(hint_for_context),
     );
 
-    let window = Dialog::new(WidgetId::new(1), "Demo", Rect::new(2, 1, 34, 8))
+    let window = Window::new(WidgetId::new(1), "Demo", Rect::new(8, 2, 36, 9))
+        .with_number(1)
+        .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
+        .with_standard_scrollbar(StandardScrollBarOptions::vertical().with_keyboard())
+        .with_child(
+            Scroller::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 32, 5),
+                concat!(
+                    "This is a normal window with a bound TScroller-style view.\n",
+                    "Use the frame scrollbars or the keyboard-enabled vertical bar.\n",
+                    "The content is deliberately wider and taller than the viewport.\n",
+                    "\n",
+                    "Free Vision keeps the scrollbar chrome on the frame edge,\n",
+                    "while the scroller owns Delta/Limit and repaints its client area.\n",
+                    "\n",
+                    "Dialogs will return later.\n",
+                    "So will TEditWindow, indicators, and editor-specific scroll logic.\n",
+                ),
+            )
+            .with_standard_scrollbars()
+            .with_help_ctx(100)
+            .into(),
+        );
+
+    /*
+    let dialog = Dialog::new(WidgetId::new(1), "Demo", Rect::new(2, 1, 34, 8))
         .with_child(
             Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "~N~ame")
                 .with_link(WidgetId::new(3))
@@ -111,6 +129,7 @@ fn main() -> std::io::Result<()> {
             .with_help_ctx(120)
             .into(),
         );
+    */
 
     app.root_mut().push_child(window.into());
     let _ = app.run_until_command()?;

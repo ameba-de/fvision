@@ -4,12 +4,17 @@ use std::borrow::Cow;
 
 use crate::core::{
     ButtonChrome, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs,
-    KeyCode, KeyEvent, MenuPopupGlyphs, MouseButton, MouseEvent, Point, Rect, Style, Surface,
-    TextEmphasis, Theme,
+    KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style,
+    Surface, TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
 const SHADOW_OFFSET_Y: i32 = 1;
+const MIN_WINDOW_WIDTH: u16 = 16;
+const MIN_WINDOW_HEIGHT: u16 = 6;
+const CM_CLOSE: CommandId = CommandId::new(4);
+const CM_ZOOM: CommandId = CommandId::new(5);
+const CM_RESIZE: CommandId = CommandId::new(6);
 const CM_CANCEL: CommandId = CommandId::new(11);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +42,20 @@ enum FrameVisualState {
     Inactive,
     Active,
     Dragging,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DragInteraction {
+    MouseMove {
+        offset: Point,
+    },
+    MouseGrow {
+        resize_offset: Point,
+        original_bounds: Rect,
+    },
+    KeyboardResizeMove {
+        original_bounds: Rect,
+    },
 }
 
 impl EventResult {
@@ -209,6 +228,347 @@ pub enum ButtonRole {
     Normal,
     Default,
     Cancel,
+}
+
+/// Orientation for a standard Free Vision scrollbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScrollBarOrientation {
+    Horizontal,
+    Vertical,
+}
+
+/// Options for `TWindow`-style standard scrollbars.
+///
+/// In Free Vision, `TWindow.StandardScrollBar(...)` is a helper that creates a
+/// frame-edge scrollbar in one of the standard positions and optionally lets
+/// it preprocess navigation keys. We keep that meaning explicit instead of
+/// overloading ordinary child widgets with frame semantics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct StandardScrollBarOptions {
+    pub orientation: ScrollBarOrientation,
+    pub handle_keyboard: bool,
+}
+
+impl StandardScrollBarOptions {
+    #[must_use]
+    pub const fn horizontal() -> Self {
+        Self {
+            orientation: ScrollBarOrientation::Horizontal,
+            handle_keyboard: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn vertical() -> Self {
+        Self {
+            orientation: ScrollBarOrientation::Vertical,
+            handle_keyboard: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn with_keyboard(mut self) -> Self {
+        self.handle_keyboard = true;
+        self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScrollBarPart {
+    ArrowBackward,
+    ArrowForward,
+    PageBackward,
+    PageForward,
+    Indicator,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ScrollBarDrag {
+    Indicator,
+}
+
+#[derive(Debug, Clone)]
+struct StandardScrollBar {
+    orientation: ScrollBarOrientation,
+    handle_keyboard: bool,
+    value: i32,
+    min: i32,
+    max: i32,
+    page_step: i32,
+    arrow_step: i32,
+    track_style: Style,
+    arrow_style: Style,
+    thumb_style: Style,
+    disabled_track_style: Style,
+    horizontal_left_arrow: char,
+    horizontal_right_arrow: char,
+    vertical_up_arrow: char,
+    vertical_down_arrow: char,
+    track_char: char,
+    thumb_char: char,
+    disabled_track_char: char,
+    drag: Option<ScrollBarDrag>,
+}
+
+impl StandardScrollBar {
+    fn new(options: StandardScrollBarOptions, theme: &Theme) -> Self {
+        let mut scrollbar = Self {
+            orientation: options.orientation,
+            handle_keyboard: options.handle_keyboard,
+            value: 0,
+            min: 0,
+            max: 0,
+            page_step: 1,
+            arrow_step: 1,
+            track_style: theme.scrollbar.track_style,
+            arrow_style: theme.scrollbar.arrow_style,
+            thumb_style: theme.scrollbar.thumb_style,
+            disabled_track_style: theme.scrollbar.disabled_track_style,
+            horizontal_left_arrow: theme.scrollbar.horizontal_left_arrow,
+            horizontal_right_arrow: theme.scrollbar.horizontal_right_arrow,
+            vertical_up_arrow: theme.scrollbar.vertical_up_arrow,
+            vertical_down_arrow: theme.scrollbar.vertical_down_arrow,
+            track_char: theme.scrollbar.track_char,
+            thumb_char: theme.scrollbar.thumb_char,
+            disabled_track_char: theme.scrollbar.disabled_track_char,
+            drag: None,
+        };
+        scrollbar.apply_theme(theme);
+        scrollbar
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.track_style = theme.scrollbar.track_style;
+        self.arrow_style = theme.scrollbar.arrow_style;
+        self.thumb_style = theme.scrollbar.thumb_style;
+        self.disabled_track_style = theme.scrollbar.disabled_track_style;
+        self.horizontal_left_arrow = theme.scrollbar.horizontal_left_arrow;
+        self.horizontal_right_arrow = theme.scrollbar.horizontal_right_arrow;
+        self.vertical_up_arrow = theme.scrollbar.vertical_up_arrow;
+        self.vertical_down_arrow = theme.scrollbar.vertical_down_arrow;
+        self.track_char = theme.scrollbar.track_char;
+        self.thumb_char = theme.scrollbar.thumb_char;
+        self.disabled_track_char = theme.scrollbar.disabled_track_char;
+    }
+
+    fn set_params(&mut self, value: i32, min: i32, max: i32, page_step: i32, arrow_step: i32) {
+        let max = max.max(min);
+        let value = value.clamp(min, max);
+        self.value = value;
+        self.min = min;
+        self.max = max;
+        self.page_step = page_step.max(1);
+        self.arrow_step = arrow_step.max(1);
+    }
+
+    fn bounds_in(&self, window_bounds: Rect) -> Rect {
+        match self.orientation {
+            ScrollBarOrientation::Horizontal => Rect::new(
+                window_bounds.left() + 2,
+                window_bounds.bottom() - 1,
+                window_bounds.size.width.saturating_sub(4),
+                1,
+            ),
+            ScrollBarOrientation::Vertical => Rect::new(
+                window_bounds.right() - 1,
+                window_bounds.top() + 1,
+                1,
+                window_bounds.size.height.saturating_sub(2),
+            ),
+        }
+    }
+
+    fn span(&self, bounds: Rect) -> i32 {
+        match self.orientation {
+            ScrollBarOrientation::Horizontal => bounds.size.width as i32,
+            ScrollBarOrientation::Vertical => bounds.size.height as i32,
+        }
+    }
+
+    fn position_index(&self, span: i32) -> i32 {
+        let span = span.max(3);
+        let range = self.max - self.min;
+        if range == 0 {
+            1
+        } else {
+            (((self.value - self.min) * (span - 3)) + (range / 2)) / range + 1
+        }
+    }
+
+    fn hit_part(&self, bounds: Rect, position: Point) -> Option<ScrollBarPart> {
+        if !bounds.contains(position) {
+            return None;
+        }
+
+        let mark = match self.orientation {
+            ScrollBarOrientation::Horizontal => position.x - bounds.left(),
+            ScrollBarOrientation::Vertical => position.y - bounds.top(),
+        };
+        let span = self.span(bounds).max(3);
+        let pos = self.position_index(span);
+        if mark >= pos && mark < pos + 1 {
+            return Some(ScrollBarPart::Indicator);
+        }
+
+        if mark < 1 {
+            Some(ScrollBarPart::ArrowBackward)
+        } else if mark < pos {
+            Some(ScrollBarPart::PageBackward)
+        } else if mark < span - 1 {
+            Some(ScrollBarPart::PageForward)
+        } else {
+            Some(ScrollBarPart::ArrowForward)
+        }
+    }
+
+    fn scroll_step(&self, part: ScrollBarPart) -> i32 {
+        let step = match part {
+            ScrollBarPart::ArrowBackward | ScrollBarPart::ArrowForward => self.arrow_step,
+            ScrollBarPart::PageBackward | ScrollBarPart::PageForward => self.page_step,
+            ScrollBarPart::Indicator => 0,
+        };
+        match part {
+            ScrollBarPart::ArrowBackward | ScrollBarPart::PageBackward => -step,
+            ScrollBarPart::ArrowForward | ScrollBarPart::PageForward => step,
+            ScrollBarPart::Indicator => 0,
+        }
+    }
+
+    fn update_from_marker(&mut self, bounds: Rect, position: Point) {
+        let span = self.span(bounds).max(3);
+        let mark = match self.orientation {
+            ScrollBarOrientation::Horizontal => position.x - bounds.left(),
+            ScrollBarOrientation::Vertical => position.y - bounds.top(),
+        }
+        .clamp(0, span - 1);
+
+        if self.max == self.min {
+            return;
+        }
+
+        let mapped = (((mark) * (self.max - self.min)) + ((span - 1) / 2)) / (span - 1) + self.min;
+        self.value = mapped.clamp(self.min, self.max);
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) -> bool {
+        if !self.handle_keyboard {
+            return false;
+        }
+
+        let maybe_value = match self.orientation {
+            ScrollBarOrientation::Horizontal => match key.code {
+                KeyCode::Left => Some(self.value - self.arrow_step),
+                KeyCode::Right => Some(self.value + self.arrow_step),
+                KeyCode::Home => Some(self.min),
+                KeyCode::End => Some(self.max),
+                _ => None,
+            },
+            ScrollBarOrientation::Vertical => match key.code {
+                KeyCode::Up => Some(self.value - self.arrow_step),
+                KeyCode::Down => Some(self.value + self.arrow_step),
+                KeyCode::PageUp => Some(self.value - self.page_step),
+                KeyCode::PageDown => Some(self.value + self.page_step),
+                KeyCode::Home => Some(self.min),
+                KeyCode::End => Some(self.max),
+                _ => None,
+            },
+        };
+
+        let Some(value) = maybe_value else {
+            return false;
+        };
+        self.value = value.clamp(self.min, self.max);
+        true
+    }
+
+    fn handle_mouse(&mut self, mouse: MouseEvent, bounds: Rect) -> bool {
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let Some(part) = self.hit_part(bounds, position) else {
+                    return false;
+                };
+                match part {
+                    ScrollBarPart::Indicator => {
+                        self.drag = Some(ScrollBarDrag::Indicator);
+                    }
+                    _ => {
+                        self.value =
+                            (self.value + self.scroll_step(part)).clamp(self.min, self.max);
+                    }
+                }
+                true
+            }
+            MouseEvent::Move { position } => {
+                if matches!(self.drag, Some(ScrollBarDrag::Indicator)) {
+                    self.update_from_marker(bounds, position);
+                    true
+                } else {
+                    false
+                }
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                if matches!(self.drag, Some(ScrollBarDrag::Indicator)) {
+                    self.update_from_marker(bounds, position);
+                    self.drag = None;
+                    true
+                } else {
+                    false
+                }
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => false,
+        }
+    }
+
+    fn draw(&self, surface: &mut Surface, bounds: Rect, clip: Rect, surface_origin: Point) {
+        let span = self.span(bounds);
+        if span <= 0 {
+            return;
+        }
+
+        let arrow_back = match self.orientation {
+            ScrollBarOrientation::Horizontal => self.horizontal_left_arrow,
+            ScrollBarOrientation::Vertical => self.vertical_up_arrow,
+        };
+        let arrow_forward = match self.orientation {
+            ScrollBarOrientation::Horizontal => self.horizontal_right_arrow,
+            ScrollBarOrientation::Vertical => self.vertical_down_arrow,
+        };
+        let pos = self.position_index(span);
+
+        for index in 0..span {
+            let position = match self.orientation {
+                ScrollBarOrientation::Horizontal => Point::new(bounds.left() + index, bounds.top()),
+                ScrollBarOrientation::Vertical => Point::new(bounds.left(), bounds.top() + index),
+            };
+            let (symbol, style) = if index == 0 {
+                (arrow_back, self.arrow_style)
+            } else if index == span - 1 {
+                (arrow_forward, self.arrow_style)
+            } else if self.max == self.min {
+                (self.disabled_track_char, self.disabled_track_style)
+            } else if index == pos {
+                (self.thumb_char, self.thumb_style)
+            } else {
+                (self.track_char, self.track_style)
+            };
+
+            let _ = surface.write_cell(
+                position,
+                Cell::new(symbol.to_string(), style),
+                surface_origin,
+                clip,
+            );
+        }
+    }
 }
 
 /// Severity for generic application feedback.
@@ -1174,7 +1534,13 @@ impl MenuPopup {
 
         for y in (bounds.top() + SHADOW_OFFSET_Y)..(bounds.bottom() + SHADOW_OFFSET_Y) {
             for x in bounds.right()..(bounds.right() + SHADOW_OFFSET_X) {
-                write_shadow_overlay(surface, Point::new(x, y), shadow_style, surface_origin, clip);
+                write_shadow_overlay(
+                    surface,
+                    Point::new(x, y),
+                    shadow_style,
+                    surface_origin,
+                    clip,
+                );
             }
         }
 
@@ -1784,7 +2150,11 @@ fn draw_menu_text(
             Point::new(x, position.y),
             Cell::new(
                 ch.to_string(),
-                if highlighted { hotkey_style } else { base_style },
+                if highlighted {
+                    hotkey_style
+                } else {
+                    base_style
+                },
             ),
             surface_origin,
             clip,
@@ -1816,6 +2186,25 @@ fn clamp_window_origin(window_bounds: Rect, desktop_bounds: Rect) -> Point {
     )
 }
 
+fn clamp_dialog_origin(dialog_bounds: Rect, desktop_bounds: Rect) -> Point {
+    if desktop_bounds.size.is_empty() {
+        return dialog_bounds.origin;
+    }
+
+    // Dialogs are not meant to disappear partly off-screen. Unlike ordinary
+    // windows, they stay fully inside the desktop so the title bar remains
+    // consistently reachable while moving them with mouse or keyboard.
+    let min_x = desktop_bounds.left();
+    let max_x = desktop_bounds.right() - dialog_bounds.size.width as i32;
+    let min_y = desktop_bounds.top();
+    let max_y = desktop_bounds.bottom() - dialog_bounds.size.height as i32;
+
+    Point::new(
+        dialog_bounds.origin.x.clamp(min_x, max_x.max(min_x)),
+        dialog_bounds.origin.y.clamp(min_y, max_y.max(min_y)),
+    )
+}
+
 /// The current retained widget tree.
 ///
 /// This starts as an enum because it keeps the first rendering path simple
@@ -1824,6 +2213,8 @@ fn clamp_window_origin(window_bounds: Rect, desktop_bounds: Rect) -> Point {
 pub enum WidgetNode {
     Window(Window),
     Dialog(Dialog),
+    Scroller(Scroller),
+    StaticText(StaticText),
     Label(Label),
     InputLine(InputLine),
     Button(Button),
@@ -1835,6 +2226,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.id(),
             Self::Dialog(dialog) => dialog.id(),
+            Self::Scroller(scroller) => scroller.id(),
+            Self::StaticText(text) => text.id(),
             Self::Label(label) => label.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::Button(button) => button.id(),
@@ -1846,6 +2239,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.bounds(),
             Self::Dialog(dialog) => dialog.bounds(),
+            Self::Scroller(scroller) => scroller.bounds(),
+            Self::StaticText(text) => text.bounds(),
             Self::Label(label) => label.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::Button(button) => button.bounds(),
@@ -1856,7 +2251,23 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
-            Self::Label(_) | Self::InputLine(_) | Self::Button(_) => {}
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::Button(_) => {}
+        }
+    }
+
+    fn update_desktop_bounds(&mut self, desktop_bounds: Rect) {
+        match self {
+            Self::Window(window) => window.set_desktop_bounds(desktop_bounds),
+            Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::Button(_) => {}
         }
     }
 
@@ -1868,6 +2279,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.apply_theme(theme),
             Self::Dialog(dialog) => dialog.apply_theme(theme),
+            Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
+            Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
@@ -1891,6 +2304,12 @@ impl WidgetNode {
             Self::Dialog(dialog) => {
                 dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::Scroller(scroller) => {
+                scroller.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::StaticText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
             Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin, focused),
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -1905,7 +2324,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
-            Self::Label(_) => {}
+            Self::StaticText(_) | Self::Label(_) => {}
+            Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
             Self::Button(button) => ids.push(button.id()),
         }
@@ -1915,7 +2335,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_event_to(target, event),
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
-            Self::Label(_) => EventResult::ignored(),
+            Self::Scroller(scroller) => scroller.route_event_to(target, event),
+            Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::Button(button) => button.route_event_to(target, event),
         }
@@ -1931,6 +2352,10 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::Dialog(dialog) => dialog.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::Scroller(scroller) => {
+                scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::StaticText(_) => EventResult::ignored(),
             Self::Label(label) => label.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -1943,6 +2368,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.hit_test(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
+            Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
+            Self::StaticText(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
@@ -1953,7 +2380,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.focus_target_at(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
-            Self::Label(_) => None,
+            Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
+            Self::StaticText(_) | Self::Label(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
@@ -1963,7 +2391,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
-            Self::Label(_) => false,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => false,
             Self::InputLine(_) => false,
             Self::Button(button) => button.cancel_pointer_interaction(target),
         }
@@ -1973,7 +2401,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
-            Self::Label(_) => None,
+            Self::StaticText(_) | Self::Label(_) => None,
+            Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
             Self::Button(button) => Some(button.id()),
         }
@@ -1983,7 +2412,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.find_button_by_role(role),
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
-            Self::Label(_) | Self::InputLine(_) => None,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.role() == role).then_some(button.id()),
         }
     }
@@ -1992,7 +2421,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.command_for(target),
             Self::Dialog(dialog) => dialog.command_for(target),
-            Self::Label(_) | Self::InputLine(_) => None,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.command()),
         }
     }
@@ -2001,7 +2430,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.role_for(target),
             Self::Dialog(dialog) => dialog.role_for(target),
-            Self::Label(_) | Self::InputLine(_) => None,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.role()),
         }
     }
@@ -2010,7 +2439,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.first_invalid(),
             Self::Dialog(dialog) => dialog.first_invalid(),
-            Self::Label(_) | Self::Button(_) => None,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.first_invalid(),
         }
     }
@@ -2019,7 +2448,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.feedback_for(target),
             Self::Dialog(dialog) => dialog.feedback_for(target),
-            Self::Label(_) | Self::Button(_) => None,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
         }
     }
@@ -2028,6 +2457,8 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.help_ctx_for(target),
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
+            Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
+            Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
@@ -2045,7 +2476,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.text_cursor_position(parent_origin, clip, focused),
             Self::Dialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
-            Self::Label(_) | Self::Button(_) => None,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
             Self::InputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
             }
@@ -2056,8 +2487,16 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.label_hotkey_target(key),
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
+            Self::Scroller(_) | Self::StaticText(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::InputLine(_) | Self::Button(_) => None,
+        }
+    }
+
+    fn as_scroller_mut(&mut self) -> Option<&mut Scroller> {
+        match self {
+            Self::Scroller(scroller) => Some(scroller),
+            _ => None,
         }
     }
 }
@@ -2071,6 +2510,18 @@ impl From<Window> for WidgetNode {
 impl From<Dialog> for WidgetNode {
     fn from(value: Dialog) -> Self {
         Self::Dialog(value)
+    }
+}
+
+impl From<StaticText> for WidgetNode {
+    fn from(value: StaticText) -> Self {
+        Self::StaticText(value)
+    }
+}
+
+impl From<Scroller> for WidgetNode {
+    fn from(value: Scroller) -> Self {
+        Self::Scroller(value)
     }
 }
 
@@ -2177,6 +2628,7 @@ impl Root {
 
     pub fn push_child(&mut self, child: WidgetNode) {
         let mut child = child;
+        child.update_desktop_bounds(self.content_bounds());
         child.apply_theme(&self.theme);
         self.children.push(child);
         self.ensure_focus();
@@ -2486,6 +2938,11 @@ impl Root {
                 button: MouseButton::Left,
                 position,
             } => {
+                if let Some(captured) = self.pointer_capture {
+                    let result = self.route_mouse_event_to(captured, MouseEvent::Move { position });
+                    return self.apply_event_result(result);
+                }
+
                 self.cancel_pointer_interaction();
 
                 if let Some(focus_target) = self.resolve_focus_target(position) {
@@ -2517,10 +2974,15 @@ impl Root {
                 self.cancel_pointer_interaction_for(captured);
                 None
             }
-            MouseEvent::ScrollUp { .. }
-            | MouseEvent::ScrollDown { .. }
-            | MouseEvent::Down { .. }
-            | MouseEvent::Up { .. } => None,
+            MouseEvent::ScrollUp { position } | MouseEvent::ScrollDown { position } => {
+                if let Some(focus_target) = self.resolve_focus_target(position) {
+                    self.focused = Some(focus_target);
+                }
+                let target = self.hit_test(position)?;
+                let result = self.route_mouse_event_to(target, mouse);
+                self.apply_event_result(result)
+            }
+            MouseEvent::Down { .. } | MouseEvent::Up { .. } => None,
         }
     }
 
@@ -2558,6 +3020,12 @@ impl Root {
         }
 
         let command = result.command_id();
+        if let Some(command) = command {
+            if self.handle_internal_window_command(command) {
+                self.ensure_focus();
+                return None;
+            }
+        }
         if command.is_some() {
             self.reset_menu_state();
         }
@@ -2576,6 +3044,46 @@ impl Root {
                     self.feedback = None;
                 }
             }
+        }
+    }
+
+    fn handle_internal_window_command(&mut self, command: CommandId) -> bool {
+        let Some(focused) = self.focused else {
+            return false;
+        };
+
+        let target_index = self
+            .children
+            .iter()
+            .position(|child| child.contains_id(focused));
+
+        let Some(target_index) = target_index else {
+            return false;
+        };
+
+        match command {
+            CM_CLOSE => {
+                if matches!(self.children.get(target_index), Some(WidgetNode::Window(_))) {
+                    self.children.remove(target_index);
+                    return true;
+                }
+                false
+            }
+            CM_ZOOM => {
+                if let Some(WidgetNode::Window(window)) = self.children.get_mut(target_index) {
+                    window.toggle_zoom();
+                    return true;
+                }
+                false
+            }
+            CM_RESIZE => {
+                if let Some(WidgetNode::Window(window)) = self.children.get_mut(target_index) {
+                    window.begin_keyboard_drag();
+                    return true;
+                }
+                false
+            }
+            _ => false,
         }
     }
 
@@ -2874,7 +3382,391 @@ impl Root {
     }
 }
 
-/// A simple static text widget.
+/// A scrolling text viewport with FV-style `Delta`/`Limit` state.
+///
+/// In Pascal, `TScroller` is the reusable ancestor that reacts to scrollbar
+/// changes and keeps the visible origin (`Delta`) separate from the total
+/// content extent (`Limit`). This first Rust version uses scrollable text as a
+/// concrete payload, but it keeps the same state model so later owner-drawn or
+/// editor-style scrollers can grow from the same runtime seam.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Scroller {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    lines: Vec<String>,
+    delta: Point,
+    limit: Point,
+    bind_horizontal_standard_scrollbar: bool,
+    bind_vertical_standard_scrollbar: bool,
+    style: Themed<Style>,
+}
+
+impl Scroller {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+        let theme = Theme::default();
+        let mut scroller = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            lines: Vec::new(),
+            delta: Point::new(0, 0),
+            limit: Point::new(0, 0),
+            bind_horizontal_standard_scrollbar: false,
+            bind_vertical_standard_scrollbar: false,
+            style: Themed::new(theme.desktop_controls.static_text_style),
+        };
+        scroller.set_text(text);
+        scroller
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_horizontal_standard_scrollbar(mut self) -> Self {
+        self.bind_horizontal_standard_scrollbar = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_vertical_standard_scrollbar(mut self) -> Self {
+        self.bind_vertical_standard_scrollbar = true;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_standard_scrollbars(mut self) -> Self {
+        self.bind_horizontal_standard_scrollbar = true;
+        self.bind_vertical_standard_scrollbar = true;
+        self
+    }
+
+    pub fn set_text(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        self.lines = text.lines().map(str::to_owned).collect();
+        if text.is_empty() {
+            self.lines.push(String::new());
+        } else if text.ends_with('\n') {
+            self.lines.push(String::new());
+        }
+        self.recalculate_limit();
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.style.apply_theme(controls.static_text_style);
+    }
+
+    fn binds_standard_scrollbars(&self) -> bool {
+        self.bind_horizontal_standard_scrollbar || self.bind_vertical_standard_scrollbar
+    }
+
+    fn horizontal_scrollbar_params(&self) -> Option<(i32, i32, i32, i32, i32)> {
+        self.bind_horizontal_standard_scrollbar.then(|| {
+            (
+                self.delta.x,
+                0,
+                self.max_delta_x(),
+                (self.bounds.size.width.saturating_sub(1) as i32).max(1),
+                1,
+            )
+        })
+    }
+
+    fn vertical_scrollbar_params(&self) -> Option<(i32, i32, i32, i32, i32)> {
+        self.bind_vertical_standard_scrollbar.then(|| {
+            (
+                self.delta.y,
+                0,
+                self.max_delta_y(),
+                (self.bounds.size.height.saturating_sub(1) as i32).max(1),
+                1,
+            )
+        })
+    }
+
+    fn apply_standard_scrollbar_values(&mut self, horizontal: Option<i32>, vertical: Option<i32>) {
+        let x = if self.bind_horizontal_standard_scrollbar {
+            horizontal.unwrap_or(0)
+        } else {
+            self.delta.x
+        };
+        let y = if self.bind_vertical_standard_scrollbar {
+            vertical.unwrap_or(0)
+        } else {
+            self.delta.y
+        };
+        self.scroll_to(x, y);
+    }
+
+    fn resize_to_fit_content_area(&mut self, content_size: crate::core::Size) {
+        let available_width =
+            (content_size.width as i32 - self.bounds.origin.x.max(0)).max(1) as u16;
+        let available_height =
+            (content_size.height as i32 - self.bounds.origin.y.max(0)).max(1) as u16;
+        self.bounds.size = crate::core::Size::new(available_width, available_height);
+        self.recalculate_limit();
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        // `TScroller` itself primarily reacts to scrollbar notifications.
+        // We keep direct key handling intentionally small here and leave most
+        // keyboard scrolling to bound scrollbars or future concrete scrollers.
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers,
+            }) if *modifiers == Modifiers::default() && !self.bind_vertical_standard_scrollbar => {
+                let _ = self.scroll_by(0, -self.vertical_page_step());
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers,
+            }) if *modifiers == Modifiers::default() && !self.bind_vertical_standard_scrollbar => {
+                let _ = self.scroll_by(0, self.vertical_page_step());
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Home,
+                modifiers,
+            }) if *modifiers == Modifiers::default() && !self.bind_vertical_standard_scrollbar => {
+                let _ = self.scroll_to(self.delta.x, 0);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::End,
+                modifiers,
+            }) if *modifiers == Modifiers::default() && !self.bind_vertical_standard_scrollbar => {
+                let _ = self.scroll_to(self.delta.x, self.max_delta_y());
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if hit_bounds.contains(position) => EventResult::handled(),
+            MouseEvent::ScrollUp { position } if hit_bounds.contains(position) => {
+                let _ = self.scroll_by(0, -1);
+                EventResult::handled()
+            }
+            MouseEvent::ScrollDown { position } if hit_bounds.contains(position) => {
+                let _ = self.scroll_by(0, 1);
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+        hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        for y in absolute_bounds.top()..absolute_bounds.bottom() {
+            for x in absolute_bounds.left()..absolute_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", self.style.resolve()),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        let vertical_offset = self.delta.y.max(0) as usize;
+        let horizontal_offset = self.delta.x.max(0) as usize;
+        let visible_height = absolute_bounds.size.height as usize;
+        let visible_width = absolute_bounds.size.width as usize;
+
+        for (row, line) in self
+            .lines
+            .iter()
+            .skip(vertical_offset)
+            .take(visible_height)
+            .enumerate()
+        {
+            let visible_text: String = line
+                .chars()
+                .skip(horizontal_offset)
+                .take(visible_width)
+                .collect();
+            surface.write_text(
+                Point::new(absolute_bounds.left(), absolute_bounds.top() + row as i32),
+                &visible_text,
+                self.style.resolve(),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+
+    fn recalculate_limit(&mut self) {
+        let max_width = self
+            .lines
+            .iter()
+            .map(|line| line.chars().count() as i32)
+            .max()
+            .unwrap_or(0);
+        self.limit = Point::new(max_width, self.lines.len() as i32);
+        let _ = self.scroll_to(self.delta.x, self.delta.y);
+    }
+
+    fn scroll_by(&mut self, dx: i32, dy: i32) -> bool {
+        self.scroll_to(self.delta.x + dx, self.delta.y + dy)
+    }
+
+    fn scroll_to(&mut self, x: i32, y: i32) -> bool {
+        let clamped = Point::new(
+            x.clamp(0, self.max_delta_x()),
+            y.clamp(0, self.max_delta_y()),
+        );
+        if clamped == self.delta {
+            return false;
+        }
+        self.delta = clamped;
+        true
+    }
+
+    fn max_delta_x(&self) -> i32 {
+        (self.limit.x - self.bounds.size.width as i32).max(0)
+    }
+
+    fn max_delta_y(&self) -> i32 {
+        (self.limit.y - self.bounds.size.height as i32).max(0)
+    }
+
+    fn vertical_page_step(&self) -> i32 {
+        (self.bounds.size.height.saturating_sub(1) as i32).max(1)
+    }
+}
+
+/// A simple passive text widget.
+///
+/// Free Vision uses `TStaticText` for non-interactive text inside windows and
+/// dialogs. Keeping it separate from `Label` avoids accidentally attaching
+/// dialog-style focus/mnemonic behavior to ordinary window content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StaticText {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    text: String,
+    style: Themed<Style>,
+}
+
+impl StaticText {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            text: text.into(),
+            style: Themed::new(theme.desktop_controls.label.normal_style),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.style.apply_theme(controls.static_text_style);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        for (line_index, line) in self.text.lines().enumerate() {
+            let y = absolute_bounds.top() + line_index as i32;
+            if y >= absolute_bounds.bottom() {
+                break;
+            }
+
+            surface.write_text(
+                Point::new(absolute_bounds.left(), y),
+                line,
+                self.style.resolve(),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+}
+
+/// A linked/static text widget with mnemonic behavior.
 ///
 /// Labels use bounds relative to their parent content area, not the global
 /// screen. That keeps coordinate translation local to the retained tree.
@@ -4001,6 +4893,7 @@ pub struct Window {
     id: WidgetId,
     title: String,
     bounds: Rect,
+    desktop_bounds: Rect,
     help_ctx: HelpContext,
     active_frame_style: Themed<Style>,
     inactive_frame_style: Themed<Style>,
@@ -4020,10 +4913,16 @@ pub struct Window {
     dragging_glyphs: Themed<FrameGlyphs>,
     has_shadow: Themed<bool>,
     is_dragging: bool,
+    drag_interaction: Option<DragInteraction>,
     close_pressed: bool,
+    zoom_pressed: bool,
     show_close: bool,
     show_zoom: bool,
     show_grow: bool,
+    number: u16,
+    zoom_rect: Option<Rect>,
+    horizontal_scrollbar: Option<StandardScrollBar>,
+    vertical_scrollbar: Option<StandardScrollBar>,
     children: Vec<WidgetNode>,
 }
 
@@ -4035,6 +4934,7 @@ impl Window {
             id,
             title: title.into(),
             bounds,
+            desktop_bounds: bounds,
             help_ctx: HC_NO_CONTEXT,
             active_frame_style: Themed::new(theme.window.active_frame_style),
             inactive_frame_style: Themed::new(theme.window.inactive_frame_style),
@@ -4054,10 +4954,16 @@ impl Window {
             dragging_glyphs: Themed::new(theme.window.dragging_glyphs),
             has_shadow: Themed::new(theme.window.shadows_enabled),
             is_dragging: false,
+            drag_interaction: None,
             close_pressed: false,
+            zoom_pressed: false,
             show_close: true,
             show_zoom: true,
             show_grow: true,
+            number: 0,
+            zoom_rect: None,
+            horizontal_scrollbar: None,
+            vertical_scrollbar: None,
             children: Vec::new(),
         }
     }
@@ -4082,8 +4988,19 @@ impl Window {
         self.help_ctx
     }
 
+    #[must_use]
+    pub const fn with_number(mut self, number: u16) -> Self {
+        self.number = number;
+        self
+    }
+
+    fn set_desktop_bounds(&mut self, desktop_bounds: Rect) {
+        self.desktop_bounds = desktop_bounds;
+    }
+
     pub fn push_child(&mut self, child: WidgetNode) {
         self.children.push(child);
+        self.sync_standard_scrollbar_bindings();
     }
 
     #[must_use]
@@ -4095,6 +5012,12 @@ impl Window {
     #[must_use]
     pub fn with_shadow(mut self, has_shadow: bool) -> Self {
         self.has_shadow.set_override(has_shadow);
+        self
+    }
+
+    #[must_use]
+    pub fn with_standard_scrollbar(mut self, options: StandardScrollBarOptions) -> Self {
+        self.set_standard_scrollbar(options);
         self
     }
 
@@ -4114,6 +5037,34 @@ impl Window {
     pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    pub fn set_standard_scrollbar(&mut self, options: StandardScrollBarOptions) {
+        let scrollbar = StandardScrollBar::new(options, &Theme::default());
+        match options.orientation {
+            ScrollBarOrientation::Horizontal => self.horizontal_scrollbar = Some(scrollbar),
+            ScrollBarOrientation::Vertical => self.vertical_scrollbar = Some(scrollbar),
+        }
+        self.sync_standard_scrollbar_bindings();
+    }
+
+    pub fn set_scrollbar_params(
+        &mut self,
+        orientation: ScrollBarOrientation,
+        value: i32,
+        min: i32,
+        max: i32,
+        page_step: i32,
+        arrow_step: i32,
+    ) {
+        let target = match orientation {
+            ScrollBarOrientation::Horizontal => self.horizontal_scrollbar.as_mut(),
+            ScrollBarOrientation::Vertical => self.vertical_scrollbar.as_mut(),
+        };
+        if let Some(scrollbar) = target {
+            scrollbar.set_params(value, min, max, page_step, arrow_step);
+        }
+        self.sync_bound_scroller_from_standard_scrollbars();
     }
 
     fn apply_frame_theme(&mut self, theme: &crate::core::FrameTheme) {
@@ -4149,35 +5100,98 @@ impl Window {
 
     fn apply_theme(&mut self, theme: &Theme) {
         self.apply_frame_theme(&theme.window);
+        if let Some(scrollbar) = &mut self.horizontal_scrollbar {
+            scrollbar.apply_theme(theme);
+        }
+        if let Some(scrollbar) = &mut self.vertical_scrollbar {
+            scrollbar.apply_theme(theme);
+        }
         for child in &mut self.children {
             child.apply_theme_in_context(theme, ControlThemeContext::Window);
         }
+        self.sync_standard_scrollbar_bindings();
     }
 
     fn keep_grabbable_within(&mut self, desktop_bounds: Rect) {
+        self.desktop_bounds = desktop_bounds;
         self.bounds.origin = clamp_window_origin(self.bounds, desktop_bounds);
     }
 
+    fn clamp_origin(&self, bounds: Rect) -> Point {
+        clamp_dialog_origin(bounds, self.desktop_bounds)
+    }
+
+    fn clamp_size(&self, origin: Point, requested: crate::core::Size) -> crate::core::Size {
+        let available_width = (self.desktop_bounds.right() - origin.x).max(1) as u16;
+        let available_height = (self.desktop_bounds.bottom() - origin.y).max(1) as u16;
+        let min_width = MIN_WINDOW_WIDTH.min(available_width);
+        let min_height = MIN_WINDOW_HEIGHT.min(available_height);
+
+        crate::core::Size::new(
+            requested.width.clamp(min_width, available_width),
+            requested.height.clamp(min_height, available_height),
+        )
+    }
+
+    fn content_size(&self) -> crate::core::Size {
+        crate::core::Size::new(
+            self.bounds.size.width.saturating_sub(2),
+            self.bounds.size.height.saturating_sub(2),
+        )
+    }
+
     fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        let start_len = ids.len();
         for child in &self.children {
             child.collect_focusable_ids(ids);
+        }
+        if ids.len() == start_len {
+            ids.push(self.id);
         }
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if let Event::Key(key) = event {
+            let drag_result = self.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                return drag_result;
+            }
+
+            if self
+                .horizontal_scrollbar
+                .as_mut()
+                .is_some_and(|scrollbar| scrollbar.handle_key(*key))
+                || self
+                    .vertical_scrollbar
+                    .as_mut()
+                    .is_some_and(|scrollbar| scrollbar.handle_key(*key))
+            {
+                self.sync_bound_scroller_from_standard_scrollbars();
+                return EventResult::handled();
+            }
+
+            if *key
+                == (KeyEvent {
+                    code: KeyCode::Function(5),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                })
+            {
+                self.begin_keyboard_drag();
+                return EventResult::handled();
+            }
+        }
+
         if target == self.id {
-            return match event {
-                Event::Key(KeyEvent {
-                    code: KeyCode::Escape,
-                    ..
-                }) => EventResult::ignored(),
-                _ => EventResult::ignored(),
-            };
+            return EventResult::ignored();
         }
 
         for child in &mut self.children {
             let result = child.route_event_to(target, event);
             if result.is_handled() {
+                self.sync_standard_scrollbar_bindings();
                 return result;
             }
         }
@@ -4277,7 +5291,10 @@ impl Window {
     }
 
     fn first_focusable(&self) -> Option<WidgetId> {
-        self.children.iter().find_map(WidgetNode::first_focusable)
+        self.children
+            .iter()
+            .find_map(WidgetNode::first_focusable)
+            .or(Some(self.id))
     }
 
     fn contains_id(&self, id: WidgetId) -> bool {
@@ -4337,6 +5354,8 @@ impl Window {
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
         if self.id == target {
             self.close_pressed = false;
+            self.zoom_pressed = false;
+            self.finish_drag();
             return true;
         }
 
@@ -4401,6 +5420,7 @@ impl Window {
             icon_style,
             title_style,
             glyphs,
+            frame_state != FrameVisualState::Inactive,
         );
 
         // Child coordinates are relative to the inner content area, not the
@@ -4440,7 +5460,7 @@ impl Window {
             return false;
         };
 
-        self.children.iter().any(|child| child.contains_id(focused))
+        focused == self.id || self.children.iter().any(|child| child.contains_id(focused))
     }
 
     fn text_cursor_position(
@@ -4541,6 +5561,7 @@ impl Window {
         icon_style: Style,
         title_style: Style,
         glyphs: FrameGlyphs,
+        show_active_controls: bool,
     ) {
         if bounds.size.width < 2 || bounds.size.height < 2 {
             return;
@@ -4606,27 +5627,52 @@ impl Window {
             );
         }
 
-        self.draw_border_controls(
-            surface,
-            bounds,
-            clip,
-            surface_origin,
-            frame_style,
-            icon_style,
-            glyphs,
-        );
+        if show_active_controls {
+            self.draw_border_controls(
+                surface,
+                bounds,
+                clip,
+                surface_origin,
+                frame_style,
+                icon_style,
+                glyphs,
+            );
+        }
         self.draw_title(surface, bounds, clip, surface_origin, title_style);
+        self.draw_window_number(surface, bounds, clip, surface_origin, frame_style);
+        self.draw_standard_scrollbars(surface, bounds, clip, surface_origin);
 
-        if self.show_grow {
-            // Keep a visual grow marker in the bottom-right corner. Turbo
-            // Vision exposes resize affordances inside the frame itself rather
-            // than as a separate widget.
+        if self.show_grow && show_active_controls {
+            // FV overlays the last two bottom-row cells with a highlighted
+            // single-line grow mark (`─┘` in CP437 terms), replacing the
+            // double-line corner instead of drawing a separate ornament.
             let _ = surface.write_cell(
                 Point::new(right - 1, bottom),
-                Cell::new(glyphs.grow.to_string(), frame_style),
+                Cell::new(glyphs.grow_left.to_string(), icon_style),
                 surface_origin,
                 clip,
             );
+            let _ = surface.write_cell(
+                Point::new(right, bottom),
+                Cell::new(glyphs.grow_right.to_string(), icon_style),
+                surface_origin,
+                clip,
+            );
+        }
+    }
+
+    fn draw_standard_scrollbars(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+    ) {
+        if let Some(scrollbar) = &self.horizontal_scrollbar {
+            scrollbar.draw(surface, scrollbar.bounds_in(bounds), clip, surface_origin);
+        }
+        if let Some(scrollbar) = &self.vertical_scrollbar {
+            scrollbar.draw(surface, scrollbar.bounds_in(bounds), clip, surface_origin);
         }
     }
 
@@ -4641,7 +5687,11 @@ impl Window {
         glyphs: FrameGlyphs,
     ) {
         if self.show_close {
-            let close_char = if self.close_pressed { '*' } else { glyphs.close };
+            let close_char = if self.close_pressed {
+                '*'
+            } else {
+                glyphs.close
+            };
             let close_x = bounds.left() + 2;
             let y = bounds.top();
             let _ = surface.write_cell(
@@ -4665,12 +5715,30 @@ impl Window {
         }
 
         if self.show_zoom {
-            let zoom = format!("[{}]", glyphs.zoom);
+            let zoom_char = if self.zoom_pressed {
+                '*'
+            } else if self.is_zoomed() {
+                glyphs.restore
+            } else {
+                glyphs.zoom
+            };
             let zoom_x = bounds.right() - 5;
-            surface.write_text(
-                Point::new(zoom_x, bounds.top()),
-                &zoom,
-                frame_style,
+            let y = bounds.top();
+            let _ = surface.write_cell(
+                Point::new(zoom_x, y),
+                Cell::new("[", frame_style),
+                surface_origin,
+                clip,
+            );
+            let _ = surface.write_cell(
+                Point::new(zoom_x + 1, y),
+                Cell::new(zoom_char.to_string(), icon_style),
+                surface_origin,
+                clip,
+            );
+            let _ = surface.write_cell(
+                Point::new(zoom_x + 2, y),
+                Cell::new("]", frame_style),
                 surface_origin,
                 clip,
             );
@@ -4682,34 +5750,360 @@ impl Window {
             .then(|| Rect::new(bounds.left() + 2, bounds.top(), 3, 1))
     }
 
+    fn zoom_button_bounds(&self, bounds: Rect) -> Option<Rect> {
+        self.show_zoom
+            .then(|| Rect::new(bounds.right() - 5, bounds.top(), 3, 1))
+    }
+
+    fn grow_bounds(&self, bounds: Rect) -> Option<Rect> {
+        self.show_grow
+            .then(|| Rect::new(bounds.right() - 2, bounds.bottom() - 1, 2, 1))
+    }
+
+    fn is_zoomed(&self) -> bool {
+        self.zoom_rect.is_some()
+    }
+
+    fn begin_keyboard_drag(&mut self) {
+        if self.drag_interaction.is_none() {
+            self.drag_interaction = Some(DragInteraction::KeyboardResizeMove {
+                original_bounds: self.bounds,
+            });
+        }
+        self.is_dragging = true;
+    }
+
+    fn finish_drag(&mut self) {
+        self.is_dragging = false;
+        self.drag_interaction = None;
+    }
+
+    fn toggle_zoom(&mut self) {
+        if let Some(restore_bounds) = self.zoom_rect.take() {
+            self.bounds = restore_bounds;
+            self.sync_standard_scrollbar_bindings();
+            return;
+        }
+
+        self.zoom_rect = Some(self.bounds);
+        self.bounds = self.desktop_bounds;
+        self.sync_standard_scrollbar_bindings();
+    }
+
+    fn update_drag_position(&mut self, origin: Point) {
+        let moved_bounds = Rect::new(
+            origin.x,
+            origin.y,
+            self.bounds.size.width,
+            self.bounds.size.height,
+        );
+        self.bounds.origin = self.clamp_origin(moved_bounds);
+        self.zoom_rect = None;
+    }
+
+    fn update_drag_size(&mut self, requested: crate::core::Size) {
+        self.bounds.size = self.clamp_size(self.bounds.origin, requested);
+        self.zoom_rect = None;
+        self.sync_standard_scrollbar_bindings();
+    }
+
+    fn sync_standard_scrollbar_bindings(&mut self) {
+        let horizontal_value = self
+            .horizontal_scrollbar
+            .as_ref()
+            .map(|scrollbar| scrollbar.value);
+        let vertical_value = self
+            .vertical_scrollbar
+            .as_ref()
+            .map(|scrollbar| scrollbar.value);
+        let content_size = self.content_size();
+
+        let mut horizontal_params = None;
+        let mut vertical_params = None;
+        if let Some(scroller) = self
+            .children
+            .iter_mut()
+            .find_map(WidgetNode::as_scroller_mut)
+            .filter(|scroller| scroller.binds_standard_scrollbars())
+        {
+            scroller.resize_to_fit_content_area(content_size);
+            scroller.apply_standard_scrollbar_values(horizontal_value, vertical_value);
+            horizontal_params = scroller.horizontal_scrollbar_params();
+            vertical_params = scroller.vertical_scrollbar_params();
+        }
+
+        if let (Some(scrollbar), Some((value, min, max, page_step, arrow_step))) =
+            (&mut self.horizontal_scrollbar, horizontal_params)
+        {
+            scrollbar.set_params(value, min, max, page_step, arrow_step);
+        }
+
+        if let (Some(scrollbar), Some((value, min, max, page_step, arrow_step))) =
+            (&mut self.vertical_scrollbar, vertical_params)
+        {
+            scrollbar.set_params(value, min, max, page_step, arrow_step);
+        }
+    }
+
+    fn sync_bound_scroller_from_standard_scrollbars(&mut self) {
+        let horizontal_value = self
+            .horizontal_scrollbar
+            .as_ref()
+            .map(|scrollbar| scrollbar.value);
+        let vertical_value = self
+            .vertical_scrollbar
+            .as_ref()
+            .map(|scrollbar| scrollbar.value);
+
+        if let Some(scroller) = self
+            .children
+            .iter_mut()
+            .find_map(WidgetNode::as_scroller_mut)
+            .filter(|scroller| scroller.binds_standard_scrollbars())
+        {
+            scroller.apply_standard_scrollbar_values(horizontal_value, vertical_value);
+            self.sync_standard_scrollbar_bindings();
+        }
+    }
+
+    fn handle_drag_key_event(&mut self, key: KeyEvent) -> EventResult {
+        let Some(drag_interaction) = self.drag_interaction else {
+            return EventResult::ignored();
+        };
+        let DragInteraction::KeyboardResizeMove { original_bounds } = drag_interaction else {
+            return EventResult::ignored();
+        };
+
+        match key {
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers,
+            } if modifiers == Modifiers::default() => {
+                self.finish_drag();
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::Escape,
+                modifiers,
+            } if modifiers == Modifiers::default() => {
+                self.bounds = original_bounds;
+                self.finish_drag();
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::Left,
+                modifiers,
+            } => {
+                let delta: i16 = if modifiers.control { -8 } else { -1 };
+                if modifiers.shift {
+                    self.update_drag_size(crate::core::Size::new(
+                        self.bounds.size.width.saturating_add_signed(delta),
+                        self.bounds.size.height,
+                    ));
+                } else {
+                    self.update_drag_position(self.bounds.origin.offset(delta as i32, 0));
+                }
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::Right,
+                modifiers,
+            } => {
+                let delta: i16 = if modifiers.control { 8 } else { 1 };
+                if modifiers.shift {
+                    self.update_drag_size(crate::core::Size::new(
+                        self.bounds.size.width.saturating_add_signed(delta),
+                        self.bounds.size.height,
+                    ));
+                } else {
+                    self.update_drag_position(self.bounds.origin.offset(delta as i32, 0));
+                }
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::Up,
+                modifiers,
+            } if !modifiers.alt && !modifiers.control => {
+                if modifiers.shift {
+                    self.update_drag_size(crate::core::Size::new(
+                        self.bounds.size.width,
+                        self.bounds.size.height.saturating_sub(1),
+                    ));
+                } else {
+                    self.update_drag_position(self.bounds.origin.offset(0, -1));
+                }
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::Down,
+                modifiers,
+            } if !modifiers.alt && !modifiers.control => {
+                if modifiers.shift {
+                    self.update_drag_size(crate::core::Size::new(
+                        self.bounds.size.width,
+                        self.bounds.size.height.saturating_add(1),
+                    ));
+                } else {
+                    self.update_drag_position(self.bounds.origin.offset(0, 1));
+                }
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::Home,
+                modifiers,
+            } if modifiers == Modifiers::default() => {
+                self.update_drag_position(Point::new(
+                    self.desktop_bounds.left(),
+                    self.bounds.origin.y,
+                ));
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::End,
+                modifiers,
+            } if modifiers == Modifiers::default() => {
+                self.update_drag_position(Point::new(
+                    self.desktop_bounds.right() - self.bounds.size.width as i32,
+                    self.bounds.origin.y,
+                ));
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers,
+            } if modifiers == Modifiers::default() => {
+                self.update_drag_position(Point::new(
+                    self.bounds.origin.x,
+                    self.desktop_bounds.top(),
+                ));
+                EventResult::handled()
+            }
+            KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers,
+            } if modifiers == Modifiers::default() => {
+                self.update_drag_position(Point::new(
+                    self.bounds.origin.x,
+                    self.desktop_bounds.bottom() - self.bounds.size.height as i32,
+                ));
+                EventResult::handled()
+            }
+            _ => EventResult::handled(),
+        }
+    }
+
     fn handle_frame_mouse_event(
         &mut self,
         mouse: MouseEvent,
         absolute_bounds: Rect,
         clip: Rect,
     ) -> EventResult {
-        let Some(close_bounds) = self.close_button_bounds(absolute_bounds) else {
-            return EventResult::ignored();
-        };
-        let Some(hit_bounds) = close_bounds.intersect(clip) else {
-            return EventResult::ignored();
-        };
+        let horizontal_scrollbar_bounds = self
+            .horizontal_scrollbar
+            .as_ref()
+            .map(|scrollbar| scrollbar.bounds_in(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip));
+        let vertical_scrollbar_bounds = self
+            .vertical_scrollbar
+            .as_ref()
+            .map(|scrollbar| scrollbar.bounds_in(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip));
+        let close_bounds = self.close_button_bounds(absolute_bounds);
+        let zoom_bounds = self.zoom_button_bounds(absolute_bounds);
+        let grow_bounds = self.grow_bounds(absolute_bounds);
+        let close_hit_bounds = close_bounds.and_then(|bounds| bounds.intersect(clip));
+        let zoom_hit_bounds = zoom_bounds.and_then(|bounds| bounds.intersect(clip));
+        let grow_hit_bounds = grow_bounds.and_then(|bounds| bounds.intersect(clip));
 
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
                 position,
             } => {
-                self.close_pressed = hit_bounds.contains(position);
+                if let (Some(scrollbar), Some(bounds)) =
+                    (&mut self.horizontal_scrollbar, horizontal_scrollbar_bounds)
+                {
+                    if scrollbar.handle_mouse(mouse, bounds) {
+                        self.sync_bound_scroller_from_standard_scrollbars();
+                        return EventResult::handled();
+                    }
+                }
+                if let (Some(scrollbar), Some(bounds)) =
+                    (&mut self.vertical_scrollbar, vertical_scrollbar_bounds)
+                {
+                    if scrollbar.handle_mouse(mouse, bounds) {
+                        self.sync_bound_scroller_from_standard_scrollbars();
+                        return EventResult::handled();
+                    }
+                }
+                self.close_pressed =
+                    close_hit_bounds.is_some_and(|bounds| bounds.contains(position));
+                self.zoom_pressed = zoom_hit_bounds.is_some_and(|bounds| bounds.contains(position));
                 if self.close_pressed {
+                    EventResult::handled()
+                } else if self.zoom_pressed {
+                    EventResult::handled()
+                } else if grow_hit_bounds.is_some_and(|bounds| bounds.contains(position)) {
+                    self.drag_interaction = Some(DragInteraction::MouseGrow {
+                        resize_offset: Point::new(
+                            self.bounds.size.width as i32 - (position.x - absolute_bounds.left()),
+                            self.bounds.size.height as i32 - (position.y - absolute_bounds.top()),
+                        ),
+                        original_bounds: self.bounds,
+                    });
+                    self.is_dragging = true;
+                    EventResult::handled()
+                } else if position.y == absolute_bounds.top() {
+                    self.drag_interaction = Some(DragInteraction::MouseMove {
+                        offset: Point::new(
+                            absolute_bounds.left() - position.x,
+                            absolute_bounds.top() - position.y,
+                        ),
+                    });
+                    self.is_dragging = true;
                     EventResult::handled()
                 } else {
                     EventResult::ignored()
                 }
             }
             MouseEvent::Move { position } => {
+                if let (Some(scrollbar), Some(bounds)) =
+                    (&mut self.horizontal_scrollbar, horizontal_scrollbar_bounds)
+                {
+                    if scrollbar.handle_mouse(mouse, bounds) {
+                        self.sync_bound_scroller_from_standard_scrollbars();
+                        return EventResult::handled();
+                    }
+                }
+                if let (Some(scrollbar), Some(bounds)) =
+                    (&mut self.vertical_scrollbar, vertical_scrollbar_bounds)
+                {
+                    if scrollbar.handle_mouse(mouse, bounds) {
+                        self.sync_bound_scroller_from_standard_scrollbars();
+                        return EventResult::handled();
+                    }
+                }
                 if self.close_pressed {
-                    self.close_pressed = hit_bounds.contains(position);
+                    self.close_pressed =
+                        close_hit_bounds.is_some_and(|bounds| bounds.contains(position));
+                    EventResult::handled()
+                } else if self.zoom_pressed {
+                    self.zoom_pressed =
+                        zoom_hit_bounds.is_some_and(|bounds| bounds.contains(position));
+                    EventResult::handled()
+                } else if let Some(DragInteraction::MouseMove { offset }) = self.drag_interaction {
+                    self.update_drag_position(Point::new(
+                        position.x + offset.x,
+                        position.y + offset.y,
+                    ));
+                    EventResult::handled()
+                } else if let Some(DragInteraction::MouseGrow { resize_offset, .. }) =
+                    self.drag_interaction
+                {
+                    self.update_drag_size(crate::core::Size::new(
+                        (position.x - absolute_bounds.left() + resize_offset.x).max(1) as u16,
+                        (position.y - absolute_bounds.top() + resize_offset.y).max(1) as u16,
+                    ));
                     EventResult::handled()
                 } else {
                     EventResult::ignored()
@@ -4719,11 +6113,49 @@ impl Window {
                 button: MouseButton::Left,
                 position,
             } => {
-                let was_pressed = self.close_pressed;
+                if let (Some(scrollbar), Some(bounds)) =
+                    (&mut self.horizontal_scrollbar, horizontal_scrollbar_bounds)
+                {
+                    if scrollbar.handle_mouse(mouse, bounds) {
+                        self.sync_bound_scroller_from_standard_scrollbars();
+                        return EventResult::handled();
+                    }
+                }
+                if let (Some(scrollbar), Some(bounds)) =
+                    (&mut self.vertical_scrollbar, vertical_scrollbar_bounds)
+                {
+                    if scrollbar.handle_mouse(mouse, bounds) {
+                        self.sync_bound_scroller_from_standard_scrollbars();
+                        return EventResult::handled();
+                    }
+                }
+                let close_was_pressed = self.close_pressed;
+                let zoom_was_pressed = self.zoom_pressed;
                 self.close_pressed = false;
-                if was_pressed && hit_bounds.contains(position) {
+                self.zoom_pressed = false;
+                if let Some(DragInteraction::MouseMove { .. }) = self.drag_interaction {
+                    self.finish_drag();
                     EventResult::handled()
-                } else if was_pressed {
+                } else if let Some(DragInteraction::MouseGrow {
+                    resize_offset,
+                    original_bounds: _,
+                }) = self.drag_interaction
+                {
+                    self.update_drag_size(crate::core::Size::new(
+                        (position.x - absolute_bounds.left() + resize_offset.x).max(1) as u16,
+                        (position.y - absolute_bounds.top() + resize_offset.y).max(1) as u16,
+                    ));
+                    self.finish_drag();
+                    EventResult::handled()
+                } else if close_was_pressed
+                    && close_hit_bounds.is_some_and(|bounds| bounds.contains(position))
+                {
+                    EventResult::command(CM_CLOSE)
+                } else if zoom_was_pressed
+                    && zoom_hit_bounds.is_some_and(|bounds| bounds.contains(position))
+                {
+                    EventResult::command(CM_ZOOM)
+                } else if close_was_pressed || zoom_was_pressed {
                     EventResult::handled()
                 } else {
                     EventResult::ignored()
@@ -4744,8 +6176,13 @@ impl Window {
         surface_origin: Point,
         style: Style,
     ) {
-        let reserved = 10;
-        let available = bounds.size.width.saturating_sub(reserved) as usize;
+        let mut available = bounds.size.width.saturating_sub(10) as usize;
+        if self.show_close || self.show_zoom {
+            available = available.saturating_sub(6);
+        }
+        if (1..10).contains(&self.number) {
+            available = available.saturating_sub(4);
+        }
         if available == 0 || self.title.is_empty() {
             return;
         }
@@ -4766,6 +6203,32 @@ impl Window {
             clip,
         );
         let _ = surface.write_cell(right_pad, Cell::new(" ", style), surface_origin, clip);
+    }
+
+    fn draw_window_number(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+        style: Style,
+    ) {
+        if !(1..10).contains(&self.number) {
+            return;
+        }
+
+        let digit_x = bounds.left() + bounds.size.width as i32 - if self.show_zoom { 7 } else { 3 };
+        let _ = surface.write_cell(
+            Point::new(digit_x, bounds.top()),
+            Cell::new(
+                char::from_digit(self.number as u32, 10)
+                    .unwrap()
+                    .to_string(),
+                style,
+            ),
+            surface_origin,
+            clip,
+        );
     }
 }
 
@@ -4828,20 +6291,18 @@ impl Dialog {
     }
 
     fn recenter_within(&mut self, desktop_bounds: Rect) {
+        self.window.desktop_bounds = desktop_bounds;
         let width = self.window.bounds.size.width as i32;
         let height = self.window.bounds.size.height as i32;
         let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
         let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
 
-        self.window.bounds.origin = clamp_window_origin(
-            Rect::new(
-                centered_x,
-                centered_y,
-                self.window.bounds.size.width,
-                self.window.bounds.size.height,
-            ),
-            desktop_bounds,
-        );
+        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
+            centered_x,
+            centered_y,
+            self.window.bounds.size.width,
+            self.window.bounds.size.height,
+        ));
     }
 
     fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
@@ -4858,6 +6319,26 @@ impl Dialog {
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         if !self.window.contains_id(target) && self.id() != target {
             return EventResult::ignored();
+        }
+
+        if let Event::Key(key) = event {
+            let drag_result = self.window.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                return drag_result;
+            }
+
+            if *key
+                == (KeyEvent {
+                    code: KeyCode::Function(5),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                })
+            {
+                self.window.begin_keyboard_drag();
+                return EventResult::handled();
+            }
         }
 
         match event {
@@ -4931,7 +6412,9 @@ impl Dialog {
                         .and_then(|bounds| bounds.intersect(window_clip))
                         .is_some_and(|bounds| bounds.contains(position))
             );
-            let result = self.window.handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            let result = self
+                .window
+                .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
             if close_activated {
                 return EventResult::command(CM_CANCEL);
             }
@@ -5048,7 +6531,11 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(|child| child.contains_id(id)),
-            Self::Label(_) | Self::InputLine(_) | Self::Button(_) => false,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::Button(_) => false,
         }
     }
 }
@@ -5085,10 +6572,10 @@ mod tests {
         root.push_child(window.into());
         let surface = root.render();
 
-        assert_eq!(surface.get(1, 1).unwrap().symbol, "┌");
-        assert_eq!(surface.get(12, 1).unwrap().symbol, "┐");
+        assert_eq!(surface.get(1, 1).unwrap().symbol, "╔");
+        assert_eq!(surface.get(12, 1).unwrap().symbol, "╗");
         assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
-        assert_eq!(surface.get(4, 1).unwrap().symbol, "·");
+        assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
         assert_eq!(surface.get(3, 3).unwrap().symbol, "H");
         assert_eq!(surface.get(7, 3).unwrap().symbol, "o");
     }
@@ -5104,7 +6591,7 @@ mod tests {
 
         assert_eq!(surface.get(5, 2).unwrap().symbol, "a");
         assert_eq!(surface.get(6, 2).unwrap().symbol, "b");
-        assert_eq!(surface.get(7, 2).unwrap().symbol, "│");
+        assert_eq!(surface.get(7, 2).unwrap().symbol, "║");
     }
 
     #[test]
@@ -5118,8 +6605,94 @@ mod tests {
         assert_eq!(surface.get(2, 2).unwrap().symbol, " ");
         assert_eq!(
             surface.get(2, 2).unwrap().style.background,
-            Color::Indexed(0)
+            Color::Indexed(4)
         );
+    }
+
+    #[test]
+    fn mouse_dragging_window_stops_at_all_desktop_edges() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(10, 3, 16, 5));
+
+        root.push_child(window.into());
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(16, 3),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(-20, -20),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 16, 5));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(200, 200),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(24, 7, 16, 5));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(200, 200),
+        }));
+    }
+
+    #[test]
+    fn window_close_gadget_removes_window() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let first = Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6));
+        let second = Window::new(WidgetId::new(2), "Two", Rect::new(20, 1, 16, 6));
+
+        root.push_child(first.into());
+        root.push_child(second.into());
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(3, 1),
+        }));
+        let result = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(3, 1),
+        }));
+
+        assert_eq!(result, None);
+        assert_eq!(root.children.len(), 1);
+        assert_eq!(root.children[0].id(), WidgetId::new(2));
+    }
+
+    #[test]
+    fn window_zoom_gadget_toggles_zoom_and_restore() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let window = Window::new(WidgetId::new(1), "Main", Rect::new(5, 3, 16, 5));
+        root.push_child(window.into());
+
+        let original_bounds = root.children[0].bounds();
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(16, 3),
+        }));
+        let result = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(16, 3),
+        }));
+        assert_eq!(result, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 40, 12));
+
+        let zoomed_surface = root.render();
+        assert_eq!(zoomed_surface.get(35, 0).unwrap().symbol, "[");
+        assert_eq!(zoomed_surface.get(36, 0).unwrap().symbol, "↕");
+        assert_eq!(zoomed_surface.get(37, 0).unwrap().symbol, "]");
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(35, 0),
+        }));
+        let result = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(35, 0),
+        }));
+        assert_eq!(result, None);
+        assert_eq!(root.children[0].bounds(), original_bounds);
     }
 
     #[test]
@@ -6884,10 +8457,22 @@ mod tests {
         let surface = root.render();
 
         let first_f2_end_x = (bounds.left() + 1..bounds.right())
-            .find(|&x| surface.get(x as u16, (bounds.top() + 1) as u16).unwrap().symbol == "2")
+            .find(|&x| {
+                surface
+                    .get(x as u16, (bounds.top() + 1) as u16)
+                    .unwrap()
+                    .symbol
+                    == "2"
+            })
             .unwrap();
         let second_ctrl_end_x = (bounds.left() + 1..bounds.right())
-            .find(|&x| surface.get(x as u16, (bounds.top() + 2) as u16).unwrap().symbol == "X")
+            .find(|&x| {
+                surface
+                    .get(x as u16, (bounds.top() + 2) as u16)
+                    .unwrap()
+                    .symbol
+                    == "X"
+            })
             .unwrap();
 
         assert_eq!(first_f2_end_x, second_ctrl_end_x);
@@ -6925,11 +8510,23 @@ mod tests {
         let surface = root.render();
 
         assert_eq!(surface.get(11, 2).unwrap().symbol, "░");
-        assert_eq!(surface.get(11, 2).unwrap().style.foreground, Color::Indexed(8));
-        assert_eq!(surface.get(11, 2).unwrap().style.background, Color::Indexed(0));
+        assert_eq!(
+            surface.get(11, 2).unwrap().style.foreground,
+            Color::Indexed(8)
+        );
+        assert_eq!(
+            surface.get(11, 2).unwrap().style.background,
+            Color::Indexed(0)
+        );
         assert_eq!(surface.get(3, 5).unwrap().symbol, "░");
-        assert_eq!(surface.get(3, 5).unwrap().style.foreground, Color::Indexed(8));
-        assert_eq!(surface.get(3, 5).unwrap().style.background, Color::Indexed(0));
+        assert_eq!(
+            surface.get(3, 5).unwrap().style.foreground,
+            Color::Indexed(8)
+        );
+        assert_eq!(
+            surface.get(3, 5).unwrap().style.background,
+            Color::Indexed(0)
+        );
     }
 
     #[test]
@@ -6964,7 +8561,10 @@ mod tests {
             surface.get(right, top_plus_one).unwrap().style.background,
             Color::Indexed(0)
         );
-        assert_eq!(surface.get(bottom_shadow_start, bottom).unwrap().symbol, "░");
+        assert_eq!(
+            surface.get(bottom_shadow_start, bottom).unwrap().symbol,
+            "░"
+        );
         assert_eq!(
             surface
                 .get(bottom_shadow_start, bottom)
@@ -6982,7 +8582,11 @@ mod tests {
             Color::Indexed(0)
         );
         assert_ne!(
-            surface.get(before_bottom_shadow, bottom).unwrap().style.background,
+            surface
+                .get(before_bottom_shadow, bottom)
+                .unwrap()
+                .style
+                .background,
             Color::Indexed(0)
         );
     }
@@ -7379,7 +8983,10 @@ mod tests {
             Color::Indexed(1)
         );
         assert!(surface.get(2, 9).unwrap().style.bold);
-        assert_eq!(surface.get(0, 9).unwrap().style.background, Color::Indexed(7));
+        assert_eq!(
+            surface.get(0, 9).unwrap().style.background,
+            Color::Indexed(7)
+        );
         assert_eq!(surface.get(1, 9).unwrap().symbol, " ");
         assert_eq!(
             surface.get(1, 9).unwrap().style.background,
@@ -7519,8 +9126,14 @@ mod tests {
 
         assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
         assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
-        assert_eq!(surface.get(4, 1).unwrap().style.foreground, Color::Indexed(2));
-        assert_eq!(surface.get(4, 1).unwrap().style.background, Color::Indexed(7));
+        assert_eq!(
+            surface.get(4, 1).unwrap().style.foreground,
+            Color::Indexed(2)
+        );
+        assert_eq!(
+            surface.get(4, 1).unwrap().style.background,
+            Color::Indexed(7)
+        );
         assert_ne!(surface.get(12, 1).unwrap().symbol, "□");
         assert_ne!(surface.get(15, 5).unwrap().symbol, "◢");
     }
@@ -7528,17 +9141,16 @@ mod tests {
     #[test]
     fn dialog_frame_close_click_emits_modal_cancel_result() {
         let mut root = Root::new(Rect::new(0, 0, 24, 10));
-        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
-            .with_child(
-                Button::new(
-                    WidgetId::new(2),
-                    Rect::new(1, 1, 6, 1),
-                    "OK",
-                    CommandId::new(10),
-                )
-                .default()
-                .into(),
-            );
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 6, 1),
+                "OK",
+                CommandId::new(10),
+            )
+            .default()
+            .into(),
+        );
 
         root.push_child(dialog.into());
         let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -7551,6 +9163,195 @@ mod tests {
         }));
 
         assert_eq!(command, Some(CM_CANCEL));
+    }
+
+    #[test]
+    fn mouse_dragging_dialog_by_top_row_moves_it_and_uses_drag_frame() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 6, 1),
+                "OK",
+                CommandId::new(10),
+            )
+            .default()
+            .into(),
+        );
+        root.push_child(dialog.into());
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(8, 1),
+        }));
+        let dragged_surface = root.render();
+        assert_eq!(dragged_surface.get(1, 1).unwrap().symbol, "┌");
+        assert_eq!(
+            dragged_surface.get(1, 1).unwrap().style.foreground,
+            Color::Indexed(10)
+        );
+        assert_eq!(
+            dragged_surface.get(1, 1).unwrap().style.background,
+            Color::Indexed(7)
+        );
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(12, 4),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(5, 4, 16, 5));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(12, 4),
+        }));
+        let released_surface = root.render();
+        assert_eq!(released_surface.get(5, 4).unwrap().symbol, "╔");
+    }
+
+    #[test]
+    fn ctrl_f5_enters_dialog_keyboard_move_mode_and_enter_commits() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
+            .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).into());
+        root.push_child(dialog.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                shift: false,
+                control: true,
+                alt: false,
+            },
+        }));
+        let drag_surface = root.render();
+        assert_eq!(drag_surface.get(1, 1).unwrap().symbol, "┌");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(2, 1, 16, 5));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+        let committed_surface = root.render();
+        assert_eq!(committed_surface.get(2, 1).unwrap().symbol, "╔");
+    }
+
+    #[test]
+    fn ctrl_f5_escape_restores_original_dialog_position() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
+            .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).into());
+        root.push_child(dialog.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                shift: false,
+                control: true,
+                alt: false,
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(2, 1, 16, 5));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(1, 1, 16, 5));
+    }
+
+    #[test]
+    fn dragging_recentered_dialog_uses_updated_desktop_bounds() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(2, 1, 34, 8))
+            .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).into());
+        root.push_child(dialog.into());
+        root.set_bounds(Rect::new(0, 0, 100, 40));
+
+        let original_bounds = root.children[0].bounds();
+        let title_point = Point::new(original_bounds.left() + 5, original_bounds.top());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: title_point,
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(title_point.x, title_point.y + 1),
+        }));
+
+        let moved_bounds = root.children[0].bounds();
+        assert_eq!(moved_bounds.left(), original_bounds.left());
+        assert_eq!(moved_bounds.top(), original_bounds.top() + 1);
+    }
+
+    #[test]
+    fn mouse_dragging_dialog_stops_at_all_desktop_edges() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(10, 3, 16, 5))
+            .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).into());
+        root.push_child(dialog.into());
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(16, 3),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(-20, -20),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 16, 5));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(200, 200),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(24, 7, 16, 5));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(200, 200),
+        }));
+    }
+
+    #[test]
+    fn keyboard_dragging_dialog_stops_at_all_desktop_edges() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(10, 3, 16, 5))
+            .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).into());
+        root.push_child(dialog.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                shift: false,
+                control: true,
+                alt: false,
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Home,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::PageUp,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 16, 5));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::PageDown,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(24, 7, 16, 5));
     }
 
     #[test]
@@ -7574,6 +9375,358 @@ mod tests {
         assert_eq!(surface.get(16, 1).unwrap().symbol, "╗");
         assert_eq!(surface.get(1, 5).unwrap().symbol, "╚");
         assert_eq!(surface.get(16, 5).unwrap().symbol, "╝");
+    }
+
+    #[test]
+    fn plain_window_uses_active_blue_window_palette_and_static_text_colors() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
+            .with_child(StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window").into());
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert_eq!(surface.get(1, 1).unwrap().symbol, "╔");
+        assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
+        assert_eq!(
+            surface.get(3, 1).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            surface.get(4, 1).unwrap().style.foreground,
+            Color::Indexed(10)
+        );
+        assert_eq!(
+            surface.get(17, 1).unwrap().style.foreground,
+            Color::Indexed(10)
+        );
+        assert_eq!(
+            surface.get(2, 2).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            surface.get(4, 4).unwrap().style.foreground,
+            Color::Indexed(11)
+        );
+        assert_eq!(
+            surface.get(4, 4).unwrap().style.background,
+            Color::Indexed(4)
+        );
+    }
+
+    #[test]
+    fn active_window_renders_builtin_frame_number() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
+            .with_number(3)
+            .with_child(StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window").into());
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(14, 1).unwrap().symbol, "3");
+        assert_eq!(
+            surface.get(14, 1).unwrap().style.background,
+            Color::Indexed(4)
+        );
+    }
+
+    #[test]
+    fn active_window_uses_fv_two_cell_green_grow_marker() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
+            .with_child(StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window").into());
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(19, 6).unwrap().symbol, "─");
+        assert_eq!(surface.get(20, 6).unwrap().symbol, "┘");
+        assert_eq!(
+            surface.get(19, 6).unwrap().style.foreground,
+            Color::Indexed(10)
+        );
+        assert_eq!(
+            surface.get(20, 6).unwrap().style.foreground,
+            Color::Indexed(10)
+        );
+    }
+
+    #[test]
+    fn standard_scrollbars_draw_in_fv_window_frame_positions() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        let mut window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
+            .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
+            .with_standard_scrollbar(StandardScrollBarOptions::vertical());
+        window.set_scrollbar_params(ScrollBarOrientation::Horizontal, 5, 0, 10, 3, 1);
+        window.set_scrollbar_params(ScrollBarOrientation::Vertical, 8, 0, 20, 5, 1);
+        root.push_child(window.into());
+
+        let surface = root.render();
+
+        assert_eq!(surface.get(3, 6).unwrap().symbol, "◄");
+        assert_eq!(surface.get(18, 6).unwrap().symbol, "►");
+        assert_eq!(surface.get(11, 6).unwrap().symbol, "■");
+        assert_eq!(surface.get(20, 2).unwrap().symbol, "▲");
+        assert_eq!(surface.get(20, 5).unwrap().symbol, "▼");
+    }
+
+    #[test]
+    fn keyboard_handled_standard_scrollbar_moves_when_window_is_focused() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        let mut window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
+            .with_standard_scrollbar(StandardScrollBarOptions::vertical().with_keyboard());
+        window.set_scrollbar_params(ScrollBarOrientation::Vertical, 1, 0, 3, 1, 1);
+        root.push_child(window.into());
+
+        let before = root.render();
+        let before_thumb = (2..6)
+            .find(|y| before.get(20, *y).unwrap().symbol == "■")
+            .unwrap();
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+
+        let after = root.render();
+        let after_thumb = (2..6)
+            .find(|y| after.get(20, *y).unwrap().symbol == "■")
+            .unwrap();
+        assert!(after_thumb >= before_thumb);
+    }
+
+    #[test]
+    fn mouse_clicking_standard_scrollbar_arrow_changes_value() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        let mut window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
+            .with_standard_scrollbar(StandardScrollBarOptions::horizontal());
+        window.set_scrollbar_params(ScrollBarOrientation::Horizontal, 5, 0, 10, 3, 1);
+        root.push_child(window.into());
+
+        let before = root.render();
+        let before_thumb = (3..19)
+            .find(|x| before.get(*x, 6).unwrap().symbol == "■")
+            .unwrap();
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(18, 6),
+        }));
+
+        let after = root.render();
+        let after_thumb = (3..19)
+            .find(|x| after.get(*x, 6).unwrap().symbol == "■")
+            .unwrap();
+        assert!(after_thumb >= before_thumb);
+    }
+
+    #[test]
+    fn bound_scroller_syncs_standard_scrollbars_and_scrolls_vertically() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
+            .with_standard_scrollbar(StandardScrollBarOptions::vertical().with_keyboard())
+            .with_child(
+                Scroller::new(
+                    WidgetId::new(2),
+                    Rect::new(0, 0, 16, 4),
+                    "row0\nrow1\nrow2\nrow3\nrow4\nrow5",
+                )
+                .with_vertical_standard_scrollbar()
+                .into(),
+            );
+        root.push_child(window.into());
+
+        let before = root.render();
+        assert_eq!(before.get(5, 2).unwrap().symbol, "0");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+
+        let after = root.render();
+        assert_eq!(after.get(5, 2).unwrap().symbol, "1");
+    }
+
+    #[test]
+    fn bound_scroller_scrolls_horizontally_from_standard_scrollbar_mouse_click() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 14));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 16, 8))
+            .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
+            .with_child(
+                Scroller::new(
+                    WidgetId::new(2),
+                    Rect::new(0, 0, 18, 4),
+                    "0123456789ABCDEFGHIJKLMN",
+                )
+                .with_horizontal_standard_scrollbar()
+                .into(),
+            );
+        root.push_child(window.into());
+
+        let before = root.render();
+        assert_eq!(before.get(2, 2).unwrap().symbol, "0");
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(14, 8),
+        }));
+
+        let after = root.render();
+        assert_eq!(after.get(2, 2).unwrap().symbol, "1");
+    }
+
+    #[test]
+    fn scroller_handles_mouse_wheel_inside_viewport() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 8)).with_child(
+            Scroller::new(
+                WidgetId::new(2),
+                Rect::new(0, 0, 16, 4),
+                "row0\nrow1\nrow2\nrow3\nrow4",
+            )
+            .into(),
+        );
+        root.push_child(window.into());
+
+        let before = root.render();
+        assert_eq!(before.get(5, 2).unwrap().symbol, "0");
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::ScrollDown {
+            position: Point::new(4, 3),
+        }));
+
+        let after = root.render();
+        assert_eq!(after.get(5, 2).unwrap().symbol, "1");
+    }
+
+    #[test]
+    fn bound_scroller_resizes_with_window_and_updates_scrollbar_range() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 12, 8))
+            .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
+            .with_child(
+                Scroller::new(
+                    WidgetId::new(2),
+                    Rect::new(0, 0, 4, 2),
+                    "0123456789ABCDEFGHIJ",
+                )
+                .with_horizontal_standard_scrollbar()
+                .into(),
+            );
+        root.push_child(window.into());
+
+        let before = root.render();
+        assert_eq!(before.get(2, 2).unwrap().symbol, "0");
+        assert_eq!(before.get(11, 2).unwrap().symbol, "9");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+
+        let after = root.render();
+        assert_eq!(after.get(2, 2).unwrap().symbol, "0");
+        assert_eq!(after.get(13, 2).unwrap().symbol, "B");
+    }
+
+    #[test]
+    fn mouse_growing_window_from_frame_corner_resizes_it() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 16));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6))
+            .with_child(StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window").into());
+        root.push_child(window.into());
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(22, 7),
+        }));
+        let dragging_surface = root.render();
+        assert_eq!(dragging_surface.get(4, 2).unwrap().symbol, "┌");
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(30, 11),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 28, 10));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(30, 11),
+        }));
+        let committed_surface = root.render();
+        assert_eq!(committed_surface.get(30, 11).unwrap().symbol, "─");
+        assert_eq!(committed_surface.get(31, 11).unwrap().symbol, "┘");
+    }
+
+    #[test]
+    fn ctrl_f5_shift_arrows_resize_window() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 16));
+        let window = Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6))
+            .with_child(StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window").into());
+        root.push_child(window.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 21, 7));
+    }
+
+    #[test]
+    fn inactive_window_hides_close_zoom_and_grow_controls() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let first = Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6));
+        let second = Window::new(WidgetId::new(2), "Two", Rect::new(20, 1, 16, 6));
+
+        root.push_child(first.into());
+        root.push_child(second.into());
+        let surface = root.render();
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert_eq!(surface.get(22, 1).unwrap().symbol, "─");
+        assert_eq!(surface.get(31, 1).unwrap().symbol, "─");
+        assert_eq!(surface.get(34, 6).unwrap().symbol, "─");
     }
 
     #[test]

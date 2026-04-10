@@ -86,7 +86,9 @@ pub struct FrameGlyphs {
     pub vertical: char,
     pub close: char,
     pub zoom: char,
-    pub grow: char,
+    pub restore: char,
+    pub grow_left: char,
+    pub grow_right: char,
 }
 
 impl FrameGlyphs {
@@ -99,7 +101,9 @@ impl FrameGlyphs {
         vertical: '║',
         close: '■',
         zoom: '↑',
-        grow: '◢',
+        restore: '↕',
+        grow_left: '─',
+        grow_right: '┘',
     };
 
     pub const WINDOW_INACTIVE: Self = Self {
@@ -111,7 +115,9 @@ impl FrameGlyphs {
         vertical: '│',
         close: '·',
         zoom: '·',
-        grow: '·',
+        restore: '·',
+        grow_left: '·',
+        grow_right: '·',
     };
 
     pub const MONO_ACTIVE: Self = Self {
@@ -123,7 +129,9 @@ impl FrameGlyphs {
         vertical: '│',
         close: '■',
         zoom: '■',
-        grow: '■',
+        restore: '■',
+        grow_left: '■',
+        grow_right: '■',
     };
 
     pub const MONO_INACTIVE: Self = Self {
@@ -135,7 +143,9 @@ impl FrameGlyphs {
         vertical: '│',
         close: '·',
         zoom: '·',
-        grow: '·',
+        restore: '·',
+        grow_left: '·',
+        grow_right: '·',
     };
 }
 
@@ -237,6 +247,21 @@ pub struct ButtonTheme {
     pub shadows_enabled: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ScrollBarTheme {
+    pub track_style: Style,
+    pub arrow_style: Style,
+    pub thumb_style: Style,
+    pub disabled_track_style: Style,
+    pub horizontal_left_arrow: char,
+    pub horizontal_right_arrow: char,
+    pub vertical_up_arrow: char,
+    pub vertical_down_arrow: char,
+    pub track_char: char,
+    pub thumb_char: char,
+    pub disabled_track_char: char,
+}
+
 /// Contextual control palette family inherited from an owning container.
 ///
 /// FV resolves most control colors through the owner chain, so the same
@@ -244,6 +269,7 @@ pub struct ButtonTheme {
 /// control themes that tend to travel together inside a window/dialog family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ControlThemeSet {
+    pub static_text_style: Style,
     pub label: LabelTheme,
     pub input_line: InputLineTheme,
     pub button: ButtonTheme,
@@ -319,6 +345,7 @@ pub struct Theme {
     pub desktop_controls: ControlThemeSet,
     pub window_controls: ControlThemeSet,
     pub dialog_controls: ControlThemeSet,
+    pub scrollbar: ScrollBarTheme,
     pub window: FrameTheme,
     pub dialog: FrameTheme,
     pub menu_bar: MenuBarTheme,
@@ -334,6 +361,7 @@ impl Theme {
             background_style: Style::new(Color::Indexed(4), Color::Indexed(7)),
             background_pattern: '░',
             desktop_controls: ControlThemeSet {
+                static_text_style: Style::new(Color::Default, Color::Default),
                 label: LabelTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     light_style: Style::new(Color::Default, Color::Default).with_bold(true),
@@ -372,6 +400,7 @@ impl Theme {
                 },
             },
             window_controls: ControlThemeSet {
+                static_text_style: dos_style(0x1E),
                 label: LabelTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     light_style: Style::new(Color::Default, Color::Default).with_bold(true),
@@ -379,22 +408,19 @@ impl Theme {
                     marker_char: '»',
                 },
                 input_line: InputLineTheme {
-                    normal_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
-                    focused_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+                    normal_style: dos_style(0x17),
+                    focused_style: dos_style(0x17),
                     invalid_style: Style::new(Color::Indexed(15), Color::Indexed(4))
                         .with_bold(true),
                     selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-                    cursor_style: Style::new(Color::Indexed(15), Color::Indexed(1))
-                        .with_reverse(true),
+                    cursor_style: dos_style(0x17).with_reverse(true),
                 },
                 button: ButtonTheme {
-                    normal_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
-                    default_style: Style::new(Color::Indexed(15), Color::Indexed(1))
-                        .with_bold(true),
-                    focused_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-                    pressed_style: Style::new(Color::Indexed(15), Color::Indexed(4))
-                        .with_bold(true),
-                    shadow_style: Style::new(Color::Indexed(0), Color::Indexed(1)),
+                    normal_style: dos_style(0x17),
+                    default_style: dos_style(0x17).with_bold(true),
+                    focused_style: dos_style(0x1F),
+                    pressed_style: dos_style(0x1F).with_bold(true),
+                    shadow_style: dos_style(0x08),
                     chrome: ButtonChrome::BRACKETS,
                     default_emphasis: TextEmphasis {
                         bold: true,
@@ -410,6 +436,7 @@ impl Theme {
                 },
             },
             dialog_controls: ControlThemeSet {
+                static_text_style: dos_style(0x70),
                 label: LabelTheme {
                     normal_style: dos_style(0x70),
                     light_style: dos_style(0x7F),
@@ -444,20 +471,32 @@ impl Theme {
                     shadows_enabled: true,
                 },
             },
+            scrollbar: ScrollBarTheme {
+                track_style: dos_style(0x31),
+                arrow_style: dos_style(0x31),
+                thumb_style: dos_style(0x31),
+                disabled_track_style: dos_style(0x31),
+                horizontal_left_arrow: '◄',
+                horizontal_right_arrow: '►',
+                vertical_up_arrow: '▲',
+                vertical_down_arrow: '▼',
+                track_char: '▒',
+                thumb_char: '■',
+                disabled_track_char: '▓',
+            },
             window: FrameTheme {
-                active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-                inactive_frame_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
-                dragging_frame_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-                active_icon_style: Style::new(Color::Indexed(2), Color::Indexed(4)),
-                inactive_icon_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
-                dragging_icon_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-                active_title_style: Style::new(Color::Indexed(15), Color::Indexed(4))
-                    .with_bold(true),
-                inactive_title_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
-                dragging_title_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
-                active_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
-                inactive_content_style: Style::new(Color::Indexed(7), Color::Indexed(0)),
-                dragging_content_style: Style::new(Color::Indexed(15), Color::Indexed(1)),
+                active_frame_style: dos_style(0x1F),
+                inactive_frame_style: dos_style(0x17),
+                dragging_frame_style: dos_style(0x1A),
+                active_icon_style: dos_style(0x1A),
+                inactive_icon_style: dos_style(0x17),
+                dragging_icon_style: dos_style(0x1A),
+                active_title_style: dos_style(0x1F),
+                inactive_title_style: dos_style(0x17),
+                dragging_title_style: dos_style(0x1A),
+                active_content_style: dos_style(0x17),
+                inactive_content_style: dos_style(0x17),
+                dragging_content_style: dos_style(0x17),
                 shadow_style: dos_style(0x08),
                 active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
                 inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
@@ -467,14 +506,14 @@ impl Theme {
             dialog: FrameTheme {
                 active_frame_style: Style::new(Color::Indexed(15), Color::Indexed(7)),
                 inactive_frame_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
-                dragging_frame_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                dragging_frame_style: dos_style(0x7A),
                 active_icon_style: Style::new(Color::Indexed(2), Color::Indexed(7)),
                 inactive_icon_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
-                dragging_icon_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                dragging_icon_style: dos_style(0x7A),
                 active_title_style: Style::new(Color::Indexed(15), Color::Indexed(7))
                     .with_bold(true),
                 inactive_title_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
-                dragging_title_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                dragging_title_style: dos_style(0x7A),
                 active_content_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
                 inactive_content_style: Style::new(Color::Indexed(8), Color::Indexed(7)),
                 dragging_content_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
@@ -526,6 +565,8 @@ impl Theme {
         theme.background_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.label.normal_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.static_text_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.label.light_style =
             Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
         theme.desktop_controls.label.hotkey_style =
@@ -551,6 +592,7 @@ impl Theme {
         theme.desktop_controls.button.shadows_enabled = true;
         theme.window_controls = theme.desktop_controls;
         theme.dialog_controls.label.normal_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog_controls.static_text_style = Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog_controls.label.light_style =
             Style::new(Color::Indexed(15), Color::Indexed(7)).with_bold(true);
         theme.dialog_controls.label.hotkey_style =
@@ -574,6 +616,10 @@ impl Theme {
         theme.dialog_controls.button.shadow_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog_controls.button.shadows_enabled = true;
+        theme.scrollbar.track_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.scrollbar.arrow_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.scrollbar.thumb_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.scrollbar.disabled_track_style = Style::new(Color::Indexed(7), Color::Indexed(0));
         theme.window.active_frame_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.window.active_icon_style = Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.window.active_title_style =
@@ -618,6 +664,10 @@ impl Theme {
             Style::new(Color::Indexed(0), Color::Indexed(0));
         theme.dialog_controls.button.shadow_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.scrollbar.horizontal_left_arrow = '<';
+        theme.scrollbar.horizontal_right_arrow = '>';
+        theme.scrollbar.vertical_up_arrow = '^';
+        theme.scrollbar.vertical_down_arrow = 'v';
         theme.desktop_controls.button.focused_style =
             theme.desktop_controls.button.focused_style.with_bold(true);
         theme.window_controls.button.focused_style =
@@ -693,6 +743,10 @@ impl Theme {
         theme.desktop_controls.button.shadow_style =
             Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.desktop_controls.button.shadows_enabled = true;
+        theme.scrollbar.track_style = Style::new(Color::Indexed(14), Color::Indexed(0));
+        theme.scrollbar.arrow_style = Style::new(Color::Indexed(14), Color::Indexed(0));
+        theme.scrollbar.thumb_style = Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.scrollbar.disabled_track_style = Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.window_controls = theme.desktop_controls;
         theme.dialog_controls.label.normal_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));

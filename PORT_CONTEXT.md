@@ -1277,5 +1277,173 @@ Concretely, the next implementation step should be:
   - mouse-down shows the pressed gadget state
   - mouse-up on the gadget emits the modal cancel result directly (`11`,
     matching FV `cmCancel`), instead of depending on a cancel-role button
+- dialog movement now follows the FV frame rules more closely:
+  - mouse move starts from the top frame row, not from arbitrary border cells
+  - modal-style keyboard move starts with `Ctrl+F5`
+  - during move mode the frame switches to the single-line dragging glyphs
+  - the default dialog dragging palette is now source-derived from the full FV
+    palette chain and resolves to `0x7A` (green on light gray)
+  - keyboard move supports arrow keys, `Ctrl+Left/Right`, `Home`, `End`,
+    `PgUp`, `PgDn`, `Enter` to commit, and `Esc` to restore the original
+    bounds
+- visual fidelity rule: do not use “looks plausible” approximations for FV
+  appearance; derive visuals from Pascal source and observed FV behavior
+- important drag-state bug fixed: after startup terminal resize/recentering,
+  dialogs must update their cached `desktop_bounds` too
+  - otherwise the first drag move clamps against stale pre-resize bounds
+  - the visible symptom was the dialog snapping upward by roughly its own
+    height on the first move
+- dialog movement policy now differs intentionally from ordinary windows:
+  - dialogs are clamped fully inside the desktop while moving
+  - mouse drag and `Ctrl+F5` keyboard move both stop at all 4 desktop edges
+  - reason: unlike normal resizable windows, dialogs should never become
+    partly unreachable by slipping outside the visible desktop
+  - ordinary windows still keep the older "at least part of the frame remains
+    reachable" clamp on resize/move for now
 
 That will turn the current analysis into a concrete, reviewable code structure.
+
+- the hello-window example is currently switched to a normal `Window` rather than a `Dialog` so visual/behavioral work can focus on ordinary windows for a while
+
+- added a passive `StaticText` widget modeled after FV `TStaticText` so ordinary windows can host explanatory text without borrowing dialog-style label/input controls
+- the hello-window example now shows a normal `Window` with `StaticText`; the earlier dialog setup is kept as a commented block for later return
+- normal-window palette/frame alignment was tightened against Pascal `views.pas`:
+  - the default window theme now follows the blue-window palette chain rather
+    than earlier guessed colors
+  - active frame/title: `0x1F` (white on blue)
+  - active icon highlight and dragging frame/title/icon: `0x1A` (green on blue)
+  - inactive frame/title/icon and client area: `0x17` (light gray on blue)
+  - the client area is blue now, not the earlier incorrect red/black fill
+- `StaticText` no longer borrows label colors; it has its own context-driven
+  style hook
+  - in a blue window, plain static text now follows the FV static-text
+    palette slot (`0x1E`, yellow on blue)
+- important normal-window behavior fix:
+  - a top-level window with only passive content still counts as focusable/
+    selectable in its own right
+  - otherwise it would render permanently inactive because there was no
+    focused child control to make the frame active
+- normal-window frame gadgets now follow FV visibility more closely:
+  - inactive windows do not show close/zoom/grow gadgets
+  - active or dragging windows do show them
+- normal-window movement and resize now use intentionally different clamps:
+  - live mouse dragging of ordinary windows is fully bounded to the desktop,
+    just like dialogs, so a user cannot drag a window partly off-screen and
+    make its frame ungrabbable
+  - terminal-resize recovery for ordinary windows still uses the older
+    permissive clamp that keeps at least part of the frame reachable after
+    the desktop shrinks
+- normal-window frame gadgets now behave more like Pascal `TFrame`/`TWindow`:
+  - the left `[■]` gadget emits the internal close command and removes the
+    owning non-modal window from the root
+  - the right zoom gadget emits the internal zoom command and toggles between
+    the saved bounds and the full desktop bounds
+  - when zoomed, the icon switches from the FV large-arrow glyph to the FV
+    restore glyph (`↕` in the current Unicode approximation)
+  - unlike dialogs, these close/zoom commands are handled internally by the
+    window/root runtime instead of being returned as app-level modal results
+  - important palette distinction:
+    - ordinary window gadgets are also split-color in the active state
+    - the brackets use the active frame color
+    - the inner close/zoom/restore symbol uses the highlighted green gadget
+      color (`0x1A` in the current default blue-window theme)
+    - this comes from Pascal `MoveCStr('[~...~]', CFrame)`, where the `~...~`
+      span uses the high component of the resolved frame color word
+- `TWindow` now carries more of the actual Pascal built-ins instead of leaving
+  them for `TEditWindow`:
+  - window numbers are now a base-window feature via `Window::with_number(...)`
+  - the frame number is rendered only for `1..=9`, matching Pascal
+    `wnNoNumber = 0` and the single-digit `TFrame.Draw` behavior
+  - the digit uses the frame palette, not the title palette
+  - with a zoom gadget present, the digit sits at the Pascal top-row slot just
+    left of the right-side gadget
+- ordinary windows now support the real bottom-right grow interaction instead
+  of only drawing a decorative marker:
+  - mouse-down in the last two cells of the bottom frame row starts a grow drag
+  - while growing, the window enters the dragging frame state
+  - the top-left corner stays anchored and the size changes toward the
+    bottom-right, like Pascal `dmDragGrow`
+  - grow clamping uses the FV minimum window size (`16x6`) and the current
+    desktop extents
+- `Ctrl+F5` on a normal window now enters the Pascal-style combined
+  `cmResize` size/move mode:
+  - plain arrows move the window
+  - `Shift+Arrow` grows/shrinks it
+  - `Ctrl+Left/Right` still use the larger step size
+  - `Home`, `End`, `PgUp`, `PgDn` reposition the window
+  - `Enter` commits, `Esc` restores the original bounds
+  - this mirrors the Pascal `DragView` behavior where move and grow share one
+    interaction and `Shift` selects the grow path
+- the hello-window example now shows this more clearly:
+  - the example normal window has built-in number `1`
+  - the older dialog demo remains commented out for later return
+- terminal input fix:
+  - modified `F1..F4` keys on VT terminals can arrive as CSI sequences like
+    `ESC [ 1 ; 5 Q` rather than the `~`-terminated family used by `F5..F12`
+  - the backend now decodes `CSI 1;<mod>P/Q/R/S` as modified `F1..F4`
+  - this was needed for real terminals such as Alacritty on macOS, where
+    `Ctrl+F2` did not work until `CSI 1;5Q` support was added
+- normal-window grow marker fidelity fix:
+  - FV does not use a decorative triangle in the lower-right corner
+  - Pascal `TFrame.Draw` overlays the last two cells of the active bottom
+    frame row with `~#196#217~`, i.e. CP437 `0xC4 0xD9`
+  - that corresponds to a green highlighted single-line `─┘` overlay
+  - the marker replaces the double-line bottom-right corner while active
+  - Rust now follows that exact 2-cell model instead of drawing a 1-cell
+    triangle
+- first `TWindow.StandardScrollBar` pass is in:
+  - Rust now has `ScrollBarOrientation` and `StandardScrollBarOptions`
+  - `Window::with_standard_scrollbar(...)` creates FV-style frame-edge
+    standard scrollbars instead of treating them as ordinary client-area
+    children
+  - placement follows Pascal `TWindow.StandardScrollBar(...)` exactly:
+    - horizontal: `left + 2 .. right - 2` on the bottom frame row
+    - vertical: rightmost frame column, from `top + 1 .. bottom - 1`
+  - the standard scrollbar state currently supports:
+    - value/min/max/page-step/arrow-step params
+    - drawing
+    - mouse arrow/page/indicator interaction
+    - optional keyboard handling (`sbHandleKeyboard`-style)
+  - the default color-theme scrollbar visuals currently follow the window
+    palette chain:
+    - palette entries resolve to `0x31` in the default blue-window theme
+    - arrows and thumb are drawn with VT-friendly glyph approximations
+      (`◄ ► ▲ ▼`, `▒`, `■`, `▓`)
+- architectural note:
+  - standard scrollbars are window-owned frame widgets, not ordinary
+    content-area child controls
+  - this is important because they must intercept frame-edge mouse hits before
+    title dragging / grow / close / zoom logic does
+- first `TScroller`-style pass is now in:
+  - Rust now has a `Scroller` widget with explicit FV-style `Delta`/`Limit`
+    state instead of treating the standard scrollbars as self-sufficient
+    content scrollers
+  - this first implementation uses scrollable text as the concrete payload,
+    but the important architectural split matches Pascal:
+    - the frame-edge scrollbar owns current scrollbar value and interaction
+    - the scroller owns the visible origin and total content extent
+  - `Scroller` is selectable/focusable like Pascal `TScroller`
+  - it can bind explicitly to the window's standard horizontal and/or vertical
+    scrollbars via:
+    - `with_horizontal_standard_scrollbar()`
+    - `with_vertical_standard_scrollbar()`
+    - `with_standard_scrollbars()`
+  - when such a bound scroller is present, the window now keeps the two sides
+    synchronized in the FV direction:
+    - scrollbar changes update the scroller's `Delta`
+    - the scroller recomputes scrollbar params from its own `Limit` and size
+    - page-step is derived from the scroller viewport (`Size - 1`), following
+      Pascal `TScroller.SetLimit(...)`
+    - when the window itself is resized or zoomed, the bound scroller's
+      viewport size is recomputed from the current client area before the
+      scrollbar params are refreshed, so the usable scroller area and the
+      scrollbar ranges/page-steps stay in sync
+  - the current window integration intentionally binds only the first
+    scrollbar-bound `Scroller` child, which matches the common FV case of one
+    primary scrolling view inside a window and leaves room to generalize later
+  - the root mouse dispatcher now routes wheel events to the hovered widget,
+    because a scroller must be able to react to wheel motion without pointer
+    capture
+  - the hello-window example now uses a real bound `Scroller` instead of
+    passive `StaticText`, so the frame scrollbars visibly move window content
+    rather than only moving a thumb
