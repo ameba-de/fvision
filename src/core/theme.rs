@@ -551,6 +551,15 @@ impl Theme {
                 dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
                 shadows_enabled: true,
             },
+            // Pascal `menus.pas` draws menu/status chrome from the shared
+            // six-entry menu palette:
+            //   normal           -> GetColor($0301)
+            //   disabled         -> GetColor($0202)
+            //   selected         -> GetColor($0604)
+            //   selected disable -> GetColor($0505)
+            // Encoding those resolved DOS attributes directly keeps the Rust
+            // port aligned with FV's visual model instead of re-deriving the
+            // colors ad hoc at each call site.
             menu_bar: MenuBarTheme {
                 normal_style: dos_style(0x70),
                 normal_hotkey_style: dos_style(0x74),

@@ -1512,6 +1512,17 @@ That will turn the current analysis into a concrete, reviewable code structure.
     IDs from `EditorView` and applied immediately by `EditWindow`/`EditorView`.
   - those commands no longer bubble back out of the root command handler for the
     focused editor.
+- the root/runtime now also owns a shared internal clipboard plus command
+  routing back into the focused widget:
+  - menu items, status-line items, or explicit `Event::Command(...)` input can
+    now target the active editor instead of only escaping upward as app-level
+    commands
+  - this is the first real FV-style "command surface" path in the Rust port
+  - shared clipboard behavior is now verified across multiple `EditWindow`
+    instances
+  - important behavior note:
+    - popup/menu command activation must close the transient menu chrome even
+      when the command is consumed internally by the focused widget
 - terminal decoding now also normalizes raw ASCII control bytes to
   `control`-modified letter keys:
   - example: terminal byte `0x18` becomes `Ctrl+X` instead of a literal
@@ -1529,6 +1540,39 @@ That will turn the current analysis into a concrete, reviewable code structure.
   - `Delete`,
   - `Enter`,
   - `Tab`.
+- command availability is now runtime-aware instead of purely static:
+  - status-line items and popup menu items can stay declared in the UI while
+    rendering disabled when the focused control cannot currently service the
+    command
+  - the first pass is wired for editor commands:
+    - `Cut` / `Copy` require a selection
+    - `Paste` requires clipboard content
+    - `Undo` / `Redo` require local history state
+  - popup keyboard/mouse navigation skips runtime-disabled command items just
+    like statically disabled ones
+  - pressing `Enter` on a runtime-disabled popup command leaves the popup open
+    and does not mutate the editor
+  - status-line command hits are still allowed to land on disabled items so the
+    pressed-disabled visual state can be shown consistently
+- visual fidelity note for menu/status chrome:
+  - Pascal `menus.pas` uses the same six-slot palette family for `TMenuBar`,
+    `TMenuBox`, and `TStatusLine`
+  - the key mappings are:
+    - normal: `GetColor($0301)`
+    - disabled: `GetColor($0202)`
+    - selected: `GetColor($0604)`
+    - selected-disabled: `GetColor($0505)`
+  - the Rust theme now documents this explicitly and has regression tests that
+    verify runtime-disabled command items still render with the same FV
+    disabled colors and without stray hotkey emphasis
+- demo/example note:
+  - `examples/hello_window.rs` is currently a two-window chrome-inspection
+    demo rather than an editor demo
+  - that is intentional for the current fidelity pass so active vs inactive
+    window frames can be compared directly by eye
+  - it also now contains a fake nested `File -> Samples -> Cascade -> More`
+    menu chain so popup and cascading submenu geometry can be compared against
+    a real FV application without switching examples
 - current limitation:
   - edit history is still one checkpoint per editing keystroke
   - later we may want coalescing for longer typed runs, but correctness comes

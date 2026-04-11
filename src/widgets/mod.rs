@@ -684,8 +684,8 @@ impl StatusItem {
         self
     }
 
-    fn is_enabled(&self) -> bool {
-        self.enabled
+    fn is_effectively_enabled(&self, is_command_enabled: &dyn Fn(CommandId) -> bool) -> bool {
+        self.enabled && is_command_enabled(self.command)
     }
 
     fn display_text(&self) -> Cow<'_, str> {
@@ -819,6 +819,7 @@ impl StatusLine {
         surface_origin: Point,
         help_ctx: HelpContext,
         feedback: Option<&Feedback>,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
     ) {
         if bounds.size.height == 0 {
             return;
@@ -845,8 +846,8 @@ impl StatusLine {
 
         let mut x = bounds.left();
         for (index, item) in items.iter().enumerate() {
-            let (style, hotkey_style) = match (self.pressed_index == Some(index), item.is_enabled())
-            {
+            let item_enabled = item.is_effectively_enabled(&is_command_enabled);
+            let (style, hotkey_style) = match (self.pressed_index == Some(index), item_enabled) {
                 (true, true) => (selected_style, self.selected_hotkey_style.resolve()),
                 (false, true) => (normal_style, self.normal_hotkey_style.resolve()),
                 (true, false) => (selected_disabled_style, selected_disabled_style),
@@ -932,10 +933,15 @@ impl StatusLine {
         }
     }
 
-    fn handle_key_event(&self, key: KeyEvent, help_ctx: HelpContext) -> EventResult {
+    fn handle_key_event(
+        &self,
+        key: KeyEvent,
+        help_ctx: HelpContext,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> EventResult {
         self.active_items(help_ctx)
             .iter()
-            .find(|item| item.is_enabled() && item.key == key)
+            .find(|item| item.is_effectively_enabled(&is_command_enabled) && item.key == key)
             .map(|item| EventResult::command(item.command))
             .unwrap_or_else(EventResult::ignored)
     }
@@ -945,13 +951,15 @@ impl StatusLine {
         mouse: MouseEvent,
         bounds: Rect,
         help_ctx: HelpContext,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
     ) -> EventResult {
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
                 position,
             } => {
-                self.pressed_index = self.item_index_at(position, bounds, help_ctx);
+                self.pressed_index =
+                    self.item_index_at(position, bounds, help_ctx, &is_command_enabled);
                 if self.pressed_index.is_some() {
                     EventResult::handled()
                 } else {
@@ -963,18 +971,19 @@ impl StatusLine {
                     return EventResult::ignored();
                 }
 
-                self.pressed_index = self.item_index_at(position, bounds, help_ctx);
+                self.pressed_index =
+                    self.item_index_at(position, bounds, help_ctx, &is_command_enabled);
                 EventResult::handled()
             }
             MouseEvent::Up {
                 button: MouseButton::Left,
                 position,
             } => {
-                let released = self.item_index_at(position, bounds, help_ctx);
+                let released = self.item_index_at(position, bounds, help_ctx, &is_command_enabled);
                 let pressed = self.pressed_index.take();
                 if let Some(index) = pressed.filter(|index| Some(*index) == released) {
                     if let Some(item) = self.active_items(help_ctx).get(index) {
-                        if item.is_enabled() {
+                        if item.is_effectively_enabled(&is_command_enabled) {
                             return EventResult::command(item.command);
                         }
                         return EventResult::handled();
@@ -992,7 +1001,13 @@ impl StatusLine {
         }
     }
 
-    fn item_index_at(&self, position: Point, bounds: Rect, help_ctx: HelpContext) -> Option<usize> {
+    fn item_index_at(
+        &self,
+        position: Point,
+        bounds: Rect,
+        help_ctx: HelpContext,
+        _is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> Option<usize> {
         if !bounds.contains(position) {
             return None;
         }
@@ -1127,6 +1142,16 @@ impl MenuItem {
 
     fn is_enabled(&self) -> bool {
         !self.is_separator() && self.enabled
+    }
+
+    fn is_effectively_enabled(&self, is_command_enabled: &dyn Fn(CommandId) -> bool) -> bool {
+        self.enabled
+            && !self.is_separator()
+            && match self.kind {
+                MenuItemKind::Separator => false,
+                MenuItemKind::SubMenu(_) => true,
+                MenuItemKind::Command(command) => is_command_enabled(command),
+            }
     }
 
     fn matches_mnemonic(&self, ch: char) -> bool {
@@ -1289,7 +1314,7 @@ impl MenuPopup {
 
         Self {
             items: items.to_vec(),
-            active_index: first_navigable_index(items),
+            active_index: first_navigable_index(items, &|_| true),
             pressed_index: None,
             bounds: popup_bounds,
             normal_style: Themed::new(theme.menu_popup.normal_style),
@@ -1363,7 +1388,13 @@ impl MenuPopup {
         )
     }
 
-    fn draw(&self, surface: &mut Surface, surface_origin: Point, clip: Rect) {
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        surface_origin: Point,
+        clip: Rect,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) {
         if self.shadows_enabled.resolve() {
             self.draw_shadow(surface, surface_origin, clip);
         }
@@ -1374,10 +1405,27 @@ impl MenuPopup {
         let frame_style = self.frame_style.resolve();
         let glyphs = self.glyphs.resolve();
 
-        let left = self.bounds.left();
-        let right = self.bounds.right() - 1;
+        let outer_left = self.bounds.left();
+        let outer_right = self.bounds.right() - 1;
+        let left = outer_left + 1;
+        let right = outer_right - 1;
         let top = self.bounds.top();
         let bottom = self.bounds.bottom() - 1;
+
+        for y in top..=bottom {
+            let _ = surface.write_cell(
+                Point::new(outer_left, y),
+                Cell::new(" ", frame_style),
+                surface_origin,
+                bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(outer_right, y),
+                Cell::new(" ", frame_style),
+                surface_origin,
+                bounds,
+            );
+        }
 
         let _ = surface.write_cell(
             Point::new(left, top),
@@ -1459,10 +1507,11 @@ impl MenuPopup {
                 continue;
             }
 
-            let style = self.item_style(index, item);
-            let hotkey_style = if self.active_index == Some(index) && item.is_enabled() {
+            let item_enabled = item.is_effectively_enabled(&is_command_enabled);
+            let style = self.item_style(index, item, &is_command_enabled);
+            let hotkey_style = if self.active_index == Some(index) && item_enabled {
                 self.selected_hotkey_style.resolve()
-            } else if item.is_enabled() {
+            } else if item_enabled {
                 self.normal_hotkey_style.resolve()
             } else {
                 style
@@ -1476,16 +1525,17 @@ impl MenuPopup {
                 );
             }
 
+            let content_x = left + 1;
             let text = format!(" {} ", item.display_text());
             let _ = surface.write_cell(
-                Point::new(left + 1, row_y),
+                Point::new(content_x, row_y),
                 Cell::new(" ", style),
                 surface_origin,
                 bounds,
             );
             draw_menu_text(
                 surface,
-                Point::new(left + 2, row_y),
+                Point::new(content_x + 1, row_y),
                 &item.text,
                 style,
                 hotkey_style,
@@ -1493,15 +1543,15 @@ impl MenuPopup {
                 bounds,
             );
             let _ = surface.write_cell(
-                Point::new(left + text.chars().count() as i32, row_y),
+                Point::new(content_x + text.chars().count() as i32 - 1, row_y),
                 Cell::new(" ", style),
                 surface_origin,
                 bounds,
             );
 
             if let Some(shortcut) = &item.shortcut {
-                let shortcut_x = right - shortcut.label.chars().count() as i32 - 2;
-                if shortcut_x > left + 1 {
+                let shortcut_x = outer_right - shortcut.label.chars().count() as i32 - 2;
+                if shortcut_x > content_x {
                     surface.write_text(
                         Point::new(shortcut_x, row_y),
                         &shortcut.label,
@@ -1514,7 +1564,7 @@ impl MenuPopup {
 
             if item.submenu_items().is_some() {
                 let _ = surface.write_cell(
-                    Point::new(right - 2, row_y),
+                    Point::new(outer_right - 3, row_y),
                     Cell::new(glyphs.submenu_marker.to_string(), style),
                     surface_origin,
                     bounds,
@@ -1562,36 +1612,40 @@ impl MenuPopup {
         self.bounds.contains(position)
     }
 
-    fn handle_key_event(&mut self, key: KeyEvent) -> PopupAction {
-        if let Some(command) = find_hotkey_in_items(&self.items, key) {
+    fn handle_key_event(
+        &mut self,
+        key: KeyEvent,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> PopupAction {
+        if let Some(command) = find_hotkey_in_items(&self.items, key, &is_command_enabled) {
             return PopupAction::Command(command);
         }
 
         match key.code {
             KeyCode::Up => {
-                self.move_active(-1);
+                self.move_active(-1, &is_command_enabled);
                 PopupAction::Handled
             }
             KeyCode::Down => {
-                self.move_active(1);
+                self.move_active(1, &is_command_enabled);
                 PopupAction::Handled
             }
             KeyCode::Home => {
-                self.active_index = first_navigable_index(&self.items);
+                self.active_index = first_navigable_index(&self.items, &is_command_enabled);
                 PopupAction::Handled
             }
             KeyCode::End => {
-                self.active_index = last_navigable_index(&self.items);
+                self.active_index = last_navigable_index(&self.items, &is_command_enabled);
                 PopupAction::Handled
             }
-            KeyCode::Enter => self.current_action(),
+            KeyCode::Enter => self.current_action(&is_command_enabled),
             KeyCode::Left => PopupAction::NavigateLeft,
             KeyCode::Right => PopupAction::NavigateRight,
             KeyCode::Escape => PopupAction::Close,
             KeyCode::Char(ch) => {
                 if let Some(index) = self.items.iter().position(|item| item.matches_mnemonic(ch)) {
                     self.active_index = Some(index);
-                    self.current_action()
+                    self.current_action(&is_command_enabled)
                 } else {
                     PopupAction::Ignored
                 }
@@ -1600,7 +1654,11 @@ impl MenuPopup {
         }
     }
 
-    fn handle_mouse_event(&mut self, mouse: MouseEvent) -> PopupAction {
+    fn handle_mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> PopupAction {
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
@@ -1609,7 +1667,7 @@ impl MenuPopup {
                 if !self.contains(position) {
                     return PopupAction::CloseAndContinue;
                 }
-                if let Some(index) = self.mouse_hover_index(position) {
+                if let Some(index) = self.mouse_hover_index(position, &is_command_enabled) {
                     self.active_index = Some(index);
                 }
                 self.pressed_index = self.active_index;
@@ -1617,7 +1675,12 @@ impl MenuPopup {
             }
             MouseEvent::Move { position } => {
                 if self.contains(position) {
-                    let Some(index) = self.mouse_hover_index(position) else {
+                    let Some(index) = self.mouse_hover_index(position, &is_command_enabled) else {
+                        if let Some(active_index) = self.active_submenu_index() {
+                            if self.row_index_at(position) == Some(active_index) {
+                                return PopupAction::OpenSubMenu(active_index);
+                            }
+                        }
                         return PopupAction::Handled;
                     };
                     if self.active_index == Some(index) {
@@ -1653,11 +1716,11 @@ impl MenuPopup {
                     self.pressed_index = None;
                     return PopupAction::CloseAndContinue;
                 }
-                let released = self.mouse_hover_index(position);
+                let released = self.mouse_hover_index(position, &is_command_enabled);
                 let pressed = self.pressed_index.take();
                 self.active_index = released.or(self.active_index);
                 if pressed == released {
-                    return self.current_action();
+                    return self.current_action(&is_command_enabled);
                 }
                 PopupAction::Handled
             }
@@ -1668,14 +1731,14 @@ impl MenuPopup {
         }
     }
 
-    fn current_action(&self) -> PopupAction {
+    fn current_action(&self, is_command_enabled: &dyn Fn(CommandId) -> bool) -> PopupAction {
         let Some(index) = self.active_index else {
             return PopupAction::Ignored;
         };
         let Some(item) = self.items.get(index) else {
             return PopupAction::Ignored;
         };
-        if !item.is_enabled() {
+        if !item.is_effectively_enabled(&is_command_enabled) {
             return PopupAction::Handled;
         }
         if item.submenu_items().is_some() {
@@ -1691,6 +1754,9 @@ impl MenuPopup {
         if !self.contains(position) {
             return None;
         }
+        if position.x < self.bounds.left() + 2 || position.x >= self.bounds.right() - 2 {
+            return None;
+        }
         let row = position.y - self.bounds.top() - 1;
         if row < 0 {
             return None;
@@ -1699,18 +1765,37 @@ impl MenuPopup {
         self.items.get(index).map(|_| index)
     }
 
-    fn mouse_hover_index(&self, position: Point) -> Option<usize> {
-        let index = self.item_index_at(position)?;
-        let item = &self.items[index];
-        (!item.is_separator() && item.is_enabled()).then_some(index)
+    fn row_index_at(&self, position: Point) -> Option<usize> {
+        if !self.contains(position) {
+            return None;
+        }
+        let row = position.y - self.bounds.top() - 1;
+        if row < 0 {
+            return None;
+        }
+        let index = row as usize;
+        self.items.get(index).map(|_| index)
     }
 
-    fn move_active(&mut self, delta: i32) {
+    fn mouse_hover_index(
+        &self,
+        position: Point,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> Option<usize> {
+        let index = self.item_index_at(position)?;
+        let item = &self.items[index];
+        (!item.is_separator() && item.is_effectively_enabled(&is_command_enabled)).then_some(index)
+    }
+
+    fn move_active(&mut self, delta: i32, is_command_enabled: &dyn Fn(CommandId) -> bool) {
         let selectable = self
             .items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| item.is_enabled().then_some(index))
+            .filter_map(|(index, item)| {
+                item.is_effectively_enabled(&is_command_enabled)
+                    .then_some(index)
+            })
             .collect::<Vec<_>>();
         if selectable.is_empty() {
             self.active_index = None;
@@ -1724,8 +1809,16 @@ impl MenuPopup {
         self.active_index = Some(selectable[next_slot]);
     }
 
-    fn item_style(&self, index: usize, item: &MenuItem) -> Style {
-        match (self.active_index == Some(index), item.is_enabled()) {
+    fn item_style(
+        &self,
+        index: usize,
+        item: &MenuItem,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> Style {
+        match (
+            self.active_index == Some(index),
+            item.is_effectively_enabled(&is_command_enabled),
+        ) {
             (true, true) => self.selected_style.resolve(),
             (false, true) => self.normal_style.resolve(),
             (true, false) => self.selected_disabled_style.resolve(),
@@ -1737,9 +1830,9 @@ impl MenuPopup {
         self.items.get(index)?;
         let row_y = self.bounds.top() + 1 + index as i32;
         Some(Rect::new(
-            self.bounds.left() + 1,
+            self.bounds.left() + 2,
             row_y,
-            self.bounds.size.width.saturating_sub(2),
+            self.bounds.size.width.saturating_sub(4),
             1,
         ))
     }
@@ -1793,7 +1886,13 @@ impl MenuBar {
             .apply_theme(theme.menu_bar.selected_hotkey_style);
     }
 
-    fn draw(&self, surface: &mut Surface, bounds: Rect, surface_origin: Point) {
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        surface_origin: Point,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) {
         if bounds.size.height == 0 {
             return;
         }
@@ -1813,8 +1912,8 @@ impl MenuBar {
 
         let mut x = bounds.left();
         for (index, item) in self.items.iter().enumerate() {
-            let (style, hotkey_style) = match (self.active_index == Some(index), item.is_enabled())
-            {
+            let item_enabled = item.is_effectively_enabled(&is_command_enabled);
+            let (style, hotkey_style) = match (self.active_index == Some(index), item_enabled) {
                 (true, true) => (selected_style, self.selected_hotkey_style.resolve()),
                 (false, true) => (normal_style, self.normal_hotkey_style.resolve()),
                 (true, false) => (selected_disabled_style, selected_disabled_style),
@@ -1846,9 +1945,14 @@ impl MenuBar {
         }
     }
 
-    fn handle_key_event(&mut self, key: KeyEvent) -> MenuBarAction {
+    fn handle_key_event(
+        &mut self,
+        key: KeyEvent,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> MenuBarAction {
         if key.code == KeyCode::Function(10) && key.modifiers == crate::core::Modifiers::default() {
-            let Some(first_enabled) = first_enabled_item_index(&self.items) else {
+            let Some(first_enabled) = first_enabled_item_index(&self.items, &is_command_enabled)
+            else {
                 return MenuBarAction::Ignored;
             };
             self.active_index = Some(self.active_index.unwrap_or(first_enabled));
@@ -1856,7 +1960,7 @@ impl MenuBar {
             return MenuBarAction::Handled;
         }
 
-        if let Some(command) = find_hotkey_in_items(&self.items, key) {
+        if let Some(command) = find_hotkey_in_items(&self.items, key, &is_command_enabled) {
             return MenuBarAction::Command(command);
         }
 
@@ -1866,7 +1970,7 @@ impl MenuBar {
                 _ => false,
             }) {
                 self.active_index = Some(index);
-                return self.item_action(index);
+                return self.item_action(index, &is_command_enabled);
             }
         }
 
@@ -1878,7 +1982,7 @@ impl MenuBar {
             KeyCode::Char(ch) => {
                 if let Some(index) = self.items.iter().position(|item| item.matches_mnemonic(ch)) {
                     self.active_index = Some(index);
-                    self.item_action(index)
+                    self.item_action(index, &is_command_enabled)
                 } else {
                     MenuBarAction::Handled
                 }
@@ -1887,14 +1991,14 @@ impl MenuBar {
                 if self.items.is_empty() {
                     return MenuBarAction::Ignored;
                 }
-                self.activate_relative(-1);
+                self.activate_relative(-1, &is_command_enabled);
                 MenuBarAction::Handled
             }
             KeyCode::Right => {
                 if self.items.is_empty() {
                     return MenuBarAction::Ignored;
                 }
-                self.activate_relative(1);
+                self.activate_relative(1, &is_command_enabled);
                 MenuBarAction::Handled
             }
             KeyCode::Home => {
@@ -1915,7 +2019,7 @@ impl MenuBar {
                 let Some(active) = self.active_index else {
                     return MenuBarAction::Ignored;
                 };
-                self.item_action(active)
+                self.item_action(active, &is_command_enabled)
             }
             KeyCode::Escape => {
                 if self.active_index.take().is_some() {
@@ -1929,13 +2033,18 @@ impl MenuBar {
         }
     }
 
-    fn handle_mouse_event(&mut self, mouse: MouseEvent, bounds: Rect) -> MenuBarAction {
+    fn handle_mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        bounds: Rect,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> MenuBarAction {
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
                 position,
             } => {
-                self.active_index = self.mouse_hover_index(position, bounds);
+                self.active_index = self.mouse_hover_index(position, bounds, &is_command_enabled);
                 self.pressed_index = self.active_index;
                 if let Some(index) = self.active_index {
                     if self.item(index).and_then(MenuItem::submenu_items).is_some() {
@@ -1952,7 +2061,7 @@ impl MenuBar {
                     return MenuBarAction::Ignored;
                 }
 
-                let hovered = self.mouse_hover_index(position, bounds);
+                let hovered = self.mouse_hover_index(position, bounds, &is_command_enabled);
                 self.pressed_index = hovered;
 
                 let Some(index) = hovered else {
@@ -1974,11 +2083,11 @@ impl MenuBar {
                 button: MouseButton::Left,
                 position,
             } => {
-                let released = self.mouse_hover_index(position, bounds);
+                let released = self.mouse_hover_index(position, bounds, &is_command_enabled);
                 let pressed = self.pressed_index.take();
                 self.active_index = released.or(self.active_index);
                 if let Some(index) = pressed.filter(|index| Some(*index) == released) {
-                    return self.item_action(index);
+                    return self.item_action(index, &is_command_enabled);
                 }
                 MenuBarAction::Handled
             }
@@ -2021,17 +2130,27 @@ impl MenuBar {
         None
     }
 
-    fn mouse_hover_index(&self, position: Point, bounds: Rect) -> Option<usize> {
+    fn mouse_hover_index(
+        &self,
+        position: Point,
+        bounds: Rect,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> Option<usize> {
         let index = self.item_index_at(position, bounds)?;
-        self.items[index].is_enabled().then_some(index)
+        self.items[index]
+            .is_effectively_enabled(&is_command_enabled)
+            .then_some(index)
     }
 
-    fn activate_relative(&mut self, delta: i32) {
+    fn activate_relative(&mut self, delta: i32, is_command_enabled: &dyn Fn(CommandId) -> bool) {
         let selectable = self
             .items
             .iter()
             .enumerate()
-            .filter_map(|(index, item)| item.is_enabled().then_some(index))
+            .filter_map(|(index, item)| {
+                item.is_effectively_enabled(&is_command_enabled)
+                    .then_some(index)
+            })
             .collect::<Vec<_>>();
         if selectable.is_empty() {
             self.active_index = None;
@@ -2058,11 +2177,15 @@ impl MenuBar {
         None
     }
 
-    fn item_action(&self, index: usize) -> MenuBarAction {
+    fn item_action(
+        &self,
+        index: usize,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> MenuBarAction {
         let Some(item) = self.item(index) else {
             return MenuBarAction::Ignored;
         };
-        if !item.is_enabled() {
+        if !item.is_effectively_enabled(&is_command_enabled) {
             return MenuBarAction::Handled;
         }
         if item.submenu_items().is_some() {
@@ -2099,21 +2222,35 @@ fn popup_width(items: &[MenuItem]) -> u16 {
     width as u16
 }
 
-fn first_navigable_index(items: &[MenuItem]) -> Option<usize> {
-    items.iter().position(MenuItem::is_enabled)
+fn first_navigable_index(
+    items: &[MenuItem],
+    is_command_enabled: &dyn Fn(CommandId) -> bool,
+) -> Option<usize> {
+    items
+        .iter()
+        .position(|item| item.is_effectively_enabled(&is_command_enabled))
 }
 
-fn last_navigable_index(items: &[MenuItem]) -> Option<usize> {
-    items.iter().rposition(MenuItem::is_enabled)
+fn last_navigable_index(
+    items: &[MenuItem],
+    is_command_enabled: &dyn Fn(CommandId) -> bool,
+) -> Option<usize> {
+    items
+        .iter()
+        .rposition(|item| item.is_effectively_enabled(&is_command_enabled))
 }
 
-fn find_hotkey_in_items(items: &[MenuItem], key: KeyEvent) -> Option<CommandId> {
+fn find_hotkey_in_items(
+    items: &[MenuItem],
+    key: KeyEvent,
+    is_command_enabled: &dyn Fn(CommandId) -> bool,
+) -> Option<CommandId> {
     for item in items {
-        if item.matches_hotkey(key) {
+        if item.matches_hotkey(key) && item.is_effectively_enabled(&is_command_enabled) {
             return item.command();
         }
         if let Some(children) = item.submenu_items() {
-            if let Some(command) = find_hotkey_in_items(children, key) {
+            if let Some(command) = find_hotkey_in_items(children, key, &is_command_enabled) {
                 return Some(command);
             }
         }
@@ -2122,8 +2259,13 @@ fn find_hotkey_in_items(items: &[MenuItem], key: KeyEvent) -> Option<CommandId> 
     None
 }
 
-fn first_enabled_item_index(items: &[MenuItem]) -> Option<usize> {
-    items.iter().position(MenuItem::is_enabled)
+fn first_enabled_item_index(
+    items: &[MenuItem],
+    is_command_enabled: &dyn Fn(CommandId) -> bool,
+) -> Option<usize> {
+    items
+        .iter()
+        .position(|item| item.is_effectively_enabled(&is_command_enabled))
 }
 
 fn draw_menu_text(
@@ -2520,6 +2662,46 @@ impl WidgetNode {
         }
     }
 
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        match self {
+            Self::Window(window) => window.route_command_to(target, command, clipboard),
+            Self::Dialog(dialog) => dialog.route_command_to(target, command, clipboard),
+            Self::EditWindow(edit_window) => {
+                edit_window.route_command_to(target, command, clipboard)
+            }
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => {
+                EventResult::ignored()
+            }
+            Self::Button(_) => EventResult::ignored(),
+        }
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        match self {
+            Self::Window(window) => {
+                window.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::Dialog(dialog) => {
+                dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::EditWindow(edit_window) => {
+                edit_window.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
+            Self::Button(_) => None,
+        }
+    }
+
     fn as_scroller_mut(&mut self) -> Option<&mut Scroller> {
         match self {
             Self::Scroller(scroller) => Some(scroller),
@@ -2589,6 +2771,7 @@ pub struct Root {
     focused: Option<WidgetId>,
     pointer_capture: Option<WidgetId>,
     feedback: Option<Feedback>,
+    clipboard: Option<String>,
     menu_bar: Option<MenuBar>,
     menu_popup: PopupStack,
     status_line: Option<StatusLine>,
@@ -2606,6 +2789,7 @@ impl Root {
             focused: None,
             pointer_capture: None,
             feedback: None,
+            clipboard: None,
             menu_bar: None,
             menu_popup: PopupStack::default(),
             status_line: None,
@@ -2706,6 +2890,10 @@ impl Root {
     /// style dispatch instead of a focus-only shortcut.
     pub(crate) fn dispatch_event(&mut self, event: &Event) -> EventDispatch {
         self.ensure_focus();
+
+        if let Event::Command(command) = event {
+            return EventDispatch::Consumed(self.handle_command_output(*command));
+        }
 
         if self.should_handle_menu_control_key(event) {
             if let Some(dispatch) = self.handle_menu_control_key(event) {
@@ -2841,7 +3029,22 @@ impl Root {
         let content_bounds = self.content_bounds();
 
         if let Some(menu_bar) = &self.menu_bar {
-            menu_bar.draw(surface, self.menu_bar_bounds(), self.bounds.origin);
+            let focused = self.focused;
+            let clipboard_available = self.clipboard.is_some();
+            let children = &self.children;
+            menu_bar.draw(
+                surface,
+                self.menu_bar_bounds(),
+                self.bounds.origin,
+                &|command| {
+                    Self::is_command_enabled_for_children(
+                        children,
+                        focused,
+                        clipboard_available,
+                        command,
+                    )
+                },
+            );
         }
 
         for child in &self.children {
@@ -2855,16 +3058,42 @@ impl Root {
         }
 
         for menu_popup in self.menu_popup.iter() {
-            menu_popup.draw(surface, self.bounds.origin, self.content_bounds());
+            let focused = self.focused;
+            let clipboard_available = self.clipboard.is_some();
+            let children = &self.children;
+            menu_popup.draw(
+                surface,
+                self.bounds.origin,
+                self.content_bounds(),
+                &|command| {
+                    Self::is_command_enabled_for_children(
+                        children,
+                        focused,
+                        clipboard_available,
+                        command,
+                    )
+                },
+            );
         }
 
         if let Some(status_line) = &self.status_line {
+            let focused = self.focused;
+            let clipboard_available = self.clipboard.is_some();
+            let children = &self.children;
             status_line.draw(
                 surface,
                 self.status_line_bounds(),
                 self.bounds.origin,
                 self.current_help_ctx(),
                 self.feedback.as_ref(),
+                &|command| {
+                    Self::is_command_enabled_for_children(
+                        children,
+                        focused,
+                        clipboard_available,
+                        command,
+                    )
+                },
             );
         }
     }
@@ -3054,15 +3283,9 @@ impl Root {
 
         let command = result.command_id();
         if let Some(command) = command {
-            if self.handle_internal_window_command(command) {
-                self.ensure_focus();
-                return None;
-            }
+            return self.handle_command_output(command);
         }
-        if command.is_some() {
-            self.reset_menu_state();
-        }
-        command
+        None
     }
 
     fn apply_feedback_update(&mut self, update: FeedbackUpdate) {
@@ -3132,6 +3355,70 @@ impl Root {
         }
     }
 
+    fn route_command_to(&mut self, target: WidgetId, command: CommandId) -> EventResult {
+        for child in &mut self.children {
+            let result = child.route_command_to(target, command, &mut self.clipboard);
+            if result.is_handled() {
+                return result;
+            }
+        }
+
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for_children(
+        children: &[WidgetNode],
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        children
+            .iter()
+            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
+    }
+
+    fn is_command_enabled_for_children(
+        children: &[WidgetNode],
+        focused: Option<WidgetId>,
+        clipboard_available: bool,
+        command: CommandId,
+    ) -> bool {
+        match command {
+            CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO => focused
+                .and_then(|target| {
+                    Self::command_enabled_for_children(
+                        children,
+                        target,
+                        command,
+                        clipboard_available,
+                    )
+                })
+                .unwrap_or(false),
+            _ => true,
+        }
+    }
+
+    fn handle_command_output(&mut self, command: CommandId) -> Option<CommandId> {
+        // FV popups are transient command surfaces: once a command is chosen,
+        // the menu chrome should disappear whether the command is consumed
+        // internally or bubbles out to the application.
+        self.reset_menu_state();
+
+        if self.handle_internal_window_command(command) {
+            self.ensure_focus();
+            return None;
+        }
+
+        if let Some(focused) = self.focused {
+            let result = self.route_command_to(focused, command);
+            if result.is_handled() {
+                return self.apply_event_result(result);
+            }
+        }
+
+        Some(command)
+    }
+
     fn content_bounds(&self) -> Rect {
         let top_offset = if self.menu_bar.is_some() && self.bounds.size.height > 0 {
             1
@@ -3195,13 +3482,32 @@ impl Root {
     fn handle_status_line_event(&mut self, event: &Event) -> Option<CommandId> {
         let help_ctx = self.current_help_ctx();
         let bounds = self.status_line_bounds();
+        let focused = self.focused;
+        let clipboard_available = self.clipboard.is_some();
+        let children = &self.children;
         let Some(status_line) = self.status_line.as_mut() else {
             return None;
         };
 
         let result = match event {
-            Event::Key(key) => status_line.handle_key_event(*key, help_ctx),
-            Event::Mouse(mouse) => status_line.handle_mouse_event(*mouse, bounds, help_ctx),
+            Event::Key(key) => status_line.handle_key_event(*key, help_ctx, &|command| {
+                Self::is_command_enabled_for_children(
+                    children,
+                    focused,
+                    clipboard_available,
+                    command,
+                )
+            }),
+            Event::Mouse(mouse) => {
+                status_line.handle_mouse_event(*mouse, bounds, help_ctx, &|command| {
+                    Self::is_command_enabled_for_children(
+                        children,
+                        focused,
+                        clipboard_available,
+                        command,
+                    )
+                })
+            }
             _ => EventResult::ignored(),
         };
 
@@ -3214,13 +3520,30 @@ impl Root {
 
     fn handle_menu_bar_event(&mut self, event: &Event) -> EventDispatch {
         let bounds = self.menu_bar_bounds();
+        let focused = self.focused;
+        let clipboard_available = self.clipboard.is_some();
+        let children = &self.children;
         let Some(menu_bar) = self.menu_bar.as_mut() else {
             return EventDispatch::Continue;
         };
 
         let result = match event {
-            Event::Key(key) => menu_bar.handle_key_event(*key),
-            Event::Mouse(mouse) => menu_bar.handle_mouse_event(*mouse, bounds),
+            Event::Key(key) => menu_bar.handle_key_event(*key, &|command| {
+                Self::is_command_enabled_for_children(
+                    children,
+                    focused,
+                    clipboard_available,
+                    command,
+                )
+            }),
+            Event::Mouse(mouse) => menu_bar.handle_mouse_event(*mouse, bounds, &|command| {
+                Self::is_command_enabled_for_children(
+                    children,
+                    focused,
+                    clipboard_available,
+                    command,
+                )
+            }),
             _ => MenuBarAction::Ignored,
         };
 
@@ -3234,6 +3557,10 @@ impl Root {
                 let position = Self::mouse_position(*mouse);
                 if let Some(index) = self.menu_popup.rposition_contains(position) {
                     index
+                } else if matches!(mouse, MouseEvent::Move { .. })
+                    && self.popup_bridge_contains(position)
+                {
+                    return Some(PopupDispatch::Consumed(None));
                 } else {
                     return Some(match mouse {
                         MouseEvent::Down { .. } | MouseEvent::Up { .. } => self.apply_popup_action(
@@ -3249,18 +3576,74 @@ impl Root {
             _ => return Some(PopupDispatch::Consumed(None)),
         };
 
+        let focused = self.focused;
+        let clipboard_available = self.clipboard.is_some();
+        let children = &self.children;
+
         let action = {
             let Some(menu_popup) = self.menu_popup.get_mut(popup_index) else {
                 return None;
             };
             match event {
-                Event::Key(key) => menu_popup.handle_key_event(*key),
-                Event::Mouse(mouse) => menu_popup.handle_mouse_event(*mouse),
+                Event::Key(key) => menu_popup.handle_key_event(*key, &|command| {
+                    Self::is_command_enabled_for_children(
+                        children,
+                        focused,
+                        clipboard_available,
+                        command,
+                    )
+                }),
+                Event::Mouse(mouse) => menu_popup.handle_mouse_event(*mouse, &|command| {
+                    Self::is_command_enabled_for_children(
+                        children,
+                        focused,
+                        clipboard_available,
+                        command,
+                    )
+                }),
                 _ => PopupAction::Ignored,
             }
         };
 
         Some(self.apply_popup_action(popup_index, action))
+    }
+
+    fn popup_bridge_contains(&self, position: Point) -> bool {
+        for child_index in 1..self.menu_popup.len() {
+            let Some(parent_popup) = self.menu_popup.get(child_index - 1) else {
+                continue;
+            };
+            let Some(child_popup) = self.menu_popup.get(child_index) else {
+                continue;
+            };
+            let Some(item_index) = parent_popup.active_submenu_index() else {
+                continue;
+            };
+            let Some(item_bounds) = parent_popup.item_bounds(item_index) else {
+                continue;
+            };
+
+            let left = item_bounds.right() - 1;
+            let right = child_popup.bounds.left();
+            if right <= left {
+                continue;
+            }
+
+            let top = item_bounds.top().min(child_popup.bounds.top()) - 1;
+            let bottom = item_bounds
+                .bottom()
+                .max(child_popup.bounds.bottom())
+                + 1;
+            if position.x >= left
+                && position.x < right
+                && position.y >= top
+                && position.y < bottom
+            {
+                return true;
+            }
+        }
+
+        false
     }
 
     fn mouse_position(mouse: MouseEvent) -> Point {
@@ -3289,8 +3672,7 @@ impl Root {
                 EventDispatch::Consumed(None)
             }
             MenuBarAction::Command(command) => {
-                self.reset_menu_state();
-                EventDispatch::Consumed(Some(command))
+                EventDispatch::Consumed(self.handle_command_output(command))
             }
             MenuBarAction::OpenPopup(index) => {
                 self.open_popup_for_menu_index(index, bounds);
@@ -3307,8 +3689,7 @@ impl Root {
                 PopupDispatch::Consumed(None)
             }
             PopupAction::Command(command) => {
-                self.reset_menu_state();
-                PopupDispatch::Consumed(Some(command))
+                PopupDispatch::Consumed(self.handle_command_output(command))
             }
             PopupAction::Close => {
                 self.menu_popup.truncate(popup_index);
@@ -3326,7 +3707,17 @@ impl Root {
                 if popup_index == 0 {
                     let bounds = self.menu_bar_bounds();
                     if let Some(menu_bar) = self.menu_bar.as_mut() {
-                        menu_bar.activate_relative(-1);
+                        let focused = self.focused;
+                        let clipboard_available = self.clipboard.is_some();
+                        let children = &self.children;
+                        menu_bar.activate_relative(-1, &|command| {
+                            Self::is_command_enabled_for_children(
+                                children,
+                                focused,
+                                clipboard_available,
+                                command,
+                            )
+                        });
                         if let Some(index) = menu_bar.active_index {
                             self.open_popup_for_menu_index(index, bounds);
                         }
@@ -3346,7 +3737,17 @@ impl Root {
                 } else if popup_index == 0 {
                     let bounds = self.menu_bar_bounds();
                     if let Some(menu_bar) = self.menu_bar.as_mut() {
-                        menu_bar.activate_relative(1);
+                        let focused = self.focused;
+                        let clipboard_available = self.clipboard.is_some();
+                        let children = &self.children;
+                        menu_bar.activate_relative(1, &|command| {
+                            Self::is_command_enabled_for_children(
+                                children,
+                                focused,
+                                clipboard_available,
+                                command,
+                            )
+                        });
                         if let Some(index) = menu_bar.active_index {
                             self.open_popup_for_menu_index(index, bounds);
                         }
@@ -3854,27 +4255,34 @@ impl EditorView {
         }
     }
 
-    fn apply_command(&mut self, command: CommandId) -> EventResult {
+    fn handle_command(
+        &mut self,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
         match command {
             CM_CUT => {
                 let Some(clipped) = self.selected_text() else {
                     return EventResult::handled();
                 };
-                self.clipboard = Some(clipped);
+                self.clipboard = Some(clipped.clone());
+                *clipboard = Some(clipped);
                 self.push_undo_checkpoint();
                 let _ = self.delete_selection_if_any_raw();
                 EventResult::handled()
             }
             CM_COPY => {
                 if let Some(text) = self.selected_text() {
-                    self.clipboard = Some(text);
+                    self.clipboard = Some(text.clone());
+                    *clipboard = Some(text);
                 }
                 EventResult::handled()
             }
             CM_PASTE => {
-                let Some(text) = self.clipboard.clone() else {
+                let Some(text) = clipboard.clone().or_else(|| self.clipboard.clone()) else {
                     return EventResult::handled();
                 };
+                self.clipboard = Some(text.clone());
                 self.push_undo_checkpoint();
                 self.insert_text_raw(&text);
                 EventResult::handled()
@@ -3903,6 +4311,16 @@ impl EditorView {
                 EventResult::handled()
             }
             _ => EventResult::ignored(),
+        }
+    }
+
+    fn command_enabled_for(&self, command: CommandId, clipboard_available: bool) -> bool {
+        match command {
+            CM_CUT | CM_COPY => self.has_selection(),
+            CM_PASTE => clipboard_available || self.clipboard.is_some(),
+            CM_UNDO => self.can_undo(),
+            CM_REDO => self.can_redo(),
+            _ => false,
         }
     }
 
@@ -4763,14 +5181,6 @@ impl EditWindow {
 
         if target == self.editor.id() {
             let result = self.editor.route_event_to(target, event);
-            if let EventResult::Command { command, .. } = result {
-                let command_result = self.editor.apply_command(command);
-                if command_result.is_handled() {
-                    self.sync_editor_scrollbars();
-                    return EventResult::handled();
-                }
-                return EventResult::command(command);
-            }
             if result.is_handled() {
                 self.sync_editor_scrollbars();
                 return result;
@@ -4779,6 +5189,48 @@ impl EditWindow {
         }
 
         self.window.route_event_to(target, event)
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        if !self.contains_id(target) && self.id() != target {
+            return EventResult::ignored();
+        }
+
+        if target == self.editor.id() {
+            let result = self.editor.handle_command(command, clipboard);
+            if result.is_handled() {
+                self.sync_editor_scrollbars();
+            }
+            return result;
+        }
+
+        self.window.route_command_to(target, command, clipboard)
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        if !self.contains_id(target) && self.id() != target {
+            return None;
+        }
+
+        if target == self.editor.id() {
+            return Some(
+                self.editor
+                    .command_enabled_for(command, clipboard_available),
+            );
+        }
+
+        self.window
+            .command_enabled_for(target, command, clipboard_available)
     }
 
     fn route_mouse_event_to(
@@ -6574,6 +7026,42 @@ impl Window {
         EventResult::ignored()
     }
 
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        if target == self.id {
+            return EventResult::ignored();
+        }
+
+        for child in &mut self.children {
+            let result = child.route_command_to(target, command, clipboard);
+            if result.is_handled() {
+                self.sync_standard_scrollbar_bindings();
+                return result;
+            }
+        }
+
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        if target == self.id {
+            return None;
+        }
+
+        self.children
+            .iter()
+            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
+    }
+
     fn route_mouse_event_to(
         &mut self,
         target: WidgetId,
@@ -7752,6 +8240,34 @@ impl Dialog {
 
         let result = self.window.route_event_to(target, event);
         self.finalize_dialog_result(target, result)
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        if !self.window.contains_id(target) && self.id() != target {
+            return EventResult::ignored();
+        }
+
+        let result = self.window.route_command_to(target, command, clipboard);
+        self.finalize_dialog_result(target, result)
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        if !self.window.contains_id(target) && self.id() != target {
+            return None;
+        }
+
+        self.window
+            .command_enabled_for(target, command, clipboard_available)
     }
 
     fn route_mouse_event_to(
@@ -9116,6 +9632,112 @@ mod tests {
     }
 
     #[test]
+    fn popup_mouse_entering_child_popup_keeps_branch_open() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 2),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+
+        let child_popup = root.menu_popup.get(1).expect("expected child popup");
+        let enter_position = Point::new(child_popup.bounds.left() + 2, child_popup.bounds.top() + 1);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: enter_position,
+        }));
+
+        assert_eq!(root.menu_popup.len(), 2);
+        assert_eq!(root.current_help_ctx(), 220);
+    }
+
+    #[test]
+    fn popup_mouse_entering_child_popup_after_menu_click_keeps_branch_open() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        assert_eq!(root.menu_popup.len(), 1);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 2),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+
+        let child_popup = root.menu_popup.get(1).expect("expected child popup");
+        let enter_position = Point::new(child_popup.bounds.left(), child_popup.bounds.top() + 1);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: enter_position,
+        }));
+
+        assert_eq!(root.menu_popup.len(), 2);
+        assert_eq!(root.current_help_ctx(), 220);
+    }
+
+    #[test]
+    fn popup_mouse_on_submenu_row_gutter_keeps_branch_open() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::submenu(
+                "~Recent~",
+                210,
+                vec![MenuItem::new("Project", CommandId::new(91), 220)],
+            )],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(3, 2),
+        }));
+        assert_eq!(root.menu_popup.len(), 2);
+
+        let parent_popup = root.menu_popup.get(0).expect("expected parent popup");
+        let gutter_position =
+            Point::new(parent_popup.bounds.right() - 2, parent_popup.bounds.top() + 1);
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: gutter_position,
+        }));
+
+        assert_eq!(root.menu_popup.len(), 2);
+        assert_eq!(root.current_help_ctx(), 220);
+    }
+
+    #[test]
     fn popup_mouse_hover_parent_row_stays_selectable_with_open_submenu() {
         let mut root = Root::new(Rect::new(0, 0, 50, 12));
         root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
@@ -9541,6 +10163,109 @@ mod tests {
                 .is_some_and(|menu_bar| !menu_bar.is_active())
         );
         assert!(root.menu_popup.is_none());
+    }
+
+    #[test]
+    fn popup_command_closes_menu_even_when_consumed_by_focused_widget() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~Edit~",
+            200,
+            vec![MenuItem::new("Cu~t~", CM_CUT, 210)],
+        )]));
+        root.push_child(
+            EditWindow::new(
+                WidgetId::new(1),
+                "demo.txt",
+                Rect::new(1, 1, 24, 8),
+                "alpha",
+            )
+            .into(),
+        );
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.menu_popup.is_some());
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert!(root.menu_popup.is_none());
+
+        let editor_text = match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window"),
+        };
+        assert_eq!(editor_text, "pha");
+    }
+
+    #[test]
+    fn unavailable_popup_command_stays_open_and_does_not_mutate_editor() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~Edit~",
+            200,
+            vec![MenuItem::new("Cu~t~", CM_CUT, 210)],
+        )]));
+        root.push_child(
+            EditWindow::new(
+                WidgetId::new(1),
+                "demo.txt",
+                Rect::new(1, 1, 24, 8),
+                "alpha",
+            )
+            .into(),
+        );
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(10),
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+        assert!(root.menu_popup.is_some());
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert!(root.menu_popup.is_some());
+
+        let editor_text = match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window"),
+        };
+        assert_eq!(editor_text, "alpha");
     }
 
     #[test]
@@ -11377,6 +12102,283 @@ mod tests {
         assert_eq!(editor_text(&root), "alpha\nbeta");
         assert_eq!(root.handle_event(&ctrl('y')), None);
         assert_eq!(editor_text(&root), "alphabeta");
+    }
+
+    #[test]
+    fn command_event_shares_clipboard_across_edit_windows() {
+        let mut root = Root::new(Rect::new(0, 0, 80, 20));
+        root.push_child(
+            EditWindow::new(WidgetId::new(1), "one.txt", Rect::new(1, 1, 24, 8), "alpha").into(),
+        );
+        root.push_child(
+            EditWindow::new(
+                WidgetId::new(10),
+                "two.txt",
+                Rect::new(28, 1, 24, 8),
+                "beta",
+            )
+            .into(),
+        );
+
+        let editor_text = |root: &Root, index: usize| match &root.children[index] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window"),
+        };
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(root.handle_event(&Event::Command(CM_CUT)), None);
+        assert_eq!(editor_text(&root, 0), "pha");
+        assert_eq!(root.clipboard, Some("al".to_owned()));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(29, 2),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(29, 2),
+        }));
+
+        assert_eq!(root.handle_event(&Event::Command(CM_PASTE)), None);
+        assert_eq!(editor_text(&root, 1), "albeta");
+    }
+
+    #[test]
+    fn status_line_commands_route_to_focused_editor() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Cu~t~",
+                KeyEvent {
+                    code: KeyCode::Char('x'),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                },
+                CM_CUT,
+            )],
+        )));
+        root.push_child(
+            EditWindow::new(
+                WidgetId::new(1),
+                "demo.txt",
+                Rect::new(1, 1, 24, 8),
+                "alpha",
+            )
+            .into(),
+        );
+
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window"),
+        };
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            })),
+            None
+        );
+        assert_eq!(editor_text(&root), "pha");
+        assert_eq!(root.clipboard, Some("al".to_owned()));
+    }
+
+    #[test]
+    fn status_line_command_availability_tracks_editor_state() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Cut",
+                KeyEvent {
+                    code: KeyCode::Function(2),
+                    modifiers: Modifiers::default(),
+                },
+                CM_CUT,
+            )],
+        )));
+        root.push_child(
+            EditWindow::new(
+                WidgetId::new(1),
+                "demo.txt",
+                Rect::new(1, 1, 24, 8),
+                "alpha",
+            )
+            .into(),
+        );
+
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window"),
+        };
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Function(2),
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(editor_text(&root), "alpha");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Function(2),
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(editor_text(&root), "pha");
+    }
+
+    #[test]
+    fn runtime_disabled_status_line_item_uses_fv_disabled_palette() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 10));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "~C~ut",
+                KeyEvent {
+                    code: KeyCode::Char('x'),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                },
+                CM_CUT,
+            )],
+        )));
+        root.push_child(
+            EditWindow::new(
+                WidgetId::new(1),
+                "demo.txt",
+                Rect::new(1, 1, 24, 8),
+                "alpha",
+            )
+            .into(),
+        );
+
+        let surface = root.render();
+        let hotkey = surface.get(1, 9).unwrap();
+        let text = surface.get(2, 9).unwrap();
+
+        assert_eq!(hotkey.symbol, "C");
+        assert_eq!(hotkey.style.foreground, Color::Indexed(8));
+        assert_eq!(hotkey.style.background, Color::Indexed(7));
+        assert!(!hotkey.style.bold);
+        assert!(!hotkey.style.underline);
+        assert_eq!(text.symbol, "u");
+        assert_eq!(text.style.foreground, Color::Indexed(8));
+        assert_eq!(text.style.background, Color::Indexed(7));
+    }
+
+    #[test]
+    fn runtime_disabled_popup_item_uses_fv_disabled_palette() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~Edit~",
+            200,
+            vec![
+                MenuItem::new("~O~pen", CommandId::new(1), 210),
+                MenuItem::new("Cu~t~", CM_CUT, 220).with_hotkey(
+                    "Ctrl+X",
+                    KeyEvent {
+                        code: KeyCode::Char('x'),
+                        modifiers: Modifiers {
+                            control: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                ),
+            ],
+        )]));
+        root.push_child(
+            EditWindow::new(
+                WidgetId::new(1),
+                "demo.txt",
+                Rect::new(1, 1, 24, 8),
+                "alpha",
+            )
+            .into(),
+        );
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        let popup = root.menu_popup.as_ref().expect("expected popup");
+        let bounds = popup.bounds;
+        let surface = root.render();
+        let item_row = u16::try_from(bounds.top() + 2).unwrap();
+        let hotkey = surface.get((bounds.left() + 5) as u16, item_row).unwrap();
+        let text = surface.get((bounds.left() + 3) as u16, item_row).unwrap();
+        let shortcut = surface.get((bounds.right() - 4) as u16, item_row).unwrap();
+
+        assert_eq!(text.symbol, "C");
+        assert_eq!(text.style.foreground, Color::Indexed(8));
+        assert_eq!(text.style.background, Color::Indexed(7));
+        assert_eq!(hotkey.symbol, "t");
+        assert_eq!(hotkey.style.foreground, Color::Indexed(8));
+        assert_eq!(hotkey.style.background, Color::Indexed(7));
+        assert!(!hotkey.style.bold);
+        assert!(!hotkey.style.underline);
+        assert_eq!(shortcut.symbol, "X");
+        assert_eq!(shortcut.style.foreground, Color::Indexed(8));
+        assert_eq!(shortcut.style.background, Color::Indexed(7));
     }
 
     #[test]
