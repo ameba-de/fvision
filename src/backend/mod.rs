@@ -773,6 +773,24 @@ fn write_control_sequence(sequence: &[u8]) -> io::Result<()> {
     handle.flush()
 }
 
+fn decode_ascii_control_key(byte: u8) -> Option<KeyEvent> {
+    // Most terminals send Ctrl+A..Ctrl+Z as raw ASCII control bytes rather than
+    // as printable characters with an explicit modifier flag.
+    let letter = match byte {
+        0x01..=0x1a => (b'a' + (byte - 0x01)) as char,
+        _ => return None,
+    };
+
+    Some(KeyEvent {
+        code: KeyCode::Char(letter),
+        modifiers: Modifiers {
+            shift: false,
+            control: true,
+            alt: false,
+        },
+    })
+}
+
 fn decode_byte(byte: u8) -> TerminalEvent {
     match byte {
         0x08 | 0x7f => TerminalEvent::Key(KeyEvent {
@@ -795,6 +813,9 @@ fn decode_byte(byte: u8) -> TerminalEvent {
             code: KeyCode::Escape,
             modifiers: Modifiers::default(),
         }),
+        value if decode_ascii_control_key(value).is_some() => {
+            TerminalEvent::Key(decode_ascii_control_key(value).expect("checked above"))
+        }
         value => TerminalEvent::Key(KeyEvent {
             code: KeyCode::Char(value as char),
             modifiers: Modifiers::default(),
@@ -1321,6 +1342,17 @@ mod tests {
             TerminalEvent::Key(KeyEvent {
                 code: KeyCode::Char('q'),
                 modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            decode_byte(0x18),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: false,
+                },
             })
         );
     }

@@ -234,6 +234,18 @@ pub struct InputLineTheme {
     pub cursor_style: Style,
 }
 
+/// Palette roles for editor-style scrolling text views.
+///
+/// FV editors do not reuse input-line colors. Their selected text swaps to a
+/// dedicated high-contrast attribute, so the editor needs its own role group
+/// instead of borrowing single-line input styling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct EditorTheme {
+    pub normal_style: Style,
+    pub focused_style: Style,
+    pub selection_style: Style,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ButtonTheme {
     pub normal_style: Style,
@@ -272,6 +284,7 @@ pub struct ControlThemeSet {
     pub static_text_style: Style,
     pub label: LabelTheme,
     pub input_line: InputLineTheme,
+    pub editor: EditorTheme,
     pub button: ButtonTheme,
 }
 
@@ -377,6 +390,11 @@ impl Theme {
                     cursor_style: Style::new(Color::Indexed(0), Color::Indexed(7))
                         .with_reverse(true),
                 },
+                editor: EditorTheme {
+                    normal_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                    focused_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
+                    selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
+                },
                 button: ButtonTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     default_style: Style::new(Color::Default, Color::Default),
@@ -415,6 +433,11 @@ impl Theme {
                     selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
                     cursor_style: dos_style(0x17).with_reverse(true),
                 },
+                editor: EditorTheme {
+                    normal_style: dos_style(0x1E),
+                    focused_style: dos_style(0x1E),
+                    selection_style: dos_style(0x71),
+                },
                 button: ButtonTheme {
                     normal_style: dos_style(0x17),
                     default_style: dos_style(0x17).with_bold(true),
@@ -450,6 +473,11 @@ impl Theme {
                         .with_bold(true),
                     selection_style: dos_style(0x2F),
                     cursor_style: dos_style(0x70).with_reverse(true),
+                },
+                editor: EditorTheme {
+                    normal_style: dos_style(0x7A),
+                    focused_style: dos_style(0x7A),
+                    selection_style: dos_style(0x13),
                 },
                 button: ButtonTheme {
                     normal_style: dos_style(0x20),
@@ -575,6 +603,12 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.input_line.focused_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.editor.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.editor.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.editor.selection_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.desktop_controls.input_line.cursor_style =
             Style::new(Color::Indexed(15), Color::Indexed(0)).with_reverse(true);
         theme.desktop_controls.button.normal_style =
@@ -603,6 +637,12 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog_controls.input_line.selection_style =
             Style::new(Color::Indexed(15), Color::Indexed(7));
+        theme.dialog_controls.editor.normal_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog_controls.editor.focused_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog_controls.editor.selection_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog_controls.input_line.cursor_style =
             Style::new(Color::Indexed(15), Color::Indexed(0)).with_reverse(true);
         theme.dialog_controls.button.normal_style =
@@ -730,6 +770,12 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.input_line.focused_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.editor.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.editor.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.editor.selection_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.desktop_controls.input_line.cursor_style =
             Style::new(Color::Indexed(0), Color::Indexed(15));
         theme.desktop_controls.button.normal_style =
@@ -760,6 +806,12 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog_controls.input_line.selection_style =
             Style::new(Color::Indexed(15), Color::Indexed(6));
+        theme.dialog_controls.editor.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.editor.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.editor.selection_style =
+            Style::new(Color::Indexed(0), Color::Indexed(6));
         theme.dialog_controls.input_line.cursor_style =
             Style::new(Color::Indexed(0), Color::Indexed(15));
         theme.dialog_controls.button.normal_style =

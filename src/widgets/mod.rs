@@ -3,19 +3,16 @@
 use std::borrow::Cow;
 
 use crate::core::{
-    ButtonChrome, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs,
-    KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style,
-    Surface, TextEmphasis, Theme,
+    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_PASTE, CM_REDO, CM_RESIZE, CM_UNDO,
+    CM_ZOOM, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode,
+    KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface,
+    TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
 const SHADOW_OFFSET_Y: i32 = 1;
 const MIN_WINDOW_WIDTH: u16 = 16;
 const MIN_WINDOW_HEIGHT: u16 = 6;
-const CM_CLOSE: CommandId = CommandId::new(4);
-const CM_ZOOM: CommandId = CommandId::new(5);
-const CM_RESIZE: CommandId = CommandId::new(6);
-const CM_CANCEL: CommandId = CommandId::new(11);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum EventResult {
@@ -2213,6 +2210,7 @@ fn clamp_dialog_origin(dialog_bounds: Rect, desktop_bounds: Rect) -> Point {
 pub enum WidgetNode {
     Window(Window),
     Dialog(Dialog),
+    EditWindow(EditWindow),
     Scroller(Scroller),
     StaticText(StaticText),
     Label(Label),
@@ -2226,6 +2224,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.id(),
             Self::Dialog(dialog) => dialog.id(),
+            Self::EditWindow(edit_window) => edit_window.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
             Self::Label(label) => label.id(),
@@ -2239,6 +2238,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.bounds(),
             Self::Dialog(dialog) => dialog.bounds(),
+            Self::EditWindow(edit_window) => edit_window.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
             Self::Label(label) => label.bounds(),
@@ -2251,6 +2251,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
+            Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
@@ -2263,6 +2264,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.set_desktop_bounds(desktop_bounds),
             Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
@@ -2279,6 +2281,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.apply_theme(theme),
             Self::Dialog(dialog) => dialog.apply_theme(theme),
+            Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
@@ -2304,6 +2307,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => {
                 dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::EditWindow(edit_window) => {
+                edit_window.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::Scroller(scroller) => {
                 scroller.draw(surface, parent_origin, clip, surface_origin);
             }
@@ -2324,6 +2330,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
+            Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
             Self::StaticText(_) | Self::Label(_) => {}
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
@@ -2335,6 +2342,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_event_to(target, event),
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
+            Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
@@ -2352,6 +2360,9 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::Dialog(dialog) => dialog.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::EditWindow(edit_window) => {
+                edit_window.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::Scroller(scroller) => {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -2368,6 +2379,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.hit_test(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
+            Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
@@ -2380,6 +2392,9 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.focus_target_at(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
+            Self::EditWindow(edit_window) => {
+                edit_window.focus_target_at(point, parent_origin, clip)
+            }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) | Self::Label(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
@@ -2391,6 +2406,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
+            Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => false,
             Self::InputLine(_) => false,
             Self::Button(button) => button.cancel_pointer_interaction(target),
@@ -2401,6 +2417,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
+            Self::EditWindow(edit_window) => edit_window.first_focusable(),
             Self::StaticText(_) | Self::Label(_) => None,
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
@@ -2412,6 +2429,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.find_button_by_role(role),
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
+            Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.role() == role).then_some(button.id()),
         }
@@ -2421,6 +2439,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.command_for(target),
             Self::Dialog(dialog) => dialog.command_for(target),
+            Self::EditWindow(edit_window) => edit_window.command_for(target),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.command()),
         }
@@ -2430,6 +2449,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.role_for(target),
             Self::Dialog(dialog) => dialog.role_for(target),
+            Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.role()),
         }
@@ -2439,6 +2459,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.first_invalid(),
             Self::Dialog(dialog) => dialog.first_invalid(),
+            Self::EditWindow(edit_window) => edit_window.first_invalid(),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.first_invalid(),
         }
@@ -2448,6 +2469,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.feedback_for(target),
             Self::Dialog(dialog) => dialog.feedback_for(target),
+            Self::EditWindow(edit_window) => edit_window.feedback_for(target),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
         }
@@ -2457,6 +2479,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.help_ctx_for(target),
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
+            Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
@@ -2476,6 +2499,9 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.text_cursor_position(parent_origin, clip, focused),
             Self::Dialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
+            Self::EditWindow(edit_window) => {
+                edit_window.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
             Self::InputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
@@ -2487,6 +2513,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.label_hotkey_target(key),
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
+            Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::Scroller(_) | Self::StaticText(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::InputLine(_) | Self::Button(_) => None,
@@ -2510,6 +2537,12 @@ impl From<Window> for WidgetNode {
 impl From<Dialog> for WidgetNode {
     fn from(value: Dialog) -> Self {
         Self::Dialog(value)
+    }
+}
+
+impl From<EditWindow> for WidgetNode {
+    fn from(value: EditWindow) -> Self {
+        Self::EditWindow(value)
     }
 }
 
@@ -3063,26 +3096,38 @@ impl Root {
 
         match command {
             CM_CLOSE => {
-                if matches!(self.children.get(target_index), Some(WidgetNode::Window(_))) {
+                if matches!(
+                    self.children.get(target_index),
+                    Some(WidgetNode::Window(_) | WidgetNode::EditWindow(_))
+                ) {
                     self.children.remove(target_index);
                     return true;
                 }
                 false
             }
-            CM_ZOOM => {
-                if let Some(WidgetNode::Window(window)) = self.children.get_mut(target_index) {
+            CM_ZOOM => match self.children.get_mut(target_index) {
+                Some(WidgetNode::Window(window)) => {
                     window.toggle_zoom();
-                    return true;
+                    true
                 }
-                false
-            }
-            CM_RESIZE => {
-                if let Some(WidgetNode::Window(window)) = self.children.get_mut(target_index) {
+                Some(WidgetNode::EditWindow(edit_window)) => {
+                    edit_window.window.toggle_zoom();
+                    edit_window.sync_editor_scrollbars();
+                    true
+                }
+                _ => false,
+            },
+            CM_RESIZE => match self.children.get_mut(target_index) {
+                Some(WidgetNode::Window(window)) => {
                     window.begin_keyboard_drag();
-                    return true;
+                    true
                 }
-                false
-            }
+                Some(WidgetNode::EditWindow(edit_window)) => {
+                    edit_window.window.begin_keyboard_drag();
+                    true
+                }
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -3689,6 +3734,1336 @@ impl Scroller {
     fn vertical_page_step(&self) -> i32 {
         (self.bounds.size.height.saturating_sub(1) as i32).max(1)
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EditorView {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    lines: Vec<String>,
+    cursor: Point,
+    selection_anchor: Option<Point>,
+    delta: Point,
+    limit: Point,
+    clipboard: Option<String>,
+    undo_stack: Vec<EditorSnapshot>,
+    redo_stack: Vec<EditorSnapshot>,
+    modified: bool,
+    auto_indent: bool,
+    word_wrap: bool,
+    style: Themed<Style>,
+    focused_style: Themed<Style>,
+    selection_style: Themed<Style>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EditorSnapshot {
+    lines: Vec<String>,
+    cursor: Point,
+    selection_anchor: Option<Point>,
+    delta: Point,
+    modified: bool,
+}
+
+impl EditorView {
+    fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+        let theme = Theme::default();
+        let mut editor = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            lines: Vec::new(),
+            cursor: Point::new(0, 0),
+            selection_anchor: None,
+            delta: Point::new(0, 0),
+            limit: Point::new(0, 0),
+            clipboard: None,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            modified: false,
+            auto_indent: false,
+            word_wrap: false,
+            style: Themed::new(theme.window_controls.editor.normal_style),
+            focused_style: Themed::new(theme.window_controls.editor.focused_style),
+            selection_style: Themed::new(theme.window_controls.editor.selection_style),
+        };
+        editor.set_text(text);
+        editor
+    }
+
+    fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.style.apply_theme(controls.editor.normal_style);
+        self.focused_style
+            .apply_theme(controls.editor.focused_style);
+        self.selection_style
+            .apply_theme(controls.editor.selection_style);
+    }
+
+    fn selected_text(&self) -> Option<String> {
+        let (start, end) = self.selection_bounds()?;
+        if start == end {
+            return None;
+        }
+
+        if start.y == end.y {
+            let line = &self.lines[start.y as usize];
+            let start_byte = byte_index_at_char(line, start.x as usize);
+            let end_byte = byte_index_at_char(line, end.x as usize);
+            return Some(line[start_byte..end_byte].to_string());
+        }
+
+        let start_y = start.y as usize;
+        let end_y = end.y as usize;
+        let start_byte = byte_index_at_char(&self.lines[start_y], start.x as usize);
+        let end_byte = byte_index_at_char(&self.lines[end_y], end.x as usize);
+
+        let mut parts = Vec::new();
+        parts.push(self.lines[start_y][start_byte..].to_string());
+        if end_y > start_y + 1 {
+            parts.extend(
+                self.lines[(start_y + 1)..end_y]
+                    .iter()
+                    .map(|line| format!("\n{line}")),
+            );
+        }
+        parts.push(format!("\n{}", &self.lines[end_y][..end_byte]));
+        Some(parts.concat())
+    }
+
+    fn snapshot(&self) -> EditorSnapshot {
+        EditorSnapshot {
+            lines: self.lines.clone(),
+            cursor: self.cursor,
+            selection_anchor: self.selection_anchor,
+            delta: self.delta,
+            modified: self.modified,
+        }
+    }
+
+    fn apply_command(&mut self, command: CommandId) -> EventResult {
+        match command {
+            CM_CUT => {
+                let Some(clipped) = self.selected_text() else {
+                    return EventResult::handled();
+                };
+                self.clipboard = Some(clipped);
+                self.push_undo_checkpoint();
+                let _ = self.delete_selection_if_any_raw();
+                EventResult::handled()
+            }
+            CM_COPY => {
+                if let Some(text) = self.selected_text() {
+                    self.clipboard = Some(text);
+                }
+                EventResult::handled()
+            }
+            CM_PASTE => {
+                let Some(text) = self.clipboard.clone() else {
+                    return EventResult::handled();
+                };
+                self.push_undo_checkpoint();
+                self.insert_text_raw(&text);
+                EventResult::handled()
+            }
+            CM_UNDO => {
+                if !self.can_undo() {
+                    return EventResult::handled();
+                }
+                self.redo_stack.push(self.snapshot());
+                let previous = self
+                    .undo_stack
+                    .pop()
+                    .expect("undo stack should have at least 2");
+                self.restore_snapshot(previous);
+                EventResult::handled()
+            }
+            CM_REDO => {
+                if !self.can_redo() {
+                    return EventResult::handled();
+                }
+                let Some(state) = self.redo_stack.pop() else {
+                    return EventResult::handled();
+                };
+                self.undo_stack.push(self.snapshot());
+                self.restore_snapshot(state);
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn restore_snapshot(&mut self, state: EditorSnapshot) {
+        self.lines = state.lines;
+        self.cursor = state.cursor;
+        self.selection_anchor = state.selection_anchor;
+        self.delta = state.delta;
+        self.modified = state.modified;
+        self.recalculate_limit();
+        self.track_cursor();
+    }
+
+    fn push_undo_checkpoint(&mut self) {
+        self.undo_stack.push(self.snapshot());
+        self.redo_stack.clear();
+    }
+
+    fn can_undo(&self) -> bool {
+        self.undo_stack.len() > 1
+    }
+
+    fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+
+    fn maybe_keep_initial_undo_state(&mut self) {
+        if self.undo_stack.is_empty() {
+            self.undo_stack.push(self.snapshot());
+        }
+    }
+
+    fn set_text(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        self.lines = text.lines().map(str::to_owned).collect();
+        if self.lines.is_empty() {
+            self.lines.push(String::new());
+        } else if text.ends_with('\n') {
+            self.lines.push(String::new());
+        }
+        self.cursor = Point::new(0, 0);
+        self.selection_anchor = None;
+        self.clipboard = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        self.modified = false;
+        self.recalculate_limit();
+        self.track_cursor();
+        self.maybe_keep_initial_undo_state();
+    }
+
+    fn resize_to_fit_content_area(&mut self, content_size: crate::core::Size) {
+        self.bounds.size = content_size;
+        self.recalculate_limit();
+        self.track_cursor();
+    }
+
+    fn horizontal_scrollbar_params(&self) -> (i32, i32, i32, i32, i32) {
+        (
+            self.delta.x,
+            0,
+            self.max_delta_x(),
+            (self.bounds.size.width.saturating_sub(1) as i32).max(1),
+            1,
+        )
+    }
+
+    fn vertical_scrollbar_params(&self) -> (i32, i32, i32, i32, i32) {
+        (
+            self.delta.y,
+            0,
+            self.max_delta_y(),
+            (self.bounds.size.height.saturating_sub(1) as i32).max(1),
+            1,
+        )
+    }
+
+    fn apply_standard_scrollbar_values(&mut self, horizontal: Option<i32>, vertical: Option<i32>) {
+        self.delta = Point::new(
+            horizontal
+                .unwrap_or(self.delta.x)
+                .clamp(0, self.max_delta_x()),
+            vertical
+                .unwrap_or(self.delta.y)
+                .clamp(0, self.max_delta_y()),
+        );
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers,
+            }) if modifiers.control && !modifiers.shift && !modifiers.alt => {
+                // Keep editing shortcuts as command signals so command surfaces can
+                // consume them before any character insertion logic runs.
+                match ch.to_ascii_lowercase() {
+                    'x' => EventResult::command(CM_CUT),
+                    'c' => EventResult::command(CM_COPY),
+                    'v' => EventResult::command(CM_PASTE),
+                    'z' => EventResult::command(CM_UNDO),
+                    'y' => EventResult::command(CM_REDO),
+                    _ => EventResult::ignored(),
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.move_left(modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.move_right(modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.move_vertical(-1, modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.move_vertical(1, modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Home,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.begin_selection_if_needed(modifiers.shift);
+                self.cursor.x = 0;
+                self.finish_selection_if_needed(modifiers.shift);
+                self.track_cursor();
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::End,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.begin_selection_if_needed(modifiers.shift);
+                self.cursor.x = self.current_line_len();
+                self.finish_selection_if_needed(modifiers.shift);
+                self.track_cursor();
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.move_vertical(-self.page_step_y(), modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers,
+            }) if !modifiers.alt && !modifiers.control => {
+                self.move_vertical(self.page_step_y(), modifiers.shift);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Backspace,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.backspace();
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Delete,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.delete();
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.insert_newline();
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.insert_text("    ");
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers,
+            }) if *modifiers == Modifiers::default() && !ch.is_control() => {
+                let mut buf = String::new();
+                buf.push(*ch);
+                self.insert_text(&buf);
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if hit_bounds.contains(position) => {
+                self.selection_anchor = None;
+                self.set_cursor_from_screen(position, absolute_bounds);
+                self.selection_anchor = Some(self.cursor);
+                EventResult::handled()
+            }
+            MouseEvent::Move { position } if hit_bounds.contains(position) => {
+                if self.selection_anchor.is_some() {
+                    self.set_cursor_from_screen(position, absolute_bounds);
+                    return EventResult::handled();
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::Move { position } => {
+                if self.selection_anchor.is_some() {
+                    self.set_cursor_from_screen(position, absolute_bounds);
+                    return EventResult::handled();
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                if self.selection_anchor.is_some() {
+                    self.set_cursor_from_screen(position, absolute_bounds);
+                    if !self.has_selection() {
+                        self.selection_anchor = None;
+                    }
+                    return EventResult::handled();
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::ScrollUp { position } if hit_bounds.contains(position) => {
+                self.delta.y = (self.delta.y - 1).max(0);
+                EventResult::handled()
+            }
+            MouseEvent::ScrollDown { position } if hit_bounds.contains(position) => {
+                self.delta.y = (self.delta.y + 1).min(self.max_delta_y());
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+        hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let style = if focused == Some(self.id) {
+            self.focused_style.resolve()
+        } else {
+            self.style.resolve()
+        };
+        let selection_style = self.selection_style.resolve();
+
+        for y in absolute_bounds.top()..absolute_bounds.bottom() {
+            for x in absolute_bounds.left()..absolute_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        let visible_height = absolute_bounds.size.height as usize;
+        let visible_width = absolute_bounds.size.width as usize;
+        for (row, line) in self
+            .lines
+            .iter()
+            .skip(self.delta.y.max(0) as usize)
+            .take(visible_height)
+            .enumerate()
+        {
+            let doc_y = self.delta.y.max(0) + row as i32;
+            for (col, ch) in line
+                .chars()
+                .skip(self.delta.x.max(0) as usize)
+                .take(visible_width)
+                .enumerate()
+            {
+                let doc_x = self.delta.x.max(0) + col as i32;
+                let cell_style = if self.is_selected(Point::new(doc_x, doc_y)) {
+                    selection_style
+                } else {
+                    style
+                };
+                let _ = surface.write_cell(
+                    Point::new(
+                        absolute_bounds.left() + col as i32,
+                        absolute_bounds.top() + row as i32,
+                    ),
+                    Cell::new(ch.to_string(), cell_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        if focused != Some(self.id) {
+            return None;
+        }
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let visible = absolute_bounds.intersect(clip)?;
+        let x = absolute_bounds.left() + self.cursor.x - self.delta.x;
+        let y = absolute_bounds.top() + self.cursor.y - self.delta.y;
+        let point = Point::new(x, y);
+        visible.contains(point).then_some(point)
+    }
+
+    fn cursor_location(&self) -> Point {
+        self.cursor
+    }
+
+    fn modified(&self) -> bool {
+        self.modified
+    }
+
+    fn auto_indent(&self) -> bool {
+        self.auto_indent
+    }
+
+    fn word_wrap(&self) -> bool {
+        self.word_wrap
+    }
+
+    fn set_cursor_from_screen(&mut self, position: Point, absolute_bounds: Rect) {
+        let local_x = (position.x - absolute_bounds.left()).max(0) + self.delta.x;
+        let local_y = (position.y - absolute_bounds.top()).max(0) + self.delta.y;
+        let line_index = local_y.clamp(0, self.lines.len() as i32 - 1);
+        self.cursor.y = line_index;
+        self.cursor.x = local_x.clamp(0, self.line_len(line_index));
+        self.track_cursor();
+    }
+
+    fn move_left(&mut self, extend: bool) {
+        self.begin_selection_if_needed(extend);
+        if self.cursor.x > 0 {
+            self.cursor.x -= 1;
+        } else if self.cursor.y > 0 {
+            self.cursor.y -= 1;
+            self.cursor.x = self.line_len(self.cursor.y);
+        }
+        self.finish_selection_if_needed(extend);
+        self.track_cursor();
+    }
+
+    fn move_right(&mut self, extend: bool) {
+        self.begin_selection_if_needed(extend);
+        let line_len = self.current_line_len();
+        if self.cursor.x < line_len {
+            self.cursor.x += 1;
+        } else if self.cursor.y + 1 < self.lines.len() as i32 {
+            self.cursor.y += 1;
+            self.cursor.x = 0;
+        }
+        self.finish_selection_if_needed(extend);
+        self.track_cursor();
+    }
+
+    fn move_vertical(&mut self, delta_y: i32, extend: bool) {
+        self.begin_selection_if_needed(extend);
+        self.cursor.y = (self.cursor.y + delta_y).clamp(0, self.lines.len() as i32 - 1);
+        self.cursor.x = self.cursor.x.min(self.current_line_len());
+        self.finish_selection_if_needed(extend);
+        self.track_cursor();
+    }
+
+    // User-facing edit entry points create undo checkpoints first. The paired
+    // `*_raw` helpers let command handlers and composed edits reuse the same
+    // buffer mutation logic without pushing duplicate history states.
+    fn insert_text(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        self.push_undo_checkpoint();
+        self.insert_text_raw(text);
+    }
+
+    fn insert_text_raw(&mut self, text: &str) {
+        let _ = self.delete_selection_if_any_raw();
+        let y = self.cursor.y as usize;
+        let x = self.cursor.x as usize;
+        let byte_index = byte_index_at_char(&self.lines[y], x);
+        self.lines[y].insert_str(byte_index, text);
+        self.cursor.x += text.chars().count() as i32;
+        self.modified = true;
+        self.recalculate_limit();
+        self.track_cursor();
+    }
+
+    fn insert_newline(&mut self) {
+        self.push_undo_checkpoint();
+        self.insert_newline_raw();
+    }
+
+    fn insert_newline_raw(&mut self) {
+        let _ = self.delete_selection_if_any_raw();
+        let y = self.cursor.y as usize;
+        let x = self.cursor.x as usize;
+        let byte_index = byte_index_at_char(&self.lines[y], x);
+        let remainder = self.lines[y].split_off(byte_index);
+        self.lines.insert(y + 1, remainder);
+        self.cursor.y += 1;
+        self.cursor.x = 0;
+        self.modified = true;
+        self.recalculate_limit();
+        self.track_cursor();
+    }
+
+    fn backspace(&mut self) {
+        if !self.can_backspace() {
+            return;
+        }
+        self.push_undo_checkpoint();
+        let _ = self.backspace_raw();
+    }
+
+    fn backspace_raw(&mut self) -> bool {
+        if self.delete_selection_if_any_raw() {
+            return true;
+        }
+        let y = self.cursor.y as usize;
+        let x = self.cursor.x as usize;
+        if x > 0 {
+            let start = byte_index_at_char(&self.lines[y], x - 1);
+            let end = byte_index_at_char(&self.lines[y], x);
+            self.lines[y].replace_range(start..end, "");
+            self.cursor.x -= 1;
+        } else if y > 0 {
+            let current = self.lines.remove(y);
+            self.cursor.y -= 1;
+            self.cursor.x = self.lines[self.cursor.y as usize].chars().count() as i32;
+            self.lines[self.cursor.y as usize].push_str(&current);
+        } else {
+            return false;
+        }
+        self.modified = true;
+        self.recalculate_limit();
+        self.track_cursor();
+        true
+    }
+
+    fn delete(&mut self) {
+        if !self.can_delete_forward() {
+            return;
+        }
+        self.push_undo_checkpoint();
+        let _ = self.delete_raw();
+    }
+
+    fn delete_raw(&mut self) -> bool {
+        if self.delete_selection_if_any_raw() {
+            return true;
+        }
+        let y = self.cursor.y as usize;
+        let x = self.cursor.x as usize;
+        let line_len = self.lines[y].chars().count();
+        if x < line_len {
+            let start = byte_index_at_char(&self.lines[y], x);
+            let end = byte_index_at_char(&self.lines[y], x + 1);
+            self.lines[y].replace_range(start..end, "");
+        } else if y + 1 < self.lines.len() {
+            let next = self.lines.remove(y + 1);
+            self.lines[y].push_str(&next);
+        } else {
+            return false;
+        }
+        self.modified = true;
+        self.recalculate_limit();
+        self.track_cursor();
+        true
+    }
+
+    fn recalculate_limit(&mut self) {
+        let max_width = self
+            .lines
+            .iter()
+            .map(|line| line.chars().count() as i32)
+            .max()
+            .unwrap_or(0);
+        self.limit = Point::new(max_width + 1, self.lines.len() as i32);
+        self.delta.x = self.delta.x.clamp(0, self.max_delta_x());
+        self.delta.y = self.delta.y.clamp(0, self.max_delta_y());
+        self.cursor.y = self.cursor.y.clamp(0, self.lines.len() as i32 - 1);
+        self.cursor.x = self.cursor.x.clamp(0, self.current_line_len());
+    }
+
+    fn begin_selection_if_needed(&mut self, extend: bool) {
+        if extend {
+            self.selection_anchor.get_or_insert(self.cursor);
+        } else {
+            self.selection_anchor = None;
+        }
+    }
+
+    fn finish_selection_if_needed(&mut self, extend: bool) {
+        if !extend {
+            self.selection_anchor = None;
+        } else if !self.has_selection() {
+            self.selection_anchor = None;
+        }
+    }
+
+    fn has_selection(&self) -> bool {
+        self.selection_anchor
+            .is_some_and(|anchor| anchor != self.cursor)
+    }
+
+    fn selection_bounds(&self) -> Option<(Point, Point)> {
+        let anchor = self.selection_anchor?;
+        if anchor == self.cursor {
+            return None;
+        }
+        Some(if compare_doc_points(anchor, self.cursor).is_le() {
+            (anchor, self.cursor)
+        } else {
+            (self.cursor, anchor)
+        })
+    }
+
+    fn is_selected(&self, point: Point) -> bool {
+        let Some((start, end)) = self.selection_bounds() else {
+            return false;
+        };
+        compare_doc_points(point, start).is_ge() && compare_doc_points(point, end).is_lt()
+    }
+
+    fn can_backspace(&self) -> bool {
+        self.has_selection() || self.cursor.x > 0 || self.cursor.y > 0
+    }
+
+    fn can_delete_forward(&self) -> bool {
+        self.has_selection()
+            || self.cursor.x < self.current_line_len()
+            || (self.cursor.y as usize) + 1 < self.lines.len()
+    }
+
+    fn delete_selection_if_any_raw(&mut self) -> bool {
+        let Some((start, end)) = self.selection_bounds() else {
+            return false;
+        };
+
+        if start.y == end.y {
+            let y = start.y as usize;
+            let start_byte = byte_index_at_char(&self.lines[y], start.x as usize);
+            let end_byte = byte_index_at_char(&self.lines[y], end.x as usize);
+            self.lines[y].replace_range(start_byte..end_byte, "");
+        } else {
+            let start_y = start.y as usize;
+            let end_y = end.y as usize;
+            let start_prefix = {
+                let line = &self.lines[start_y];
+                let byte = byte_index_at_char(line, start.x as usize);
+                line[..byte].to_string()
+            };
+            let end_suffix = {
+                let line = &self.lines[end_y];
+                let byte = byte_index_at_char(line, end.x as usize);
+                line[byte..].to_string()
+            };
+            self.lines[start_y] = format!("{start_prefix}{end_suffix}");
+            self.lines.drain((start_y + 1)..=end_y);
+        }
+
+        self.cursor = start;
+        self.selection_anchor = None;
+        if self.lines.is_empty() {
+            self.lines.push(String::new());
+        }
+        self.modified = true;
+        self.recalculate_limit();
+        self.track_cursor();
+        true
+    }
+
+    fn track_cursor(&mut self) {
+        let width = self.bounds.size.width as i32;
+        let height = self.bounds.size.height as i32;
+        if width > 0 {
+            if self.cursor.x < self.delta.x {
+                self.delta.x = self.cursor.x;
+            } else if self.cursor.x >= self.delta.x + width {
+                self.delta.x = self.cursor.x - width + 1;
+            }
+        }
+        if height > 0 {
+            if self.cursor.y < self.delta.y {
+                self.delta.y = self.cursor.y;
+            } else if self.cursor.y >= self.delta.y + height {
+                self.delta.y = self.cursor.y - height + 1;
+            }
+        }
+        self.delta.x = self.delta.x.clamp(0, self.max_delta_x());
+        self.delta.y = self.delta.y.clamp(0, self.max_delta_y());
+    }
+
+    fn line_len(&self, y: i32) -> i32 {
+        self.lines[y as usize].chars().count() as i32
+    }
+
+    fn current_line_len(&self) -> i32 {
+        self.line_len(self.cursor.y)
+    }
+
+    fn max_delta_x(&self) -> i32 {
+        (self.limit.x - self.bounds.size.width as i32).max(0)
+    }
+
+    fn max_delta_y(&self) -> i32 {
+        (self.limit.y - self.bounds.size.height as i32).max(0)
+    }
+
+    fn page_step_y(&self) -> i32 {
+        (self.bounds.size.height.saturating_sub(1) as i32).max(1)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct EditorIndicator {
+    width: u16,
+}
+
+impl EditorIndicator {
+    const fn new() -> Self {
+        Self { width: 14 }
+    }
+
+    fn bounds_in(&self, window_bounds: Rect) -> Rect {
+        Rect::new(
+            window_bounds.left() + 2,
+            window_bounds.bottom() - 1,
+            self.width,
+            1,
+        )
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        bounds: Rect,
+        clip: Rect,
+        surface_origin: Point,
+        style: Style,
+        frame_char: char,
+        location: Point,
+        auto_indent: bool,
+        modified: bool,
+        word_wrap: bool,
+    ) {
+        let Some(indicator_clip) = bounds.intersect(clip) else {
+            return;
+        };
+
+        for x in bounds.left()..bounds.right() {
+            let _ = surface.write_cell(
+                Point::new(x, bounds.top()),
+                Cell::new(frame_char.to_string(), style),
+                surface_origin,
+                indicator_clip,
+            );
+        }
+
+        if auto_indent {
+            let _ = surface.write_cell(
+                Point::new(bounds.left(), bounds.top()),
+                Cell::new("I", style),
+                surface_origin,
+                indicator_clip,
+            );
+        }
+        if modified {
+            let _ = surface.write_cell(
+                Point::new(bounds.left() + 1, bounds.top()),
+                Cell::new("M", style),
+                surface_origin,
+                indicator_clip,
+            );
+        }
+        if word_wrap {
+            let _ = surface.write_cell(
+                Point::new(bounds.left() + 2, bounds.top()),
+                Cell::new("W", style),
+                surface_origin,
+                indicator_clip,
+            );
+        }
+
+        let location_text = format!(" {}:{} ", location.y + 1, location.x + 1);
+        let colon_pos = location_text.find(':').map(|index| index + 1).unwrap_or(1) as i32;
+        let start = bounds.left() + 9 - colon_pos;
+        surface.write_text(
+            Point::new(start, bounds.top()),
+            &location_text,
+            style,
+            surface_origin,
+            indicator_clip,
+        );
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct EditWindow {
+    window: Window,
+    editor: EditorView,
+    indicator: EditorIndicator,
+}
+
+impl EditWindow {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        title: impl Into<String>,
+        bounds: Rect,
+        text: impl Into<String>,
+    ) -> Self {
+        let mut window = Window::new(id, title, bounds)
+            .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
+            .with_standard_scrollbar(StandardScrollBarOptions::vertical());
+        let content_size = crate::core::Size::new(
+            bounds.size.width.saturating_sub(2),
+            bounds.size.height.saturating_sub(2),
+        );
+        let mut editor = EditorView::new(WidgetId::new(id.0 + 1), Rect::new(0, 0, 1, 1), text)
+            .with_help_ctx(300);
+        editor.resize_to_fit_content_area(content_size);
+        let indicator = EditorIndicator::new();
+
+        window.sync_standard_scrollbar_bindings();
+        let mut edit_window = Self {
+            window,
+            editor,
+            indicator,
+        };
+        edit_window.sync_editor_scrollbars();
+        edit_window
+    }
+
+    #[must_use]
+    pub fn with_number(mut self, number: u16) -> Self {
+        self.window = self.window.with_number(number);
+        self
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.window = self.window.with_help_ctx(help_ctx);
+        self
+    }
+
+    const fn id(&self) -> WidgetId {
+        self.window.id()
+    }
+
+    const fn bounds(&self) -> Rect {
+        self.window.bounds()
+    }
+
+    fn keep_grabbable_within(&mut self, desktop_bounds: Rect) {
+        self.window.keep_grabbable_within(desktop_bounds);
+        self.sync_editor_scrollbars();
+    }
+
+    fn set_desktop_bounds(&mut self, desktop_bounds: Rect) {
+        self.window.set_desktop_bounds(desktop_bounds);
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.window.apply_theme(theme);
+        self.editor
+            .apply_control_theme(theme.control_themes(ControlThemeContext::Window));
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        ids.push(self.editor.id());
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) && self.id() != target {
+            return EventResult::ignored();
+        }
+
+        if let Event::Key(key) = event {
+            let drag_result = self.window.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                self.sync_editor_scrollbars();
+                return drag_result;
+            }
+
+            if *key
+                == (KeyEvent {
+                    code: KeyCode::Function(5),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                })
+            {
+                self.window.begin_keyboard_drag();
+                return EventResult::handled();
+            }
+        }
+
+        if target == self.editor.id() {
+            let result = self.editor.route_event_to(target, event);
+            if let EventResult::Command { command, .. } = result {
+                let command_result = self.editor.apply_command(command);
+                if command_result.is_handled() {
+                    self.sync_editor_scrollbars();
+                    return EventResult::handled();
+                }
+                return EventResult::command(command);
+            }
+            if result.is_handled() {
+                self.sync_editor_scrollbars();
+                return result;
+            }
+            return result;
+        }
+
+        self.window.route_event_to(target, event)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if target == self.id() {
+            let absolute_bounds = self
+                .window
+                .bounds
+                .translate(parent_origin.x, parent_origin.y);
+            let Some(window_clip) = absolute_bounds.intersect(clip) else {
+                return EventResult::ignored();
+            };
+            let result = self
+                .window
+                .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            self.sync_editor_scrollbars();
+            return result;
+        }
+
+        if target == self.editor.id() {
+            let absolute_bounds = self
+                .window
+                .bounds
+                .translate(parent_origin.x, parent_origin.y);
+            let Some(window_clip) = absolute_bounds.intersect(clip) else {
+                return EventResult::ignored();
+            };
+            let content_origin = absolute_bounds.origin.offset(1, 1);
+            let content_bounds = Rect::new(
+                content_origin.x,
+                content_origin.y,
+                absolute_bounds.size.width.saturating_sub(2),
+                absolute_bounds.size.height.saturating_sub(2),
+            );
+            let Some(content_clip) = content_bounds.intersect(window_clip) else {
+                return EventResult::ignored();
+            };
+            let result =
+                self.editor
+                    .route_mouse_event_to(target, mouse, content_origin, content_clip);
+            if result.is_handled() {
+                self.sync_editor_scrollbars();
+            }
+            return result;
+        }
+
+        EventResult::ignored()
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if !window_clip.contains(point) {
+            return None;
+        }
+
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        if self
+            .editor
+            .hit_test(point, content_origin, content_clip)
+            .is_some()
+        {
+            return Some(self.editor.id());
+        }
+
+        Some(self.id())
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if !window_clip.contains(point) {
+            return None;
+        }
+
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        if self
+            .editor
+            .hit_test(point, content_origin, content_clip)
+            .is_some()
+        {
+            return Some(self.editor.id());
+        }
+        Some(self.editor.id())
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        Some(self.editor.id())
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if target == self.id() {
+            return self.window.cancel_pointer_interaction(target);
+        }
+        false
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let window_focused = if focused == Some(self.editor.id()) {
+            Some(self.window.id())
+        } else {
+            focused
+        };
+        self.window
+            .draw(surface, parent_origin, clip, surface_origin, window_focused);
+
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return;
+        };
+
+        self.editor.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+
+        let frame_state = self.window.frame_visual_state(window_focused);
+        if frame_state == FrameVisualState::Inactive {
+            return;
+        }
+        let indicator_bounds = self.indicator.bounds_in(absolute_bounds);
+        let indicator_style = match frame_state {
+            FrameVisualState::Active => self.window.active_frame_style.resolve(),
+            FrameVisualState::Inactive => self.window.inactive_frame_style.resolve(),
+            FrameVisualState::Dragging => self.window.dragging_frame_style.resolve(),
+        };
+        let frame_char = match frame_state {
+            FrameVisualState::Dragging => self.window.dragging_glyphs.resolve().horizontal,
+            _ => self.window.active_glyphs.resolve().horizontal,
+        };
+        self.indicator.draw(
+            surface,
+            indicator_bounds,
+            clip,
+            surface_origin,
+            indicator_style,
+            frame_char,
+            self.editor.cursor_location(),
+            self.editor.auto_indent(),
+            self.editor.modified(),
+            self.editor.word_wrap(),
+        );
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.editor
+            .text_cursor_position(content_origin, content_clip, focused)
+    }
+
+    fn find_button_by_role(&self, _role: ButtonRole) -> Option<WidgetId> {
+        None
+    }
+
+    fn command_for(&self, _target: WidgetId) -> Option<CommandId> {
+        None
+    }
+
+    fn role_for(&self, _target: WidgetId) -> Option<ButtonRole> {
+        None
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        None
+    }
+
+    fn feedback_for(&self, _target: WidgetId) -> Option<Feedback> {
+        None
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if target == self.editor.id() {
+            return Some(self.editor.help_ctx());
+        }
+        if target == self.id() {
+            return Some(self.window.help_ctx());
+        }
+        None
+    }
+
+    fn label_hotkey_target(&self, _key: KeyEvent) -> Option<WidgetId> {
+        None
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id() || id == self.editor.id()
+    }
+
+    fn sync_editor_scrollbars(&mut self) {
+        let content_size = crate::core::Size::new(
+            self.window.bounds.size.width.saturating_sub(2),
+            self.window.bounds.size.height.saturating_sub(2),
+        );
+        self.editor.resize_to_fit_content_area(content_size);
+
+        if let Some(scrollbar) = &mut self.window.horizontal_scrollbar {
+            let (value, min, max, page_step, arrow_step) =
+                self.editor.horizontal_scrollbar_params();
+            scrollbar.set_params(value, min, max, page_step, arrow_step);
+            self.editor
+                .apply_standard_scrollbar_values(Some(scrollbar.value), None);
+        }
+        if let Some(scrollbar) = &mut self.window.vertical_scrollbar {
+            let (value, min, max, page_step, arrow_step) = self.editor.vertical_scrollbar_params();
+            scrollbar.set_params(value, min, max, page_step, arrow_step);
+            self.editor
+                .apply_standard_scrollbar_values(None, Some(scrollbar.value));
+        }
+    }
+}
+
+fn byte_index_at_char(text: &str, char_index: usize) -> usize {
+    text.char_indices()
+        .map(|(index, _)| index)
+        .nth(char_index)
+        .unwrap_or(text.len())
+}
+
+fn compare_doc_points(a: Point, b: Point) -> std::cmp::Ordering {
+    (a.y, a.x).cmp(&(b.y, b.x))
 }
 
 /// A simple passive text widget.
@@ -6531,6 +7906,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(|child| child.contains_id(id)),
+            Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
@@ -9651,6 +11027,356 @@ mod tests {
         let after = root.render();
         assert_eq!(after.get(2, 2).unwrap().symbol, "0");
         assert_eq!(after.get(13, 2).unwrap().symbol, "B");
+    }
+
+    #[test]
+    fn edit_window_indicator_tracks_cursor_location() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha\nbeta\ngamma",
+        );
+        root.push_child(edit_window.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+
+        let surface = root.render();
+        let indicator_text: String = (3..17)
+            .map(|x| surface.get(x, 8).unwrap().symbol.as_str())
+            .collect();
+        assert!(indicator_text.contains(" 2:3 "));
+        assert_eq!(root.text_cursor_position(), Some(Point::new(4, 3)));
+    }
+
+    #[test]
+    fn edit_window_indicator_shows_modified_flag_after_edit() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha",
+        );
+        root.push_child(edit_window.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('!'),
+            modifiers: Modifiers::default(),
+        }));
+
+        let surface = root.render();
+        assert_eq!(surface.get(4, 8).unwrap().symbol, "M");
+    }
+
+    #[test]
+    fn edit_window_shift_selection_highlights_and_replaces_text() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha",
+        );
+        root.push_child(edit_window.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        let selected = root.render();
+        assert_eq!(
+            selected.get(2, 2).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(
+            selected.get(2, 2).unwrap().style.foreground,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            selected.get(3, 2).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(
+            selected.get(3, 2).unwrap().style.foreground,
+            Color::Indexed(4)
+        );
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('X'),
+            modifiers: Modifiers::default(),
+        }));
+
+        let replaced = root.render();
+        assert_eq!(replaced.get(2, 2).unwrap().symbol, "X");
+        assert_eq!(replaced.get(3, 2).unwrap().symbol, "p");
+    }
+
+    #[test]
+    fn edit_window_mouse_drag_selection_highlights_range() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha",
+        );
+        root.push_child(edit_window.into());
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(2, 2),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+            position: Point::new(4, 2),
+        }));
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(4, 2),
+        }));
+
+        let surface = root.render();
+        assert_eq!(
+            surface.get(2, 2).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(
+            surface.get(2, 2).unwrap().style.foreground,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            surface.get(3, 2).unwrap().style.background,
+            Color::Indexed(7)
+        );
+        assert_eq!(
+            surface.get(3, 2).unwrap().style.foreground,
+            Color::Indexed(4)
+        );
+    }
+
+    #[test]
+    fn edit_window_editor_shortcuts_are_applied() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha",
+        );
+        root.push_child(edit_window.into());
+
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window as first child"),
+        };
+        let editor_clipboard = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.clipboard.clone(),
+            _ => panic!("expected edit window as first child"),
+        };
+
+        let shift_right = Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        });
+        let ctrl = |ch| {
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            })
+        };
+
+        // Select first two chars and cut.
+        assert_eq!(root.handle_event(&shift_right), None);
+        assert_eq!(root.handle_event(&shift_right), None);
+        assert_eq!(root.handle_event(&ctrl('x')), None);
+        assert_eq!(editor_text(&root), "pha");
+
+        // Undo / redo cut.
+        assert_eq!(root.handle_event(&ctrl('z')), None);
+        assert_eq!(editor_text(&root), "alpha");
+        assert_eq!(root.handle_event(&ctrl('y')), None);
+        assert_eq!(editor_text(&root), "pha");
+        assert_eq!(editor_clipboard(&root), Some("al".to_owned()));
+
+        // Paste command is consumed and mutates the buffer.
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Home,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.handle_event(&ctrl('v')), None);
+        assert_eq!(editor_text(&root), "alpha");
+
+        // Copy key path is also consumed.
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Char('c'),
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+
+        // Undo and redo paste.
+        assert_eq!(root.handle_event(&ctrl('z')), None);
+        assert_eq!(editor_text(&root), "pha");
+        assert_eq!(root.handle_event(&ctrl('y')), None);
+        assert_eq!(editor_text(&root), "alpha");
+    }
+
+    #[test]
+    fn edit_window_undo_redo_tracks_normal_editing_keys() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha",
+        );
+        root.push_child(edit_window.into());
+
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window as first child"),
+        };
+        let ctrl = |ch| {
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            })
+        };
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('!'),
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(editor_text(&root), "alpha!");
+        assert_eq!(root.handle_event(&ctrl('z')), None);
+        assert_eq!(editor_text(&root), "alpha");
+        assert_eq!(root.handle_event(&ctrl('y')), None);
+        assert_eq!(editor_text(&root), "alpha!");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Backspace,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(editor_text(&root), "alpha");
+        assert_eq!(root.handle_event(&ctrl('z')), None);
+        assert_eq!(editor_text(&root), "alpha!");
+        assert_eq!(root.handle_event(&ctrl('y')), None);
+        assert_eq!(editor_text(&root), "alpha");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Home,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(editor_text(&root), "    alpha");
+        assert_eq!(root.handle_event(&ctrl('z')), None);
+        assert_eq!(editor_text(&root), "alpha");
+        assert_eq!(root.handle_event(&ctrl('y')), None);
+        assert_eq!(editor_text(&root), "    alpha");
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(editor_text(&root), "    alpha\n");
+        assert_eq!(root.handle_event(&ctrl('z')), None);
+        assert_eq!(editor_text(&root), "    alpha");
+        assert_eq!(root.handle_event(&ctrl('y')), None);
+        assert_eq!(editor_text(&root), "    alpha\n");
+    }
+
+    #[test]
+    fn edit_window_delete_join_is_undoable() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha\nbeta",
+        );
+        root.push_child(edit_window.into());
+
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.editor.lines.join("\n"),
+            _ => panic!("expected edit window as first child"),
+        };
+        let ctrl = |ch| {
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            })
+        };
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Delete,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(editor_text(&root), "alphabeta");
+        assert_eq!(root.handle_event(&ctrl('z')), None);
+        assert_eq!(editor_text(&root), "alpha\nbeta");
+        assert_eq!(root.handle_event(&ctrl('y')), None);
+        assert_eq!(editor_text(&root), "alphabeta");
     }
 
     #[test]

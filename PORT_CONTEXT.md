@@ -497,6 +497,14 @@ What currently works in the Rust prototype:
   - explicit menu hotkeys are matched recursively across menu items
   - `~` markers in menu text are now treated as mnemonics for display and
     matching
+- FV command ids are now defined as stable constants in the core layer so the
+  command surface can be matched directly without widget-local numeric literals
+- editor shortcuts now emit commands (at runtime, not clipboard data yet):
+  - `Ctrl+X` emits `CM_CUT`
+  - `Ctrl+C` emits `CM_COPY`
+  - `Ctrl+V` emits `CM_PASTE`
+  - `Ctrl+Z` emits `CM_UNDO`
+  - `Ctrl+Y` emits `CM_REDO`
 
 Important limitation:
 
@@ -1447,3 +1455,81 @@ That will turn the current analysis into a concrete, reviewable code structure.
   - the hello-window example now uses a real bound `Scroller` instead of
     passive `StaticText`, so the frame scrollbars visibly move window content
     rather than only moving a thumb
+- first `TEditWindow`-style pass is now in:
+  - Rust now has an `EditWindow` widget that is structurally separate from the
+    base `Window`, matching Pascal's "specialized window subclass" shape
+  - the first version composes:
+    - ordinary window frame/chrome/move/zoom/resize behavior
+    - frame-edge standard scrollbars
+    - a bottom-row indicator in the Pascal `TIndicator` position
+    - an internal editor surface that owns cursor, buffer text, and
+      scroll-state
+  - important architectural detail:
+    - the editor surface is not stored in `window.children`
+    - because of that, `EditWindow` has to promote editor focus to window
+      focus during drawing so the frame and indicator stay visually active
+  - the indicator currently follows the Pascal structural behavior:
+    - bottom frame row
+    - width 14
+    - `I` / `M` / `W` flags on the left
+    - `line:column` text aligned from the colon
+    - active frame glyph/color in normal mode, dragging glyph/color while
+      moving the window
+  - the internal editor surface currently supports:
+    - arrow/home/end/page navigation
+    - click-to-place cursor
+    - terminal text cursor integration
+    - character insertion
+    - `Enter`, `Backspace`, `Delete`, and `Tab`
+    - scrollbar synchronization via editor-owned cursor/delta/limit state
+    - shift-extended cursor movement selection
+    - mouse drag selection
+    - selected-text highlighting in the editor viewport
+    - selection-aware replacement and deletion, so typed text / backspace /
+      delete operate on the selected block first
+  - editor colors now use a dedicated theme role instead of reusing
+    `InputLine` colors:
+    - this matters because Pascal `TEditor.FormatLine(...)` swaps the selected
+      range to the high byte of `GetColor($0201)`, so selection is a full
+      attribute swap, not a subtle overlay
+    - in the default blue-window theme that resolves to:
+      - normal editor text: `0x1E`
+      - selected editor text: `0x71`
+    - so the Rust editor now uses a strong background-based selection
+      (`blue on light gray`) that is much closer to FV and less likely to get
+      lost once richer editor text styling appears later
+  - current limitation:
+    - this is still the first editor pass, not full Pascal `TEditor`
+    - no undo, clipboard/block commands, search, or full FV editor command set
+      yet
+  - the hello-window example now uses `EditWindow` rather than a plain window
+    with `Scroller`, so the current demo exercises the editor-specific path
+
+## Command Editing Progress
+
+- command dispatch is now fully wired for edit windows:
+  - `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+Z`, and `Ctrl+Y` are emitted as command
+    IDs from `EditorView` and applied immediately by `EditWindow`/`EditorView`.
+  - those commands no longer bubble back out of the root command handler for the
+    focused editor.
+- terminal decoding now also normalizes raw ASCII control bytes to
+  `control`-modified letter keys:
+  - example: terminal byte `0x18` becomes `Ctrl+X` instead of a literal
+    control character
+  - this matters because real terminals often do not send printable `'x'`
+    plus a control modifier for these shortcuts
+- `EditorView` now has internal command execution for:
+  - `CM_CUT` (selection to clipboard + delete),
+  - `CM_COPY` (selection to clipboard),
+  - `CM_PASTE` (clipboard insertion),
+  - `CM_UNDO` / `CM_REDO` using local snapshots.
+- undo/redo now also cover the editor's ordinary mutating keys:
+  - typed characters,
+  - `Backspace`,
+  - `Delete`,
+  - `Enter`,
+  - `Tab`.
+- current limitation:
+  - edit history is still one checkpoint per editing keystroke
+  - later we may want coalescing for longer typed runs, but correctness comes
+    first

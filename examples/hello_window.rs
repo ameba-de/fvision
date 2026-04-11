@@ -1,12 +1,12 @@
 use fvision::{
-    Application, CommandId, HelpContext, KeyCode, KeyEvent, MenuBar, MenuItem, Modifiers, Rect,
-    Scroller, StandardScrollBarOptions, StatusDef, StatusItem, StatusLine, WidgetId, Window,
+    Application, CommandId, EditWindow, HelpContext, KeyCode, KeyEvent, MenuBar, MenuItem,
+    Modifiers, Rect, StatusDef, StatusItem, StatusLine, WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
-        100 => {
-            Some("This window uses a real scrolling view with standard frame scrollbars.".into())
+        300 => {
+            Some("This edit window has an editor view, indicator, and standard scrollbars.".into())
         }
         200 => Some("Open the File menu from the menu bar.".into()),
         210 => Some("Show the About command from the File menu.".into()),
@@ -69,30 +69,25 @@ fn main() -> std::io::Result<()> {
             .with_hint_provider(hint_for_context),
     );
 
-    let window = Window::new(WidgetId::new(1), "Demo", Rect::new(8, 2, 36, 9))
-        .with_number(1)
-        .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
-        .with_standard_scrollbar(StandardScrollBarOptions::vertical().with_keyboard())
-        .with_child(
-            Scroller::new(
-                WidgetId::new(2),
-                Rect::new(1, 1, 32, 5),
-                concat!(
-                    "This is a normal window with a bound TScroller-style view.\n",
-                    "Use the frame scrollbars or the keyboard-enabled vertical bar.\n",
-                    "The content is deliberately wider and taller than the viewport.\n",
-                    "\n",
-                    "Free Vision keeps the scrollbar chrome on the frame edge,\n",
-                    "while the scroller owns Delta/Limit and repaints its client area.\n",
-                    "\n",
-                    "Dialogs will return later.\n",
-                    "So will TEditWindow, indicators, and editor-specific scroll logic.\n",
-                ),
-            )
-            .with_standard_scrollbars()
-            .with_help_ctx(100)
-            .into(),
-        );
+    let window = EditWindow::new(
+        WidgetId::new(1),
+        "demo.txt",
+        Rect::new(8, 2, 36, 9),
+        concat!(
+            "This is the first TEditWindow-style demo.\n",
+            "It already has frame scrollbars, a bottom indicator,\n",
+            "and a cursor-aware editor surface.\n",
+            "\n",
+            "Arrow keys move the cursor.\n",
+            "Typing edits the text.\n",
+            "Enter splits lines.\n",
+            "Backspace and Delete edit the buffer.\n",
+            "\n",
+            "The indicator shows line:column plus the modified flag.\n",
+        ),
+    )
+    .with_number(1)
+    .with_help_ctx(300);
 
     /*
     let dialog = Dialog::new(WidgetId::new(1), "Demo", Rect::new(2, 1, 34, 8))

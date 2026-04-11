@@ -12,15 +12,10 @@ pub mod declarative;
 pub mod widgets;
 
 pub use app::Application;
-pub use core::{
-    ButtonChrome, ButtonTheme, Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event,
-    FrameGlyphs, FrameTheme, InputLineTheme, KeyCode, KeyEvent, LabelTheme, MenuBarTheme,
-    MenuPopupGlyphs, MenuPopupTheme, Modifiers, Point, Rect, ScrollBarTheme, Size, StatusLineTheme,
-    Style, Surface, TextEmphasis, Theme, ThemeMode,
-};
+pub use core::*;
 pub use widgets::{
-    Button, ButtonRole, Dialog, Feedback, FeedbackLevel, HC_NO_CONTEXT, HelpContext, InputLine,
-    InputValidator, Label, MenuBar, MenuItem, Root, ScrollBarOrientation, Scroller,
+    Button, ButtonRole, Dialog, EditWindow, Feedback, FeedbackLevel, HC_NO_CONTEXT, HelpContext,
+    InputLine, InputValidator, Label, MenuBar, MenuItem, Root, ScrollBarOrientation, Scroller,
     StandardScrollBarOptions, StaticText, StatusDef, StatusItem, StatusLine, ValidationResult,
     WidgetId, WidgetNode, Window,
 };
