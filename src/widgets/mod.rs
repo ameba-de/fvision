@@ -1,12 +1,12 @@
 //! High-level widget building blocks.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_PASTE, CM_REDO, CM_RESIZE, CM_UNDO,
-    CM_ZOOM, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode,
-    KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface,
-    TextEmphasis, Theme,
+    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_OK, CM_PASTE, CM_REDO,
+    CM_RESIZE, CM_UNDO, CM_ZOOM, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point,
+    Rect, Style, Surface, TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -653,6 +653,289 @@ impl Feedback {
 enum FeedbackUpdate {
     Set(Feedback),
     ClearFrom(WidgetId),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HistorySpec {
+    widget_id: WidgetId,
+    linked_input: WidgetId,
+    history_id: u16,
+    help_ctx: HelpContext,
+}
+
+/// FV-style list viewer used inside a history chooser.
+///
+/// The Pascal implementation derives `THistoryViewer` from `TListViewer`.
+/// Rust keeps it as a thin wrapper over `ListBox` so we can expose a stable
+/// public type now while still reusing the already-tested list mechanics.
+#[derive(Debug, Clone)]
+pub struct HistoryViewer {
+    history_id: u16,
+    list_box: ListBox,
+}
+
+impl HistoryViewer {
+    const ID: WidgetId = WidgetId(0xF0_0001);
+
+    #[must_use]
+    pub fn new(bounds: Rect, history_id: u16, items: Vec<String>, theme: &Theme) -> Self {
+        let list_width = bounds.size.width.saturating_sub(3);
+        let max_item_width = items
+            .iter()
+            .map(|item| item.chars().count())
+            .max()
+            .unwrap_or(0);
+        let horizontal_needed = max_item_width > list_width.saturating_sub(2) as usize;
+        let visible_rows = bounds
+            .size
+            .height
+            .saturating_sub(if horizontal_needed { 3 } else { 2 });
+        let mut list_box = ListBox::new(Self::ID, Rect::new(1, 1, list_width, visible_rows), items)
+            .without_divider()
+            .with_vertical_scrollbar();
+        if horizontal_needed {
+            list_box = list_box.with_horizontal_scrollbar();
+        }
+        if list_box.items.len() > 1 {
+            let _ = list_box.focus_item(1);
+        }
+        Self::apply_list_box_theme(&mut list_box, theme);
+        Self {
+            history_id,
+            list_box,
+        }
+    }
+
+    #[must_use]
+    pub const fn history_id(&self) -> u16 {
+        self.history_id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.list_box.bounds()
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.list_box.selected()
+    }
+
+    #[must_use]
+    pub fn selected_text(&self) -> Option<&str> {
+        self.selected()
+            .and_then(|index| self.list_box.items.get(index).map(String::as_str))
+    }
+
+    pub fn apply_theme(&mut self, theme: &Theme) {
+        Self::apply_list_box_theme(&mut self.list_box, theme);
+    }
+
+    fn apply_list_box_theme(list_box: &mut ListBox, theme: &Theme) {
+        list_box.apply_theme(theme, theme.control_themes(ControlThemeContext::Dialog));
+        list_box
+            .normal_style
+            .apply_theme(theme.dialog_controls.input_line.normal_style);
+        list_box
+            .focused_style
+            .apply_theme(theme.dialog_controls.input_line.selection_style);
+        list_box
+            .selected_style
+            .apply_theme(theme.dialog_controls.input_line.selection_style);
+        list_box
+            .divider_style
+            .apply_theme(theme.dialog_controls.input_line.normal_style);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        self.list_box
+            .draw(surface, parent_origin, clip, surface_origin, Some(Self::ID));
+    }
+
+    fn route_event(&mut self, event: &Event) -> EventResult {
+        self.list_box.route_event_to(Self::ID, event)
+    }
+
+    fn route_mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        self.list_box
+            .route_mouse_event_to(Self::ID, mouse, parent_origin, clip)
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> bool {
+        self.list_box.hit_test(point, parent_origin, clip).is_some()
+    }
+
+    fn cancel_pointer_interaction(&mut self) {
+        let _ = self.list_box.cancel_pointer_interaction(Self::ID);
+    }
+}
+
+/// A framed FV-style history chooser window.
+///
+/// FV executes this as a separate modal window. Rust still keeps the modal
+/// ownership in `Root` for now, but exposing a real `HistoryWindow` type keeps
+/// the public model aligned with the Pascal design.
+#[derive(Debug, Clone)]
+pub struct HistoryWindow {
+    linked_input: WidgetId,
+    help_ctx: HelpContext,
+    bounds: Rect,
+    viewer: HistoryViewer,
+    pointer_capture: bool,
+    close_pressed: bool,
+    last_clicked_item: Option<usize>,
+}
+
+impl HistoryWindow {
+    #[must_use]
+    pub fn new(
+        bounds: Rect,
+        linked_input: WidgetId,
+        history_id: u16,
+        help_ctx: HelpContext,
+        items: Vec<String>,
+        theme: &Theme,
+    ) -> Self {
+        Self {
+            linked_input,
+            help_ctx,
+            bounds,
+            viewer: HistoryViewer::new(bounds, history_id, items, theme),
+            pointer_capture: false,
+            close_pressed: false,
+            last_clicked_item: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn linked_input(&self) -> WidgetId {
+        self.linked_input
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn viewer(&self) -> &HistoryViewer {
+        &self.viewer
+    }
+
+    #[must_use]
+    pub fn selection(&self) -> Option<&str> {
+        self.viewer.selected_text()
+    }
+
+    #[must_use]
+    pub fn clicked_item_at(&self, position: Point, root_origin: Point) -> Option<usize> {
+        let absolute_bounds = self.bounds.translate(root_origin.x, root_origin.y);
+        let viewer_bounds = self
+            .viewer
+            .bounds()
+            .translate(absolute_bounds.origin.x, absolute_bounds.origin.y);
+        self.viewer
+            .list_box
+            .item_at_position(position, viewer_bounds)
+    }
+
+    pub fn apply_theme(&mut self, theme: &Theme) {
+        self.viewer.apply_theme(theme);
+    }
+
+    fn draw(&self, surface: &mut Surface, root_origin: Point, clip: Rect, theme: &Theme) {
+        let absolute_bounds = self.bounds.translate(root_origin.x, root_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        let frame_glyphs = theme.window.active_glyphs;
+        let frame_style = theme.dialog_controls.input_line.normal_style;
+        let fill_style = theme.dialog_controls.input_line.normal_style;
+        let icon_style = theme.window.active_icon_style;
+
+        for y in absolute_bounds.top()..absolute_bounds.bottom() {
+            for x in absolute_bounds.left()..absolute_bounds.right() {
+                let symbol = if y == absolute_bounds.top() && x == absolute_bounds.left() {
+                    frame_glyphs.top_left
+                } else if y == absolute_bounds.top() && x == absolute_bounds.right() - 1 {
+                    frame_glyphs.top_right
+                } else if y == absolute_bounds.bottom() - 1 && x == absolute_bounds.left() {
+                    frame_glyphs.bottom_left
+                } else if y == absolute_bounds.bottom() - 1 && x == absolute_bounds.right() - 1 {
+                    frame_glyphs.bottom_right
+                } else if y == absolute_bounds.top() || y == absolute_bounds.bottom() - 1 {
+                    frame_glyphs.horizontal
+                } else if x == absolute_bounds.left() || x == absolute_bounds.right() - 1 {
+                    frame_glyphs.vertical
+                } else {
+                    ' '
+                };
+                let style = if x == absolute_bounds.left()
+                    || x == absolute_bounds.right() - 1
+                    || y == absolute_bounds.top()
+                    || y == absolute_bounds.bottom() - 1
+                {
+                    frame_style
+                } else {
+                    fill_style
+                };
+
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(symbol.to_string(), style),
+                    root_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        let close_x = absolute_bounds.left() + 2;
+        let top_y = absolute_bounds.top();
+        let _ = surface.write_cell(
+            Point::new(close_x, top_y),
+            Cell::new("[", frame_style),
+            root_origin,
+            clipped_bounds,
+        );
+        let _ = surface.write_cell(
+            Point::new(close_x + 1, top_y),
+            Cell::new(
+                if self.close_pressed {
+                    "*".to_string()
+                } else {
+                    frame_glyphs.close.to_string()
+                },
+                icon_style,
+            ),
+            root_origin,
+            clipped_bounds,
+        );
+        let _ = surface.write_cell(
+            Point::new(close_x + 2, top_y),
+            Cell::new("]", frame_style),
+            root_origin,
+            clipped_bounds,
+        );
+
+        self.viewer
+            .draw(surface, absolute_bounds.origin, clipped_bounds, root_origin);
+    }
+
+    fn close_button_bounds(&self, root_origin: Point) -> Rect {
+        let absolute_bounds = self.bounds.translate(root_origin.x, root_origin.y);
+        Rect::new(absolute_bounds.left() + 2, absolute_bounds.top(), 3, 1)
+    }
 }
 
 /// A status-line item that advertises and triggers a command.
@@ -2367,6 +2650,7 @@ pub enum WidgetNode {
     Scroller(Scroller),
     StaticText(StaticText),
     Label(Label),
+    History(History),
     InputLine(InputLine),
     ListBox(ListBox),
     RadioButtons(RadioButtons),
@@ -2385,6 +2669,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
             Self::Label(label) => label.id(),
+            Self::History(history) => history.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
@@ -2403,6 +2688,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
             Self::Label(label) => label.bounds(),
+            Self::History(history) => history.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
@@ -2420,6 +2706,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2437,6 +2724,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2458,6 +2746,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
+            Self::History(history) => history.apply_control_theme(theme.control_themes(context)),
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
             }
@@ -2500,6 +2789,9 @@ impl WidgetNode {
                 text.draw(surface, parent_origin, clip, surface_origin);
             }
             Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin, focused),
+            Self::History(history) => {
+                history.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -2526,7 +2818,7 @@ impl WidgetNode {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
-            Self::StaticText(_) | Self::Label(_) => {}
+            Self::StaticText(_) | Self::Label(_) | Self::History(_) => {}
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
             Self::ListBox(list_box) => {
@@ -2560,6 +2852,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
+            Self::History(history) => history.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::ListBox(list_box) => list_box.route_event_to(target, event),
             Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
@@ -2589,6 +2882,9 @@ impl WidgetNode {
             }
             Self::StaticText(_) => EventResult::ignored(),
             Self::Label(label) => label.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::History(history) => {
+                history.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -2616,6 +2912,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
+            Self::History(history) => history.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
@@ -2636,6 +2933,7 @@ impl WidgetNode {
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) | Self::Label(_) => None,
+            Self::History(history) => history.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
@@ -2652,7 +2950,7 @@ impl WidgetNode {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => false,
+            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::History(_) => false,
             Self::InputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
             Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
@@ -2669,7 +2967,7 @@ impl WidgetNode {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
-            Self::StaticText(_) | Self::Label(_) => None,
+            Self::StaticText(_) | Self::Label(_) | Self::History(_) => None,
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
             Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
@@ -2692,6 +2990,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2709,6 +3008,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2726,6 +3026,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2743,6 +3044,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::RadioButtons(_)
             | Self::ListBox(_)
             | Self::CheckBoxes(_)
@@ -2760,6 +3062,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -2777,6 +3080,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
+            Self::History(history) => (history.id() == target).then_some(history.help_ctx()),
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
@@ -2809,6 +3113,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -2827,6 +3132,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::Scroller(_) | Self::StaticText(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
+            Self::History(_) => None,
             Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2851,6 +3157,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2879,6 +3186,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -2895,6 +3203,190 @@ impl WidgetNode {
         }
     }
 
+    fn history_spec_for_linked_input(
+        &self,
+        linked_input: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<HistorySpec> {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                window.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog.window.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::History(history) if history.linked_to() == linked_input => {
+                let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
+                absolute_bounds.intersect(clip).map(|_| HistorySpec {
+                    widget_id: history.id(),
+                    linked_input,
+                    history_id: history.history_id(),
+                    help_ctx: history.help_ctx(),
+                })
+            }
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::History(_) => None,
+        }
+    }
+
+    fn input_line_bounds_for(
+        &self,
+        target: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<Rect> {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                window
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::InputLine(input_line) if input_line.id() == target => input_line
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::History(_) => None,
+        }
+    }
+
+    fn input_line_text_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
+            Self::InputLine(input_line) if input_line.id() == target => {
+                Some(input_line.text().to_string())
+            }
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => None,
+            Self::InputLine(_) => None,
+        }
+    }
+
+    fn set_input_line_text(
+        &mut self,
+        target: WidgetId,
+        text: &str,
+    ) -> Option<Option<FeedbackUpdate>> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::InputLine(input_line) if input_line.id() == target => {
+                Some(input_line.set_text_content(text))
+            }
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => None,
+            Self::InputLine(_) => None,
+        }
+    }
+
     fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
         match self {
             Self::Window(window) => {
@@ -2907,7 +3399,11 @@ impl WidgetNode {
                     child.apply_focus_change(previous, current);
                 }
             }
-            Self::EditWindow(_) | Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => {}
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::History(_) => {}
             Self::InputLine(input_line) => {
                 if previous == Some(input_line.id()) {
                     input_line.set_focus_state(false);
@@ -2958,6 +3454,12 @@ impl From<Scroller> for WidgetNode {
 impl From<Label> for WidgetNode {
     fn from(value: Label) -> Self {
         Self::Label(value)
+    }
+}
+
+impl From<History> for WidgetNode {
+    fn from(value: History) -> Self {
+        Self::History(value)
     }
 }
 
@@ -3014,6 +3516,8 @@ pub struct Root {
     menu_bar: Option<MenuBar>,
     menu_popup: PopupStack,
     status_line: Option<StatusLine>,
+    history_store: BTreeMap<u16, Vec<String>>,
+    history_popup: Option<HistoryWindow>,
 }
 
 impl Root {
@@ -3032,6 +3536,8 @@ impl Root {
             menu_bar: None,
             menu_popup: PopupStack::default(),
             status_line: None,
+            history_store: BTreeMap::new(),
+            history_popup: None,
         }
     }
 
@@ -3064,6 +3570,9 @@ impl Root {
         for popup in &mut self.menu_popup.0 {
             popup.apply_theme(&theme);
         }
+        if let Some(history_popup) = self.history_popup.as_mut() {
+            history_popup.apply_theme(&theme);
+        }
     }
 
     /// Updates the root coordinate space after the terminal itself changes.
@@ -3079,6 +3588,7 @@ impl Root {
         }
         self.pointer_capture = None;
         self.reset_menu_state();
+        self.history_popup = None;
         self.ensure_focus();
     }
 
@@ -3129,6 +3639,14 @@ impl Root {
         }
     }
 
+    /// Adds one entry to an FV-style history list.
+    ///
+    /// This is useful for examples, tests, and applications that want to seed
+    /// known history values before the user opens a linked history chooser.
+    pub fn add_history_entry(&mut self, history_id: u16, text: &str) {
+        self.history_add(history_id, text);
+    }
+
     #[must_use]
     pub fn feedback(&self) -> Option<&Feedback> {
         self.feedback.as_ref()
@@ -3141,6 +3659,10 @@ impl Root {
     /// style dispatch instead of a focus-only shortcut.
     pub(crate) fn dispatch_event(&mut self, event: &Event) -> EventDispatch {
         self.ensure_focus();
+
+        if self.history_popup.is_some() {
+            return self.handle_history_popup_event(event);
+        }
 
         if let Event::Command(command) = event {
             return EventDispatch::Consumed(self.handle_command_output(*command));
@@ -3214,6 +3736,10 @@ impl Root {
             }
         }
 
+        if self.try_open_history_from_focused_input(event) {
+            return EventDispatch::Consumed(None);
+        }
+
         if self.handle_focus_navigation(event) {
             return EventDispatch::Consumed(None);
         }
@@ -3269,6 +3795,9 @@ impl Root {
 
     #[must_use]
     pub fn text_cursor_position(&self) -> Option<Point> {
+        if self.history_popup.is_some() {
+            return None;
+        }
         let content_bounds = self.content_bounds();
         self.children.iter().find_map(|child| {
             child.text_cursor_position(self.bounds.origin, content_bounds, self.focused)
@@ -3305,6 +3834,15 @@ impl Root {
                 content_bounds,
                 self.bounds.origin,
                 self.focused,
+            );
+        }
+
+        if let Some(history_popup) = &self.history_popup {
+            history_popup.draw(
+                surface,
+                self.bounds.origin,
+                self.content_bounds(),
+                &self.theme,
             );
         }
 
@@ -3461,6 +3999,9 @@ impl Root {
         }
 
         let previous = self.focused;
+        if let Some(previous) = previous {
+            self.record_history_for_input(previous);
+        }
         self.focused = new_focus;
         for child in &mut self.children {
             child.apply_focus_change(previous, new_focus);
@@ -3677,6 +4218,14 @@ impl Root {
         // internally or bubbles out to the application.
         self.reset_menu_state();
 
+        if command == CM_FILE_HISTORY {
+            if let Some(focused) = self.focused {
+                if self.open_history_for_input(focused) {
+                    return None;
+                }
+            }
+        }
+
         if self.handle_internal_window_command(command) {
             self.ensure_focus();
             return None;
@@ -3690,6 +4239,286 @@ impl Root {
         }
 
         Some(command)
+    }
+
+    fn try_open_history_from_focused_input(&mut self, event: &Event) -> bool {
+        let Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers,
+        }) = event
+        else {
+            return false;
+        };
+        if *modifiers != Modifiers::default() {
+            return false;
+        }
+
+        self.focused
+            .is_some_and(|focused| self.open_history_for_input(focused))
+    }
+
+    fn open_history_for_input(&mut self, input_id: WidgetId) -> bool {
+        let Some(history) = self.find_history_for_input(input_id) else {
+            return false;
+        };
+
+        let current_text = self.input_line_text(input_id).unwrap_or_default();
+        self.history_add(history.history_id, &current_text);
+        let items = self
+            .history_store
+            .get(&history.history_id)
+            .cloned()
+            .unwrap_or_default();
+        if items.is_empty() {
+            return false;
+        }
+        let Some(input_bounds) = self.find_input_line_bounds(input_id) else {
+            return false;
+        };
+
+        self.pointer_capture = None;
+        self.history_popup = Some(HistoryWindow::new(
+            self.history_popup_bounds(input_bounds),
+            history.linked_input,
+            history.history_id,
+            history.help_ctx,
+            items,
+            &self.theme,
+        ));
+        true
+    }
+
+    fn handle_history_popup_event(&mut self, event: &Event) -> EventDispatch {
+        let Some(window) = self.history_popup.as_mut() else {
+            return EventDispatch::Continue;
+        };
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                ..
+            })
+            | Event::Command(CM_CANCEL) => self.cancel_history_popup(),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            })
+            | Event::Command(CM_OK) => self.accept_history_popup_selection(),
+            Event::Key(key) => {
+                window.last_clicked_item = None;
+                let result = window.viewer.route_event(&Event::Key(*key));
+                EventDispatch::Consumed(self.apply_event_result(result))
+            }
+            Event::Mouse(mouse) => self.handle_history_popup_mouse(*mouse),
+            _ => EventDispatch::Consumed(None),
+        }
+    }
+
+    fn handle_history_popup_mouse(&mut self, mouse: MouseEvent) -> EventDispatch {
+        let Some(window) = self.history_popup.as_mut() else {
+            return EventDispatch::Continue;
+        };
+        let absolute_bounds = window
+            .bounds
+            .translate(self.bounds.origin.x, self.bounds.origin.y);
+        let close_bounds = window.close_button_bounds(self.bounds.origin);
+        let inner_clip = Rect::new(
+            absolute_bounds.left() + 1,
+            absolute_bounds.top() + 1,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let close_hit = match mouse {
+            MouseEvent::Down { position, .. }
+            | MouseEvent::Up { position, .. }
+            | MouseEvent::Move { position }
+            | MouseEvent::ScrollUp { position }
+            | MouseEvent::ScrollDown { position } => close_bounds.contains(position),
+        };
+        let list_hit = match mouse {
+            MouseEvent::Down { position, .. }
+            | MouseEvent::Up { position, .. }
+            | MouseEvent::Move { position }
+            | MouseEvent::ScrollUp { position }
+            | MouseEvent::ScrollDown { position } => {
+                window
+                    .viewer
+                    .hit_test(position, absolute_bounds.origin, inner_clip)
+            }
+        };
+        let clicked_item = match mouse {
+            MouseEvent::Down { position, .. } | MouseEvent::Up { position, .. } => {
+                window.clicked_item_at(position, self.bounds.origin)
+            }
+            MouseEvent::Move { .. }
+            | MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. } => None,
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                ..
+            } if close_hit => {
+                window.last_clicked_item = None;
+                window.close_pressed = true;
+                EventDispatch::Consumed(None)
+            }
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                ..
+            } if list_hit => {
+                window.pointer_capture = true;
+                if clicked_item.is_none() {
+                    window.last_clicked_item = None;
+                }
+                let _ = window
+                    .viewer
+                    .route_mouse_event(mouse, absolute_bounds.origin, inner_clip);
+                EventDispatch::Consumed(None)
+            }
+            MouseEvent::Move { .. } if window.close_pressed => {
+                window.close_pressed = close_hit;
+                EventDispatch::Consumed(None)
+            }
+            MouseEvent::Move { .. } if window.pointer_capture => {
+                let _ = window
+                    .viewer
+                    .route_mouse_event(mouse, absolute_bounds.origin, inner_clip);
+                EventDispatch::Consumed(None)
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                ..
+            } if window.close_pressed => {
+                let should_close = close_hit;
+                window.close_pressed = false;
+                if should_close {
+                    self.history_popup = None;
+                }
+                EventDispatch::Consumed(None)
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                ..
+            } if window.pointer_capture => {
+                window.pointer_capture = false;
+                if list_hit {
+                    window
+                        .viewer
+                        .route_mouse_event(mouse, absolute_bounds.origin, inner_clip);
+                    if let Some(item) = clicked_item {
+                        if window.last_clicked_item == Some(item) {
+                            return self.accept_history_popup_selection();
+                        }
+                        window.last_clicked_item = Some(item);
+                    } else {
+                        window.last_clicked_item = None;
+                    }
+                } else {
+                    window.viewer.cancel_pointer_interaction();
+                    window.last_clicked_item = None;
+                }
+                EventDispatch::Consumed(None)
+            }
+            MouseEvent::ScrollUp { .. } | MouseEvent::ScrollDown { .. } if list_hit => {
+                window.last_clicked_item = None;
+                let _ = window
+                    .viewer
+                    .route_mouse_event(mouse, absolute_bounds.origin, inner_clip);
+                EventDispatch::Consumed(None)
+            }
+            MouseEvent::Down { .. }
+            | MouseEvent::Up { .. }
+            | MouseEvent::Move { .. }
+            | MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. } => EventDispatch::Consumed(None),
+        }
+    }
+
+    fn accept_history_popup_selection(&mut self) -> EventDispatch {
+        let Some(window) = self.history_popup.take() else {
+            return EventDispatch::Continue;
+        };
+        let selection = window.selection().map(ToOwned::to_owned);
+        let linked_input = window.linked_input();
+        if let Some(selection) = selection {
+            self.apply_input_line_text(linked_input, &selection);
+            self.change_focus(Some(linked_input));
+        }
+        EventDispatch::Consumed(None)
+    }
+
+    fn cancel_history_popup(&mut self) -> EventDispatch {
+        self.history_popup = None;
+        EventDispatch::Consumed(None)
+    }
+
+    fn find_history_for_input(&self, input_id: WidgetId) -> Option<HistorySpec> {
+        self.children.iter().find_map(|child| {
+            child.history_spec_for_linked_input(input_id, self.bounds.origin, self.content_bounds())
+        })
+    }
+
+    fn find_input_line_bounds(&self, input_id: WidgetId) -> Option<Rect> {
+        self.children.iter().find_map(|child| {
+            child.input_line_bounds_for(input_id, self.bounds.origin, self.content_bounds())
+        })
+    }
+
+    fn input_line_text(&self, target: WidgetId) -> Option<String> {
+        self.children
+            .iter()
+            .find_map(|child| child.input_line_text_owned(target))
+    }
+
+    fn apply_input_line_text(&mut self, target: WidgetId, text: &str) {
+        for child in &mut self.children {
+            if let Some(feedback) = child.set_input_line_text(target, text) {
+                if let Some(feedback) = feedback {
+                    self.apply_feedback_update(feedback);
+                }
+                return;
+            }
+        }
+    }
+
+    fn record_history_for_input(&mut self, input_id: WidgetId) {
+        let Some(history) = self.find_history_for_input(input_id) else {
+            return;
+        };
+        if let Some(text) = self.input_line_text(input_id) {
+            self.history_add(history.history_id, &text);
+        }
+    }
+
+    fn history_add(&mut self, history_id: u16, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+
+        let entries = self.history_store.entry(history_id).or_default();
+        entries.retain(|entry| entry != text);
+        entries.insert(0, text.to_string());
+    }
+
+    fn history_popup_bounds(&self, input_bounds: Rect) -> Rect {
+        let content = self.content_bounds();
+        let width = (input_bounds.size.width + 2).min(content.size.width.max(1));
+        let height = 8.min(content.size.height.max(1));
+        let mut x = input_bounds.left() - 1;
+        let mut y = input_bounds.top() - 1;
+
+        if x + width as i32 > content.right() {
+            x = content.right() - width as i32;
+        }
+        if y + height as i32 > content.bottom() {
+            y = content.bottom() - height as i32;
+        }
+        x = x.max(content.left());
+        y = y.max(content.top());
+
+        Rect::new(x, y, width, height)
     }
 
     fn content_bounds(&self) -> Rect {
@@ -3734,6 +4563,9 @@ impl Root {
     }
 
     fn current_help_ctx(&self) -> HelpContext {
+        if let Some(history_popup) = &self.history_popup {
+            return history_popup.help_ctx();
+        }
         if let Some(help_ctx) = self.menu_popup.as_ref().and_then(MenuPopup::help_ctx) {
             return help_ctx;
         }
@@ -6058,6 +6890,189 @@ impl Label {
     }
 }
 
+/// A small linked history trigger placed next to an input line.
+///
+/// In FV this is a dedicated control rather than a generic button. It exists
+/// to advertise that a field has stored values and to open the transient
+/// history chooser without making the input line itself visually heavier.
+#[derive(Debug, Clone)]
+pub struct History {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    linked_to: WidgetId,
+    history_id: u16,
+    pressed: bool,
+    side_style: Themed<Style>,
+    arrow_style: Themed<Style>,
+}
+
+impl History {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, linked_to: WidgetId, history_id: u16) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            linked_to,
+            history_id,
+            pressed: false,
+            side_style: Themed::new(theme.desktop_controls.history.side_style),
+            arrow_style: Themed::new(theme.desktop_controls.history.arrow_style),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn linked_to(&self) -> WidgetId {
+        self.linked_to
+    }
+
+    #[must_use]
+    pub const fn history_id(&self) -> u16 {
+        self.history_id
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.side_style.apply_theme(controls.history.side_style);
+        self.arrow_style.apply_theme(controls.history.arrow_style);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        _focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        let symbols = if self.pressed {
+            ["▐", "▼", "▌"]
+        } else {
+            ["▌", "▼", "▐"]
+        };
+
+        for offset in 0..self.bounds.size.width as i32 {
+            let position = absolute_bounds.origin.offset(offset, 0);
+            let symbol = symbols.get(offset as usize).copied().unwrap_or(" ");
+            let style = if offset == 1 {
+                self.arrow_style.resolve()
+            } else {
+                self.side_style.resolve()
+            };
+            let _ = surface.write_cell(
+                position,
+                Cell::new(symbol, style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                EventResult::command(CM_FILE_HISTORY).with_focus(self.linked_to)
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if hit_bounds.contains(position) => {
+                self.pressed = true;
+                EventResult::handled().with_focus(self.linked_to)
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.pressed;
+                self.pressed = false;
+                if was_pressed && hit_bounds.contains(position) {
+                    EventResult::command(CM_FILE_HISTORY).with_focus(self.linked_to)
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::Move { position } => {
+                if self.pressed {
+                    self.pressed = hit_bounds.contains(position);
+                    return EventResult::handled().with_focus(self.linked_to);
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+        hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.hit_test(point, parent_origin, clip)
+            .map(|_| self.linked_to)
+    }
+}
+
 /// A single-line editable text field.
 ///
 /// This is the first dialog control that meaningfully separates "focused
@@ -6124,11 +7139,16 @@ impl InputLine {
         &self.text
     }
 
-    #[must_use]
-    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+    fn set_text_content(&mut self, text: impl Into<String>) -> Option<FeedbackUpdate> {
         self.text = text.into();
         self.clamp_state();
-        let _ = self.revalidate();
+        self.select_all(true);
+        self.validation_feedback_update()
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        let _ = self.set_text_content(text);
         self
     }
 
@@ -6572,8 +7592,10 @@ pub struct ListBox {
     items: Vec<String>,
     focused_item: usize,
     top_item: usize,
+    horizontal_offset: usize,
     pressed_item: Option<usize>,
     show_divider: bool,
+    horizontal_scrollbar: Option<StandardScrollBar>,
     vertical_scrollbar: Option<StandardScrollBar>,
     normal_style: Themed<Style>,
     focused_style: Themed<Style>,
@@ -6597,8 +7619,10 @@ impl ListBox {
             items,
             focused_item: 0,
             top_item: 0,
+            horizontal_offset: 0,
             pressed_item: None,
             show_divider: true,
+            horizontal_scrollbar: None,
             vertical_scrollbar: None,
             normal_style: Themed::new(theme.desktop_controls.list_viewer.normal_style),
             focused_style: Themed::new(theme.desktop_controls.list_viewer.focused_style),
@@ -6653,6 +7677,16 @@ impl ListBox {
     }
 
     #[must_use]
+    pub fn with_horizontal_scrollbar(mut self) -> Self {
+        self.horizontal_scrollbar = Some(StandardScrollBar::new(
+            StandardScrollBarOptions::horizontal(),
+            &Theme::default(),
+        ));
+        self.sync_horizontal_scrollbar();
+        self
+    }
+
+    #[must_use]
     pub fn with_vertical_scrollbar(mut self) -> Self {
         self.vertical_scrollbar = Some(StandardScrollBar::new(
             StandardScrollBarOptions::vertical(),
@@ -6675,6 +7709,9 @@ impl ListBox {
             .apply_theme(controls.list_viewer.selected_style);
         self.divider_style
             .apply_theme(controls.list_viewer.divider_style);
+        if let Some(scrollbar) = &mut self.horizontal_scrollbar {
+            scrollbar.apply_theme(theme);
+        }
         if let Some(scrollbar) = &mut self.vertical_scrollbar {
             scrollbar.apply_theme(theme);
         }
@@ -6733,7 +7770,11 @@ impl ListBox {
             }
 
             if let Some(text) = self.items.get(item_index) {
-                let visible_text: String = text.chars().take(text_width).collect();
+                let visible_text: String = text
+                    .chars()
+                    .skip(self.horizontal_offset)
+                    .take(text_width)
+                    .collect();
                 surface.write_text(
                     Point::new(absolute_bounds.left() + 1, row_y),
                     &visible_text,
@@ -6744,6 +7785,16 @@ impl ListBox {
             }
         }
 
+        if self.has_active_horizontal_scrollbar() {
+            if let Some(scrollbar) = &self.horizontal_scrollbar {
+                scrollbar.draw(
+                    surface,
+                    self.horizontal_scrollbar_bounds(absolute_bounds),
+                    clip,
+                    surface_origin,
+                );
+            }
+        }
         if let Some(scrollbar) = &self.vertical_scrollbar {
             scrollbar.draw(
                 surface,
@@ -6798,6 +7849,14 @@ impl ListBox {
                 code: KeyCode::PageDown,
                 modifiers,
             }) if modifiers.control => self.focus_item(self.items.len().saturating_sub(1)),
+            Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.scroll_horizontal(-1),
+            Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.scroll_horizontal(1),
             _ => false,
         };
 
@@ -6823,11 +7882,34 @@ impl ListBox {
         let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
             return EventResult::ignored();
         };
+        let horizontal_scrollbar_hit_bounds = self
+            .horizontal_scrollbar
+            .as_ref()
+            .filter(|_| self.has_active_horizontal_scrollbar())
+            .map(|_| self.horizontal_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip));
         let vertical_scrollbar_hit_bounds = self
             .vertical_scrollbar
             .as_ref()
             .map(|_| self.vertical_scrollbar_bounds(absolute_bounds))
             .and_then(|bounds| bounds.intersect(clip));
+
+        let horizontal_scrollbar_value = if let (Some(scrollbar), Some(bounds)) = (
+            &mut self.horizontal_scrollbar,
+            horizontal_scrollbar_hit_bounds,
+        ) {
+            if scrollbar.handle_mouse(mouse, bounds) {
+                Some(scrollbar.value.max(0) as usize)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(value) = horizontal_scrollbar_value {
+            self.horizontal_offset = value.min(self.max_horizontal_offset());
+            return EventResult::handled().with_focus(self.id);
+        }
 
         let scrollbar_value = if let (Some(scrollbar), Some(bounds)) =
             (&mut self.vertical_scrollbar, vertical_scrollbar_hit_bounds)
@@ -6917,8 +7999,15 @@ impl ListBox {
             .map(|_| self.vertical_scrollbar_bounds(absolute_bounds))
             .and_then(|bounds| bounds.intersect(clip))
             .is_some_and(|bounds| bounds.contains(point));
+        let horizontal_scrollbar_hit = self
+            .horizontal_scrollbar
+            .as_ref()
+            .filter(|_| self.has_active_horizontal_scrollbar())
+            .map(|_| self.horizontal_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip))
+            .is_some_and(|bounds| bounds.contains(point));
 
-        (content_hit || scrollbar_hit).then_some(self.id)
+        (content_hit || scrollbar_hit || horizontal_scrollbar_hit).then_some(self.id)
     }
 
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
@@ -6935,8 +8024,21 @@ impl ListBox {
     }
 
     fn content_text_width(&self) -> usize {
-        let reserved_columns = if self.show_divider { 2 } else { 1 };
+        // FV list-style rows keep a one-cell left margin before the text.
+        // When the explicit divider is suppressed, we still leave a matching
+        // trailing margin so long entries do not butt directly against the
+        // right edge or an attached scrollbar.
+        let reserved_columns = if self.show_divider { 2 } else { 2 };
         self.bounds.size.width.saturating_sub(reserved_columns) as usize
+    }
+
+    fn horizontal_scrollbar_bounds(&self, absolute_bounds: Rect) -> Rect {
+        Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.bottom(),
+            absolute_bounds.size.width,
+            1,
+        )
     }
 
     fn vertical_scrollbar_bounds(&self, absolute_bounds: Rect) -> Rect {
@@ -6948,6 +8050,19 @@ impl ListBox {
         )
     }
 
+    fn max_horizontal_offset(&self) -> usize {
+        self.items
+            .iter()
+            .map(|item| item.chars().count())
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(self.content_text_width())
+    }
+
+    fn has_active_horizontal_scrollbar(&self) -> bool {
+        self.horizontal_scrollbar.is_some() && self.max_horizontal_offset() > 0
+    }
+
     fn max_top_item(&self) -> usize {
         self.items.len().saturating_sub(self.visible_rows())
     }
@@ -6956,11 +8071,14 @@ impl ListBox {
         if self.items.is_empty() {
             self.focused_item = 0;
             self.top_item = 0;
+            self.horizontal_offset = 0;
             return;
         }
 
         self.focused_item = self.focused_item.min(self.items.len() - 1);
         self.top_item = self.top_item.min(self.max_top_item());
+        self.horizontal_offset = self.horizontal_offset.min(self.max_horizontal_offset());
+        self.sync_horizontal_scrollbar();
         self.sync_vertical_scrollbar();
     }
 
@@ -6996,6 +8114,19 @@ impl ListBox {
         changed
     }
 
+    fn scroll_horizontal(&mut self, delta: i32) -> bool {
+        if !self.has_active_horizontal_scrollbar() {
+            return false;
+        }
+
+        let max = self.max_horizontal_offset();
+        let new_offset = (self.horizontal_offset as i32 + delta).clamp(0, max as i32) as usize;
+        let changed = self.horizontal_offset != new_offset;
+        self.horizontal_offset = new_offset;
+        self.sync_horizontal_scrollbar();
+        changed
+    }
+
     fn item_at_position(&self, position: Point, absolute_bounds: Rect) -> Option<usize> {
         if !absolute_bounds.contains(position) {
             return None;
@@ -7011,6 +8142,16 @@ impl ListBox {
         let page_step = self.visible_rows().saturating_sub(1).max(1) as i32;
         let value = self.focused_item as i32;
         let Some(scrollbar) = &mut self.vertical_scrollbar else {
+            return;
+        };
+        scrollbar.set_params(value, 0, max, page_step, 1);
+    }
+
+    fn sync_horizontal_scrollbar(&mut self) {
+        let max = self.max_horizontal_offset() as i32;
+        let page_step = self.content_text_width().saturating_sub(1).max(1) as i32;
+        let value = self.horizontal_offset as i32;
+        let Some(scrollbar) = &mut self.horizontal_scrollbar else {
             return;
         };
         scrollbar.set_params(value, 0, max, page_step, 1);
@@ -10327,6 +11468,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::History(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -10341,6 +11483,27 @@ impl WidgetNode {
 mod tests {
     use super::*;
     use crate::core::{Color, Modifiers, ThemeMode};
+
+    const fn test_palette_color(index: u8) -> Color {
+        match index & 0x0F {
+            0x0 => Color::Rgb(0x00, 0x00, 0x00),
+            0x1 => Color::Rgb(0xAA, 0x00, 0x00),
+            0x2 => Color::Rgb(0x00, 0xAA, 0x00),
+            0x3 => Color::Rgb(0xAA, 0x55, 0x00),
+            0x4 => Color::Rgb(0x00, 0x00, 0xAA),
+            0x5 => Color::Rgb(0xAA, 0x00, 0xAA),
+            0x6 => Color::Rgb(0x00, 0xAA, 0xAA),
+            0x7 => Color::Rgb(0xAA, 0xAA, 0xAA),
+            0x8 => Color::Rgb(0x55, 0x55, 0x55),
+            0x9 => Color::Rgb(0xFF, 0x55, 0x55),
+            0xA => Color::Rgb(0x55, 0xFF, 0x55),
+            0xB => Color::Rgb(0xFF, 0xFF, 0x55),
+            0xC => Color::Rgb(0x55, 0x55, 0xFF),
+            0xD => Color::Rgb(0xFF, 0x55, 0xFF),
+            0xE => Color::Rgb(0x55, 0xFF, 0xFF),
+            _ => Color::Rgb(0xFF, 0xFF, 0xFF),
+        }
+    }
 
     fn require_non_empty(value: &str) -> ValidationResult {
         if value.trim().is_empty() {
@@ -10402,7 +11565,7 @@ mod tests {
         assert_eq!(surface.get(2, 2).unwrap().symbol, " ");
         assert_eq!(
             surface.get(2, 2).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
     }
 
@@ -10662,11 +11825,11 @@ mod tests {
         assert_eq!(surface.get(7, 3).unwrap().symbol, "d");
         assert_eq!(
             surface.get(6, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(7, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(root.text_cursor_position(), Some(Point::new(6, 3)));
     }
@@ -10750,7 +11913,7 @@ mod tests {
 
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
     }
 
@@ -10805,11 +11968,11 @@ mod tests {
         assert_eq!(surface.get(5, 3).unwrap().symbol, "b");
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(5, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(surface.get(6, 3).unwrap().symbol, "c");
         assert_eq!(root.text_cursor_position(), Some(Point::new(6, 3)));
@@ -10849,15 +12012,15 @@ mod tests {
 
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
-            Color::Indexed(2)
+            test_palette_color(2)
         );
         assert_eq!(
             surface.get(5, 3).unwrap().style.background,
-            Color::Indexed(2)
+            test_palette_color(2)
         );
         assert_eq!(
             surface.get(6, 3).unwrap().style.background,
-            Color::Indexed(2)
+            test_palette_color(2)
         );
         assert_eq!(root.text_cursor_position(), Some(Point::new(4, 3)));
     }
@@ -10890,11 +12053,11 @@ mod tests {
 
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(5, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
     }
 
@@ -10921,11 +12084,11 @@ mod tests {
         assert_eq!(surface.get(3, 3).unwrap().symbol, "»");
         assert_eq!(
             surface.get(4, 3).unwrap().style.foreground,
-            Color::Indexed(11)
+            test_palette_color(11)
         );
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert!(!surface.get(4, 3).unwrap().style.bold);
     }
@@ -10986,11 +12149,11 @@ mod tests {
         assert_eq!(surface.get(4, 3).unwrap().symbol, "R");
         assert_eq!(
             surface.get(4, 3).unwrap().style.foreground,
-            Color::Indexed(15)
+            test_palette_color(15)
         );
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
     }
 
@@ -11014,25 +12177,25 @@ mod tests {
         assert_eq!(surface.get(7, 5).unwrap().symbol, " ");
         assert_eq!(
             surface.get(7, 5).unwrap().style.background,
-            Color::Indexed(2)
+            test_palette_color(2)
         );
         assert_eq!(surface.get(14, 5).unwrap().symbol, "▄");
         assert_eq!(
             surface.get(14, 5).unwrap().style.foreground,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
         assert_eq!(
             surface.get(14, 5).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(surface.get(8, 6).unwrap().symbol, "▀");
         assert_eq!(
             surface.get(10, 6).unwrap().style.foreground,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
         assert_eq!(
             surface.get(10, 6).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
     }
 
@@ -11092,7 +12255,7 @@ mod tests {
         let pressed_surface = root.render();
         assert_eq!(
             pressed_surface.get(6, 5).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(pressed_surface.get(11, 6).unwrap().symbol, "O");
 
@@ -11105,7 +12268,7 @@ mod tests {
         assert_eq!(released_surface.get(15, 5).unwrap().symbol, " ");
         assert_eq!(
             released_surface.get(15, 5).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
 
         let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
@@ -11114,7 +12277,7 @@ mod tests {
         let repressed_surface = root.render();
         assert_eq!(
             repressed_surface.get(6, 5).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(repressed_surface.get(11, 6).unwrap().symbol, "O");
     }
@@ -11166,11 +12329,11 @@ mod tests {
         assert_eq!(surface.get(1, 5).unwrap().symbol, "F");
         assert_eq!(
             surface.get(1, 5).unwrap().style.foreground,
-            Color::Indexed(8)
+            test_palette_color(8)
         );
         assert_eq!(
             surface.get(1, 5).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert!(!surface.get(1, 5).unwrap().style.underline);
     }
@@ -11201,11 +12364,11 @@ mod tests {
         assert_eq!(surface.get(1, 5).unwrap().symbol, "Q");
         assert_eq!(
             surface.get(1, 5).unwrap().style.foreground,
-            Color::Indexed(8)
+            test_palette_color(8)
         );
         assert_eq!(
             surface.get(1, 5).unwrap().style.background,
-            Color::Indexed(2)
+            test_palette_color(2)
         );
     }
 
@@ -11977,8 +13140,8 @@ mod tests {
         let surface = root.render();
         let cell = surface.get(1, 0).unwrap();
         assert_eq!(cell.symbol, "F");
-        assert_eq!(cell.style.foreground, Color::Indexed(1));
-        assert_eq!(cell.style.background, Color::Indexed(7));
+        assert_eq!(cell.style.foreground, test_palette_color(1));
+        assert_eq!(cell.style.background, test_palette_color(7));
         assert!(!cell.style.bold);
     }
 
@@ -12000,10 +13163,10 @@ mod tests {
         let normal_cell = surface.get(0, 0).unwrap();
         let hotkey_cell = surface.get(1, 0).unwrap();
 
-        assert_eq!(normal_cell.style.foreground, Color::Indexed(0));
-        assert_eq!(normal_cell.style.background, Color::Indexed(2));
-        assert_eq!(hotkey_cell.style.foreground, Color::Indexed(1));
-        assert_eq!(hotkey_cell.style.background, Color::Indexed(2));
+        assert_eq!(normal_cell.style.foreground, test_palette_color(0));
+        assert_eq!(normal_cell.style.background, test_palette_color(2));
+        assert_eq!(hotkey_cell.style.foreground, test_palette_color(1));
+        assert_eq!(hotkey_cell.style.background, test_palette_color(2));
     }
 
     #[test]
@@ -12587,20 +13750,20 @@ mod tests {
         assert_eq!(surface.get(11, 2).unwrap().symbol, "░");
         assert_eq!(
             surface.get(11, 2).unwrap().style.foreground,
-            Color::Indexed(8)
+            test_palette_color(8)
         );
         assert_eq!(
             surface.get(11, 2).unwrap().style.background,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
         assert_eq!(surface.get(3, 5).unwrap().symbol, "░");
         assert_eq!(
             surface.get(3, 5).unwrap().style.foreground,
-            Color::Indexed(8)
+            test_palette_color(8)
         );
         assert_eq!(
             surface.get(3, 5).unwrap().style.background,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
     }
 
@@ -12630,11 +13793,11 @@ mod tests {
         assert_eq!(surface.get(right, top_plus_one).unwrap().symbol, "░");
         assert_eq!(
             surface.get(right, top_plus_one).unwrap().style.foreground,
-            Color::Indexed(8)
+            test_palette_color(8)
         );
         assert_eq!(
             surface.get(right, top_plus_one).unwrap().style.background,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
         assert_eq!(
             surface.get(bottom_shadow_start, bottom).unwrap().symbol,
@@ -12646,7 +13809,7 @@ mod tests {
                 .unwrap()
                 .style
                 .foreground,
-            Color::Indexed(8)
+            test_palette_color(8)
         );
         assert_eq!(
             surface
@@ -12654,7 +13817,7 @@ mod tests {
                 .unwrap()
                 .style
                 .background,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
         assert_ne!(
             surface
@@ -12662,7 +13825,7 @@ mod tests {
                 .unwrap()
                 .style
                 .background,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
     }
 
@@ -13092,21 +14255,21 @@ mod tests {
         assert_eq!(surface.get(2, 9).unwrap().symbol, "E");
         assert_eq!(
             surface.get(2, 9).unwrap().style.background,
-            Color::Indexed(1)
+            test_palette_color(1)
         );
         assert!(surface.get(2, 9).unwrap().style.bold);
         assert_eq!(
             surface.get(0, 9).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(surface.get(1, 9).unwrap().symbol, " ");
         assert_eq!(
             surface.get(1, 9).unwrap().style.background,
-            Color::Indexed(1)
+            test_palette_color(1)
         );
         assert_eq!(
             surface.get(29, 9).unwrap().style.background,
-            Color::Indexed(1)
+            test_palette_color(1)
         );
     }
 
@@ -13241,11 +14404,11 @@ mod tests {
         assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
         assert_eq!(
             surface.get(4, 1).unwrap().style.foreground,
-            Color::Indexed(2)
+            test_palette_color(2)
         );
         assert_eq!(
             surface.get(4, 1).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_ne!(surface.get(12, 1).unwrap().symbol, "□");
         assert_ne!(surface.get(15, 5).unwrap().symbol, "◢");
@@ -13301,11 +14464,11 @@ mod tests {
         assert_eq!(dragged_surface.get(1, 1).unwrap().symbol, "┌");
         assert_eq!(
             dragged_surface.get(1, 1).unwrap().style.foreground,
-            Color::Indexed(10)
+            test_palette_color(10)
         );
         assert_eq!(
             dragged_surface.get(1, 1).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
 
         let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
@@ -13505,27 +14668,27 @@ mod tests {
         assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
         assert_eq!(
             surface.get(3, 1).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(4, 1).unwrap().style.foreground,
-            Color::Indexed(10)
+            test_palette_color(10)
         );
         assert_eq!(
             surface.get(17, 1).unwrap().style.foreground,
-            Color::Indexed(10)
+            test_palette_color(10)
         );
         assert_eq!(
             surface.get(2, 2).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(4, 4).unwrap().style.foreground,
-            Color::Indexed(11)
+            test_palette_color(11)
         );
         assert_eq!(
             surface.get(4, 4).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
     }
 
@@ -13542,7 +14705,7 @@ mod tests {
         assert_eq!(surface.get(14, 1).unwrap().symbol, "3");
         assert_eq!(
             surface.get(14, 1).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
     }
 
@@ -13559,11 +14722,11 @@ mod tests {
         assert_eq!(surface.get(20, 6).unwrap().symbol, "┘");
         assert_eq!(
             surface.get(19, 6).unwrap().style.foreground,
-            Color::Indexed(10)
+            test_palette_color(10)
         );
         assert_eq!(
             surface.get(20, 6).unwrap().style.foreground,
-            Color::Indexed(10)
+            test_palette_color(10)
         );
     }
 
@@ -13848,19 +15011,19 @@ mod tests {
         let selected = root.render();
         assert_eq!(
             selected.get(2, 2).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(
             selected.get(2, 2).unwrap().style.foreground,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             selected.get(3, 2).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(
             selected.get(3, 2).unwrap().style.foreground,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
 
         let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -13899,19 +15062,19 @@ mod tests {
         let surface = root.render();
         assert_eq!(
             surface.get(2, 2).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(
             surface.get(2, 2).unwrap().style.foreground,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(3, 2).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(
             surface.get(3, 2).unwrap().style.foreground,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
     }
 
@@ -14329,13 +15492,13 @@ mod tests {
         let text = surface.get(2, 9).unwrap();
 
         assert_eq!(hotkey.symbol, "C");
-        assert_eq!(hotkey.style.foreground, Color::Indexed(8));
-        assert_eq!(hotkey.style.background, Color::Indexed(7));
+        assert_eq!(hotkey.style.foreground, test_palette_color(8));
+        assert_eq!(hotkey.style.background, test_palette_color(7));
         assert!(!hotkey.style.bold);
         assert!(!hotkey.style.underline);
         assert_eq!(text.symbol, "u");
-        assert_eq!(text.style.foreground, Color::Indexed(8));
-        assert_eq!(text.style.background, Color::Indexed(7));
+        assert_eq!(text.style.foreground, test_palette_color(8));
+        assert_eq!(text.style.background, test_palette_color(7));
     }
 
     #[test]
@@ -14382,16 +15545,16 @@ mod tests {
         let shortcut = surface.get((bounds.right() - 4) as u16, item_row).unwrap();
 
         assert_eq!(text.symbol, "C");
-        assert_eq!(text.style.foreground, Color::Indexed(8));
-        assert_eq!(text.style.background, Color::Indexed(7));
+        assert_eq!(text.style.foreground, test_palette_color(8));
+        assert_eq!(text.style.background, test_palette_color(7));
         assert_eq!(hotkey.symbol, "t");
-        assert_eq!(hotkey.style.foreground, Color::Indexed(8));
-        assert_eq!(hotkey.style.background, Color::Indexed(7));
+        assert_eq!(hotkey.style.foreground, test_palette_color(8));
+        assert_eq!(hotkey.style.background, test_palette_color(7));
         assert!(!hotkey.style.bold);
         assert!(!hotkey.style.underline);
         assert_eq!(shortcut.symbol, "X");
-        assert_eq!(shortcut.style.foreground, Color::Indexed(8));
-        assert_eq!(shortcut.style.background, Color::Indexed(7));
+        assert_eq!(shortcut.style.foreground, test_palette_color(8));
+        assert_eq!(shortcut.style.background, test_palette_color(7));
     }
 
     #[test]
@@ -14481,7 +15644,7 @@ mod tests {
         assert_eq!(surface.get(2, 2).unwrap().symbol, " ");
         assert_eq!(
             surface.get(2, 2).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
     }
 
@@ -14509,7 +15672,7 @@ mod tests {
         assert_eq!(surface.get(22, 3).unwrap().symbol, "░");
         assert_eq!(
             surface.get(22, 3).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
         assert_eq!(surface.get(4, 2).unwrap().symbol, "╔");
         assert_eq!(surface.get(21, 2).unwrap().symbol, "╗");
@@ -14559,11 +15722,11 @@ mod tests {
         assert_eq!(surface.get(0, 0).unwrap().symbol, "░");
         assert_eq!(
             surface.get(0, 0).unwrap().style.foreground,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(0, 0).unwrap().style.background,
-            Color::Indexed(7)
+            test_palette_color(7)
         );
     }
 
@@ -14594,11 +15757,11 @@ mod tests {
         assert_eq!(root.theme().mode, ThemeMode::Dark);
         assert_eq!(
             surface.get(0, 0).unwrap().style.background,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
         assert_eq!(
             surface.get(0, 7).unwrap().style.foreground,
-            Color::Indexed(15)
+            test_palette_color(15)
         );
     }
 
@@ -14628,15 +15791,15 @@ mod tests {
 
         assert_eq!(
             surface.get(3, 3).unwrap().style.foreground,
-            Color::Indexed(0)
+            test_palette_color(0)
         );
         assert_eq!(
             surface.get(3, 4).unwrap().style.background,
-            Color::Indexed(4)
+            test_palette_color(4)
         );
         assert_eq!(
             surface.get(3, 5).unwrap().style.background,
-            Color::Indexed(2)
+            test_palette_color(2)
         );
     }
 
@@ -15043,5 +16206,453 @@ mod tests {
 
         assert!(result.is_handled());
         assert_eq!(list_box.selected(), Some(1));
+    }
+
+    #[test]
+    fn history_button_click_opens_popup_for_linked_input() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                        .with_text("alpha")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(12, 2, 3, 1),
+                        WidgetId::new(2),
+                        1,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(14, 4),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(14, 4),
+            })),
+            None
+        );
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert!(root.history_popup.is_some());
+        assert_eq!(root.history_store.get(&1), Some(&vec!["alpha".to_string()]));
+    }
+
+    #[test]
+    fn down_on_input_line_opens_linked_history_popup() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                        .with_text("alpha")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(12, 2, 3, 1),
+                        WidgetId::new(2),
+                        1,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+
+        assert!(root.history_popup.is_some());
+        assert_eq!(root.history_store.get(&1), Some(&vec!["alpha".to_string()]));
+    }
+
+    #[test]
+    fn enter_in_history_popup_applies_selected_value_to_input_line() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                        .with_text("third")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(12, 2, 3, 1),
+                        WidgetId::new(2),
+                        1,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.history_add(1, "second");
+        root.history_add(1, "first");
+        root.set_focus(WidgetId::new(2));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+
+        assert!(root.history_popup.is_none());
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert_eq!(
+            root.input_line_text(WidgetId::new(2)).as_deref(),
+            Some("first")
+        );
+    }
+
+    #[test]
+    fn history_popup_uses_input_geometry_and_history_viewer_palette() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 20)
+                        .with_text("value")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        7,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.history_add(7, "older");
+
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+
+        let popup = root.history_popup.as_ref().expect("history popup");
+        assert_eq!(popup.bounds.origin, Point::new(6, 3));
+        assert_eq!(popup.bounds.size.width, 14);
+        assert_eq!(popup.bounds.size.height, 8);
+        assert_eq!(
+            popup.viewer().list_box.normal_style.resolve(),
+            root.theme.dialog_controls.input_line.normal_style
+        );
+        assert_eq!(
+            popup.viewer().list_box.focused_style.resolve(),
+            root.theme.dialog_controls.input_line.selection_style
+        );
+        assert_eq!(
+            popup.viewer().list_box.selected_style.resolve(),
+            root.theme.dialog_controls.input_line.selection_style
+        );
+        assert_eq!(
+            popup.viewer().list_box.divider_style.resolve(),
+            root.theme.dialog_controls.input_line.normal_style
+        );
+    }
+
+    #[test]
+    fn history_popup_close_button_closes_popup() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 24)
+                        .with_text("history")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        1,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.history_add(1, "older");
+
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+        let close_position = {
+            let popup = root.history_popup.as_ref().expect("history popup");
+            Point::new(popup.bounds.left() + 3, popup.bounds.top())
+        };
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: close_position,
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: close_position,
+            })),
+            None
+        );
+
+        assert!(root.history_popup.is_none());
+    }
+
+    #[test]
+    fn history_popup_shows_horizontal_scrollbar_for_long_entries() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                        .with_text("palette-history-entry-with-a-very-long-name")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        7,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+
+        let popup = root.history_popup.as_ref().expect("history popup");
+        assert!(popup.viewer().list_box.has_active_horizontal_scrollbar());
+        assert_eq!(popup.viewer().list_box.bounds.size.height, 5);
+        assert!(!popup.viewer().list_box.show_divider);
+    }
+
+    #[test]
+    fn history_popup_left_right_keys_scroll_horizontally() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                        .with_text("palette-history-entry-with-a-very-long-name")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        7,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(
+            root.history_popup
+                .as_ref()
+                .expect("history popup")
+                .viewer()
+                .list_box
+                .horizontal_offset,
+            1
+        );
+    }
+
+    #[test]
+    fn history_popup_scrollbar_mouse_does_not_steal_root_focus() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                        .with_text("palette-history-entry-with-a-very-long-name")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        7,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+
+        let scrollbar_position = {
+            let popup = root.history_popup.as_ref().expect("history popup");
+            let absolute_bounds = popup
+                .bounds
+                .translate(root.bounds.origin.x, root.bounds.origin.y);
+            let horizontal = popup.viewer().list_box.horizontal_scrollbar_bounds(
+                popup
+                    .viewer()
+                    .list_box
+                    .bounds
+                    .translate(absolute_bounds.origin.x, absolute_bounds.origin.y),
+            );
+            Point::new(horizontal.left() + 1, horizontal.top())
+        };
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: scrollbar_position,
+            })),
+            None
+        );
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn history_popup_command_ok_applies_selection_and_command_cancel_closes() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 24)
+                        .with_text("current")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        1,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.history_add(1, "older");
+
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+        assert_eq!(root.handle_event(&Event::Command(CM_CANCEL)), None);
+        assert!(root.history_popup.is_none());
+
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+        assert_eq!(root.handle_event(&Event::Command(CM_OK)), None);
+        assert!(root.history_popup.is_none());
+        assert_eq!(
+            root.input_line_text(WidgetId::new(2)).as_deref(),
+            Some("older")
+        );
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn history_popup_second_click_on_same_row_accepts_selection() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                        .with_text("palette-history-entry-with-a-very-long-name")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        7,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        assert!(root.open_history_for_input(WidgetId::new(2)));
+
+        let row_position = {
+            let popup = root.history_popup.as_ref().expect("history popup");
+            let viewer_bounds = popup
+                .viewer()
+                .bounds()
+                .translate(popup.bounds.left(), popup.bounds.top());
+            Point::new(viewer_bounds.left() + 1, viewer_bounds.top())
+        };
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: row_position,
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: row_position,
+            })),
+            None
+        );
+        assert!(root.history_popup.is_some());
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: row_position,
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: row_position,
+            })),
+            None
+        );
+
+        assert!(root.history_popup.is_none());
+        assert_eq!(
+            root.input_line_text(WidgetId::new(2)).as_deref(),
+            Some("palette-history-entry-with-a-very-long-name")
+        );
     }
 }

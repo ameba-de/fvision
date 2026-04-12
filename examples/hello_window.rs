@@ -1,7 +1,7 @@
 use fvision::{
-    Application, Button, CheckBoxes, CommandId, Dialog, HelpContext, InputLine, KeyCode, KeyEvent,
-    Label, ListBox, MenuBar, MenuItem, Modifiers, MultiCheckBoxes, RadioButtons, Rect, StaticText,
-    StatusDef, StatusItem, StatusLine, Theme, WidgetId, Window,
+    Application, Button, CheckBoxes, CommandId, Dialog, HelpContext, History, InputLine, KeyCode,
+    KeyEvent, Label, ListBox, MenuBar, MenuItem, Modifiers, MultiCheckBoxes, RadioButtons, Rect,
+    StaticText, StatusDef, StatusItem, StatusLine, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -136,10 +136,20 @@ fn main() -> std::io::Result<()> {
                 .into(),
         )
         .with_child(
-            InputLine::new(WidgetId::new(7), Rect::new(12, 3, 28, 1), 28)
-                .with_text("palette")
+            InputLine::new(WidgetId::new(7), Rect::new(12, 3, 28, 1), 64)
+                .with_text("palette-history-entry-with-a-very-long-name")
                 .with_help_ctx(321)
                 .into(),
+        )
+        .with_child(
+            History::new(
+                WidgetId::new(18),
+                Rect::new(40, 3, 3, 1),
+                WidgetId::new(7),
+                1,
+            )
+            .with_help_ctx(321)
+            .into(),
         )
         .with_child(
             Label::new(WidgetId::new(10), Rect::new(3, 6, 8, 1), "~M~ode")
@@ -238,6 +248,13 @@ fn main() -> std::io::Result<()> {
     app.root_mut().push_child(first_window.into());
     app.root_mut().push_child(second_window.into());
     app.root_mut().push_child(dialog.into());
+    app.root_mut().add_history_entry(1, "monochrome-reference");
+    app.root_mut()
+        .add_history_entry(1, "dark-palette-experiment");
+    app.root_mut()
+        .add_history_entry(1, "shadow-disabled-layout");
+    app.root_mut()
+        .add_history_entry(1, "palette-history-entry-with-a-very-long-name");
     app.root_mut().set_focus(WidgetId::new(7));
 
     while let Some(command) = app.run_until_command()? {

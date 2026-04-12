@@ -1814,3 +1814,90 @@ That will turn the current analysis into a concrete, reviewable code structure.
       the rest of the list-view behavior unchanged
     - the demo currently uses `without_divider()` because the single standalone
       list looks cleaner that way
+  - first-pass history support:
+    - added a public `History` widget that links to an `InputLine` and emits
+      `CM_FILE_HISTORY` when clicked or when `Down` is used on the linked
+      input line
+    - the history trigger now uses its own dedicated control palette instead
+      of borrowing `TInputLine` colors
+      - color dialog palette follows FV's `THistory.Draw` / `GetColor($0102)`
+        split:
+        - arrow cell: black on green (`$20`)
+        - side cells: gray on green (`$27`)
+      - black/white and monochrome dialog variants currently map to:
+        - arrow cell: black on white (`$70`)
+        - side cells: white on black (`$07`)
+    - the root-managed history popup now follows FV's `THistoryWindow`
+      geometry more closely
+      - it is sized from the linked input field, not from the tiny history
+        trigger button
+      - current Rust mapping is `width = input width + 2`, `height = 8`,
+        positioned one cell up and one cell left from the linked input and
+        clamped to the root content area
+    - the popup list now uses a dedicated history-window visual mapping instead
+      of the generic dialog list-box palette
+      - frame/client area use the dialog input-line normal color
+      - focused/selected row uses the dialog input-line selection color
+      - this matches FV's `CHistoryWindow` / `CHistoryViewer` relationship much
+        better than the earlier generic dialog list styling
+    - the root-managed popup now also draws a clickable close box in the top
+      frame row, matching `THistoryWindow`'s `wfClose` intent more closely
+    - `examples/hello_window.rs` now seeds the linked input with a long default
+      value so opening history always gives one over-wide entry to inspect
+      against the eventual horizontal-scroll behavior
+    - `ListBox` now supports an optional horizontal scrollbar and horizontal
+      text offset
+      - the history popup enables that bar only when at least one entry is too
+        wide for the visible text area
+      - when active, the popup reserves one extra interior row for the bar so
+        it appears inside the history window instead of overlapping the frame
+      - the history popup explicitly suppresses the standalone list-view
+        divider line, because FV's history viewer should visually match editor
+        style rather than showing the generic right-edge list divider
+      - when that divider is suppressed, the list text now keeps a blank cell
+        on both left and right, so long entries do not butt directly against
+        the scrollbar edge
+      - popup mouse interaction no longer forwards focus changes from the
+        internal list widget back into the root, which avoids the earlier
+        weird cross-window activation when clicking the history scrollbars
+    - `Root` now owns an in-memory history store keyed by history id, with
+      FV-style insertion behavior for now: empty strings are ignored,
+      duplicates are removed, and the newest entry moves to the front
+    - opening history records the current input text first, then opens a
+      root-managed transient history chooser positioned relative to the linked
+      input line
+    - choosing an entry with `Enter` writes it back into the linked input line,
+      selects the whole restored text, and returns focus to that input line
+    - the history family now has real public `HistoryViewer` and
+      `HistoryWindow` types
+      - `HistoryViewer` remains a thin wrapper over `ListBox`, which keeps the
+        FV model visible in the public API without duplicating the already
+        tested list mechanics
+      - `HistoryWindow` owns the frame, close box, and embedded
+        `HistoryViewer`
+      - the root still owns the transient modal-like instance for now, so the
+        runtime behavior remains the same while the public model is now much
+        closer to FV's `THistoryViewer` / `THistoryWindow`
+      - the popup now also understands the semantic `CM_OK` / `CM_CANCEL`
+        accept/cancel path
+      - because the current normalized mouse event model still has no explicit
+        double-click flag, the history popup emulates FV's double-click accept
+        as "second click on the same row accepts"
+        - this keeps single click as selection only
+        - it keeps the behavior local to the history chooser instead of adding
+          ad-hoc mouse timing logic to the whole runtime
+    - `Root` now exposes a small public `add_history_entry(history_id, text)`
+      helper so examples and client code can seed known history values without
+      reaching into private runtime internals
+    - `examples/hello_window.rs` now preloads several history entries for
+      history id `1`, which makes selection behavior easy to inspect manually
+    - built-in theme colors are now resolved through a fixed VGA RGB table in
+      `src/core/theme.rs` instead of terminal-owned indexed colors
+      - this keeps the FV color palette stable even when terminal emulators
+        remap ANSI colors badly
+      - the ANSI renderer already supported RGB output, so this was a theme
+        mapping change rather than a renderer rewrite
+      - a few intentionally generic `Color::Default` roles still remain for
+        some desktop/default and shadow-disabled cases, but the authored FV
+        window/dialog/menu/status colors are no longer tied to the terminal's
+        palette
