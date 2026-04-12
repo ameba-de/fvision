@@ -247,6 +247,14 @@ pub struct EditorTheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ListViewerTheme {
+    pub normal_style: Style,
+    pub focused_style: Style,
+    pub selected_style: Style,
+    pub divider_style: Style,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ButtonTheme {
     pub normal_style: Style,
     pub default_style: Style,
@@ -294,6 +302,7 @@ pub struct ControlThemeSet {
     pub label: LabelTheme,
     pub input_line: InputLineTheme,
     pub editor: EditorTheme,
+    pub list_viewer: ListViewerTheme,
     pub cluster: ClusterTheme,
     pub button: ButtonTheme,
 }
@@ -405,6 +414,12 @@ impl Theme {
                     focused_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
                     selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
                 },
+                list_viewer: ListViewerTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
+                    selected_style: Style::new(Color::Default, Color::Default),
+                    divider_style: Style::new(Color::Default, Color::Default),
+                },
                 cluster: ClusterTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     normal_hotkey_style: Style::new(Color::Default, Color::Default).with_bold(true),
@@ -456,6 +471,12 @@ impl Theme {
                     normal_style: dos_style(0x1E),
                     focused_style: dos_style(0x1E),
                     selection_style: dos_style(0x71),
+                },
+                list_viewer: ListViewerTheme {
+                    normal_style: dos_style(0x17),
+                    focused_style: dos_style(0x1F),
+                    selected_style: dos_style(0x17),
+                    divider_style: dos_style(0x17),
                 },
                 cluster: ClusterTheme {
                     normal_style: dos_style(0x17),
@@ -511,6 +532,18 @@ impl Theme {
                     normal_style: dos_style(0x7A),
                     focused_style: dos_style(0x7A),
                     selection_style: dos_style(0x13),
+                },
+                list_viewer: ListViewerTheme {
+                    // FV resolves dialog list viewers via:
+                    // CListViewer -> CGrayDialog -> CAppColor
+                    //   normal/inactive (entry 26) -> $30
+                    //   focused         (entry 27) -> $2F
+                    //   selected        (entry 28) -> $3E
+                    //   divider         (entry 29) -> $31
+                    normal_style: dos_style(0x30),
+                    focused_style: dos_style(0x2F),
+                    selected_style: dos_style(0x3E),
+                    divider_style: dos_style(0x31),
                 },
                 cluster: ClusterTheme {
                     // FV resolves dialog clusters via:
@@ -664,6 +697,14 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.editor.selection_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.list_viewer.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.list_viewer.focused_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.list_viewer.selected_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.list_viewer.divider_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.cluster.normal_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.cluster.normal_hotkey_style =
@@ -705,6 +746,10 @@ impl Theme {
             Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog_controls.editor.selection_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
+        theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
+        theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
+        theme.dialog_controls.list_viewer.divider_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
         theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
@@ -762,6 +807,10 @@ impl Theme {
         theme.dialog_controls.input_line.normal_style = dos_style(0x07);
         theme.dialog_controls.input_line.focused_style = dos_style(0x07);
         theme.dialog_controls.input_line.cursor_style = dos_style(0x07).with_reverse(true);
+        theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
+        theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
+        theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
+        theme.dialog_controls.list_viewer.divider_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
         theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
@@ -877,6 +926,14 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.editor.selection_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.list_viewer.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.list_viewer.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.desktop_controls.list_viewer.selected_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.list_viewer.divider_style =
+            Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.desktop_controls.cluster.normal_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.cluster.normal_hotkey_style =
@@ -923,6 +980,14 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog_controls.editor.selection_style =
             Style::new(Color::Indexed(0), Color::Indexed(6));
+        theme.dialog_controls.list_viewer.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.list_viewer.focused_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.dialog_controls.list_viewer.selected_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6));
+        theme.dialog_controls.list_viewer.divider_style =
+            Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.dialog_controls.cluster.normal_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog_controls.cluster.normal_hotkey_style =
@@ -1063,6 +1128,23 @@ mod tests {
             theme.dialog_controls.cluster.disabled_style,
             dos_style(0x38)
         );
+
+        assert_eq!(
+            theme.dialog_controls.list_viewer.normal_style,
+            dos_style(0x30)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.focused_style,
+            dos_style(0x2F)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.selected_style,
+            dos_style(0x3E)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.divider_style,
+            dos_style(0x31)
+        );
     }
 
     #[test]
@@ -1099,6 +1181,23 @@ mod tests {
             theme.dialog_controls.cluster.disabled_style,
             dos_style(0x78)
         );
+
+        assert_eq!(
+            theme.dialog_controls.list_viewer.normal_style,
+            dos_style(0x07)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.focused_style,
+            dos_style(0x70)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.selected_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.divider_style,
+            dos_style(0x07)
+        );
     }
 
     #[test]
@@ -1134,6 +1233,23 @@ mod tests {
         assert_eq!(
             theme.dialog_controls.cluster.disabled_style,
             dos_style(0x70)
+        );
+
+        assert_eq!(
+            theme.dialog_controls.list_viewer.normal_style,
+            dos_style(0x07)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.focused_style,
+            dos_style(0x70)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.selected_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.list_viewer.divider_style,
+            dos_style(0x07)
         );
     }
 }

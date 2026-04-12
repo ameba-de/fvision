@@ -1774,3 +1774,43 @@ That will turn the current analysis into a concrete, reviewable code structure.
       the plain checkbox group, the dialog height is now `48x21`, the default
       example bounds are `80x22`, and the buttons were moved further down to
       keep room for future controls
+  - list-box control:
+    - added a first `ListBox` widget as the Rust-side equivalent of FV's
+      `TListBox`, intentionally kept as a concrete one-column chooser for now
+      rather than prematurely exposing a separate `TListViewer` abstraction
+    - current behavior mirrors the Pascal `TListViewer` rules that matter most
+      for ordinary dialogs:
+      - one focused item also acts as the selected item
+      - `Up`/`Down`, `PageUp`/`PageDown`, `Home`/`End`, and `Ctrl+PageUp` /
+        `Ctrl+PageDown` move the local focus without involving root-level
+        focus traversal
+      - `TopItem` is adjusted FV-style so paging and scrolling keep the
+        focused row visible
+      - mouse click focuses the clicked row, drag-over updates the focus, and
+        mouse wheel scrolls by one row in the dialog demo
+  - palette work was added to `src/core/theme.rs` with explicit dialog
+    values rechecked from FV's palette chain:
+      - color dialog list viewer: normal `$30`, focused `$2F`,
+        selected `$3E`, divider `$31`
+      - black/white and monochrome dialog list viewer:
+        normal `$07`, focused `$70`, selected `$0F`, divider `$07`
+  - `examples/hello_window.rs` now uses a larger `80x24` app area and a
+    `52x22` palette-inspection dialog so the new list box can be shown
+    alongside the input line and cluster-family controls without crowding
+  - attached list-box scrollbar:
+    - `ListBox` can now opt into an FV-style neighboring vertical scrollbar
+      via `with_vertical_scrollbar()`
+    - this bar is intentionally outside the item rectangle but is treated as
+      part of the same control for hit testing and mouse routing, so clicking
+      the scrollbar keeps focus local to the list box and updates the
+      selection/top-item state through the same list-view logic
+    - the demo list box now uses that attached scrollbar and enough items to
+      exercise it visually
+  - list-box divider opt-out:
+    - FV-style `ListBox` still defaults to drawing the right-edge divider
+      column, matching `TListViewer.Draw`
+    - for application layouts where that divider looks odd, Rust-side client
+      code can now call `without_divider()` to suppress the line while keeping
+      the rest of the list-view behavior unchanged
+    - the demo currently uses `without_divider()` because the single standalone
+      list looks cleaner that way

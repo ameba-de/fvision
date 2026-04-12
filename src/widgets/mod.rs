@@ -284,7 +284,7 @@ enum ScrollBarDrag {
     Indicator,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct StandardScrollBar {
     orientation: ScrollBarOrientation,
     handle_keyboard: bool,
@@ -2368,6 +2368,7 @@ pub enum WidgetNode {
     StaticText(StaticText),
     Label(Label),
     InputLine(InputLine),
+    ListBox(ListBox),
     RadioButtons(RadioButtons),
     CheckBoxes(CheckBoxes),
     MultiCheckBoxes(MultiCheckBoxes),
@@ -2385,6 +2386,7 @@ impl WidgetNode {
             Self::StaticText(text) => text.id(),
             Self::Label(label) => label.id(),
             Self::InputLine(input_line) => input_line.id(),
+            Self::ListBox(list_box) => list_box.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
             Self::CheckBoxes(check_boxes) => check_boxes.id(),
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.id(),
@@ -2402,6 +2404,7 @@ impl WidgetNode {
             Self::StaticText(text) => text.bounds(),
             Self::Label(label) => label.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
+            Self::ListBox(list_box) => list_box.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
             Self::CheckBoxes(check_boxes) => check_boxes.bounds(),
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.bounds(),
@@ -2418,6 +2421,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -2434,6 +2438,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -2456,6 +2461,7 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
             }
+            Self::ListBox(list_box) => list_box.apply_theme(theme, theme.control_themes(context)),
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.apply_control_theme(theme.control_themes(context))
             }
@@ -2497,6 +2503,9 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::ListBox(list_box) => {
+                list_box.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -2520,6 +2529,11 @@ impl WidgetNode {
             Self::StaticText(_) | Self::Label(_) => {}
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
+            Self::ListBox(list_box) => {
+                if list_box.is_focusable() {
+                    ids.push(list_box.id());
+                }
+            }
             Self::RadioButtons(radio_buttons) => {
                 if radio_buttons.is_focusable() {
                     ids.push(radio_buttons.id());
@@ -2547,6 +2561,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
+            Self::ListBox(list_box) => list_box.route_event_to(target, event),
             Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
             Self::CheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -2577,6 +2592,9 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::ListBox(list_box) => {
+                list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -2599,6 +2617,7 @@ impl WidgetNode {
             Self::StaticText(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -2618,6 +2637,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) | Self::Label(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -2634,6 +2654,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => false,
             Self::InputLine(_) => false,
+            Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
             Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
             Self::CheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -2651,6 +2672,7 @@ impl WidgetNode {
             Self::StaticText(_) | Self::Label(_) => None,
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
+            Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.is_focusable().then_some(radio_buttons.id())
             }
@@ -2671,6 +2693,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -2687,6 +2710,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -2703,6 +2727,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -2719,6 +2744,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::RadioButtons(_)
+            | Self::ListBox(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
@@ -2739,6 +2765,7 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
+            Self::ListBox(_) => None,
         }
     }
 
@@ -2753,6 +2780,7 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
+            Self::ListBox(list_box) => (list_box.id() == target).then_some(list_box.help_ctx()),
             Self::RadioButtons(radio_buttons) => {
                 (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
             }
@@ -2781,6 +2809,7 @@ impl WidgetNode {
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -2799,6 +2828,7 @@ impl WidgetNode {
             Self::Scroller(_) | Self::StaticText(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -2822,6 +2852,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => EventResult::ignored(),
@@ -2849,6 +2880,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -2884,6 +2916,7 @@ impl WidgetNode {
                     input_line.set_focus_state(true);
                 }
             }
+            Self::ListBox(_) => {}
             Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -2931,6 +2964,12 @@ impl From<Label> for WidgetNode {
 impl From<InputLine> for WidgetNode {
     fn from(value: InputLine) -> Self {
         Self::InputLine(value)
+    }
+}
+
+impl From<ListBox> for WidgetNode {
+    fn from(value: ListBox) -> Self {
+        Self::ListBox(value)
     }
 }
 
@@ -4257,7 +4296,6 @@ impl Scroller {
         let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
             return EventResult::ignored();
         };
-
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
@@ -4776,7 +4814,6 @@ impl EditorView {
         let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
             return EventResult::ignored();
         };
-
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
@@ -5983,7 +6020,6 @@ impl Label {
         let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
             return EventResult::ignored();
         };
-
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
@@ -6518,6 +6554,466 @@ impl InputLine {
         clipped_bounds
             .contains(cursor_point)
             .then_some(cursor_point)
+    }
+}
+
+/// A one-column scrolling chooser modeled after FV's `TListBox`.
+///
+/// The Pascal implementation is built on top of `TListViewer`, but for the
+/// first Rust pass we keep the public control concrete and predictable:
+/// a list of strings with FV-style focus, top-item scrolling, and palette
+/// roles. That gives dialogs a very common control now without locking us out
+/// of a later `TListViewer` extraction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListBox {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    items: Vec<String>,
+    focused_item: usize,
+    top_item: usize,
+    pressed_item: Option<usize>,
+    show_divider: bool,
+    vertical_scrollbar: Option<StandardScrollBar>,
+    normal_style: Themed<Style>,
+    focused_style: Themed<Style>,
+    selected_style: Themed<Style>,
+    divider_style: Themed<Style>,
+}
+
+impl ListBox {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        items: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let theme = Theme::default();
+        let items: Vec<String> = items.into_iter().map(Into::into).collect();
+        let mut list_box = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            items,
+            focused_item: 0,
+            top_item: 0,
+            pressed_item: None,
+            show_divider: true,
+            vertical_scrollbar: None,
+            normal_style: Themed::new(theme.desktop_controls.list_viewer.normal_style),
+            focused_style: Themed::new(theme.desktop_controls.list_viewer.focused_style),
+            selected_style: Themed::new(theme.desktop_controls.list_viewer.selected_style),
+            divider_style: Themed::new(theme.desktop_controls.list_viewer.divider_style),
+        };
+        list_box.clamp_state();
+        list_box
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        (!self.items.is_empty()).then_some(self.focused_item)
+    }
+
+    #[must_use]
+    pub fn top_item(&self) -> usize {
+        self.top_item
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.focus_item(selected);
+        self
+    }
+
+    #[must_use]
+    pub const fn without_divider(mut self) -> Self {
+        self.show_divider = false;
+        self
+    }
+
+    #[must_use]
+    pub fn with_vertical_scrollbar(mut self) -> Self {
+        self.vertical_scrollbar = Some(StandardScrollBar::new(
+            StandardScrollBarOptions::vertical(),
+            &Theme::default(),
+        ));
+        self.sync_vertical_scrollbar();
+        self
+    }
+
+    fn is_focusable(&self) -> bool {
+        !self.items.is_empty() && !self.bounds.size.is_empty()
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+        self.normal_style
+            .apply_theme(controls.list_viewer.normal_style);
+        self.focused_style
+            .apply_theme(controls.list_viewer.focused_style);
+        self.selected_style
+            .apply_theme(controls.list_viewer.selected_style);
+        self.divider_style
+            .apply_theme(controls.list_viewer.divider_style);
+        if let Some(scrollbar) = &mut self.vertical_scrollbar {
+            scrollbar.apply_theme(theme);
+        }
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        if self.bounds.size.is_empty() {
+            return;
+        }
+
+        let rows = self.visible_rows();
+        let divider_x = self.show_divider.then_some(absolute_bounds.right() - 1);
+        let row_right = divider_x.unwrap_or_else(|| absolute_bounds.right());
+        let text_width = self.content_text_width();
+        let has_focus = focused == Some(self.id);
+
+        for row in 0..rows {
+            let item_index = self.top_item + row;
+            let row_y = absolute_bounds.top() + row as i32;
+            let row_style = if item_index == self.focused_item && item_index < self.items.len() {
+                if has_focus {
+                    self.focused_style.resolve()
+                } else {
+                    self.selected_style.resolve()
+                }
+            } else {
+                self.normal_style.resolve()
+            };
+
+            for x in absolute_bounds.left()..row_right {
+                let _ = surface.write_cell(
+                    Point::new(x, row_y),
+                    Cell::new(" ", row_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+            if let Some(divider_x) = divider_x {
+                let _ = surface.write_cell(
+                    Point::new(divider_x, row_y),
+                    Cell::new("│", self.divider_style.resolve()),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+
+            if let Some(text) = self.items.get(item_index) {
+                let visible_text: String = text.chars().take(text_width).collect();
+                surface.write_text(
+                    Point::new(absolute_bounds.left() + 1, row_y),
+                    &visible_text,
+                    row_style,
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        if let Some(scrollbar) = &self.vertical_scrollbar {
+            scrollbar.draw(
+                surface,
+                self.vertical_scrollbar_bounds(absolute_bounds),
+                clip,
+                surface_origin,
+            );
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let handled = match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.focus_item_relative(-1),
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.focus_item_relative(1),
+            Event::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.focus_item_relative(-(self.visible_rows() as i32))
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.focus_item_relative(self.visible_rows() as i32)
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Home,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.focus_item(0),
+            Event::Key(KeyEvent {
+                code: KeyCode::End,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.focus_item(self.items.len().saturating_sub(1))
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers,
+            }) if modifiers.control => self.focus_item(0),
+            Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers,
+            }) if modifiers.control => self.focus_item(self.items.len().saturating_sub(1)),
+            _ => false,
+        };
+
+        if handled {
+            EventResult::handled()
+        } else {
+            EventResult::ignored()
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let vertical_scrollbar_hit_bounds = self
+            .vertical_scrollbar
+            .as_ref()
+            .map(|_| self.vertical_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip));
+
+        let scrollbar_value = if let (Some(scrollbar), Some(bounds)) =
+            (&mut self.vertical_scrollbar, vertical_scrollbar_hit_bounds)
+        {
+            if scrollbar.handle_mouse(mouse, bounds) {
+                Some(scrollbar.value.max(0) as usize)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(value) = scrollbar_value {
+            // FV pairs a list viewer with a neighboring scrollbar, so the
+            // mouse interaction should stay local to the list control even
+            // though the scrollbar lives just outside the item rectangle.
+            let _ = self.focus_item(value);
+            return EventResult::handled().with_focus(self.id);
+        }
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if hit_bounds.contains(position) => {
+                if let Some(item) = self.item_at_position(position, absolute_bounds) {
+                    self.focus_item(item);
+                    self.pressed_item = Some(item);
+                }
+                EventResult::handled().with_focus(self.id)
+            }
+            MouseEvent::Move { position } => {
+                if self.pressed_item.is_some() && hit_bounds.contains(position) {
+                    if let Some(item) = self.item_at_position(position, absolute_bounds) {
+                        self.focus_item(item);
+                    }
+                    return EventResult::handled().with_focus(self.id);
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.pressed_item.take();
+                if hit_bounds.contains(position) {
+                    if let Some(item) = self.item_at_position(position, absolute_bounds) {
+                        self.focus_item(item);
+                    }
+                    if was_pressed.is_some() {
+                        return EventResult::handled().with_focus(self.id);
+                    }
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::ScrollUp { position }
+                if hit_bounds.contains(position)
+                    || vertical_scrollbar_hit_bounds
+                        .is_some_and(|bounds| bounds.contains(position)) =>
+            {
+                let _ = self.focus_item_relative(-1);
+                EventResult::handled().with_focus(self.id)
+            }
+            MouseEvent::ScrollDown { position }
+                if hit_bounds.contains(position)
+                    || vertical_scrollbar_hit_bounds
+                        .is_some_and(|bounds| bounds.contains(position)) =>
+            {
+                let _ = self.focus_item_relative(1);
+                EventResult::handled().with_focus(self.id)
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let content_hit = absolute_bounds
+            .intersect(clip)
+            .is_some_and(|bounds| bounds.contains(point));
+        let scrollbar_hit = self
+            .vertical_scrollbar
+            .as_ref()
+            .map(|_| self.vertical_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip))
+            .is_some_and(|bounds| bounds.contains(point));
+
+        (content_hit || scrollbar_hit).then_some(self.id)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id != target {
+            return false;
+        }
+
+        self.pressed_item = None;
+        true
+    }
+
+    fn visible_rows(&self) -> usize {
+        self.bounds.size.height as usize
+    }
+
+    fn content_text_width(&self) -> usize {
+        let reserved_columns = if self.show_divider { 2 } else { 1 };
+        self.bounds.size.width.saturating_sub(reserved_columns) as usize
+    }
+
+    fn vertical_scrollbar_bounds(&self, absolute_bounds: Rect) -> Rect {
+        Rect::new(
+            absolute_bounds.right(),
+            absolute_bounds.top(),
+            1,
+            absolute_bounds.size.height,
+        )
+    }
+
+    fn max_top_item(&self) -> usize {
+        self.items.len().saturating_sub(self.visible_rows())
+    }
+
+    fn clamp_state(&mut self) {
+        if self.items.is_empty() {
+            self.focused_item = 0;
+            self.top_item = 0;
+            return;
+        }
+
+        self.focused_item = self.focused_item.min(self.items.len() - 1);
+        self.top_item = self.top_item.min(self.max_top_item());
+        self.sync_vertical_scrollbar();
+    }
+
+    fn focus_item_relative(&mut self, delta: i32) -> bool {
+        if self.items.is_empty() {
+            return false;
+        }
+
+        let next = (self.focused_item as i32 + delta).clamp(0, self.items.len() as i32 - 1);
+        self.focus_item(next as usize)
+    }
+
+    fn focus_item(&mut self, item: usize) -> bool {
+        if self.items.is_empty() {
+            self.focused_item = 0;
+            self.top_item = 0;
+            return false;
+        }
+
+        let item = item.min(self.items.len() - 1);
+        let changed = self.focused_item != item;
+        self.focused_item = item;
+        if item < self.top_item {
+            self.top_item = item;
+        } else {
+            let visible_rows = self.visible_rows();
+            if visible_rows > 0 && item >= self.top_item + visible_rows {
+                self.top_item = item + 1 - visible_rows;
+            }
+        }
+        self.top_item = self.top_item.min(self.max_top_item());
+        self.sync_vertical_scrollbar();
+        changed
+    }
+
+    fn item_at_position(&self, position: Point, absolute_bounds: Rect) -> Option<usize> {
+        if !absolute_bounds.contains(position) {
+            return None;
+        }
+
+        let local_y = (position.y - absolute_bounds.top()) as usize;
+        let item = self.top_item + local_y;
+        (item < self.items.len()).then_some(item)
+    }
+
+    fn sync_vertical_scrollbar(&mut self) {
+        let max = self.items.len().saturating_sub(1) as i32;
+        let page_step = self.visible_rows().saturating_sub(1).max(1) as i32;
+        let value = self.focused_item as i32;
+        let Some(scrollbar) = &mut self.vertical_scrollbar else {
+            return;
+        };
+        scrollbar.set_params(value, 0, max, page_step, 1);
     }
 }
 
@@ -9832,6 +10328,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -14410,5 +14907,141 @@ mod tests {
             panic!("expected multi checkbox child");
         };
         assert_eq!(multi.state_for(0), 2);
+    }
+
+    #[test]
+    fn list_box_page_down_updates_focus_and_top_item() {
+        let mut list_box = ListBox::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 12, 4),
+            [
+                "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
+            ],
+        );
+
+        let result = list_box.route_event_to(
+            list_box.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(list_box.selected(), Some(4));
+        assert_eq!(list_box.top_item(), 1);
+    }
+
+    #[test]
+    fn list_box_draws_selected_style_when_unfocused_and_focused_style_when_active() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "List", Rect::new(1, 1, 16, 8))
+                .with_child(InputLine::new(WidgetId::new(3), Rect::new(2, 1, 8, 1), 8).into())
+                .with_child(
+                    ListBox::new(WidgetId::new(2), Rect::new(2, 2, 10, 4), ["Alpha", "Beta"])
+                        .with_selected(0)
+                        .into(),
+                )
+                .into(),
+        );
+
+        root.set_focus(WidgetId::new(3));
+        let unfocused = root.render();
+        assert_eq!(
+            unfocused.get(5, 4).unwrap().style,
+            Theme::default().dialog_controls.list_viewer.selected_style
+        );
+
+        root.set_focus(WidgetId::new(2));
+        let focused = root.render();
+        assert_eq!(
+            focused.get(5, 4).unwrap().style,
+            Theme::default().dialog_controls.list_viewer.focused_style
+        );
+    }
+
+    #[test]
+    fn list_box_can_hide_divider_column() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "List", Rect::new(1, 1, 16, 8))
+                .with_child(
+                    ListBox::new(WidgetId::new(2), Rect::new(2, 2, 10, 4), ["Alpha", "Beta"])
+                        .without_divider()
+                        .into(),
+                )
+                .into(),
+        );
+
+        let surface = root.render();
+        assert_eq!(surface.get(13, 4).unwrap().symbol, " ");
+        assert_eq!(
+            surface.get(13, 4).unwrap().style,
+            Theme::default().dialog_controls.list_viewer.focused_style
+        );
+    }
+
+    #[test]
+    fn list_box_mouse_click_focuses_clicked_row() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "List", Rect::new(1, 1, 16, 8))
+                .with_child(
+                    ListBox::new(
+                        WidgetId::new(2),
+                        Rect::new(2, 2, 10, 4),
+                        ["Alpha", "Beta", "Gamma"],
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        let result = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(5, 5),
+        }));
+        assert_eq!(result, None);
+
+        let WidgetNode::Dialog(dialog) = &root.children[0] else {
+            panic!("expected dialog child");
+        };
+        let WidgetNode::ListBox(list_box) = &dialog.window.children[0] else {
+            panic!("expected list box child");
+        };
+        assert_eq!(list_box.selected(), Some(1));
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn list_box_attached_scrollbar_arrow_updates_selection() {
+        let mut list_box = ListBox::new(
+            WidgetId::new(2),
+            Rect::new(2, 2, 10, 4),
+            ["Alpha", "Beta", "Gamma", "Delta", "Echo"],
+        )
+        .with_vertical_scrollbar();
+        let clip = Rect::new(0, 0, 30, 12);
+        let scrollbar_bounds = list_box.vertical_scrollbar_bounds(list_box.bounds());
+        let arrow_point = Point::new(scrollbar_bounds.left(), scrollbar_bounds.bottom() - 1);
+
+        assert_eq!(
+            list_box.hit_test(arrow_point, Point::new(0, 0), clip),
+            Some(list_box.id())
+        );
+
+        let result = list_box.route_mouse_event_to(
+            list_box.id(),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: arrow_point,
+            },
+            Point::new(0, 0),
+            clip,
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(list_box.selected(), Some(1));
     }
 }

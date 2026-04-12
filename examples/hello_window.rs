@@ -1,6 +1,6 @@
 use fvision::{
     Application, Button, CheckBoxes, CommandId, Dialog, HelpContext, InputLine, KeyCode, KeyEvent,
-    Label, MenuBar, MenuItem, Modifiers, MultiCheckBoxes, RadioButtons, Rect, StaticText,
+    Label, ListBox, MenuBar, MenuItem, Modifiers, MultiCheckBoxes, RadioButtons, Rect, StaticText,
     StatusDef, StatusItem, StatusLine, Theme, WidgetId, Window,
 };
 
@@ -29,6 +29,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         326 => {
             Some("Multi-state boxes cycle through a marker table instead of plain on/off.".into())
         }
+        327 => {
+            Some("The list box is the first FV-style scrolling chooser in the Rust port.".into())
+        }
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -43,7 +46,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
 fn main() -> std::io::Result<()> {
     const CM_QUIT: CommandId = CommandId::new(2);
 
-    let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 22));
+    let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 24));
     // Keep the default color theme active here so palette work can be checked
     // across windows, dialogs, and popup menus in one screen.
     app.set_theme(Theme::default());
@@ -124,7 +127,7 @@ fn main() -> std::io::Result<()> {
             .into(),
         );
 
-    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(18, 1, 48, 21))
+    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(15, 1, 52, 22))
         .with_help_ctx(320)
         .with_child(
             Label::new(WidgetId::new(6), Rect::new(3, 3, 8, 1), "~N~ame")
@@ -190,9 +193,30 @@ fn main() -> std::io::Result<()> {
             .into(),
         )
         .with_child(
+            Label::new(WidgetId::new(16), Rect::new(33, 6, 8, 1), "~I~tems")
+                .with_link(WidgetId::new(17))
+                .with_help_ctx(327)
+                .into(),
+        )
+        .with_child(
+            ListBox::new(
+                WidgetId::new(17),
+                Rect::new(33, 7, 15, 9),
+                [
+                    "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel",
+                    "India", "Juliet", "Kilo", "Lima",
+                ],
+            )
+            .with_help_ctx(327)
+            .with_selected(2)
+            .without_divider()
+            .with_vertical_scrollbar()
+            .into(),
+        )
+        .with_child(
             Button::new(
                 WidgetId::new(8),
-                Rect::new(13, 18, 8, 2),
+                Rect::new(13, 19, 8, 2),
                 "OK",
                 CommandId::new(40),
             )
@@ -203,7 +227,7 @@ fn main() -> std::io::Result<()> {
         .with_child(
             Button::new(
                 WidgetId::new(9),
-                Rect::new(24, 18, 10, 2),
+                Rect::new(24, 19, 10, 2),
                 "Cancel",
                 CommandId::new(41),
             )

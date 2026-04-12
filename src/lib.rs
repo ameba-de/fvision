@@ -49,7 +49,7 @@ pub use driver::{
 };
 pub use widgets::{
     Button, ButtonRole, CheckBoxes, Dialog, EditWindow, Feedback, FeedbackLevel, HC_NO_CONTEXT,
-    HelpContext, InputLine, InputValidator, Label, MenuBar, MenuItem, MultiCheckBoxes,
+    HelpContext, InputLine, InputValidator, Label, ListBox, MenuBar, MenuItem, MultiCheckBoxes,
     RadioButtons, Root, ScrollBarOrientation, Scroller, StandardScrollBarOptions, StaticText,
     StatusDef, StatusItem, StatusLine, ValidationResult, WidgetId, WidgetNode, Window,
 };
