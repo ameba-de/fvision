@@ -2306,6 +2306,17 @@ fn marked_text_width(raw_text: &str) -> usize {
     raw_text.chars().filter(|ch| *ch != '~').count()
 }
 
+fn text_mnemonic(raw_text: &str) -> Option<char> {
+    let mut chars = raw_text.chars();
+    while let Some(ch) = chars.next() {
+        if ch == '~' {
+            return chars.next().map(|mnemonic| mnemonic.to_ascii_uppercase());
+        }
+    }
+
+    None
+}
+
 fn clamp_window_origin(window_bounds: Rect, desktop_bounds: Rect) -> Point {
     if desktop_bounds.size.is_empty() {
         return window_bounds.origin;
@@ -2357,6 +2368,7 @@ pub enum WidgetNode {
     StaticText(StaticText),
     Label(Label),
     InputLine(InputLine),
+    RadioButtons(RadioButtons),
     Button(Button),
 }
 
@@ -2371,6 +2383,7 @@ impl WidgetNode {
             Self::StaticText(text) => text.id(),
             Self::Label(label) => label.id(),
             Self::InputLine(input_line) => input_line.id(),
+            Self::RadioButtons(radio_buttons) => radio_buttons.id(),
             Self::Button(button) => button.id(),
         }
     }
@@ -2385,6 +2398,7 @@ impl WidgetNode {
             Self::StaticText(text) => text.bounds(),
             Self::Label(label) => label.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
+            Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
             Self::Button(button) => button.bounds(),
         }
     }
@@ -2398,6 +2412,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::RadioButtons(_)
             | Self::Button(_) => {}
         }
     }
@@ -2411,6 +2426,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::RadioButtons(_)
             | Self::Button(_) => {}
         }
     }
@@ -2429,6 +2445,9 @@ impl WidgetNode {
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
+            }
+            Self::RadioButtons(radio_buttons) => {
+                radio_buttons.apply_control_theme(theme.control_themes(context))
             }
             Self::Button(button) => button.apply_control_theme(theme.control_themes(context)),
         }
@@ -2462,6 +2481,9 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::RadioButtons(radio_buttons) => {
+                radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::Button(button) => {
                 button.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -2476,6 +2498,11 @@ impl WidgetNode {
             Self::StaticText(_) | Self::Label(_) => {}
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
+            Self::RadioButtons(radio_buttons) => {
+                if radio_buttons.is_focusable() {
+                    ids.push(radio_buttons.id());
+                }
+            }
             Self::Button(button) => ids.push(button.id()),
         }
     }
@@ -2488,6 +2515,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
+            Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
             Self::Button(button) => button.route_event_to(target, event),
         }
     }
@@ -2513,6 +2541,9 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::RadioButtons(radio_buttons) => {
+                radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::Button(button) => button.route_mouse_event_to(target, mouse, parent_origin, clip),
         }
     }
@@ -2526,6 +2557,7 @@ impl WidgetNode {
             Self::StaticText(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
     }
@@ -2540,6 +2572,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) | Self::Label(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
     }
@@ -2551,6 +2584,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => false,
             Self::InputLine(_) => false,
+            Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
             Self::Button(button) => button.cancel_pointer_interaction(target),
         }
     }
@@ -2563,6 +2597,9 @@ impl WidgetNode {
             Self::StaticText(_) | Self::Label(_) => None,
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
+            Self::RadioButtons(radio_buttons) => {
+                radio_buttons.is_focusable().then_some(radio_buttons.id())
+            }
             Self::Button(button) => Some(button.id()),
         }
     }
@@ -2572,7 +2609,11 @@ impl WidgetNode {
             Self::Window(window) => window.find_button_by_role(role),
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::RadioButtons(_) => None,
             Self::Button(button) => (button.role() == role).then_some(button.id()),
         }
     }
@@ -2582,7 +2623,11 @@ impl WidgetNode {
             Self::Window(window) => window.command_for(target),
             Self::Dialog(dialog) => dialog.command_for(target),
             Self::EditWindow(edit_window) => edit_window.command_for(target),
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::RadioButtons(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.command()),
         }
     }
@@ -2592,7 +2637,11 @@ impl WidgetNode {
             Self::Window(window) => window.role_for(target),
             Self::Dialog(dialog) => dialog.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::RadioButtons(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.role()),
         }
     }
@@ -2602,7 +2651,11 @@ impl WidgetNode {
             Self::Window(window) => window.first_invalid(),
             Self::Dialog(dialog) => dialog.first_invalid(),
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::RadioButtons(_)
+            | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.first_invalid(),
         }
     }
@@ -2612,7 +2665,11 @@ impl WidgetNode {
             Self::Window(window) => window.feedback_for(target),
             Self::Dialog(dialog) => dialog.feedback_for(target),
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::RadioButtons(_)
+            | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
         }
     }
@@ -2627,6 +2684,9 @@ impl WidgetNode {
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
+            }
+            Self::RadioButtons(radio_buttons) => {
+                (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
             }
             Self::Button(button) => (button.id() == target).then_some(button.help_ctx()),
         }
@@ -2644,7 +2704,11 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.text_cursor_position(parent_origin, clip, focused)
             }
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::Button(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::RadioButtons(_)
+            | Self::Button(_) => None,
             Self::InputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
             }
@@ -2658,7 +2722,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::Scroller(_) | Self::StaticText(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
-            Self::InputLine(_) | Self::Button(_) => None,
+            Self::InputLine(_) | Self::RadioButtons(_) | Self::Button(_) => None,
         }
     }
 
@@ -2674,9 +2738,11 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.route_command_to(target, command, clipboard)
             }
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => {
-                EventResult::ignored()
-            }
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::RadioButtons(_) => EventResult::ignored(),
             Self::Button(_) => EventResult::ignored(),
         }
     }
@@ -2697,7 +2763,11 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
             }
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::InputLine(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::RadioButtons(_) => None,
             Self::Button(_) => None,
         }
     }
@@ -2706,6 +2776,31 @@ impl WidgetNode {
         match self {
             Self::Scroller(scroller) => Some(scroller),
             _ => None,
+        }
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        match self {
+            Self::Window(window) => {
+                for child in &mut window.children {
+                    child.apply_focus_change(previous, current);
+                }
+            }
+            Self::Dialog(dialog) => {
+                for child in &mut dialog.window.children {
+                    child.apply_focus_change(previous, current);
+                }
+            }
+            Self::EditWindow(_) | Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => {}
+            Self::InputLine(input_line) => {
+                if previous == Some(input_line.id()) {
+                    input_line.set_focus_state(false);
+                }
+                if current == Some(input_line.id()) {
+                    input_line.set_focus_state(true);
+                }
+            }
+            Self::RadioButtons(_) | Self::Button(_) => {}
         }
     }
 }
@@ -2749,6 +2844,12 @@ impl From<Label> for WidgetNode {
 impl From<InputLine> for WidgetNode {
     fn from(value: InputLine) -> Self {
         Self::InputLine(value)
+    }
+}
+
+impl From<RadioButtons> for WidgetNode {
+    fn from(value: RadioButtons) -> Self {
+        Self::RadioButtons(value)
     }
 }
 
@@ -2878,6 +2979,18 @@ impl Root {
         self.focused
     }
 
+    /// Moves keyboard focus to a specific widget if it is currently focusable.
+    ///
+    /// This gives applications an explicit way to choose the startup focus of
+    /// composite screens instead of relying entirely on top-level insertion
+    /// order.
+    pub fn set_focus(&mut self, target: WidgetId) {
+        self.ensure_focus();
+        if self.focusable_ids().contains(&target) {
+            self.change_focus(Some(target));
+        }
+    }
+
     #[must_use]
     pub fn feedback(&self) -> Option<&Feedback> {
         self.feedback.as_ref()
@@ -2952,7 +3065,7 @@ impl Root {
         }
 
         if let Some(focus_target) = self.handle_label_hotkey(event) {
-            self.focused = Some(focus_target);
+            self.change_focus(Some(focus_target));
             return EventDispatch::Consumed(None);
         }
 
@@ -3102,12 +3215,12 @@ impl Root {
         let ids = self.focusable_ids();
 
         if ids.is_empty() {
-            self.focused = None;
+            self.change_focus(None);
             return;
         }
 
         if self.focused.is_none_or(|focused| !ids.contains(&focused)) {
-            self.focused = ids.first().copied();
+            self.change_focus(ids.first().copied());
         }
     }
 
@@ -3173,7 +3286,7 @@ impl Root {
     fn move_focus(&mut self, direction: i32) {
         let ids = self.focusable_ids();
         if ids.is_empty() {
-            self.focused = None;
+            self.change_focus(None);
             return;
         }
 
@@ -3183,15 +3296,27 @@ impl Root {
             .unwrap_or(0) as i32;
 
         let next_index = (current_index + direction).rem_euclid(ids.len() as i32) as usize;
-        self.focused = Some(ids[next_index]);
+        self.change_focus(Some(ids[next_index]));
     }
 
     fn focus_first(&mut self) {
-        self.focused = self.focusable_ids().first().copied();
+        self.change_focus(self.focusable_ids().first().copied());
     }
 
     fn focus_last(&mut self) {
-        self.focused = self.focusable_ids().last().copied();
+        self.change_focus(self.focusable_ids().last().copied());
+    }
+
+    fn change_focus(&mut self, new_focus: Option<WidgetId>) {
+        if self.focused == new_focus {
+            return;
+        }
+
+        let previous = self.focused;
+        self.focused = new_focus;
+        for child in &mut self.children {
+            child.apply_focus_change(previous, new_focus);
+        }
     }
 
     fn handle_mouse_event(&mut self, mouse: MouseEvent) -> Option<CommandId> {
@@ -3208,7 +3333,7 @@ impl Root {
                 self.cancel_pointer_interaction();
 
                 if let Some(focus_target) = self.resolve_focus_target(position) {
-                    self.focused = Some(focus_target);
+                    self.change_focus(Some(focus_target));
                 }
 
                 let target = self.hit_test(position)?;
@@ -3238,7 +3363,7 @@ impl Root {
             }
             MouseEvent::ScrollUp { position } | MouseEvent::ScrollDown { position } => {
                 if let Some(focus_target) = self.resolve_focus_target(position) {
-                    self.focused = Some(focus_target);
+                    self.change_focus(Some(focus_target));
                 }
                 let target = self.hit_test(position)?;
                 let result = self.route_mouse_event_to(target, mouse);
@@ -3274,7 +3399,7 @@ impl Root {
 
     fn apply_event_result(&mut self, result: EventResult) -> Option<CommandId> {
         if let Some(focus_target) = result.focus() {
-            self.focused = Some(focus_target);
+            self.change_focus(Some(focus_target));
         }
 
         if let Some(feedback) = result.feedback() {
@@ -5911,6 +6036,7 @@ impl InputLine {
         };
 
         let width = absolute_bounds.size.width as usize;
+        let text_width = width.saturating_sub(2);
         let base_style = if !self.is_valid() {
             self.invalid_style.resolve()
         } else if focused == Some(self.id) {
@@ -5918,28 +6044,29 @@ impl InputLine {
         } else {
             self.style.resolve()
         };
-        let selection = self.selection_range();
+        let selection = (focused == Some(self.id))
+            .then(|| self.selection_range())
+            .flatten();
 
-        // The first input-line version keeps the whole string visible and
-        // relies on callers to choose a sensible max length for the field.
-        let visible: Vec<char> = self.text.chars().take(width).collect();
+        // FV reserves the first cell as left padding / scroll-arrow space and
+        // the last cell for the right-side indicator. Text therefore starts in
+        // the second cell, not at the view origin.
+        let visible: Vec<char> = self.text.chars().take(text_width).collect();
         for offset in 0..width {
             let position = absolute_bounds.origin.offset(offset as i32, 0);
-            let symbol = visible.get(offset).copied().unwrap_or(' ');
-            let mut style = if selection.is_some_and(|(start, end)| (start..end).contains(&offset))
-            {
+            let text_index = offset.checked_sub(1);
+            let symbol = text_index
+                .and_then(|index| visible.get(index))
+                .copied()
+                .unwrap_or(' ');
+            let style = if text_index.is_some_and(|index| {
+                selection.is_some_and(|(start, end)| (start..end).contains(&index))
+            }) {
                 self.selection_style.resolve()
             } else {
                 base_style
             };
 
-            if focused == Some(self.id) && offset == self.cursor.min(width.saturating_sub(1)) {
-                style = if selection.is_some_and(|(start, end)| (start..end).contains(&offset)) {
-                    style.with_underline(true)
-                } else {
-                    self.cursor_style.resolve()
-                };
-            }
             let _ = surface.write_cell(
                 position,
                 Cell::new(symbol.to_string(), style),
@@ -6086,6 +6213,22 @@ impl InputLine {
             .map(|anchor| anchor.min(self.char_len()));
     }
 
+    fn set_focus_state(&mut self, focused: bool) {
+        if focused {
+            self.select_all(true);
+        }
+    }
+
+    fn select_all(&mut self, enable: bool) {
+        self.cursor = 0;
+        self.selection_anchor = if enable {
+            let len = self.char_len();
+            (len > 0).then_some(len)
+        } else {
+            None
+        };
+    }
+
     fn first_invalid(&mut self) -> Option<WidgetId> {
         (!self.revalidate()).then_some(self.id)
     }
@@ -6178,9 +6321,10 @@ impl InputLine {
     }
 
     fn mouse_cursor(&self, position: Point, absolute_bounds: Rect) -> usize {
-        let relative_x =
-            (position.x - absolute_bounds.left()).clamp(0, absolute_bounds.size.width as i32);
-        (relative_x as usize).min(self.char_len())
+        let relative_x = position.x - absolute_bounds.left();
+        let text_column =
+            (relative_x - 1).clamp(0, absolute_bounds.size.width.saturating_sub(2) as i32);
+        (text_column as usize).min(self.char_len())
     }
 
     fn selection_range(&self) -> Option<(usize, usize)> {
@@ -6260,11 +6404,582 @@ impl InputLine {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let clipped_bounds = absolute_bounds.intersect(clip)?;
         let width = absolute_bounds.size.width as usize;
-        let cursor_x = absolute_bounds.left() + self.cursor.min(width.saturating_sub(1)) as i32;
+        let cursor_x = absolute_bounds.left() + 1 + self.cursor.min(width.saturating_sub(2)) as i32;
         let cursor_point = Point::new(cursor_x, absolute_bounds.top());
         clipped_bounds
             .contains(cursor_point)
             .then_some(cursor_point)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ClusterItem {
+    text: String,
+    enabled: bool,
+}
+
+/// Shared layout and state for the `TCluster` family.
+///
+/// FV's radio and checkbox controls all use the same multi-column item grid,
+/// keyboard navigation, and hotkey lookup rules. Keeping that behavior in one
+/// place now avoids re-implementing the same edge cases for each concrete
+/// control later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ClusterState {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    items: Vec<ClusterItem>,
+    selected: usize,
+    pressed_item: Option<usize>,
+    normal_style: Themed<Style>,
+    normal_hotkey_style: Themed<Style>,
+    selected_style: Themed<Style>,
+    selected_hotkey_style: Themed<Style>,
+    disabled_style: Themed<Style>,
+}
+
+impl ClusterState {
+    fn new(
+        id: WidgetId,
+        bounds: Rect,
+        items: impl IntoIterator<Item = impl Into<String>>,
+        controls: &ControlThemeSet,
+    ) -> Self {
+        let items: Vec<ClusterItem> = items
+            .into_iter()
+            .map(|text| ClusterItem {
+                text: text.into(),
+                enabled: true,
+            })
+            .collect();
+        let mut state = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            items,
+            selected: 0,
+            pressed_item: None,
+            normal_style: Themed::new(controls.cluster.normal_style),
+            normal_hotkey_style: Themed::new(controls.cluster.normal_hotkey_style),
+            selected_style: Themed::new(controls.cluster.selected_style),
+            selected_hotkey_style: Themed::new(controls.cluster.selected_hotkey_style),
+            disabled_style: Themed::new(controls.cluster.disabled_style),
+        };
+        state.ensure_selectable_selection();
+        state
+    }
+
+    const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.normal_style.apply_theme(controls.cluster.normal_style);
+        self.normal_hotkey_style
+            .apply_theme(controls.cluster.normal_hotkey_style);
+        self.selected_style
+            .apply_theme(controls.cluster.selected_style);
+        self.selected_hotkey_style
+            .apply_theme(controls.cluster.selected_hotkey_style);
+        self.disabled_style
+            .apply_theme(controls.cluster.disabled_style);
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.items.iter().any(|item| item.enabled)
+    }
+
+    fn set_help_ctx(&mut self, help_ctx: HelpContext) {
+        self.help_ctx = help_ctx;
+    }
+
+    fn set_selected(&mut self, selected: usize) {
+        self.selected = selected.min(self.items.len().saturating_sub(1));
+        self.ensure_selectable_selection();
+    }
+
+    fn set_item_enabled(&mut self, index: usize, enabled: bool) {
+        if let Some(item) = self.items.get_mut(index) {
+            item.enabled = enabled;
+            self.ensure_selectable_selection();
+        }
+    }
+
+    fn selected(&self) -> Option<usize> {
+        self.items.get(self.selected).map(|_| self.selected)
+    }
+
+    fn ensure_selectable_selection(&mut self) {
+        if self.items.is_empty() {
+            self.selected = 0;
+            self.pressed_item = None;
+            return;
+        }
+
+        if self.item_enabled(self.selected) {
+            return;
+        }
+
+        if let Some(next) = self.first_enabled_item() {
+            self.selected = next;
+        }
+    }
+
+    fn first_enabled_item(&self) -> Option<usize> {
+        self.items.iter().position(|item| item.enabled)
+    }
+
+    fn item_enabled(&self, index: usize) -> bool {
+        self.items.get(index).is_some_and(|item| item.enabled)
+    }
+
+    fn rows_per_column(&self) -> usize {
+        usize::from(self.bounds.size.height.max(1))
+    }
+
+    fn column_starts(&self) -> Vec<i32> {
+        let rows = self.rows_per_column();
+        if self.items.is_empty() {
+            return vec![0];
+        }
+
+        let mut starts = Vec::new();
+        let mut col = 0_i32;
+        let mut index = 0_usize;
+        while index < self.items.len() {
+            starts.push(col);
+            let width = self.items[index..(index + rows).min(self.items.len())]
+                .iter()
+                .map(|item| marked_text_width(&item.text))
+                .max()
+                .unwrap_or(0) as i32;
+            col += width + 6;
+            index += rows;
+        }
+        starts
+    }
+
+    fn column_for_item(&self, item: usize) -> i32 {
+        let rows = self.rows_per_column();
+        self.column_starts()[item / rows]
+    }
+
+    fn segment_end_for_item(&self, item: usize) -> i32 {
+        let rows = self.rows_per_column();
+        let starts = self.column_starts();
+        starts
+            .get((item / rows) + 1)
+            .copied()
+            .unwrap_or(self.bounds.size.width as i32)
+    }
+
+    fn row_for_item(&self, item: usize) -> i32 {
+        (item % self.rows_per_column()) as i32
+    }
+
+    fn item_at_local_point(&self, point: Point) -> Option<usize> {
+        if point.x < 0
+            || point.y < 0
+            || point.x >= self.bounds.size.width as i32
+            || point.y >= self.bounds.size.height as i32
+        {
+            return None;
+        }
+
+        let rows = self.rows_per_column();
+        let starts = self.column_starts();
+        let mut column_index = 0_usize;
+        while column_index + 1 < starts.len() && point.x >= starts[column_index + 1] {
+            column_index += 1;
+        }
+
+        let item = column_index * rows + point.y as usize;
+        (item < self.items.len()).then_some(item)
+    }
+
+    fn move_selection(&mut self, key: KeyCode) -> bool {
+        let Some(mut selected) = self.selected().map(|value| value as i32) else {
+            return false;
+        };
+        if !self.is_focusable() {
+            return false;
+        }
+
+        let count = self.items.len() as i32;
+        let rows = self.rows_per_column() as i32;
+        let mut visited = 0_i32;
+
+        while visited <= count {
+            visited += 1;
+            match key {
+                KeyCode::Up => selected -= 1,
+                KeyCode::Down => selected += 1,
+                KeyCode::Right => {
+                    selected += rows;
+                    if selected >= count {
+                        selected = (selected + 1).rem_euclid(rows);
+                    }
+                }
+                KeyCode::Left => {
+                    selected -= rows;
+                    if selected < 0 {
+                        selected = (((count + rows - 1) / rows) * rows) + selected - 1;
+                    }
+                }
+                _ => return false,
+            }
+
+            if selected >= count {
+                selected = 0;
+            }
+            if selected < 0 {
+                selected = count - 1;
+            }
+
+            if self.item_enabled(selected as usize) {
+                self.selected = selected as usize;
+                return true;
+            }
+        }
+
+        false
+    }
+
+    fn activate_mnemonic(&mut self, key: KeyEvent) -> bool {
+        let KeyEvent {
+            code: KeyCode::Char(ch),
+            modifiers,
+        } = key
+        else {
+            return false;
+        };
+        if modifiers.control {
+            return false;
+        }
+
+        let needle = ch.to_ascii_uppercase();
+        let Some(index) = self.items.iter().position(|item| {
+            item.enabled && text_mnemonic(&item.text).is_some_and(|mnemonic| mnemonic == needle)
+        }) else {
+            return false;
+        };
+        self.selected = index;
+        true
+    }
+
+    fn draw_multibox(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: bool,
+        icon: &str,
+        marker_for_item: impl Fn(usize) -> char,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        let normal_style = self.normal_style.resolve();
+        for y in 0..absolute_bounds.size.height as i32 {
+            for x in 0..absolute_bounds.size.width as i32 {
+                let _ = surface.write_cell(
+                    Point::new(absolute_bounds.left() + x, absolute_bounds.top() + y),
+                    Cell::new(" ", normal_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        let icon_chars: Vec<char> = icon.chars().collect();
+        for item_index in 0..self.items.len() {
+            let item = &self.items[item_index];
+            let local_x = self.column_for_item(item_index);
+            let local_y = self.row_for_item(item_index);
+            if local_x >= self.bounds.size.width as i32 {
+                continue;
+            }
+
+            let base_style = if !item.enabled {
+                self.disabled_style.resolve()
+            } else if focused && self.selected == item_index {
+                self.selected_style.resolve()
+            } else {
+                self.normal_style.resolve()
+            };
+            let hotkey_style = if !item.enabled {
+                self.disabled_style.resolve()
+            } else if focused && self.selected == item_index {
+                self.selected_hotkey_style.resolve()
+            } else {
+                self.normal_hotkey_style.resolve()
+            };
+
+            let segment_end = self
+                .segment_end_for_item(item_index)
+                .min(self.bounds.size.width as i32);
+            for fill_x in local_x..segment_end {
+                let _ = surface.write_cell(
+                    Point::new(
+                        absolute_bounds.left() + fill_x,
+                        absolute_bounds.top() + local_y,
+                    ),
+                    Cell::new(" ", base_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+
+            for (offset, ch) in icon_chars.iter().enumerate() {
+                let draw_x = local_x + offset as i32;
+                if draw_x >= self.bounds.size.width as i32 {
+                    break;
+                }
+                let _ = surface.write_cell(
+                    Point::new(
+                        absolute_bounds.left() + draw_x,
+                        absolute_bounds.top() + local_y,
+                    ),
+                    Cell::new(ch.to_string(), base_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+
+            let marker_x = local_x + 2;
+            if marker_x < self.bounds.size.width as i32 {
+                let _ = surface.write_cell(
+                    Point::new(
+                        absolute_bounds.left() + marker_x,
+                        absolute_bounds.top() + local_y,
+                    ),
+                    Cell::new(marker_for_item(item_index).to_string(), base_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+
+            draw_menu_text(
+                surface,
+                Point::new(
+                    absolute_bounds.left() + local_x + 5,
+                    absolute_bounds.top() + local_y,
+                ),
+                &item.text,
+                base_style,
+                hotkey_style,
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+}
+
+/// A one-of-many option group modeled after FV's `TRadioButtons`.
+///
+/// Radio buttons are the first concrete member of the cluster family. They
+/// intentionally reuse the shared cluster grid so later checkboxes and
+/// multi-state boxes can adopt the same navigation and palette behavior.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RadioButtons {
+    cluster: ClusterState,
+}
+
+impl RadioButtons {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        items: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let theme = Theme::default();
+        Self {
+            cluster: ClusterState::new(id, bounds, items, &theme.desktop_controls),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.cluster.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.cluster.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.cluster.help_ctx()
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.cluster.selected()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.cluster.set_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.cluster.set_selected(selected);
+        self
+    }
+
+    #[must_use]
+    pub fn with_disabled_item(mut self, index: usize) -> Self {
+        self.cluster.set_item_enabled(index, false);
+        self
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.cluster.is_focusable()
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.cluster.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.cluster.draw_multibox(
+            surface,
+            parent_origin,
+            clip,
+            surface_origin,
+            focused == Some(self.id()),
+            " ( ) ",
+            |item_index| {
+                if self.selected() == Some(item_index) {
+                    '*'
+                } else {
+                    ' '
+                }
+            },
+        );
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent { code, .. })
+                if matches!(
+                    code,
+                    KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right
+                ) =>
+            {
+                let _ = self.cluster.move_selection(*code);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                ..
+            }) => EventResult::handled(),
+            Event::Key(key) if self.cluster.activate_mnemonic(*key) => EventResult::handled(),
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let item = hit_bounds
+                    .contains(position)
+                    .then(|| position.offset(-absolute_bounds.left(), -absolute_bounds.top()))
+                    .and_then(|local| self.cluster.item_at_local_point(local));
+                if let Some(item) = item.filter(|item| self.cluster.item_enabled(*item)) {
+                    self.cluster.selected = item;
+                    self.cluster.pressed_item = Some(item);
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::Move { .. } => EventResult::handled(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.cluster.pressed_item;
+                self.cluster.pressed_item = None;
+                let item = hit_bounds
+                    .contains(position)
+                    .then(|| position.offset(-absolute_bounds.left(), -absolute_bounds.top()))
+                    .and_then(|local| self.cluster.item_at_local_point(local));
+                if let Some(item) = item
+                    .filter(|item| self.cluster.item_enabled(*item))
+                    .filter(|item| Some(*item) == was_pressed)
+                {
+                    self.cluster.selected = item;
+                    EventResult::handled()
+                } else {
+                    EventResult::handled()
+                }
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+
+        hit_bounds.contains(point).then_some(self.id())
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id() != target {
+            return false;
+        }
+
+        self.cluster.pressed_item = None;
+        true
     }
 }
 
@@ -8421,6 +9136,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
+            | Self::RadioButtons(_)
             | Self::Button(_) => false,
         }
     }
@@ -8711,8 +9427,8 @@ mod tests {
 
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
         let surface = root.render();
-        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
-        assert!(surface.get(5, 3).unwrap().style.reverse);
+        assert_eq!(surface.get(6, 3).unwrap().symbol, "c");
+        assert_eq!(root.text_cursor_position(), Some(Point::new(6, 3)));
     }
 
     #[test]
@@ -8747,17 +9463,17 @@ mod tests {
         }));
 
         let surface = root.render();
-        assert_eq!(surface.get(4, 3).unwrap().symbol, "b");
-        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
-        assert_eq!(
-            surface.get(5, 3).unwrap().style.background,
-            Color::Indexed(4)
-        );
+        assert_eq!(surface.get(6, 3).unwrap().symbol, "c");
+        assert_eq!(surface.get(7, 3).unwrap().symbol, "d");
         assert_eq!(
             surface.get(6, 3).unwrap().style.background,
             Color::Indexed(4)
         );
-        assert!(surface.get(5, 3).unwrap().style.underline);
+        assert_eq!(
+            surface.get(7, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert_eq!(root.text_cursor_position(), Some(Point::new(6, 3)));
     }
 
     #[test]
@@ -8863,8 +9579,7 @@ mod tests {
         }));
 
         let surface = root.render();
-        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
-        assert!(surface.get(5, 3).unwrap().style.reverse);
+        assert_eq!(surface.get(5, 3).unwrap().symbol, "b");
         assert_eq!(root.text_cursor_position(), Some(Point::new(5, 3)));
     }
 
@@ -8891,8 +9606,8 @@ mod tests {
         }));
 
         let surface = root.render();
-        assert_eq!(surface.get(4, 3).unwrap().symbol, "b");
-        assert_eq!(surface.get(5, 3).unwrap().symbol, "c");
+        assert_eq!(surface.get(4, 3).unwrap().symbol, "a");
+        assert_eq!(surface.get(5, 3).unwrap().symbol, "b");
         assert_eq!(
             surface.get(4, 3).unwrap().style.background,
             Color::Indexed(4)
@@ -8901,8 +9616,8 @@ mod tests {
             surface.get(5, 3).unwrap().style.background,
             Color::Indexed(4)
         );
-        assert_eq!(surface.get(6, 3).unwrap().symbol, "d");
-        assert!(surface.get(6, 3).unwrap().style.reverse);
+        assert_eq!(surface.get(6, 3).unwrap().symbol, "c");
+        assert_eq!(root.text_cursor_position(), Some(Point::new(6, 3)));
     }
 
     #[test]
@@ -8917,8 +9632,75 @@ mod tests {
         root.push_child(window.into());
         let surface = root.render();
 
-        assert_eq!(surface.get(3, 3).unwrap().symbol, "a");
-        assert!(surface.get(3, 3).unwrap().style.reverse);
+        assert_eq!(surface.get(4, 3).unwrap().symbol, "a");
+        assert_eq!(root.text_cursor_position(), Some(Point::new(4, 3)));
+    }
+
+    #[test]
+    fn focused_input_line_selects_all_text_like_fv() {
+        let mut root = Root::new(Rect::new(0, 0, 28, 8));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 5))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                        .with_text("abcd")
+                        .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+
+        let surface = root.render();
+
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.background,
+            Color::Indexed(2)
+        );
+        assert_eq!(
+            surface.get(5, 3).unwrap().style.background,
+            Color::Indexed(2)
+        );
+        assert_eq!(
+            surface.get(6, 3).unwrap().style.background,
+            Color::Indexed(2)
+        );
+        assert_eq!(root.text_cursor_position(), Some(Point::new(4, 3)));
+    }
+
+    #[test]
+    fn unfocused_input_line_does_not_paint_selection() {
+        let mut root = Root::new(Rect::new(0, 0, 28, 8));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 5))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                        .with_text("abcd")
+                        .into(),
+                )
+                .with_child(
+                    Button::new(
+                        WidgetId::new(3),
+                        Rect::new(1, 2, 4, 1),
+                        "OK",
+                        CommandId::new(1),
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+        root.set_focus(WidgetId::new(3));
+
+        let surface = root.render();
+
+        assert_eq!(
+            surface.get(4, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
+        assert_eq!(
+            surface.get(5, 3).unwrap().style.background,
+            Color::Indexed(4)
+        );
     }
 
     #[test]
@@ -11220,6 +12002,7 @@ mod tests {
         );
 
         root.push_child(dialog.into());
+        root.set_focus(WidgetId::new(4));
         let surface = root.render();
 
         assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
@@ -11467,6 +12250,7 @@ mod tests {
         );
 
         root.push_child(dialog.into());
+        root.set_focus(WidgetId::new(4));
         let surface = root.render();
 
         assert_eq!(surface.get(1, 1).unwrap().symbol, "╔");
@@ -12616,11 +13400,73 @@ mod tests {
         );
         assert_eq!(
             surface.get(3, 4).unwrap().style.background,
-            Color::Indexed(7)
+            Color::Indexed(4)
         );
         assert_eq!(
             surface.get(3, 5).unwrap().style.background,
             Color::Indexed(2)
         );
+    }
+
+    #[test]
+    fn root_set_focus_can_target_dialog_input_line() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        root.push_child(Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 10, 4)).into());
+        root.push_child(
+            Dialog::new(WidgetId::new(2), "Dialog", Rect::new(12, 1, 16, 6))
+                .with_child(
+                    InputLine::new(WidgetId::new(3), Rect::new(1, 1, 8, 1), 8)
+                        .with_text("abc")
+                        .into(),
+                )
+                .into(),
+        );
+
+        root.set_focus(WidgetId::new(3));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+        assert_eq!(root.text_cursor_position(), Some(Point::new(15, 3)));
+    }
+
+    #[test]
+    fn radio_buttons_arrow_navigation_skips_disabled_items() {
+        let mut radio = RadioButtons::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 4),
+            ["~O~ne", "~T~wo", "T~h~ree", "~F~our"],
+        )
+        .with_disabled_item(1)
+        .with_selected(0);
+
+        let result = radio.route_event_to(
+            radio.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(radio.selected(), Some(2));
+    }
+
+    #[test]
+    fn radio_buttons_hotkey_selects_matching_item() {
+        let mut radio = RadioButtons::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 3),
+            ["~C~olor", "~M~onochrome", "~D~ark"],
+        );
+
+        let result = radio.route_event_to(
+            radio.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('d'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(radio.selected(), Some(2));
     }
 }

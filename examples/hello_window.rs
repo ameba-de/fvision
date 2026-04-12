@@ -1,7 +1,7 @@
 use fvision::{
     Application, Button, CommandId, Dialog, HelpContext, InputLine, KeyCode, KeyEvent, Label,
-    MenuBar, MenuItem, Modifiers, Rect, StaticText, StatusDef, StatusItem, StatusLine, Theme,
-    WidgetId, Window,
+    MenuBar, MenuItem, Modifiers, RadioButtons, Rect, StaticText, StatusDef, StatusItem,
+    StatusLine, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -21,6 +21,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         322 => Some("The default button is useful for checking dialog button colors.".into()),
         323 => {
             Some("The secondary button helps compare focused and unfocused dialog controls.".into())
+        }
+        324 => {
+            Some("The radio buttons are the first cluster-family control in the Rust port.".into())
         }
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
@@ -132,6 +135,22 @@ fn main() -> std::io::Result<()> {
                 .into(),
         )
         .with_child(
+            Label::new(WidgetId::new(10), Rect::new(3, 6, 8, 1), "~M~ode")
+                .with_link(WidgetId::new(11))
+                .with_help_ctx(324)
+                .into(),
+        )
+        .with_child(
+            RadioButtons::new(
+                WidgetId::new(11),
+                Rect::new(12, 6, 18, 3),
+                ["~C~olor", "~M~onochrome", "~D~ark"],
+            )
+            .with_help_ctx(324)
+            .with_selected(0)
+            .into(),
+        )
+        .with_child(
             Button::new(
                 WidgetId::new(8),
                 Rect::new(13, 11, 8, 2),
@@ -156,6 +175,7 @@ fn main() -> std::io::Result<()> {
     app.root_mut().push_child(first_window.into());
     app.root_mut().push_child(second_window.into());
     app.root_mut().push_child(dialog.into());
+    app.root_mut().set_focus(WidgetId::new(7));
 
     while let Some(command) = app.run_until_command()? {
         if command == CM_QUIT {

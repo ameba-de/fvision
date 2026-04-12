@@ -24,6 +24,7 @@ pub(super) struct AnsiInputSession {
 #[derive(Debug, Default)]
 pub(super) struct AnsiOutputSession {
     cursor_visibility: Option<CursorVisibilityGuard>,
+    cursor_shape: Option<CursorShapeGuard>,
 }
 
 pub(super) enum ByteRead {
@@ -46,6 +47,9 @@ pub(super) struct FocusReportingGuard;
 
 #[derive(Debug)]
 pub(super) struct CursorVisibilityGuard;
+
+#[derive(Debug)]
+pub(super) struct CursorShapeGuard;
 
 #[derive(Debug)]
 pub(super) struct ResizeSignalGuard {
@@ -89,6 +93,15 @@ impl FocusReportingGuard {
 impl CursorVisibilityGuard {
     pub(super) fn new() -> io::Result<Self> {
         write_control_sequence(b"\x1b[?25l")?;
+        Ok(Self)
+    }
+}
+
+impl CursorShapeGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        // DECSCUSR: request a steady block cursor while the ANSI driver owns
+        // the terminal. Terminals that do not support it will simply ignore it.
+        write_control_sequence(b"\x1b[2 q")?;
         Ok(Self)
     }
 }
@@ -142,6 +155,13 @@ impl Drop for FocusReportingGuard {
 impl Drop for CursorVisibilityGuard {
     fn drop(&mut self) {
         let _ = write_control_sequence(b"\x1b[?25h");
+    }
+}
+
+impl Drop for CursorShapeGuard {
+    fn drop(&mut self) {
+        // Restore the terminal's default cursor shape when the session ends.
+        let _ = write_control_sequence(b"\x1b[0 q");
     }
 }
 
@@ -469,6 +489,9 @@ impl AnsiInputSession {
 impl AnsiOutputSession {
     pub(super) fn enter(&mut self) -> io::Result<()> {
         ensure_tty_fd(libc::STDOUT_FILENO, "stdout")?;
+        if self.cursor_shape.is_none() {
+            self.cursor_shape = Some(CursorShapeGuard::new()?);
+        }
         if self.cursor_visibility.is_none() {
             self.cursor_visibility = Some(CursorVisibilityGuard::new()?);
         }
@@ -477,6 +500,7 @@ impl AnsiOutputSession {
 
     pub(super) fn exit(&mut self) {
         self.cursor_visibility.take();
+        self.cursor_shape.take();
     }
 
     pub(super) fn finish_session(&mut self) -> io::Result<()> {

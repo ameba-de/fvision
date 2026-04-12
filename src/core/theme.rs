@@ -260,6 +260,15 @@ pub struct ButtonTheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ClusterTheme {
+    pub normal_style: Style,
+    pub normal_hotkey_style: Style,
+    pub selected_style: Style,
+    pub selected_hotkey_style: Style,
+    pub disabled_style: Style,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ScrollBarTheme {
     pub track_style: Style,
     pub arrow_style: Style,
@@ -285,6 +294,7 @@ pub struct ControlThemeSet {
     pub label: LabelTheme,
     pub input_line: InputLineTheme,
     pub editor: EditorTheme,
+    pub cluster: ClusterTheme,
     pub button: ButtonTheme,
 }
 
@@ -395,6 +405,15 @@ impl Theme {
                     focused_style: Style::new(Color::Indexed(0), Color::Indexed(7)),
                     selection_style: Style::new(Color::Indexed(15), Color::Indexed(4)),
                 },
+                cluster: ClusterTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    normal_hotkey_style: Style::new(Color::Default, Color::Default).with_bold(true),
+                    selected_style: Style::new(Color::Default, Color::Default).with_reverse(true),
+                    selected_hotkey_style: Style::new(Color::Default, Color::Default)
+                        .with_reverse(true)
+                        .with_bold(true),
+                    disabled_style: Style::new(Color::Indexed(8), Color::Default),
+                },
                 button: ButtonTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     default_style: Style::new(Color::Default, Color::Default),
@@ -438,6 +457,13 @@ impl Theme {
                     focused_style: dos_style(0x1E),
                     selection_style: dos_style(0x71),
                 },
+                cluster: ClusterTheme {
+                    normal_style: dos_style(0x17),
+                    normal_hotkey_style: dos_style(0x1F),
+                    selected_style: dos_style(0x1F),
+                    selected_hotkey_style: dos_style(0x1F).with_bold(true),
+                    disabled_style: dos_style(0x18),
+                },
                 button: ButtonTheme {
                     normal_style: dos_style(0x17),
                     default_style: dos_style(0x17).with_bold(true),
@@ -467,17 +493,37 @@ impl Theme {
                     marker_char: '»',
                 },
                 input_line: InputLineTheme {
-                    normal_style: dos_style(0x70),
-                    focused_style: dos_style(0x70),
+                    // FV resolves dialog input lines via:
+                    // CInputLine -> CGrayDialog -> CAppColor
+                    //   normal/focused text  (entry 19) -> $1F
+                    //   selected text        (entry 20) -> $2F
+                    // The Rust port draws the text cursor through the surface
+                    // rather than a hardware cursor, so we keep a reverse
+                    // version of the resolved focused field color here.
+                    normal_style: dos_style(0x1F),
+                    focused_style: dos_style(0x1F),
                     invalid_style: Style::new(Color::Indexed(15), Color::Indexed(4))
                         .with_bold(true),
                     selection_style: dos_style(0x2F),
-                    cursor_style: dos_style(0x70).with_reverse(true),
+                    cursor_style: dos_style(0x1F).with_reverse(true),
                 },
                 editor: EditorTheme {
                     normal_style: dos_style(0x7A),
                     focused_style: dos_style(0x7A),
                     selection_style: dos_style(0x13),
+                },
+                cluster: ClusterTheme {
+                    // FV resolves dialog clusters via:
+                    // CCluster -> CGrayDialog -> CAppColor
+                    //   normal text       (entry 16) -> $30
+                    //   selected text     (entry 17) -> $3F
+                    //   shortcut text     (entry 18) -> $3E
+                    //   disabled text     (entry 31) -> $38
+                    normal_style: dos_style(0x30),
+                    normal_hotkey_style: dos_style(0x3E),
+                    selected_style: dos_style(0x3F),
+                    selected_hotkey_style: dos_style(0x3E),
+                    disabled_style: dos_style(0x38),
                 },
                 button: ButtonTheme {
                     normal_style: dos_style(0x20),
@@ -618,6 +664,16 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.editor.selection_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.cluster.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.cluster.normal_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.cluster.selected_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.cluster.selected_hotkey_style =
+            Style::new(Color::Indexed(0), Color::Indexed(7)).with_bold(true);
+        theme.desktop_controls.cluster.disabled_style =
+            Style::new(Color::Indexed(7), Color::Indexed(0));
         theme.desktop_controls.input_line.cursor_style =
             Style::new(Color::Indexed(15), Color::Indexed(0)).with_reverse(true);
         theme.desktop_controls.button.normal_style =
@@ -640,20 +696,21 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(7)).with_bold(true);
         theme.dialog_controls.label.hotkey_style =
             Style::new(Color::Indexed(15), Color::Indexed(7)).with_bold(true);
-        theme.dialog_controls.input_line.normal_style =
-            Style::new(Color::Indexed(15), Color::Indexed(0));
-        theme.dialog_controls.input_line.focused_style =
-            Style::new(Color::Indexed(15), Color::Indexed(0));
-        theme.dialog_controls.input_line.selection_style =
-            Style::new(Color::Indexed(15), Color::Indexed(7));
+        theme.dialog_controls.input_line.normal_style = dos_style(0x0F);
+        theme.dialog_controls.input_line.focused_style = dos_style(0x0F);
+        theme.dialog_controls.input_line.selection_style = dos_style(0x70);
         theme.dialog_controls.editor.normal_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog_controls.editor.focused_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog_controls.editor.selection_style =
             Style::new(Color::Indexed(15), Color::Indexed(0));
-        theme.dialog_controls.input_line.cursor_style =
-            Style::new(Color::Indexed(15), Color::Indexed(0)).with_reverse(true);
+        theme.dialog_controls.cluster.normal_style = dos_style(0x07);
+        theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
+        theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
+        theme.dialog_controls.cluster.selected_hotkey_style = dos_style(0x0F);
+        theme.dialog_controls.cluster.disabled_style = dos_style(0x78);
+        theme.dialog_controls.input_line.cursor_style = dos_style(0x0F).with_reverse(true);
         theme.dialog_controls.button.normal_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
         theme.dialog_controls.button.default_style =
@@ -702,6 +759,14 @@ impl Theme {
         let mut theme = Self::black_white();
         theme.mode = ThemeMode::Monochrome;
         theme.background_style = Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.dialog_controls.input_line.normal_style = dos_style(0x07);
+        theme.dialog_controls.input_line.focused_style = dos_style(0x07);
+        theme.dialog_controls.input_line.cursor_style = dos_style(0x07).with_reverse(true);
+        theme.dialog_controls.cluster.normal_style = dos_style(0x07);
+        theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
+        theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
+        theme.dialog_controls.cluster.selected_hotkey_style = dos_style(0x0F);
+        theme.dialog_controls.cluster.disabled_style = dos_style(0x70);
         theme.desktop_controls.button.chrome = ButtonChrome::MONO;
         theme.window_controls.button.chrome = ButtonChrome::MONO;
         theme.dialog_controls.button.chrome = ButtonChrome::MONO;
@@ -755,6 +820,36 @@ impl Theme {
         theme.menu_popup.selected_hotkey_style = theme.menu_popup.selected_style.with_bold(true);
         theme.status_line.normal_hotkey_style = theme.status_line.normal_style.with_bold(true);
         theme.status_line.selected_hotkey_style = theme.status_line.selected_style.with_bold(true);
+        theme.desktop_controls.cluster.normal_hotkey_style = theme
+            .desktop_controls
+            .cluster
+            .normal_hotkey_style
+            .with_bold(true);
+        theme.desktop_controls.cluster.selected_hotkey_style = theme
+            .desktop_controls
+            .cluster
+            .selected_hotkey_style
+            .with_bold(true);
+        theme.window_controls.cluster.normal_hotkey_style = theme
+            .window_controls
+            .cluster
+            .normal_hotkey_style
+            .with_bold(true);
+        theme.window_controls.cluster.selected_hotkey_style = theme
+            .window_controls
+            .cluster
+            .selected_hotkey_style
+            .with_bold(true);
+        theme.dialog_controls.cluster.normal_hotkey_style = theme
+            .dialog_controls
+            .cluster
+            .normal_hotkey_style
+            .with_bold(true);
+        theme.dialog_controls.cluster.selected_hotkey_style = theme
+            .dialog_controls
+            .cluster
+            .selected_hotkey_style
+            .with_bold(true);
         theme.desktop_controls.label.marker_char = ' ';
         theme.window_controls.label.marker_char = ' ';
         theme.dialog_controls.label.marker_char = ' ';
@@ -782,6 +877,16 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.desktop_controls.editor.selection_style =
             Style::new(Color::Indexed(0), Color::Indexed(7));
+        theme.desktop_controls.cluster.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.desktop_controls.cluster.normal_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.desktop_controls.cluster.selected_style =
+            Style::new(Color::Indexed(0), Color::Indexed(6));
+        theme.desktop_controls.cluster.selected_hotkey_style =
+            Style::new(Color::Indexed(0), Color::Indexed(6)).with_bold(true);
+        theme.desktop_controls.cluster.disabled_style =
+            Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.desktop_controls.input_line.cursor_style =
             Style::new(Color::Indexed(0), Color::Indexed(15));
         theme.desktop_controls.button.normal_style =
@@ -818,6 +923,16 @@ impl Theme {
             Style::new(Color::Indexed(15), Color::Indexed(0));
         theme.dialog_controls.editor.selection_style =
             Style::new(Color::Indexed(0), Color::Indexed(6));
+        theme.dialog_controls.cluster.normal_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0));
+        theme.dialog_controls.cluster.normal_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(0)).with_bold(true);
+        theme.dialog_controls.cluster.selected_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.dialog_controls.cluster.selected_hotkey_style =
+            Style::new(Color::Indexed(15), Color::Indexed(6)).with_bold(true);
+        theme.dialog_controls.cluster.disabled_style =
+            Style::new(Color::Indexed(8), Color::Indexed(0));
         theme.dialog_controls.input_line.cursor_style =
             Style::new(Color::Indexed(0), Color::Indexed(15));
         theme.dialog_controls.button.normal_style =
@@ -907,5 +1022,118 @@ pub enum ControlThemeContext {
 impl Default for Theme {
     fn default() -> Self {
         Self::color()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Theme, dos_style};
+
+    #[test]
+    fn color_dialog_input_line_and_cluster_match_fv_palette_chain() {
+        let theme = Theme::color();
+
+        assert_eq!(
+            theme.dialog_controls.input_line.normal_style,
+            dos_style(0x1F)
+        );
+        assert_eq!(
+            theme.dialog_controls.input_line.focused_style,
+            dos_style(0x1F)
+        );
+        assert_eq!(
+            theme.dialog_controls.input_line.selection_style,
+            dos_style(0x2F)
+        );
+
+        assert_eq!(theme.dialog_controls.cluster.normal_style, dos_style(0x30));
+        assert_eq!(
+            theme.dialog_controls.cluster.normal_hotkey_style,
+            dos_style(0x3E)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.selected_style,
+            dos_style(0x3F)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.selected_hotkey_style,
+            dos_style(0x3E)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.disabled_style,
+            dos_style(0x38)
+        );
+    }
+
+    #[test]
+    fn black_white_dialog_input_line_and_cluster_match_fv_palette_chain() {
+        let theme = Theme::black_white();
+
+        assert_eq!(
+            theme.dialog_controls.input_line.normal_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.input_line.focused_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.input_line.selection_style,
+            dos_style(0x70)
+        );
+
+        assert_eq!(theme.dialog_controls.cluster.normal_style, dos_style(0x07));
+        assert_eq!(
+            theme.dialog_controls.cluster.normal_hotkey_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.selected_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.selected_hotkey_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.disabled_style,
+            dos_style(0x78)
+        );
+    }
+
+    #[test]
+    fn monochrome_dialog_input_line_and_cluster_match_fv_palette_chain() {
+        let theme = Theme::monochrome();
+
+        assert_eq!(
+            theme.dialog_controls.input_line.normal_style,
+            dos_style(0x07)
+        );
+        assert_eq!(
+            theme.dialog_controls.input_line.focused_style,
+            dos_style(0x07)
+        );
+        assert_eq!(
+            theme.dialog_controls.input_line.selection_style,
+            dos_style(0x70)
+        );
+
+        assert_eq!(theme.dialog_controls.cluster.normal_style, dos_style(0x07));
+        assert_eq!(
+            theme.dialog_controls.cluster.normal_hotkey_style,
+            dos_style(0x0F).with_bold(true)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.selected_style,
+            dos_style(0x0F)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.selected_hotkey_style,
+            dos_style(0x0F).with_bold(true)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.disabled_style,
+            dos_style(0x70)
+        );
     }
 }

@@ -1682,3 +1682,55 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `CSI I` / `CSI O` into `FocusGained` / `FocusLost`
     - SGR mouse-button release decoding now preserves the actual released
       button instead of always reporting `Left`
+  - first cluster-family control landed:
+    - `src/widgets/mod.rs` now has shared `TCluster`-style state/layout logic
+      for multi-column item groups (`ClusterState`)
+    - `RadioButtons` is the first concrete control built on top of that shared
+      cluster machinery
+    - keyboard navigation already skips disabled items like FV, and mnemonic
+      selection works on the focused control
+    - the retained tree, focus routing, hit testing, and help-context plumbing
+      all know about `RadioButtons`
+  - control palette expansion:
+    - `src/core/theme.rs` now includes a dedicated `ClusterTheme` inside each
+      `ControlThemeSet`
+    - color, black/white, monochrome, and dark presets all assign cluster
+      palette roles explicitly instead of hardcoding colors inside the widget
+  - demo update:
+    - `examples/hello_window.rs` now shows a first radio-button group inside
+      the palette-inspection dialog so visual comparison can happen in the main
+      interactive demo
+  - dialog control palette correction:
+    - rechecked FV palette resolution in `dialogs.pas` against the actual
+      palette chain, instead of relying on approximate hand-picked colors
+    - important resolved color-mode dialog values:
+      - `TInputLine`: normal/focused `$1F`, selection `$2F`
+      - `TCluster` / `TRadioButtons`: normal `$30`, selected `$3F`,
+        hotkey `$3E`, disabled `$38`
+    - black/white and monochrome dialog input/cluster colors were corrected in
+      `src/core/theme.rs` as well, and there are now dedicated theme tests to
+      lock those mappings down
+  - explicit startup focus support:
+    - `Root` now exposes `set_focus(WidgetId)` so demos and client
+      applications can choose a specific startup control instead of relying on
+      top-level insertion order
+    - `examples/hello_window.rs` uses this to focus the dialog `InputLine`
+      explicitly, so its cursor is visible immediately even though the screen
+      also contains plain top-level windows for visual inspection
+  - input-line focus behavior now follows FV more closely:
+    - when an `InputLine` gains focus, it selects the whole current contents
+    - the selection highlight is only painted while the field is focused
+    - the terminal cursor is still positioned, but the visible FV-style focus
+      cue is now the full-field selection rather than relying on terminal
+      cursor appearance
+  - input-line geometry correction:
+    - `TInputLine` now reserves the first cell as FV-style padding / arrow
+      space, so text starts one column later instead of at the left border
+    - cursor placement, mouse hit mapping, and the related tests were all
+      shifted to that same padded coordinate system
+  - ANSI cursor handling:
+    - dropped the software-painted input-line cursor idea; the surface now only
+      renders FV field/selection state and leaves the actual cursor to the
+      terminal
+    - the Unix ANSI output session now requests a real steady block cursor via
+      DECSCUSR (`CSI 2 SP q`) and restores the terminal default on exit
