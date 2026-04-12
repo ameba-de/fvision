@@ -3,16 +3,15 @@
 use std::io;
 
 use crate::{
-    backend::{AnsiBackend, Backend, TerminalEvent},
     core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme},
+    driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{EventDispatch, MenuBar, Root, StatusLine},
 };
 
 /// The root application object.
 ///
-/// This will eventually own the desktop shell, event loop, and top-level UI
-/// state. For now it gives the crate an explicit place for lifecycle code to
-/// grow.
+/// This owns the retained widget tree plus the small top-level lifecycle code
+/// that ties rendering and event routing together.
 #[derive(Debug, Clone)]
 pub struct Application {
     title: String,
@@ -67,7 +66,7 @@ impl Application {
         self.root.handle_event(event)
     }
 
-    fn set_terminal_size(&mut self, size: Size) {
+    fn set_display_size(&mut self, size: Size) {
         let bounds = Rect::new(
             self.bounds.left(),
             self.bounds.top(),
@@ -78,76 +77,95 @@ impl Application {
         self.root.set_bounds(bounds);
     }
 
-    /// Renders the current application state once using the internal ANSI
-    /// backend.
+    /// Renders the current application state once with a caller-supplied
+    /// output driver.
     ///
-    /// This is the first real terminal output path for the crate. It is meant
-    /// to prove the runtime/backend seam, not to define the final
-    /// cross-platform renderer strategy.
-    pub fn render_once(&self) -> io::Result<()> {
-        let mut backend = AnsiBackend::new();
+    /// The retained widget tree only ever produces a `Surface`, so alternate
+    /// hosts can reuse the same UI without pretending to be an ANSI terminal.
+    pub fn render_with_output<O: OutputDriver + ?Sized>(&self, output: &mut O) -> io::Result<()> {
         let surface = self.root.render();
-        backend.render(&surface, self.root.text_cursor_position())
+        output.render(&surface, self.root.text_cursor_position())
     }
 
-    /// Runs a small synchronous event/render loop using the internal ANSI
-    /// backend.
+    /// Renders the current application state once using the built-in ANSI
+    /// output driver.
+    pub fn render_once(&self) -> io::Result<()> {
+        let mut output = AnsiOutputDriver::new();
+        with_output_driver(&mut output, |output| self.render_with_output(output))
+    }
+
+    /// Runs the application with caller-supplied input and output drivers.
     ///
-    /// This is the first interactive milestone: enough to try the retained
-    /// tree by hand without committing us to a final runtime or backend model.
-    pub fn run(&mut self) -> io::Result<()> {
-        self.run_with_loop(|_| false).map(|_| ())
-    }
-
-    /// Runs until the user exits explicitly or a widget emits a command.
-    ///
-    /// This is the first small step toward Turbo Vision style modal execution:
-    /// dialogs often want to stop the loop and hand the activating command
-    /// back to the caller.
-    pub fn run_until_command(&mut self) -> io::Result<Option<CommandId>> {
-        self.run_with_loop(|_| true)
-    }
-
-    fn run_with_loop(
+    /// This is the public driver seam for alternative hosts such as emulated
+    /// FV windows or embedded character displays with custom input hardware.
+    pub fn run_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<()> {
+        self.run_with_loop(input, output, |_| false).map(|_| ())
+    }
+
+    /// Runs until the user exits explicitly or a widget emits a command while
+    /// using caller-supplied drivers.
+    pub fn run_until_command_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<Option<CommandId>> {
+        self.run_with_loop(input, output, |_| true)
+    }
+
+    /// Runs the application with the built-in ANSI terminal drivers.
+    pub fn run(&mut self) -> io::Result<()> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.run_with_drivers(&mut input, &mut output)
+    }
+
+    /// Runs until the user exits explicitly or a widget emits a command using
+    /// the built-in ANSI terminal drivers.
+    pub fn run_until_command(&mut self) -> io::Result<Option<CommandId>> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.run_until_command_with_drivers(&mut input, &mut output)
+    }
+
+    fn run_with_loop<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        input: &mut I,
+        output: &mut O,
         stop_on_command: impl Fn(CommandId) -> bool,
     ) -> io::Result<Option<CommandId>> {
-        let mut backend = AnsiBackend::new();
+        with_output_driver(output, |output| {
+            let result = with_input_driver(input, |input| {
+                self.set_display_size(output.size()?);
 
-        backend.with_raw_mode(|backend| {
-            self.set_terminal_size(backend.terminal_size()?);
+                loop {
+                    self.render_with_output(output)?;
 
-            loop {
-                let surface = self.root.render();
-                backend.render(&surface, self.root.text_cursor_position())?;
-
-                let terminal_event = backend.read_terminal_event()?;
-                match terminal_event {
-                    TerminalEvent::Resize(size) => {
-                        self.set_terminal_size(size);
+                    let event = input.read_event()?;
+                    if let Event::Resize(size) = event {
+                        self.set_display_size(size);
                         continue;
                     }
-                    other => {
-                        let Some(event) = other.into_runtime_event() else {
-                            continue;
-                        };
 
-                        match self.root.dispatch_event(&event) {
-                            EventDispatch::Consumed(Some(command)) => {
-                                if stop_on_command(command) {
-                                    return Ok(Some(command));
-                                }
+                    match self.root.dispatch_event(&event) {
+                        EventDispatch::Consumed(Some(command)) => {
+                            if stop_on_command(command) {
+                                return Ok(Some(command));
                             }
-                            EventDispatch::Consumed(None) => continue,
-                            EventDispatch::Continue => {
-                                if should_exit(&event) {
-                                    return Ok(None);
-                                }
+                        }
+                        EventDispatch::Consumed(None) => continue,
+                        EventDispatch::Continue => {
+                            if should_exit(&event) {
+                                return Ok(None);
                             }
                         }
                     }
                 }
-            }
+            });
+            finish_with_cleanup(result, output.finish_session())
         })
     }
 }
@@ -168,9 +186,36 @@ fn should_exit(event: &Event) -> bool {
     )
 }
 
+fn with_input_driver<I: InputDriver + ?Sized, T>(
+    input: &mut I,
+    operation: impl FnOnce(&mut I) -> io::Result<T>,
+) -> io::Result<T> {
+    input.enter()?;
+    let result = operation(input);
+    finish_with_cleanup(result, input.exit())
+}
+
+fn with_output_driver<O: OutputDriver + ?Sized, T>(
+    output: &mut O,
+    operation: impl FnOnce(&mut O) -> io::Result<T>,
+) -> io::Result<T> {
+    output.enter()?;
+    let result = operation(output);
+    finish_with_cleanup(result, output.exit())
+}
+
+fn finish_with_cleanup<T>(result: io::Result<T>, cleanup: io::Result<()>) -> io::Result<T> {
+    match (result, cleanup) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Ok(_), Err(error)) => Err(error),
+        (Err(error), Ok(())) | (Err(error), Err(_)) => Err(error),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{MemoryInputDriver, MemoryOutputDriver};
 
     #[test]
     fn escape_does_not_exit_loop() {
@@ -200,9 +245,44 @@ mod tests {
     fn resize_updates_application_and_root_bounds() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
 
-        app.set_terminal_size(Size::new(100, 30));
+        app.set_display_size(Size::new(100, 30));
 
         assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
         assert_eq!(app.root().bounds(), Rect::new(0, 0, 100, 30));
+    }
+
+    #[test]
+    fn render_with_output_uses_supplied_driver() {
+        let app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.render_with_output(&mut output)
+            .expect("rendering through test driver succeeds");
+
+        assert_eq!(output.render_count(), 1);
+    }
+
+    #[test]
+    fn run_with_drivers_enters_and_exits_both_drivers() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Resize(Size::new(100, 30)),
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(90, 28));
+
+        app.run_with_drivers(&mut input, &mut output)
+            .expect("driver-backed run succeeds");
+
+        assert_eq!(input.enter_count(), 1);
+        assert_eq!(input.exit_count(), 1);
+        assert_eq!(output.enter_count(), 1);
+        assert_eq!(output.finish_count(), 1);
+        assert_eq!(output.exit_count(), 1);
+        assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
+        assert!(output.render_count() >= 1);
     }
 }

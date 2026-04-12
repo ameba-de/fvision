@@ -1,17 +1,15 @@
-//! Internal terminal backend abstraction.
+//! Driver abstractions and built-in ANSI terminal drivers.
 //!
-//! This module is intentionally kept internal for now so we can refine the
-//! runtime/backend seam before committing to it as public API.
-
-#![allow(dead_code)]
+//! The widget/runtime layer works only with normalized [`Event`] values and a
+//! retained [`Surface`]. Input and output are therefore replaceable: a client
+//! can keep the default ANSI terminal drivers, swap in a graphical host that
+//! emulates an FV screen, or map the same UI onto an embedded display and a
+//! handful of hardware buttons.
 
 use std::collections::VecDeque;
 use std::env;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
-use std::process::{Command, Stdio};
-#[cfg(unix)]
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core::{
@@ -19,11 +17,29 @@ use crate::core::{
     Surface,
 };
 
+#[cfg(unix)]
+mod unix;
+#[cfg(unix)]
+use unix::{AnsiInputSession, AnsiOutputSession};
+#[cfg(all(test, unix))]
+use unix::{configure_raw_mode, poll_error_from_revents};
+
+#[cfg(unix)]
+type AnsiInputPlatformState = AnsiInputSession;
+#[cfg(not(unix))]
+type AnsiInputPlatformState = ();
+
+#[cfg(unix)]
+type AnsiOutputPlatformState = AnsiOutputSession;
+#[cfg(not(unix))]
+type AnsiOutputPlatformState = ();
+
 /// Terminal-originated events before the app decides how to route them.
 ///
 /// Keeping this separate from the widget/runtime `Event` model gives the
 /// backend an explicit place for terminal lifecycle signals such as resize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[allow(dead_code)]
 pub(crate) enum TerminalEvent {
     Key(KeyEvent),
     Mouse(MouseEvent),
@@ -47,34 +63,345 @@ impl TerminalEvent {
     }
 }
 
-/// The internal contract between the runtime and terminal I/O code.
+/// A replaceable source of normalized framework events.
 ///
-/// Keeping this internal for now lets us refine the backend boundary before we
-/// promise it as public extension API.
-pub(crate) trait Backend {
-    fn terminal_size(&mut self) -> io::Result<Size>;
-    fn read_terminal_event(&mut self) -> io::Result<TerminalEvent>;
+/// Drivers are expected to translate device-specific input into the crate's
+/// stable [`Event`] model. A keyboard-and-mouse terminal, a GUI host window,
+/// or an embedded keypad can therefore all drive the same retained widget
+/// tree.
+pub trait InputDriver {
+    /// Performs driver-specific setup before the application loop starts.
+    ///
+    /// ANSI terminal input uses this to enter raw mode and enable mouse and
+    /// resize reporting. Simpler drivers can keep the default no-op
+    /// implementation.
+    fn enter(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Performs driver-specific cleanup after the application loop ends.
+    ///
+    /// The default no-op implementation keeps simple drivers lightweight while
+    /// still letting terminal-oriented drivers restore device state.
+    fn exit(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Blocks until the next normalized input event is available.
+    fn read_event(&mut self) -> io::Result<Event>;
+}
+
+/// A replaceable renderer for the retained FV surface.
+///
+/// The runtime always renders into the same cell grid abstraction. Output
+/// drivers decide how that surface reaches the user, whether via ANSI escape
+/// sequences, a simulated DOS window, or a custom character LCD.
+pub trait OutputDriver {
+    /// Performs driver-specific setup before rendering starts.
+    fn enter(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Performs driver-specific cleanup after rendering stops.
+    fn exit(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Performs optional session-finalization work after an interactive run.
+    ///
+    /// This is distinct from `exit()`: a terminal driver may want to clear and
+    /// reset the screen when an application session ends, while a one-shot
+    /// render path should generally leave its output visible.
+    fn finish_session(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// Returns the current drawable size of the output target.
+    fn size(&mut self) -> io::Result<Size>;
+
+    /// Renders one retained frame and optional text cursor position.
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()>;
 }
 
-/// Placeholder backend for the first ANSI/VT implementation.
+/// In-memory input driver for tests, demos, and non-terminal hosts.
 ///
-/// This backend is primarily a proving path for Unix-like terminals and other
-/// VT-capable consoles. It should not be mistaken for the final
-/// cross-platform rendering story.
+/// This driver simply replays a queue of already-normalized framework events.
+/// It is useful both as a fake driver in tests and as a tiny reference
+/// implementation for alternate host integrations.
+#[derive(Debug, Default, Clone)]
+pub struct MemoryInputDriver {
+    events: VecDeque<Event>,
+    enter_count: usize,
+    exit_count: usize,
+}
+
+impl MemoryInputDriver {
+    #[must_use]
+    pub fn new(events: impl Into<VecDeque<Event>>) -> Self {
+        Self {
+            events: events.into(),
+            enter_count: 0,
+            exit_count: 0,
+        }
+    }
+
+    pub fn push_event(&mut self, event: Event) {
+        self.events.push_back(event);
+    }
+
+    pub fn push_events(&mut self, events: impl IntoIterator<Item = Event>) {
+        self.events.extend(events);
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+
+    #[must_use]
+    pub const fn enter_count(&self) -> usize {
+        self.enter_count
+    }
+
+    #[must_use]
+    pub const fn exit_count(&self) -> usize {
+        self.exit_count
+    }
+}
+
+impl InputDriver for MemoryInputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        self.enter_count += 1;
+        Ok(())
+    }
+
+    fn exit(&mut self) -> io::Result<()> {
+        self.exit_count += 1;
+        Ok(())
+    }
+
+    fn read_event(&mut self) -> io::Result<Event> {
+        self.events.pop_front().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::UnexpectedEof, "memory input queue is empty")
+        })
+    }
+}
+
+/// In-memory output driver for tests, demos, and non-terminal hosts.
+///
+/// The driver remembers the last rendered retained surface and cursor
+/// position, which makes it a convenient fake renderer for application tests
+/// and a minimal host implementation for experimentation.
+#[derive(Debug, Default, Clone)]
+pub struct MemoryOutputDriver {
+    size: Size,
+    last_surface: Option<Surface>,
+    last_cursor: Option<Point>,
+    render_count: usize,
+    finish_count: usize,
+    enter_count: usize,
+    exit_count: usize,
+}
+
+impl MemoryOutputDriver {
+    #[must_use]
+    pub const fn new(size: Size) -> Self {
+        Self {
+            size,
+            last_surface: None,
+            last_cursor: None,
+            render_count: 0,
+            finish_count: 0,
+            enter_count: 0,
+            exit_count: 0,
+        }
+    }
+
+    pub fn set_size(&mut self, size: Size) {
+        self.size = size;
+    }
+
+    #[must_use]
+    pub const fn size_hint(&self) -> Size {
+        self.size
+    }
+
+    #[must_use]
+    pub const fn render_count(&self) -> usize {
+        self.render_count
+    }
+
+    #[must_use]
+    pub const fn finish_count(&self) -> usize {
+        self.finish_count
+    }
+
+    #[must_use]
+    pub const fn enter_count(&self) -> usize {
+        self.enter_count
+    }
+
+    #[must_use]
+    pub const fn exit_count(&self) -> usize {
+        self.exit_count
+    }
+
+    #[must_use]
+    pub const fn cursor_position(&self) -> Option<Point> {
+        self.last_cursor
+    }
+
+    #[must_use]
+    pub const fn surface(&self) -> Option<&Surface> {
+        self.last_surface.as_ref()
+    }
+}
+
+impl OutputDriver for MemoryOutputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        self.enter_count += 1;
+        Ok(())
+    }
+
+    fn exit(&mut self) -> io::Result<()> {
+        self.exit_count += 1;
+        Ok(())
+    }
+
+    fn finish_session(&mut self) -> io::Result<()> {
+        self.finish_count += 1;
+        Ok(())
+    }
+
+    fn size(&mut self) -> io::Result<Size> {
+        Ok(self.size)
+    }
+
+    fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
+        self.render_count += 1;
+        self.last_surface = Some(surface.clone());
+        self.last_cursor = cursor_position;
+        Ok(())
+    }
+}
+
+/// Built-in ANSI/VT input driver.
+///
+/// This driver decodes terminal escape sequences into the stable runtime event
+/// model. It is the default interactive input path for standard terminals, but
+/// it is only one possible implementation of [`InputDriver`].
+#[derive(Debug, Default)]
+pub struct AnsiInputDriver {
+    backend: AnsiBackend,
+    platform: AnsiInputPlatformState,
+}
+
+impl AnsiInputDriver {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            backend: AnsiBackend::new(),
+            platform: Default::default(),
+        }
+    }
+}
+
+/// Built-in ANSI/VT output driver.
+///
+/// This driver repaints the retained FV surface using ANSI escape sequences
+/// and keeps enough frame state to avoid the flicker of full-screen redraws.
+#[derive(Debug, Default)]
+pub struct AnsiOutputDriver {
+    backend: AnsiBackend,
+    platform: AnsiOutputPlatformState,
+}
+
+impl AnsiOutputDriver {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            backend: AnsiBackend::new(),
+            platform: Default::default(),
+        }
+    }
+}
+
+/// Placeholder Windows console input driver.
+///
+/// The public driver surface is ready for a native Windows implementation, but
+/// the real console integration still needs to be developed and tested on a
+/// Windows host.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct WindowsInputDriver;
+
+impl WindowsInputDriver {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self
+    }
+}
+
+impl InputDriver for WindowsInputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Windows console input driver is only a skeleton for now",
+        ))
+    }
+
+    fn read_event(&mut self) -> io::Result<Event> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Windows console input driver is only a skeleton for now",
+        ))
+    }
+}
+
+/// Placeholder Windows console output driver.
+///
+/// This establishes the public type and trait shape now, while leaving the
+/// real implementation for testing on an actual Windows host.
+#[derive(Debug, Clone, Copy)]
+pub struct WindowsOutputDriver {
+    size: Size,
+}
+
+impl WindowsOutputDriver {
+    #[must_use]
+    pub const fn new(size: Size) -> Self {
+        Self { size }
+    }
+}
+
+impl Default for WindowsOutputDriver {
+    fn default() -> Self {
+        Self::new(Size::new(80, 25))
+    }
+}
+
+impl OutputDriver for WindowsOutputDriver {
+    fn size(&mut self) -> io::Result<Size> {
+        Ok(self.size)
+    }
+
+    fn render(&mut self, _surface: &Surface, _cursor_position: Option<Point>) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Windows console output driver is only a skeleton for now",
+        ))
+    }
+}
+
+/// Shared ANSI/VT implementation details used by the built-in drivers.
+///
+/// Input and output are exposed publicly as separate drivers, but they still
+/// reuse the same low-level decoding and rendering helpers here.
 #[derive(Debug, Default)]
 pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
     last_surface: Option<Surface>,
     pending_input: VecDeque<u8>,
     last_known_size: Option<Size>,
-}
-
-#[cfg(unix)]
-enum ByteRead {
-    Byte(u8),
-    Timeout,
-    Resize,
 }
 
 impl AnsiBackend {
@@ -84,6 +411,10 @@ impl AnsiBackend {
     // (`1003`), with SGR (`1006`) for unambiguous coordinates.
     const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1000h\x1b[?1003h\x1b[?1006h";
     const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1003l\x1b[?1000l";
+    // Focus reports let the runtime pause hover state and react to terminal
+    // focus changes instead of assuming the app window is always active.
+    const ENABLE_FOCUS_REPORTING: &[u8] = b"\x1b[?1004h";
+    const DISABLE_FOCUS_REPORTING: &[u8] = b"\x1b[?1004l";
 
     #[must_use]
     pub fn new() -> Self {
@@ -93,35 +424,6 @@ impl AnsiBackend {
             pending_input: VecDeque::new(),
             last_known_size: None,
         }
-    }
-
-    /// Runs a closure while stdin is in a simple raw mode.
-    ///
-    /// The current implementation uses `stty` instead of low-level per-platform
-    /// termios code so we can keep the first interactive loop dependency-free.
-    /// This is a pragmatic prototype choice, not the intended final backend
-    /// implementation strategy.
-    #[cfg(unix)]
-    pub fn with_raw_mode<T>(
-        &mut self,
-        operation: impl FnOnce(&mut Self) -> io::Result<T>,
-    ) -> io::Result<T> {
-        let _raw_mode = RawModeGuard::new()?;
-        let _cursor_visibility = CursorVisibilityGuard::new()?;
-        let _mouse_reporting = MouseReportingGuard::new()?;
-        let _resize_signal = ResizeSignalGuard::new()?;
-        operation(self)
-    }
-
-    #[cfg(not(unix))]
-    pub fn with_raw_mode<T>(
-        &mut self,
-        _operation: impl FnOnce(&mut Self) -> io::Result<T>,
-    ) -> io::Result<T> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "interactive raw mode is only implemented for unix-like terminals so far",
-        ))
     }
 
     /// Renders the current surface using ANSI/VT escape sequences.
@@ -227,230 +529,6 @@ impl AnsiBackend {
             Color::Rgb(r, g, b) => write!(writer, ";48;2;{r};{g};{b}"),
         }
     }
-
-    #[cfg(unix)]
-    fn refresh_terminal_size(&mut self) -> io::Result<Size> {
-        let size = query_terminal_size()?;
-        self.last_known_size = Some(size);
-        Ok(size)
-    }
-
-    #[cfg(not(unix))]
-    fn refresh_terminal_size(&mut self) -> io::Result<Size> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "terminal size query is only implemented for unix-like terminals so far",
-        ))
-    }
-
-    #[cfg(unix)]
-    fn read_terminal_event_from_stdin(&mut self) -> io::Result<TerminalEvent> {
-        if take_resize_pending() {
-            let size = self.refresh_terminal_size()?;
-            trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
-            return Ok(TerminalEvent::Resize(size));
-        }
-
-        let first_byte = match self.read_byte_blocking()? {
-            ByteRead::Byte(byte) => byte,
-            ByteRead::Resize => {
-                let size = self.refresh_terminal_size()?;
-                trace_terminal_event(&TerminalEvent::Resize(size), "resize-read");
-                return Ok(TerminalEvent::Resize(size));
-            }
-            ByteRead::Timeout => unreachable!("blocking reads do not time out"),
-        };
-        if first_byte != 0x1b {
-            let (bytes, event) = self.read_text_event(first_byte)?;
-            trace_bytes("byte", &bytes, &event);
-            return Ok(event);
-        }
-
-        self.read_escape_event()
-    }
-
-    #[cfg(not(unix))]
-    fn read_terminal_event_from_stdin(&mut self) -> io::Result<TerminalEvent> {
-        let stdin = io::stdin();
-        let _ = self.last_known_size;
-        let mut handle = stdin.lock();
-        let mut byte = [0_u8; 1];
-        handle.read_exact(&mut byte)?;
-
-        if byte[0] == 0x1b {
-            return Ok(TerminalEvent::Key(KeyEvent {
-                code: KeyCode::Escape,
-                modifiers: Modifiers::default(),
-            }));
-        }
-
-        if let Some(expected_len) = utf8_sequence_len(byte[0]) {
-            let mut bytes = vec![byte[0]];
-            let mut continuation = vec![0_u8; expected_len - 1];
-            handle.read_exact(&mut continuation)?;
-            bytes.extend_from_slice(&continuation);
-            Ok(decode_text_bytes(&bytes).unwrap_or_else(|| decode_byte(byte[0])))
-        } else {
-            Ok(decode_byte(byte[0]))
-        }
-    }
-
-    #[cfg(unix)]
-    fn read_escape_event(&mut self) -> io::Result<TerminalEvent> {
-        let next_byte = match self.read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS)? {
-            ByteRead::Byte(byte) => byte,
-            ByteRead::Timeout => {
-                let event = TerminalEvent::Key(KeyEvent {
-                    code: KeyCode::Escape,
-                    modifiers: Modifiers::default(),
-                });
-                trace_bytes("escape-timeout", &[0x1b], &event);
-                return Ok(event);
-            }
-            ByteRead::Resize => {
-                self.unread_bytes(&[0x1b]);
-                let size = self.refresh_terminal_size()?;
-                trace_terminal_event(&TerminalEvent::Resize(size), "escape-resize");
-                return Ok(TerminalEvent::Resize(size));
-            }
-        };
-
-        if next_byte != b'[' && next_byte != b'O' {
-            let (bytes, event) = self.read_alt_text_event(next_byte)?;
-            if let Some(event) = event {
-                let mut traced = Vec::with_capacity(bytes.len() + 1);
-                traced.push(0x1b);
-                traced.extend_from_slice(&bytes);
-                trace_bytes("alt-byte", &traced, &event);
-                return Ok(event);
-            }
-        }
-
-        let mut suffix = vec![next_byte];
-
-        loop {
-            if let Some(event) = decode_known_escape_sequence(&suffix) {
-                let mut bytes = Vec::with_capacity(suffix.len() + 1);
-                bytes.push(0x1b);
-                bytes.extend_from_slice(&suffix);
-                trace_bytes("escape-sequence", &bytes, &event);
-                return Ok(event);
-            }
-
-            if !is_known_escape_prefix(&suffix) || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES {
-                self.unread_bytes(&suffix);
-                return Ok(TerminalEvent::Key(KeyEvent {
-                    code: KeyCode::Escape,
-                    modifiers: Modifiers::default(),
-                }));
-            }
-
-            let next_byte =
-                match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
-                    ByteRead::Byte(byte) => byte,
-                    ByteRead::Timeout => {
-                        self.unread_bytes(&suffix);
-                        let event = TerminalEvent::Key(KeyEvent {
-                            code: KeyCode::Escape,
-                            modifiers: Modifiers::default(),
-                        });
-                        trace_bytes("escape-prefix-timeout", &[0x1b], &event);
-                        return Ok(event);
-                    }
-                    ByteRead::Resize => {
-                        self.unread_bytes(&suffix);
-                        self.unread_bytes(&[0x1b]);
-                        let size = self.refresh_terminal_size()?;
-                        trace_terminal_event(&TerminalEvent::Resize(size), "escape-prefix-resize");
-                        return Ok(TerminalEvent::Resize(size));
-                    }
-                };
-
-            suffix.push(next_byte);
-        }
-    }
-
-    #[cfg(unix)]
-    fn read_byte_blocking(&mut self) -> io::Result<ByteRead> {
-        if let Some(byte) = self.pending_input.pop_front() {
-            return Ok(ByteRead::Byte(byte));
-        }
-
-        match wait_for_input(libc::STDIN_FILENO, -1)? {
-            WaitStatus::Ready => {}
-            WaitStatus::Timeout => unreachable!("blocking waits do not time out"),
-            WaitStatus::Resize => return Ok(ByteRead::Resize),
-        }
-
-        read_stdin_byte_blocking()
-    }
-
-    #[cfg(unix)]
-    fn read_byte_with_timeout(&mut self, timeout_ms: i32) -> io::Result<ByteRead> {
-        if let Some(byte) = self.pending_input.pop_front() {
-            return Ok(ByteRead::Byte(byte));
-        }
-
-        match wait_for_input(libc::STDIN_FILENO, timeout_ms)? {
-            WaitStatus::Ready => {}
-            WaitStatus::Timeout => return Ok(ByteRead::Timeout),
-            WaitStatus::Resize => return Ok(ByteRead::Resize),
-        }
-
-        read_stdin_byte_blocking()
-    }
-
-    #[cfg(unix)]
-    fn unread_bytes(&mut self, bytes: &[u8]) {
-        for byte in bytes.iter().rev() {
-            self.pending_input.push_front(*byte);
-        }
-    }
-
-    #[cfg(unix)]
-    fn read_text_event(&mut self, first_byte: u8) -> io::Result<(Vec<u8>, TerminalEvent)> {
-        let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
-        let mut bytes = vec![first_byte];
-
-        for _ in 1..expected_len {
-            match self.read_byte_blocking()? {
-                ByteRead::Byte(byte) => bytes.push(byte),
-                ByteRead::Resize => {
-                    self.unread_bytes(&bytes);
-                    let size = self.refresh_terminal_size()?;
-                    return Ok((Vec::new(), TerminalEvent::Resize(size)));
-                }
-                ByteRead::Timeout => unreachable!("blocking reads do not time out"),
-            }
-        }
-
-        let event = decode_text_bytes(&bytes).unwrap_or_else(|| decode_byte(first_byte));
-        Ok((bytes, event))
-    }
-
-    #[cfg(unix)]
-    fn read_alt_text_event(
-        &mut self,
-        first_byte: u8,
-    ) -> io::Result<(Vec<u8>, Option<TerminalEvent>)> {
-        let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
-        let mut bytes = vec![first_byte];
-
-        for _ in 1..expected_len {
-            let next_byte =
-                match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
-                    ByteRead::Byte(byte) => byte,
-                    ByteRead::Timeout => return Ok((bytes, None)),
-                    ByteRead::Resize => {
-                        self.unread_bytes(&bytes);
-                        return Ok((Vec::new(), None));
-                    }
-                };
-            bytes.push(next_byte);
-        }
-
-        Ok((bytes.clone(), decode_alt_bytes(&bytes)))
-    }
 }
 
 fn trace_enabled() -> bool {
@@ -491,286 +569,40 @@ fn trace_raw_byte(source: &str, byte: u8) {
     write_trace_line(&format!("[fvision:{source}] raw-byte={byte}"));
 }
 
-impl Backend for AnsiBackend {
-    fn terminal_size(&mut self) -> io::Result<Size> {
-        self.refresh_terminal_size()
+#[cfg(not(unix))]
+impl InputDriver for AnsiInputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        let _ = &self.platform;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "interactive ANSI input is only implemented for unix-like terminals so far",
+        ))
     }
 
-    fn read_terminal_event(&mut self) -> io::Result<TerminalEvent> {
-        self.read_terminal_event_from_stdin()
+    fn read_event(&mut self) -> io::Result<Event> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "interactive ANSI input is only implemented for unix-like terminals so far",
+        ))
+    }
+}
+
+#[cfg(not(unix))]
+impl OutputDriver for AnsiOutputDriver {
+    fn size(&mut self) -> io::Result<Size> {
+        let _ = &self.platform;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "ANSI output driver sizing is only implemented for unix-like terminals so far",
+        ))
     }
 
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
         let stdout = io::stdout();
         let mut handle = stdout.lock();
-        self.render_to(&mut handle, surface, cursor_position)
+        self.backend
+            .render_to(&mut handle, surface, cursor_position)
     }
-}
-
-#[cfg(unix)]
-#[derive(Debug)]
-struct RawModeGuard {
-    original_mode: String,
-}
-
-#[cfg(unix)]
-#[derive(Debug)]
-struct MouseReportingGuard;
-
-#[cfg(unix)]
-#[derive(Debug)]
-struct CursorVisibilityGuard;
-
-#[cfg(unix)]
-#[derive(Debug)]
-struct ResizeSignalGuard {
-    previous_handler: libc::sighandler_t,
-    read_fd: libc::c_int,
-    write_fd: libc::c_int,
-}
-
-#[cfg(unix)]
-impl RawModeGuard {
-    fn new() -> io::Result<Self> {
-        let original_mode = run_stty(["-g"])?;
-        run_stty(["raw", "-echo"])?;
-        Ok(Self {
-            original_mode: original_mode.trim().to_string(),
-        })
-    }
-}
-
-#[cfg(unix)]
-impl MouseReportingGuard {
-    fn new() -> io::Result<Self> {
-        write_control_sequence(AnsiBackend::ENABLE_MOUSE_REPORTING)?;
-        Ok(Self)
-    }
-}
-
-#[cfg(unix)]
-impl CursorVisibilityGuard {
-    fn new() -> io::Result<Self> {
-        write_control_sequence(b"\x1b[?25l")?;
-        Ok(Self)
-    }
-}
-
-#[cfg(unix)]
-impl ResizeSignalGuard {
-    fn new() -> io::Result<Self> {
-        RESIZE_PENDING.store(false, Ordering::SeqCst);
-        let (read_fd, write_fd) = create_resize_pipe()?;
-        RESIZE_PIPE_READ.store(read_fd, Ordering::SeqCst);
-        RESIZE_PIPE_WRITE.store(write_fd, Ordering::SeqCst);
-        let previous_handler = unsafe {
-            libc::signal(
-                libc::SIGWINCH,
-                handle_sigwinch as *const () as libc::sighandler_t,
-            )
-        };
-        if previous_handler == libc::SIG_ERR {
-            RESIZE_PIPE_READ.store(-1, Ordering::SeqCst);
-            RESIZE_PIPE_WRITE.store(-1, Ordering::SeqCst);
-            let _ = close_fd(read_fd);
-            let _ = close_fd(write_fd);
-            return Err(io::Error::last_os_error());
-        }
-
-        Ok(Self {
-            previous_handler,
-            read_fd,
-            write_fd,
-        })
-    }
-}
-
-#[cfg(unix)]
-impl Drop for RawModeGuard {
-    fn drop(&mut self) {
-        let _ = run_stty([self.original_mode.as_str()]);
-    }
-}
-
-#[cfg(unix)]
-impl Drop for MouseReportingGuard {
-    fn drop(&mut self) {
-        let _ = write_control_sequence(AnsiBackend::DISABLE_MOUSE_REPORTING);
-    }
-}
-
-#[cfg(unix)]
-impl Drop for CursorVisibilityGuard {
-    fn drop(&mut self) {
-        let _ = write_control_sequence(b"\x1b[?25h");
-    }
-}
-
-#[cfg(unix)]
-impl Drop for ResizeSignalGuard {
-    fn drop(&mut self) {
-        let _ = unsafe { libc::signal(libc::SIGWINCH, self.previous_handler) };
-        RESIZE_PIPE_READ.store(-1, Ordering::SeqCst);
-        RESIZE_PIPE_WRITE.store(-1, Ordering::SeqCst);
-        let _ = close_fd(self.read_fd);
-        let _ = close_fd(self.write_fd);
-    }
-}
-
-#[cfg(unix)]
-static RESIZE_PENDING: AtomicBool = AtomicBool::new(false);
-#[cfg(unix)]
-static RESIZE_PIPE_READ: AtomicI32 = AtomicI32::new(-1);
-#[cfg(unix)]
-static RESIZE_PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
-
-#[cfg(unix)]
-extern "C" fn handle_sigwinch(_: libc::c_int) {
-    RESIZE_PENDING.store(true, Ordering::SeqCst);
-    let write_fd = RESIZE_PIPE_WRITE.load(Ordering::SeqCst);
-    if write_fd >= 0 {
-        let byte = [1_u8; 1];
-        let _ = unsafe { libc::write(write_fd, byte.as_ptr().cast(), 1) };
-    }
-}
-
-#[cfg(unix)]
-fn take_resize_pending() -> bool {
-    RESIZE_PENDING.swap(false, Ordering::SeqCst)
-}
-
-#[cfg(unix)]
-fn create_resize_pipe() -> io::Result<(libc::c_int, libc::c_int)> {
-    let mut fds = [0; 2];
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    if let Err(error) = set_nonblocking(fds[0]).and_then(|_| set_nonblocking(fds[1])) {
-        let _ = close_fd(fds[0]);
-        let _ = close_fd(fds[1]);
-        return Err(error);
-    }
-
-    Ok((fds[0], fds[1]))
-}
-
-#[cfg(unix)]
-fn set_nonblocking(fd: libc::c_int) -> io::Result<()> {
-    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-    if flags < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn close_fd(fd: libc::c_int) -> io::Result<()> {
-    if unsafe { libc::close(fd) } != 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn drain_resize_pipe() {
-    let read_fd = RESIZE_PIPE_READ.load(Ordering::SeqCst);
-    if read_fd < 0 {
-        let _ = take_resize_pending();
-        return;
-    }
-
-    let mut buffer = [0_u8; 64];
-    loop {
-        let read_result = unsafe { libc::read(read_fd, buffer.as_mut_ptr().cast(), buffer.len()) };
-        if read_result > 0 {
-            continue;
-        }
-        if read_result == 0 {
-            break;
-        }
-
-        let error = io::Error::last_os_error();
-        if matches!(error.raw_os_error(), Some(code) if code == libc::EAGAIN || code == libc::EWOULDBLOCK)
-        {
-            break;
-        }
-        if error.kind() == io::ErrorKind::Interrupted {
-            continue;
-        }
-        break;
-    }
-
-    let _ = take_resize_pending();
-}
-
-#[cfg(unix)]
-fn query_terminal_size() -> io::Result<Size> {
-    for fd in [libc::STDOUT_FILENO, libc::STDIN_FILENO, libc::STDERR_FILENO] {
-        if let Some(size) = query_terminal_size_for_fd(fd)? {
-            return Ok(size);
-        }
-    }
-
-    Err(io::Error::new(
-        io::ErrorKind::NotConnected,
-        "unable to determine terminal size from stdin/stdout/stderr",
-    ))
-}
-
-#[cfg(unix)]
-fn query_terminal_size_for_fd(fd: libc::c_int) -> io::Result<Option<Size>> {
-    let mut winsize = libc::winsize {
-        ws_row: 0,
-        ws_col: 0,
-        ws_xpixel: 0,
-        ws_ypixel: 0,
-    };
-
-    let result = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut winsize) };
-    if result != 0 {
-        let error = io::Error::last_os_error();
-        return match error.raw_os_error() {
-            Some(code) if code == libc::ENOTTY || code == libc::EINVAL => Ok(None),
-            _ => Err(error),
-        };
-    }
-
-    if winsize.ws_col == 0 || winsize.ws_row == 0 {
-        return Ok(None);
-    }
-
-    Ok(Some(Size::new(winsize.ws_col, winsize.ws_row)))
-}
-
-#[cfg(unix)]
-fn run_stty<const N: usize>(args: [&str; N]) -> io::Result<String> {
-    let output = Command::new("stty")
-        .args(args)
-        // `stty` must talk to the real controlling terminal. `Command::output`
-        // would otherwise give it a closed stdin, which makes raw-mode setup
-        // fail even when the parent process itself is interactive.
-        .stdin(Stdio::inherit())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output()?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(io::Error::other(format!("stty failed: {stderr}")));
-    }
-
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-#[cfg(unix)]
-fn write_control_sequence(sequence: &[u8]) -> io::Result<()> {
-    let stdout = io::stdout();
-    let mut handle = stdout.lock();
-    handle.write_all(sequence)?;
-    handle.flush()
 }
 
 fn decode_ascii_control_key(byte: u8) -> Option<KeyEvent> {
@@ -851,6 +683,7 @@ fn decode_text_bytes(bytes: &[u8]) -> Option<TerminalEvent> {
     }))
 }
 
+#[cfg(test)]
 fn decode_escape_sequence(bytes: &[u8]) -> TerminalEvent {
     decode_known_escape_sequence(bytes).unwrap_or(TerminalEvent::Key(KeyEvent {
         code: KeyCode::Escape,
@@ -858,6 +691,7 @@ fn decode_escape_sequence(bytes: &[u8]) -> TerminalEvent {
     }))
 }
 
+#[cfg(test)]
 fn decode_alt_byte(byte: u8) -> Option<TerminalEvent> {
     decode_alt_bytes(&[byte])
 }
@@ -898,6 +732,8 @@ fn decode_known_escape_sequence(bytes: &[u8]) -> Option<TerminalEvent> {
         [b'O', b'Q'] => Some(KeyCode::Function(2)),
         [b'O', b'R'] => Some(KeyCode::Function(3)),
         [b'O', b'S'] => Some(KeyCode::Function(4)),
+        [b'[', b'I'] => return Some(TerminalEvent::FocusGained),
+        [b'[', b'O'] => return Some(TerminalEvent::FocusLost),
         [b'[', b'A'] | [b'O', b'A'] => Some(KeyCode::Up),
         [b'[', b'B'] | [b'O', b'B'] => Some(KeyCode::Down),
         [b'[', b'C'] | [b'O', b'C'] => Some(KeyCode::Right),
@@ -1022,7 +858,7 @@ fn decode_sgr_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
 
     if terminator == b'm' {
         return Some(MouseEvent::Up {
-            button: MouseButton::Left,
+            button: decode_mouse_button(button_code)?,
             position,
         });
     }
@@ -1080,10 +916,10 @@ const ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS: i32 = 40;
 const ESCAPE_SEQUENCE_MAX_BYTES: usize = 64;
 
 const KNOWN_ESCAPE_SEQUENCES: &[&[u8]] = &[
-    b"OP", b"OQ", b"OR", b"OS", b"[A", b"[B", b"[C", b"[D", b"OA", b"OB", b"OC", b"OD", b"[H",
-    b"[F", b"OH", b"OF", b"[Z", b"[11~", b"[12~", b"[13~", b"[14~", b"[15~", b"[17~", b"[18~",
-    b"[19~", b"[20~", b"[21~", b"[23~", b"[24~", b"[2~", b"[3~", b"[5~", b"[6~", b"[1~", b"[7~",
-    b"[4~", b"[8~",
+    b"OP", b"OQ", b"OR", b"OS", b"[I", b"[O", b"[A", b"[B", b"[C", b"[D", b"OA", b"OB", b"OC",
+    b"OD", b"[H", b"[F", b"OH", b"OF", b"[Z", b"[11~", b"[12~", b"[13~", b"[14~", b"[15~", b"[17~",
+    b"[18~", b"[19~", b"[20~", b"[21~", b"[23~", b"[24~", b"[2~", b"[3~", b"[5~", b"[6~", b"[1~",
+    b"[7~", b"[4~", b"[8~",
 ];
 
 fn decode_mouse_button(button_code: u16) -> Option<MouseButton> {
@@ -1101,94 +937,6 @@ fn decode_wheel_event(button_code: u16, position: Point) -> MouseEvent {
         MouseEvent::ScrollUp { position }
     } else {
         MouseEvent::ScrollDown { position }
-    }
-}
-
-#[cfg(unix)]
-enum WaitStatus {
-    Ready,
-    Timeout,
-    Resize,
-}
-
-#[cfg(unix)]
-fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<WaitStatus> {
-    loop {
-        let resize_fd = RESIZE_PIPE_READ.load(Ordering::SeqCst);
-        let mut pollfds = [
-            libc::pollfd {
-                fd,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: resize_fd,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        let nfds = if resize_fd >= 0 { 2 } else { 1 };
-
-        let result = unsafe { libc::poll(pollfds.as_mut_ptr(), nfds, timeout_ms) };
-        if result < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                if take_resize_pending() {
-                    drain_resize_pipe();
-                    return Ok(WaitStatus::Resize);
-                }
-                continue;
-            }
-            return Err(error);
-        }
-
-        if result == 0 {
-            return Ok(WaitStatus::Timeout);
-        }
-
-        if resize_fd >= 0 && pollfds[1].revents & libc::POLLIN != 0 {
-            drain_resize_pipe();
-            return Ok(WaitStatus::Resize);
-        }
-
-        if pollfds[0].revents & libc::POLLIN != 0 {
-            return Ok(WaitStatus::Ready);
-        }
-
-        if take_resize_pending() {
-            drain_resize_pipe();
-            return Ok(WaitStatus::Resize);
-        }
-    }
-}
-
-#[cfg(unix)]
-fn read_stdin_byte_blocking() -> io::Result<ByteRead> {
-    let mut byte = [0_u8; 1];
-
-    loop {
-        let read_result = unsafe { libc::read(libc::STDIN_FILENO, byte.as_mut_ptr().cast(), 1) };
-        if read_result == 1 {
-            trace_raw_byte("stdin", byte[0]);
-            return Ok(ByteRead::Byte(byte[0]));
-        }
-        if read_result == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "stdin reached EOF while reading terminal input",
-            ));
-        }
-
-        let error = io::Error::last_os_error();
-        if error.kind() == io::ErrorKind::Interrupted {
-            if take_resize_pending() {
-                drain_resize_pipe();
-                return Ok(ByteRead::Resize);
-            }
-            continue;
-        }
-
-        return Err(error);
     }
 }
 
@@ -1357,6 +1105,53 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn configure_raw_mode_disables_canonical_echo_and_sets_byte_reads() {
+        let mut termios = unsafe { std::mem::zeroed::<libc::termios>() };
+        termios.c_iflag = libc::BRKINT | libc::ICRNL | libc::INPCK | libc::ISTRIP | libc::IXON;
+        termios.c_oflag = libc::OPOST;
+        termios.c_cflag = 0;
+        termios.c_lflag = libc::ECHO | libc::ECHONL | libc::ICANON | libc::IEXTEN | libc::ISIG;
+        termios.c_cc[libc::VMIN] = 9;
+        termios.c_cc[libc::VTIME] = 9;
+
+        configure_raw_mode(&mut termios);
+
+        assert_eq!(
+            termios.c_iflag
+                & (libc::BRKINT | libc::ICRNL | libc::INPCK | libc::ISTRIP | libc::IXON),
+            0
+        );
+        assert_eq!(termios.c_oflag & libc::OPOST, 0);
+        assert_ne!(termios.c_cflag & libc::CS8, 0);
+        assert_eq!(
+            termios.c_lflag
+                & (libc::ECHO | libc::ECHONL | libc::ICANON | libc::IEXTEN | libc::ISIG),
+            0
+        );
+        assert_eq!(termios.c_cc[libc::VMIN], 1);
+        assert_eq!(termios.c_cc[libc::VTIME], 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn poll_error_maps_hup_to_unexpected_eof() {
+        let error =
+            poll_error_from_revents(libc::POLLHUP, "stdin").expect("hangup should map to an error");
+        assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+        assert!(error.to_string().contains("stdin"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn poll_error_maps_nval_to_other_error() {
+        let error = poll_error_from_revents(libc::POLLNVAL, "stdin")
+            .expect("invalid fd should map to an error");
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert!(error.to_string().contains("valid polled file descriptor"));
+    }
+
     #[test]
     fn decodes_common_escape_sequences() {
         assert_eq!(
@@ -1394,6 +1189,8 @@ mod tests {
                 modifiers: Modifiers::default(),
             })
         );
+        assert_eq!(decode_escape_sequence(b"[I"), TerminalEvent::FocusGained);
+        assert_eq!(decode_escape_sequence(b"[O"), TerminalEvent::FocusLost);
     }
 
     #[test]
@@ -1450,6 +1247,13 @@ mod tests {
             decode_escape_sequence(b"[<0;4;5m"),
             TerminalEvent::Mouse(MouseEvent::Up {
                 button: MouseButton::Left,
+                position: Point::new(3, 4),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[<2;4;5m"),
+            TerminalEvent::Mouse(MouseEvent::Up {
+                button: MouseButton::Right,
                 position: Point::new(3, 4),
             })
         );
@@ -1559,6 +1363,8 @@ mod tests {
         assert!(is_known_escape_prefix(b"[1;2"));
         assert!(is_known_escape_prefix(b"[21"));
         assert!(is_known_escape_prefix(b"[1;5Q"));
+        assert!(is_known_escape_prefix(b"[I"));
+        assert!(is_known_escape_prefix(b"[O"));
         assert_eq!(
             decode_known_escape_sequence(b"[A"),
             Some(TerminalEvent::Key(KeyEvent {

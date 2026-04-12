@@ -1573,9 +1573,15 @@ That will turn the current analysis into a concrete, reviewable code structure.
   - it also now contains a fake nested `File -> Samples -> Cascade -> More`
     menu chain so popup and cascading submenu geometry can be compared against
     a real FV application without switching examples
-  - the current variant also forces `Theme::monochrome()` and shows a dialog
-    together with the two windows, so it can be used as the first full-screen
-    monochrome inspection setup
+  - the current variant is back on `Theme::default()` and shows a dialog
+    together with the two windows, so it can be used as the main color-palette
+    inspection setup before more dialog controls are added
+  - the dialog in that demo is intentionally oversized now:
+    - about 1.5x the old width and 2x the old height
+    - the extra space is reserved so new controls can be added without
+      immediately having to redesign the demo layout again
+  - the monochrome-specific findings remain relevant, but monochrome is no
+    longer the active demo configuration
   - important monochrome correction:
     - FV monochrome keeps the normal window/dialog/menu box-drawing glyphs
     - only shadows, attributes, hotkey emphasis, and some button chrome change
@@ -1584,3 +1590,95 @@ That will turn the current analysis into a concrete, reviewable code structure.
   - edit history is still one checkpoint per editing keystroke
   - later we may want coalescing for longer typed runs, but correctness comes
     first
+- driver architecture note:
+  - the earlier "internal backend only for now" direction is no longer the
+    right long-term fit
+  - Rust v1 should treat input and output as replaceable drivers so client
+    applications can run FV-style UIs on non-terminal targets too
+  - concrete motivating example:
+    - input is not necessarily a keyboard/mouse
+    - output is not necessarily an ANSI terminal
+    - an embedded target might map three hardware buttons into navigation and
+      activation events, and render the retained `Surface` onto a small LCD
+  - architectural consequence:
+    - keep the widget/runtime event model independent from ANSI details
+    - expose a real driver seam rather than a `pub(crate)` backend
+    - prefer separate input/output driver traits over one monolithic terminal
+      backend trait
+  - the ANSI terminal implementation should become the default built-in driver
+    pair, not the only runtime path
+  - implemented shape in the Rust crate:
+    - the crate now publicly exposes `InputDriver` and `OutputDriver`
+    - built-in ANSI defaults are `AnsiInputDriver` and `AnsiOutputDriver`
+    - `Application` now has:
+      - `render_with_output(...)`
+      - `run_with_drivers(...)`
+      - `run_until_command_with_drivers(...)`
+    - `run()` / `run_until_command()` are now convenience wrappers that create
+      the ANSI driver pair and delegate to the generic driver-based loop
+  - important detail:
+    - the public driver API is split by responsibility instead of exposing one
+      monolithic terminal backend trait
+    - this keeps embedded or graphical hosts free to swap input and output
+      independently
+  - Unix ANSI driver improvement:
+    - raw mode no longer shells out to `stty`
+    - `RawModeGuard` now uses direct `tcgetattr` / `tcsetattr` handling via
+      `libc`
+    - this removes the last shell-driven part of the Unix terminal setup path
+      and makes the built-in ANSI drivers a better base for further cleanup
+    - Unix ANSI drivers now also validate their TTY assumptions explicitly:
+      - input enter requires `stdin` to be a terminal
+      - output enter requires `stdout` to be a terminal
+      - terminal-size probing skips non-tty stdio fds instead of trying all of
+        them blindly
+    - input waiting/read code now handles poll/read edge cases more explicitly:
+      - `POLLHUP`, `POLLERR`, and `POLLNVAL` map to clearer errors
+      - transient `EAGAIN` / `EWOULDBLOCK` during byte reads are retried
+    - session cleanup now happens at the application-loop level rather than as
+      a generic output-driver exit side effect:
+      - `OutputDriver` has a `finish_session()` hook
+      - `Application::run*` calls it after the interactive session ends
+      - the ANSI Unix output driver uses that hook to clear/reset the terminal
+      - `render_once()` deliberately does not trigger session cleanup, so it
+        does not erase its own output immediately
+  - additional driver surface now exposed:
+    - `MemoryInputDriver`
+    - `MemoryOutputDriver`
+    - these act as the reusable fake/in-memory driver pair for tests, demos,
+      and alternate host experimentation
+  - Windows skeleton added:
+    - `WindowsInputDriver`
+    - `WindowsOutputDriver`
+    - these currently return `Unsupported` and exist only to establish the
+      public API shape before real Windows-host testing
+  - non-terminal example:
+    - `examples/memory_driver.rs` now demonstrates the public fake driver pair
+    - it runs an application through `MemoryInputDriver` /
+      `MemoryOutputDriver`, edits an input line through queued events, and
+      prints the captured retained surface as plain text
+  - Unix driver structure cleanup:
+    - Unix terminal/session machinery now lives in `src/backend/unix.rs`
+    - `src/backend/mod.rs` keeps the public driver API plus shared ANSI escape
+      decoding and retained-surface rendering logic
+    - this split is intentional so future Windows work can add its own host
+      module without mixing platform-specific console code into the shared
+      decoder/renderer path
+    - the split is now finished, not partial:
+      - Unix-only ANSI input/output runtime behavior lives in `src/backend/unix.rs`
+      - `src/backend/mod.rs` no longer carries the Unix read loop or Unix
+        session-lifecycle trait impls
+      - non-Unix `AnsiInputDriver` / `AnsiOutputDriver` behavior in `mod.rs`
+        is limited to explicit unsupported stubs until a real Windows path
+        exists
+  - driver onboarding polish:
+    - crate-level docs in `src/lib.rs` now explain the public driver model in
+      human terms and point users at the custom-driver integration path
+    - `examples/custom_driver.rs` now shows the smallest useful custom host:
+      one scripted input driver plus one snapshot output driver driving a real
+      application loop without ANSI I/O
+  - ANSI decoder polish:
+    - ANSI input now enables focus reporting on Unix terminals and decodes
+      `CSI I` / `CSI O` into `FocusGained` / `FocusLost`
+    - SGR mouse-button release decoding now preserves the actual released
+      button instead of always reporting `Left`

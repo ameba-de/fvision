@@ -1,0 +1,713 @@
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+
+use crate::{
+    core::{Event, KeyCode, KeyEvent, Modifiers, Point, Size, Surface},
+    driver::{InputDriver, OutputDriver},
+};
+
+use super::{
+    AnsiBackend, AnsiInputDriver, AnsiOutputDriver, ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS,
+    ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS, ESCAPE_SEQUENCE_MAX_BYTES, TerminalEvent, decode_alt_bytes,
+    decode_byte, decode_known_escape_sequence, decode_text_bytes, is_known_escape_prefix,
+    trace_bytes, trace_raw_byte, trace_terminal_event, utf8_sequence_len,
+};
+
+#[derive(Debug, Default)]
+pub(super) struct AnsiInputSession {
+    raw_mode: Option<RawModeGuard>,
+    mouse_reporting: Option<MouseReportingGuard>,
+    focus_reporting: Option<FocusReportingGuard>,
+    resize_signal: Option<ResizeSignalGuard>,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct AnsiOutputSession {
+    cursor_visibility: Option<CursorVisibilityGuard>,
+}
+
+pub(super) enum ByteRead {
+    Byte(u8),
+    Timeout,
+    Resize,
+}
+
+#[derive(Debug)]
+pub(super) struct RawModeGuard {
+    fd: libc::c_int,
+    original_mode: libc::termios,
+}
+
+#[derive(Debug)]
+pub(super) struct MouseReportingGuard;
+
+#[derive(Debug)]
+pub(super) struct FocusReportingGuard;
+
+#[derive(Debug)]
+pub(super) struct CursorVisibilityGuard;
+
+#[derive(Debug)]
+pub(super) struct ResizeSignalGuard {
+    previous_handler: libc::sighandler_t,
+    read_fd: libc::c_int,
+    write_fd: libc::c_int,
+}
+
+pub(super) enum WaitStatus {
+    Ready,
+    Timeout,
+    Resize,
+}
+
+impl RawModeGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        let fd = libc::STDIN_FILENO;
+        ensure_tty_fd(fd, "stdin")?;
+        let original_mode = get_termios(fd)?;
+        let mut raw_mode = original_mode;
+        configure_raw_mode(&mut raw_mode);
+        set_termios(fd, &raw_mode)?;
+        Ok(Self { fd, original_mode })
+    }
+}
+
+impl MouseReportingGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        write_control_sequence(AnsiBackend::ENABLE_MOUSE_REPORTING)?;
+        Ok(Self)
+    }
+}
+
+impl FocusReportingGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        write_control_sequence(AnsiBackend::ENABLE_FOCUS_REPORTING)?;
+        Ok(Self)
+    }
+}
+
+impl CursorVisibilityGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        write_control_sequence(b"\x1b[?25l")?;
+        Ok(Self)
+    }
+}
+
+impl ResizeSignalGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        RESIZE_PENDING.store(false, Ordering::SeqCst);
+        let (read_fd, write_fd) = create_resize_pipe()?;
+        RESIZE_PIPE_READ.store(read_fd, Ordering::SeqCst);
+        RESIZE_PIPE_WRITE.store(write_fd, Ordering::SeqCst);
+        let previous_handler = unsafe {
+            libc::signal(
+                libc::SIGWINCH,
+                handle_sigwinch as *const () as libc::sighandler_t,
+            )
+        };
+        if previous_handler == libc::SIG_ERR {
+            RESIZE_PIPE_READ.store(-1, Ordering::SeqCst);
+            RESIZE_PIPE_WRITE.store(-1, Ordering::SeqCst);
+            let _ = close_fd(read_fd);
+            let _ = close_fd(write_fd);
+            return Err(io::Error::last_os_error());
+        }
+
+        Ok(Self {
+            previous_handler,
+            read_fd,
+            write_fd,
+        })
+    }
+}
+
+impl Drop for RawModeGuard {
+    fn drop(&mut self) {
+        let _ = set_termios(self.fd, &self.original_mode);
+    }
+}
+
+impl Drop for MouseReportingGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(AnsiBackend::DISABLE_MOUSE_REPORTING);
+    }
+}
+
+impl Drop for FocusReportingGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(AnsiBackend::DISABLE_FOCUS_REPORTING);
+    }
+}
+
+impl Drop for CursorVisibilityGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(b"\x1b[?25h");
+    }
+}
+
+impl Drop for ResizeSignalGuard {
+    fn drop(&mut self) {
+        let _ = unsafe { libc::signal(libc::SIGWINCH, self.previous_handler) };
+        RESIZE_PIPE_READ.store(-1, Ordering::SeqCst);
+        RESIZE_PIPE_WRITE.store(-1, Ordering::SeqCst);
+        let _ = close_fd(self.read_fd);
+        let _ = close_fd(self.write_fd);
+    }
+}
+
+static RESIZE_PENDING: AtomicBool = AtomicBool::new(false);
+static RESIZE_PIPE_READ: AtomicI32 = AtomicI32::new(-1);
+static RESIZE_PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
+
+extern "C" fn handle_sigwinch(_: libc::c_int) {
+    RESIZE_PENDING.store(true, Ordering::SeqCst);
+    let write_fd = RESIZE_PIPE_WRITE.load(Ordering::SeqCst);
+    if write_fd >= 0 {
+        let byte = [1_u8; 1];
+        let _ = unsafe { libc::write(write_fd, byte.as_ptr().cast(), 1) };
+    }
+}
+
+pub(super) fn take_resize_pending() -> bool {
+    RESIZE_PENDING.swap(false, Ordering::SeqCst)
+}
+
+fn create_resize_pipe() -> io::Result<(libc::c_int, libc::c_int)> {
+    let mut fds = [0; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+
+    if let Err(error) = set_nonblocking(fds[0]).and_then(|_| set_nonblocking(fds[1])) {
+        let _ = close_fd(fds[0]);
+        let _ = close_fd(fds[1]);
+        return Err(error);
+    }
+
+    Ok((fds[0], fds[1]))
+}
+
+fn set_nonblocking(fd: libc::c_int) -> io::Result<()> {
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn close_fd(fd: libc::c_int) -> io::Result<()> {
+    if unsafe { libc::close(fd) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn drain_resize_pipe() {
+    let read_fd = RESIZE_PIPE_READ.load(Ordering::SeqCst);
+    if read_fd < 0 {
+        let _ = take_resize_pending();
+        return;
+    }
+
+    let mut buffer = [0_u8; 64];
+    loop {
+        let read_result = unsafe { libc::read(read_fd, buffer.as_mut_ptr().cast(), buffer.len()) };
+        if read_result > 0 {
+            continue;
+        }
+        if read_result == 0 {
+            break;
+        }
+
+        let error = io::Error::last_os_error();
+        if matches!(error.raw_os_error(), Some(code) if code == libc::EAGAIN || code == libc::EWOULDBLOCK)
+        {
+            break;
+        }
+        if error.kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        break;
+    }
+
+    let _ = take_resize_pending();
+}
+
+pub(super) fn query_terminal_size() -> io::Result<Size> {
+    for fd in [libc::STDOUT_FILENO, libc::STDIN_FILENO, libc::STDERR_FILENO] {
+        if !fd_is_tty(fd) {
+            continue;
+        }
+        if let Some(size) = query_terminal_size_for_fd(fd)? {
+            return Ok(size);
+        }
+    }
+
+    Err(io::Error::new(
+        io::ErrorKind::NotConnected,
+        "unable to determine terminal size from stdin/stdout/stderr",
+    ))
+}
+
+fn query_terminal_size_for_fd(fd: libc::c_int) -> io::Result<Option<Size>> {
+    let mut winsize = libc::winsize {
+        ws_row: 0,
+        ws_col: 0,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+
+    let result = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut winsize) };
+    if result != 0 {
+        let error = io::Error::last_os_error();
+        return match error.raw_os_error() {
+            Some(code) if code == libc::ENOTTY || code == libc::EINVAL => Ok(None),
+            _ => Err(error),
+        };
+    }
+
+    if winsize.ws_col == 0 || winsize.ws_row == 0 {
+        return Ok(None);
+    }
+
+    Ok(Some(Size::new(winsize.ws_col, winsize.ws_row)))
+}
+
+fn write_control_sequence(sequence: &[u8]) -> io::Result<()> {
+    let stdout = io::stdout();
+    let mut handle = stdout.lock();
+    handle.write_all(sequence)?;
+    handle.flush()
+}
+
+fn get_termios(fd: libc::c_int) -> io::Result<libc::termios> {
+    let mut termios = unsafe { std::mem::zeroed::<libc::termios>() };
+    if unsafe { libc::tcgetattr(fd, &mut termios) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(termios)
+}
+
+fn set_termios(fd: libc::c_int, termios: &libc::termios) -> io::Result<()> {
+    if unsafe { libc::tcsetattr(fd, libc::TCSANOW, termios) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+pub(super) fn configure_raw_mode(termios: &mut libc::termios) {
+    termios.c_iflag &= !(libc::BRKINT | libc::ICRNL | libc::INPCK | libc::ISTRIP | libc::IXON);
+    termios.c_oflag &= !libc::OPOST;
+    termios.c_cflag |= libc::CS8;
+    termios.c_lflag &= !(libc::ECHO | libc::ECHONL | libc::ICANON | libc::IEXTEN | libc::ISIG);
+    termios.c_cc[libc::VMIN] = 1;
+    termios.c_cc[libc::VTIME] = 0;
+}
+
+fn fd_is_tty(fd: libc::c_int) -> bool {
+    unsafe { libc::isatty(fd) == 1 }
+}
+
+pub(super) fn ensure_tty_fd(fd: libc::c_int, role: &str) -> io::Result<()> {
+    if fd_is_tty(fd) {
+        return Ok(());
+    }
+
+    Err(io::Error::new(
+        io::ErrorKind::NotConnected,
+        format!("{role} is not connected to a terminal"),
+    ))
+}
+
+pub(super) fn clear_terminal_screen() -> io::Result<()> {
+    write_control_sequence(b"\x1b[0m\x1b[2J\x1b[H")
+}
+
+pub(super) fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<WaitStatus> {
+    loop {
+        let resize_fd = RESIZE_PIPE_READ.load(Ordering::SeqCst);
+        let mut pollfds = [
+            libc::pollfd {
+                fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+            libc::pollfd {
+                fd: resize_fd,
+                events: libc::POLLIN,
+                revents: 0,
+            },
+        ];
+        let nfds = if resize_fd >= 0 { 2 } else { 1 };
+
+        let result = unsafe { libc::poll(pollfds.as_mut_ptr(), nfds, timeout_ms) };
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() == io::ErrorKind::Interrupted {
+                if take_resize_pending() {
+                    drain_resize_pipe();
+                    return Ok(WaitStatus::Resize);
+                }
+                continue;
+            }
+            return Err(error);
+        }
+
+        if result == 0 {
+            return Ok(WaitStatus::Timeout);
+        }
+
+        if let Some(error) = poll_error_from_revents(pollfds[0].revents, "stdin") {
+            return Err(error);
+        }
+        if resize_fd >= 0
+            && let Some(error) = poll_error_from_revents(pollfds[1].revents, "resize pipe")
+        {
+            return Err(error);
+        }
+
+        if resize_fd >= 0 && pollfds[1].revents & libc::POLLIN != 0 {
+            drain_resize_pipe();
+            return Ok(WaitStatus::Resize);
+        }
+
+        if pollfds[0].revents & libc::POLLIN != 0 {
+            return Ok(WaitStatus::Ready);
+        }
+
+        if take_resize_pending() {
+            drain_resize_pipe();
+            return Ok(WaitStatus::Resize);
+        }
+    }
+}
+
+pub(super) fn poll_error_from_revents(revents: libc::c_short, source: &str) -> Option<io::Error> {
+    let flags = revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL);
+    if flags == 0 {
+        return None;
+    }
+
+    let message = if flags & libc::POLLNVAL != 0 {
+        format!("{source} is not a valid polled file descriptor")
+    } else if flags & libc::POLLHUP != 0 {
+        format!("{source} hung up")
+    } else {
+        format!("{source} reported a poll error")
+    };
+
+    let kind = if flags & libc::POLLHUP != 0 {
+        io::ErrorKind::UnexpectedEof
+    } else {
+        io::ErrorKind::Other
+    };
+    Some(io::Error::new(kind, message))
+}
+
+pub(super) fn read_stdin_byte_blocking() -> io::Result<ByteRead> {
+    let mut byte = [0_u8; 1];
+
+    loop {
+        let read_result = unsafe { libc::read(libc::STDIN_FILENO, byte.as_mut_ptr().cast(), 1) };
+        if read_result == 1 {
+            trace_raw_byte("stdin", byte[0]);
+            return Ok(ByteRead::Byte(byte[0]));
+        }
+        if read_result == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "stdin reached EOF while reading terminal input",
+            ));
+        }
+
+        let error = io::Error::last_os_error();
+        if matches!(error.raw_os_error(), Some(code) if code == libc::EAGAIN || code == libc::EWOULDBLOCK)
+        {
+            continue;
+        }
+        if error.kind() == io::ErrorKind::Interrupted {
+            if take_resize_pending() {
+                drain_resize_pipe();
+                return Ok(ByteRead::Resize);
+            }
+            continue;
+        }
+
+        return Err(error);
+    }
+}
+
+impl AnsiInputSession {
+    pub(super) fn enter(&mut self) -> io::Result<()> {
+        ensure_tty_fd(libc::STDIN_FILENO, "stdin")?;
+        if self.raw_mode.is_none() {
+            self.raw_mode = Some(RawModeGuard::new()?);
+        }
+        if self.mouse_reporting.is_none() {
+            self.mouse_reporting = Some(MouseReportingGuard::new()?);
+        }
+        if self.focus_reporting.is_none() {
+            self.focus_reporting = Some(FocusReportingGuard::new()?);
+        }
+        if self.resize_signal.is_none() {
+            self.resize_signal = Some(ResizeSignalGuard::new()?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn exit(&mut self) {
+        self.resize_signal.take();
+        self.focus_reporting.take();
+        self.mouse_reporting.take();
+        self.raw_mode.take();
+    }
+}
+
+impl AnsiOutputSession {
+    pub(super) fn enter(&mut self) -> io::Result<()> {
+        ensure_tty_fd(libc::STDOUT_FILENO, "stdout")?;
+        if self.cursor_visibility.is_none() {
+            self.cursor_visibility = Some(CursorVisibilityGuard::new()?);
+        }
+        Ok(())
+    }
+
+    pub(super) fn exit(&mut self) {
+        self.cursor_visibility.take();
+    }
+
+    pub(super) fn finish_session(&mut self) -> io::Result<()> {
+        clear_terminal_screen()
+    }
+}
+
+impl AnsiBackend {
+    pub(super) fn refresh_terminal_size(&mut self) -> io::Result<Size> {
+        let size = query_terminal_size()?;
+        self.last_known_size = Some(size);
+        Ok(size)
+    }
+
+    pub(super) fn read_terminal_event_from_stdin(&mut self) -> io::Result<TerminalEvent> {
+        if take_resize_pending() {
+            let size = self.refresh_terminal_size()?;
+            trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
+            return Ok(TerminalEvent::Resize(size));
+        }
+
+        let first_byte = match self.read_byte_blocking()? {
+            ByteRead::Byte(byte) => byte,
+            ByteRead::Resize => {
+                let size = self.refresh_terminal_size()?;
+                trace_terminal_event(&TerminalEvent::Resize(size), "resize-read");
+                return Ok(TerminalEvent::Resize(size));
+            }
+            ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+        };
+        if first_byte != 0x1b {
+            let (bytes, event) = self.read_text_event(first_byte)?;
+            trace_bytes("byte", &bytes, &event);
+            return Ok(event);
+        }
+
+        self.read_escape_event()
+    }
+
+    fn read_escape_event(&mut self) -> io::Result<TerminalEvent> {
+        let next_byte = match self.read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS)? {
+            ByteRead::Byte(byte) => byte,
+            ByteRead::Timeout => {
+                let event = TerminalEvent::Key(KeyEvent {
+                    code: KeyCode::Escape,
+                    modifiers: Modifiers::default(),
+                });
+                trace_bytes("escape-timeout", &[0x1b], &event);
+                return Ok(event);
+            }
+            ByteRead::Resize => {
+                self.unread_bytes(&[0x1b]);
+                let size = self.refresh_terminal_size()?;
+                trace_terminal_event(&TerminalEvent::Resize(size), "escape-resize");
+                return Ok(TerminalEvent::Resize(size));
+            }
+        };
+
+        if next_byte != b'[' && next_byte != b'O' {
+            let (bytes, event) = self.read_alt_text_event(next_byte)?;
+            if let Some(event) = event {
+                let mut traced = Vec::with_capacity(bytes.len() + 1);
+                traced.push(0x1b);
+                traced.extend_from_slice(&bytes);
+                trace_bytes("alt-byte", &traced, &event);
+                return Ok(event);
+            }
+        }
+
+        let mut suffix = vec![next_byte];
+
+        loop {
+            if let Some(event) = decode_known_escape_sequence(&suffix) {
+                let mut bytes = Vec::with_capacity(suffix.len() + 1);
+                bytes.push(0x1b);
+                bytes.extend_from_slice(&suffix);
+                trace_bytes("escape-sequence", &bytes, &event);
+                return Ok(event);
+            }
+
+            if !is_known_escape_prefix(&suffix) || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES {
+                self.unread_bytes(&suffix);
+                return Ok(TerminalEvent::Key(KeyEvent {
+                    code: KeyCode::Escape,
+                    modifiers: Modifiers::default(),
+                }));
+            }
+
+            let next_byte =
+                match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
+                    ByteRead::Byte(byte) => byte,
+                    ByteRead::Timeout => {
+                        self.unread_bytes(&suffix);
+                        let event = TerminalEvent::Key(KeyEvent {
+                            code: KeyCode::Escape,
+                            modifiers: Modifiers::default(),
+                        });
+                        trace_bytes("escape-prefix-timeout", &[0x1b], &event);
+                        return Ok(event);
+                    }
+                    ByteRead::Resize => {
+                        self.unread_bytes(&suffix);
+                        self.unread_bytes(&[0x1b]);
+                        let size = self.refresh_terminal_size()?;
+                        trace_terminal_event(&TerminalEvent::Resize(size), "escape-prefix-resize");
+                        return Ok(TerminalEvent::Resize(size));
+                    }
+                };
+
+            suffix.push(next_byte);
+        }
+    }
+
+    fn read_byte_blocking(&mut self) -> io::Result<ByteRead> {
+        if let Some(byte) = self.pending_input.pop_front() {
+            return Ok(ByteRead::Byte(byte));
+        }
+
+        match wait_for_input(libc::STDIN_FILENO, -1)? {
+            WaitStatus::Ready => {}
+            WaitStatus::Timeout => unreachable!("blocking waits do not time out"),
+            WaitStatus::Resize => return Ok(ByteRead::Resize),
+        }
+
+        read_stdin_byte_blocking()
+    }
+
+    fn read_byte_with_timeout(&mut self, timeout_ms: i32) -> io::Result<ByteRead> {
+        if let Some(byte) = self.pending_input.pop_front() {
+            return Ok(ByteRead::Byte(byte));
+        }
+
+        match wait_for_input(libc::STDIN_FILENO, timeout_ms)? {
+            WaitStatus::Ready => {}
+            WaitStatus::Timeout => return Ok(ByteRead::Timeout),
+            WaitStatus::Resize => return Ok(ByteRead::Resize),
+        }
+
+        read_stdin_byte_blocking()
+    }
+
+    fn unread_bytes(&mut self, bytes: &[u8]) {
+        for byte in bytes.iter().rev() {
+            self.pending_input.push_front(*byte);
+        }
+    }
+
+    fn read_text_event(&mut self, first_byte: u8) -> io::Result<(Vec<u8>, TerminalEvent)> {
+        let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
+        let mut bytes = vec![first_byte];
+
+        for _ in 1..expected_len {
+            match self.read_byte_blocking()? {
+                ByteRead::Byte(byte) => bytes.push(byte),
+                ByteRead::Resize => {
+                    self.unread_bytes(&bytes);
+                    let size = self.refresh_terminal_size()?;
+                    return Ok((Vec::new(), TerminalEvent::Resize(size)));
+                }
+                ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+            }
+        }
+
+        let event = decode_text_bytes(&bytes).unwrap_or_else(|| decode_byte(first_byte));
+        Ok((bytes, event))
+    }
+
+    fn read_alt_text_event(
+        &mut self,
+        first_byte: u8,
+    ) -> io::Result<(Vec<u8>, Option<TerminalEvent>)> {
+        let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
+        let mut bytes = vec![first_byte];
+
+        for _ in 1..expected_len {
+            let next_byte =
+                match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
+                    ByteRead::Byte(byte) => byte,
+                    ByteRead::Timeout => return Ok((bytes, None)),
+                    ByteRead::Resize => {
+                        self.unread_bytes(&bytes);
+                        return Ok((Vec::new(), None));
+                    }
+                };
+            bytes.push(next_byte);
+        }
+
+        Ok((bytes.clone(), decode_alt_bytes(&bytes)))
+    }
+}
+
+impl InputDriver for AnsiInputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        self.platform.enter()
+    }
+
+    fn exit(&mut self) -> io::Result<()> {
+        self.platform.exit();
+        Ok(())
+    }
+
+    fn read_event(&mut self) -> io::Result<Event> {
+        self.backend
+            .read_terminal_event_from_stdin()?
+            .into_runtime_event()
+            .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"))
+    }
+}
+
+impl OutputDriver for AnsiOutputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        self.platform.enter()
+    }
+
+    fn exit(&mut self) -> io::Result<()> {
+        self.platform.exit();
+        Ok(())
+    }
+
+    fn finish_session(&mut self) -> io::Result<()> {
+        self.platform.finish_session()
+    }
+
+    fn size(&mut self) -> io::Result<Size> {
+        self.backend.refresh_terminal_size()
+    }
+
+    fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
+        let stdout = io::stdout();
+        let mut handle = stdout.lock();
+        self.backend
+            .render_to(&mut handle, surface, cursor_position)
+    }
+}

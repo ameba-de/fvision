@@ -1,0 +1,43 @@
+Here’s the FV control inventory as plain text.
+
+Foundation / shell:
+TView, TGroup, TFrame, TScrollBar, TScroller, TListViewer, TWindow, plus the application shell types TBackGround, TDeskTop, TProgram, and TApplication.
+This is the base layer everything else sits on.
+
+Menus / status line:
+TMenuView, TMenuBar, TMenuBox, TMenuPopup, and TStatusLine.
+This is the command surface and popup/menu infrastructure.
+
+Core dialog controls:
+TInputLine, TButton, TCluster, TRadioButtons, TCheckBoxes, TMultiCheckBoxes, TListBox, TStaticText, TParamText, TLabel, THistoryViewer, THistoryWindow, THistory, TDialog, and TListDlg.
+This is the main form/dialog toolkit.
+
+Dialog helper variants:
+TBrowseInputLine, TBrowseButton, TCommandIcon, TCommandCheckBoxes, TCommandRadioButtons, TEditListBox, and TModalInputLine.
+These are specialized controls built on top of the core dialog set.
+
+Editor stack:
+TIndicator, TEditor, TMemo, TFileEditor, and TEditWindow.
+This is the text-editing subsystem, not just a single control.
+
+Standard composite dialogs:
+TFileInputLine, TSortedListBox, TFileList, TFileInfoPane, TFileHistory, TFileDialog, TDirListBox, TChDirDialog, and TEditChDirDialog.
+These are higher-level ready-made dialogs rather than new primitives.
+
+Tabbed / tree-style controls:
+TTab, TOutlineViewer, and TOutline.
+These are real reusable widgets, but they are outside the minimal Turbo Vision core feel.
+
+Status / gauges / small dashboard widgets:
+TStatus, TStatusDlg, TStatusMessageDlg, TGauge, TArrowGauge, TPercentGauge, TBarGauge, TSpinnerGauge, TAppStatus, THeapMaxAvail, THeapMemAvail, plus TClockView and THeapView.
+
+Misc specialized controls:
+TInputLong, TColoredText, TTimedDialog, TTimedDialogText, TTable, TReport, and TASCIIChart.
+Useful, but clearly secondary for a first Rust port.
+
+Palette editor side:
+TColorGroupList and TColorDialog exist, but colorsel.pas looks more like a partial/skeleton replacement than a mature, central control set, so I would not treat it as a first-pass blocker.
+
+Non-visual but important:
+Validators: TValidator, TPXPictureValidator, TFilterValidator, TRangeValidator, TLookupValidator, and TStringLookupValidator.
+These are not controls, but they are part of the form system and matter for fidelity.
