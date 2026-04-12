@@ -3260,23 +3260,15 @@ impl Root {
                 self.move_focus(-1);
                 true
             }
-            // Global arrow focus movement is a pragmatic early approximation
-            // for interactive testing. More widget-specific navigation can be
-            // layered on later without discarding these decoded keys.
-            KeyCode::Right | KeyCode::Down => {
-                self.move_focus(1);
+            // Free Vision uses F6 / Shift+F6 to switch between top-level
+            // views. Arrow keys belong to the focused widget and should not
+            // leak into global focus traversal.
+            KeyCode::Function(6) if !key.modifiers.shift => {
+                self.move_top_level_focus(1);
                 true
             }
-            KeyCode::Left | KeyCode::Up => {
-                self.move_focus(-1);
-                true
-            }
-            KeyCode::Home => {
-                self.focus_first();
-                true
-            }
-            KeyCode::End => {
-                self.focus_last();
+            KeyCode::Function(6) if key.modifiers.shift => {
+                self.move_top_level_focus(-1);
                 true
             }
             _ => false,
@@ -3299,12 +3291,30 @@ impl Root {
         self.change_focus(Some(ids[next_index]));
     }
 
-    fn focus_first(&mut self) {
-        self.change_focus(self.focusable_ids().first().copied());
-    }
+    fn move_top_level_focus(&mut self, direction: i32) {
+        if self.children.is_empty() {
+            self.change_focus(None);
+            return;
+        }
 
-    fn focus_last(&mut self) {
-        self.change_focus(self.focusable_ids().last().copied());
+        let current_index = self
+            .focused
+            .and_then(|focused| {
+                self.children
+                    .iter()
+                    .position(|child| child.contains_id(focused))
+            })
+            .unwrap_or(0) as i32;
+
+        for step in 1..=self.children.len() {
+            let next_index = (current_index + direction * step as i32)
+                .rem_euclid(self.children.len() as i32) as usize;
+            let next_focus = self.children[next_index].first_focusable();
+            if next_focus.is_some() {
+                self.change_focus(next_focus);
+                return;
+            }
+        }
     }
 
     fn change_focus(&mut self, new_focus: Option<WidgetId>) {
@@ -11472,47 +11482,84 @@ mod tests {
     }
 
     #[test]
-    fn arrow_keys_and_home_end_move_focus() {
-        let mut root = Root::new(Rect::new(0, 0, 30, 10));
-        let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-            .with_child(
-                Button::new(
-                    WidgetId::new(2),
-                    Rect::new(1, 1, 6, 1),
-                    "One",
-                    CommandId::new(10),
-                )
+    fn f6_cycles_between_top_level_views() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 1, 16, 6)).into());
+        root.push_child(
+            Dialog::new(WidgetId::new(3), "Dialog", Rect::new(12, 8, 20, 7))
+                .with_child(InputLine::new(WidgetId::new(4), Rect::new(2, 2, 10, 1), 10).into())
                 .into(),
-            )
-            .with_child(
-                Button::new(
-                    WidgetId::new(3),
-                    Rect::new(1, 2, 6, 1),
-                    "Two",
-                    CommandId::new(20),
-                )
-                .into(),
-            );
+        );
 
-        root.push_child(window.into());
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(6),
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(6),
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(4)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(6),
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn arrow_keys_do_not_move_focus_between_top_level_views() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 1, 16, 6)).into());
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
 
         let _ = root.handle_event(&Event::Key(KeyEvent {
             code: KeyCode::Right,
             modifiers: Default::default(),
         }));
-        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
 
         let _ = root.handle_event(&Event::Key(KeyEvent {
-            code: KeyCode::Home,
+            code: KeyCode::Down,
             modifiers: Default::default(),
         }));
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+    }
+
+    #[test]
+    fn input_line_down_arrow_does_not_change_focus() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 24, 8))
+            .with_child(
+                InputLine::new(WidgetId::new(2), Rect::new(2, 1, 10, 1), 10)
+                    .with_text("abc")
+                    .into(),
+            )
+            .with_child(
+                RadioButtons::new(WidgetId::new(3), Rect::new(2, 3, 14, 2), ["~O~ne", "~T~wo"])
+                    .into(),
+            );
+
+        root.push_child(dialog.into());
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
 
         let _ = root.handle_event(&Event::Key(KeyEvent {
-            code: KeyCode::End,
-            modifiers: Default::default(),
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
         }));
-        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
     }
 
     #[test]
@@ -11611,7 +11658,7 @@ mod tests {
 
         root.push_child(window.into());
         let _ = root.handle_event(&Event::Key(KeyEvent {
-            code: KeyCode::End,
+            code: KeyCode::Tab,
             modifiers: Default::default(),
         }));
         assert_eq!(root.focused(), Some(WidgetId::new(3)));

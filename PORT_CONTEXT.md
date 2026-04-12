@@ -1734,3 +1734,14 @@ That will turn the current analysis into a concrete, reviewable code structure.
       terminal
     - the Unix ANSI output session now requests a real steady block cursor via
       DECSCUSR (`CSI 2 SP q`) and restores the terminal default on exit
+  - focus traversal correction:
+    - removed the old root-level arrow/Home/End focus fallback that was added
+      early as a temporary approximation
+    - arrow keys now stay local to the focused widget again, so an
+      `InputLine` no longer loses focus to the next control when `Down` is
+      pressed and top-level windows/dialogs do not switch on cursor keys
+    - top-level view switching is now handled explicitly with `F6` /
+      `Shift+F6`, using the next/previous top-level child and then focusing
+      that view's first focusable target
+    - manually re-tested in the demo after the fix: cursor keys now stay local
+      to the active control/view and the old cross-window jumps are gone
