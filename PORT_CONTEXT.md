@@ -1573,6 +1573,13 @@ That will turn the current analysis into a concrete, reviewable code structure.
   - it also now contains a fake nested `File -> Samples -> Cascade -> More`
     menu chain so popup and cascading submenu geometry can be compared against
     a real FV application without switching examples
+  - the current variant also forces `Theme::monochrome()` and shows a dialog
+    together with the two windows, so it can be used as the first full-screen
+    monochrome inspection setup
+  - important monochrome correction:
+    - FV monochrome keeps the normal window/dialog/menu box-drawing glyphs
+    - only shadows, attributes, hotkey emphasis, and some button chrome change
+    - the Rust monochrome theme now follows that behavior again
 - current limitation:
   - edit history is still one checkpoint per editing keystroke
   - later we may want coalescing for longer typed runs, but correctness comes

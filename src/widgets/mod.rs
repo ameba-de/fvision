@@ -3630,14 +3630,8 @@ impl Root {
             }
 
             let top = item_bounds.top().min(child_popup.bounds.top()) - 1;
-            let bottom = item_bounds
-                .bottom()
-                .max(child_popup.bounds.bottom())
-                + 1;
-            if position.x >= left
-                && position.x < right
-                && position.y >= top
-                && position.y < bottom
+            let bottom = item_bounds.bottom().max(child_popup.bounds.bottom()) + 1;
+            if position.x >= left && position.x < right && position.y >= top && position.y < bottom
             {
                 return true;
             }
@@ -9654,7 +9648,8 @@ mod tests {
         assert_eq!(root.menu_popup.len(), 2);
 
         let child_popup = root.menu_popup.get(1).expect("expected child popup");
-        let enter_position = Point::new(child_popup.bounds.left() + 2, child_popup.bounds.top() + 1);
+        let enter_position =
+            Point::new(child_popup.bounds.left() + 2, child_popup.bounds.top() + 1);
 
         let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
             position: enter_position,
@@ -9726,8 +9721,10 @@ mod tests {
         assert_eq!(root.menu_popup.len(), 2);
 
         let parent_popup = root.menu_popup.get(0).expect("expected parent popup");
-        let gutter_position =
-            Point::new(parent_popup.bounds.right() - 2, parent_popup.bounds.top() + 1);
+        let gutter_position = Point::new(
+            parent_popup.bounds.right() - 2,
+            parent_popup.bounds.top() + 1,
+        );
 
         let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
             position: gutter_position,
@@ -12497,6 +12494,43 @@ mod tests {
         assert_eq!(
             surface.get(22, 3).unwrap().style.background,
             Color::Indexed(7)
+        );
+        assert_eq!(surface.get(4, 2).unwrap().symbol, "╔");
+        assert_eq!(surface.get(21, 2).unwrap().symbol, "╗");
+    }
+
+    #[test]
+    fn monochrome_theme_keeps_popup_box_glyphs() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~File~",
+            200,
+            vec![MenuItem::new("About", CommandId::new(1), 210)],
+        )]));
+
+        root.set_theme(Theme::monochrome());
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        let popup = root.menu_popup.as_ref().expect("expected popup");
+        let bounds = popup.bounds;
+        let surface = root.render();
+
+        assert_eq!(
+            surface
+                .get((bounds.left() + 1) as u16, bounds.top() as u16)
+                .unwrap()
+                .symbol,
+            "┌"
+        );
+        assert_eq!(
+            surface
+                .get((bounds.right() - 2) as u16, (bounds.bottom() - 1) as u16)
+                .unwrap()
+                .symbol,
+            "┘"
         );
     }
 

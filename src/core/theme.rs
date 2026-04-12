@@ -732,13 +732,10 @@ impl Theme {
             theme.desktop_controls.button.hotkey_emphasis;
         theme.dialog_controls.button.hotkey_emphasis =
             theme.desktop_controls.button.hotkey_emphasis;
-        theme.menu_popup.glyphs = MenuPopupGlyphs::MONO;
+        // FV monochrome keeps the same frame/menu box characters; it changes
+        // attributes and shadows rather than swapping to ASCII borders.
         theme.menu_popup.shadows_enabled = false;
         theme.menu_popup.shadow_style = Style::new(Color::Default, Color::Default);
-        theme.window.active_glyphs = FrameGlyphs::MONO_ACTIVE;
-        theme.window.inactive_glyphs = FrameGlyphs::MONO_INACTIVE;
-        theme.dialog.active_glyphs = FrameGlyphs::MONO_ACTIVE;
-        theme.dialog.inactive_glyphs = FrameGlyphs::MONO_INACTIVE;
         theme.window.active_icon_style = theme.window.active_frame_style;
         theme.window.inactive_icon_style = theme.window.inactive_frame_style;
         theme.window.dragging_icon_style = theme.window.dragging_frame_style;
