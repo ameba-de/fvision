@@ -48,8 +48,8 @@ pub use driver::{
     OutputDriver, WindowsInputDriver, WindowsOutputDriver,
 };
 pub use widgets::{
-    Button, ButtonRole, Dialog, EditWindow, Feedback, FeedbackLevel, HC_NO_CONTEXT, HelpContext,
-    InputLine, InputValidator, Label, MenuBar, MenuItem, RadioButtons, Root, ScrollBarOrientation,
-    Scroller, StandardScrollBarOptions, StaticText, StatusDef, StatusItem, StatusLine,
-    ValidationResult, WidgetId, WidgetNode, Window,
+    Button, ButtonRole, CheckBoxes, Dialog, EditWindow, Feedback, FeedbackLevel, HC_NO_CONTEXT,
+    HelpContext, InputLine, InputValidator, Label, MenuBar, MenuItem, MultiCheckBoxes,
+    RadioButtons, Root, ScrollBarOrientation, Scroller, StandardScrollBarOptions, StaticText,
+    StatusDef, StatusItem, StatusLine, ValidationResult, WidgetId, WidgetNode, Window,
 };

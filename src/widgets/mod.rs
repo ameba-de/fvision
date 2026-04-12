@@ -2369,6 +2369,8 @@ pub enum WidgetNode {
     Label(Label),
     InputLine(InputLine),
     RadioButtons(RadioButtons),
+    CheckBoxes(CheckBoxes),
+    MultiCheckBoxes(MultiCheckBoxes),
     Button(Button),
 }
 
@@ -2384,6 +2386,8 @@ impl WidgetNode {
             Self::Label(label) => label.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
+            Self::CheckBoxes(check_boxes) => check_boxes.id(),
+            Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.id(),
             Self::Button(button) => button.id(),
         }
     }
@@ -2399,6 +2403,8 @@ impl WidgetNode {
             Self::Label(label) => label.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
+            Self::CheckBoxes(check_boxes) => check_boxes.bounds(),
+            Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.bounds(),
             Self::Button(button) => button.bounds(),
         }
     }
@@ -2413,6 +2419,8 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::InputLine(_)
             | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
             | Self::Button(_) => {}
         }
     }
@@ -2427,6 +2435,8 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::InputLine(_)
             | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
             | Self::Button(_) => {}
         }
     }
@@ -2448,6 +2458,12 @@ impl WidgetNode {
             }
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.apply_control_theme(theme.control_themes(context))
+            }
+            Self::CheckBoxes(check_boxes) => {
+                check_boxes.apply_control_theme(theme.control_themes(context))
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.apply_control_theme(theme.control_themes(context))
             }
             Self::Button(button) => button.apply_control_theme(theme.control_themes(context)),
         }
@@ -2484,6 +2500,12 @@ impl WidgetNode {
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::CheckBoxes(check_boxes) => {
+                check_boxes.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::Button(button) => {
                 button.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -2503,6 +2525,16 @@ impl WidgetNode {
                     ids.push(radio_buttons.id());
                 }
             }
+            Self::CheckBoxes(check_boxes) => {
+                if check_boxes.is_focusable() {
+                    ids.push(check_boxes.id());
+                }
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                if multi_check_boxes.is_focusable() {
+                    ids.push(multi_check_boxes.id());
+                }
+            }
             Self::Button(button) => ids.push(button.id()),
         }
     }
@@ -2516,6 +2548,10 @@ impl WidgetNode {
             Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
+            Self::CheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.route_event_to(target, event)
+            }
             Self::Button(button) => button.route_event_to(target, event),
         }
     }
@@ -2544,6 +2580,12 @@ impl WidgetNode {
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::CheckBoxes(check_boxes) => {
+                check_boxes.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::Button(button) => button.route_mouse_event_to(target, mouse, parent_origin, clip),
         }
     }
@@ -2558,6 +2600,10 @@ impl WidgetNode {
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
+            Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.hit_test(point, parent_origin, clip)
+            }
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
     }
@@ -2573,6 +2619,10 @@ impl WidgetNode {
             Self::StaticText(_) | Self::Label(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
+            Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.hit_test(point, parent_origin, clip)
+            }
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
     }
@@ -2585,6 +2635,10 @@ impl WidgetNode {
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) => false,
             Self::InputLine(_) => false,
             Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
+            Self::CheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.cancel_pointer_interaction(target)
+            }
             Self::Button(button) => button.cancel_pointer_interaction(target),
         }
     }
@@ -2600,6 +2654,10 @@ impl WidgetNode {
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.is_focusable().then_some(radio_buttons.id())
             }
+            Self::CheckBoxes(check_boxes) => check_boxes.is_focusable().then_some(check_boxes.id()),
+            Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes
+                .is_focusable()
+                .then_some(multi_check_boxes.id()),
             Self::Button(button) => Some(button.id()),
         }
     }
@@ -2613,7 +2671,9 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
-            | Self::RadioButtons(_) => None,
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
             Self::Button(button) => (button.role() == role).then_some(button.id()),
         }
     }
@@ -2627,7 +2687,9 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
-            | Self::RadioButtons(_) => None,
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.command()),
         }
     }
@@ -2641,7 +2703,9 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
-            | Self::RadioButtons(_) => None,
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
             Self::Button(button) => (button.id() == target).then_some(button.role()),
         }
     }
@@ -2655,6 +2719,8 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.first_invalid(),
         }
@@ -2669,6 +2735,8 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
         }
@@ -2687,6 +2755,12 @@ impl WidgetNode {
             }
             Self::RadioButtons(radio_buttons) => {
                 (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
+            }
+            Self::CheckBoxes(check_boxes) => {
+                (check_boxes.id() == target).then_some(check_boxes.help_ctx())
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                (multi_check_boxes.id() == target).then_some(multi_check_boxes.help_ctx())
             }
             Self::Button(button) => (button.id() == target).then_some(button.help_ctx()),
         }
@@ -2708,6 +2782,8 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
@@ -2722,7 +2798,11 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::Scroller(_) | Self::StaticText(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
-            Self::InputLine(_) | Self::RadioButtons(_) | Self::Button(_) => None,
+            Self::InputLine(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => None,
         }
     }
 
@@ -2742,7 +2822,9 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
-            | Self::RadioButtons(_) => EventResult::ignored(),
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => EventResult::ignored(),
             Self::Button(_) => EventResult::ignored(),
         }
     }
@@ -2767,7 +2849,9 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::InputLine(_)
-            | Self::RadioButtons(_) => None,
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
             Self::Button(_) => None,
         }
     }
@@ -2800,7 +2884,10 @@ impl WidgetNode {
                     input_line.set_focus_state(true);
                 }
             }
-            Self::RadioButtons(_) | Self::Button(_) => {}
+            Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => {}
         }
     }
 }
@@ -2850,6 +2937,18 @@ impl From<InputLine> for WidgetNode {
 impl From<RadioButtons> for WidgetNode {
     fn from(value: RadioButtons) -> Self {
         Self::RadioButtons(value)
+    }
+}
+
+impl From<CheckBoxes> for WidgetNode {
+    fn from(value: CheckBoxes) -> Self {
+        Self::CheckBoxes(value)
+    }
+}
+
+impl From<MultiCheckBoxes> for WidgetNode {
+    fn from(value: MultiCheckBoxes) -> Self {
+        Self::MultiCheckBoxes(value)
     }
 }
 
@@ -6993,6 +7092,593 @@ impl RadioButtons {
     }
 }
 
+/// A many-of-many option group modeled after FV's `TCheckBoxes`.
+///
+/// Free Vision stores checkbox state as a bit mask. Keeping that shape here
+/// makes later data exchange and command-surface work much more predictable
+/// than hiding the selection inside an unrelated collection type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CheckBoxes {
+    cluster: ClusterState,
+    value: u32,
+}
+
+impl CheckBoxes {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        items: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let theme = Theme::default();
+        Self {
+            cluster: ClusterState::new(id, bounds, items, &theme.desktop_controls),
+            value: 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.cluster.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.cluster.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.cluster.help_ctx()
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.cluster.selected()
+    }
+
+    #[must_use]
+    pub const fn checked_mask(&self) -> u32 {
+        self.value
+    }
+
+    #[must_use]
+    pub fn is_checked(&self, index: usize) -> bool {
+        self.mask_for(index)
+            .is_some_and(|mask| self.value & mask != 0)
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.cluster.set_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.cluster.set_selected(selected);
+        self
+    }
+
+    #[must_use]
+    pub fn with_disabled_item(mut self, index: usize) -> Self {
+        self.cluster.set_item_enabled(index, false);
+        self
+    }
+
+    #[must_use]
+    pub fn with_checked_item(mut self, index: usize) -> Self {
+        self.set_checked(index, true);
+        self
+    }
+
+    #[must_use]
+    pub fn with_checked_mask(mut self, value: u32) -> Self {
+        self.value = value;
+        self.clear_unused_bits();
+        self
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.cluster.is_focusable()
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.cluster.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.cluster.draw_multibox(
+            surface,
+            parent_origin,
+            clip,
+            surface_origin,
+            focused == Some(self.id()),
+            " [ ] ",
+            |item_index| {
+                if self.is_checked(item_index) {
+                    'X'
+                } else {
+                    ' '
+                }
+            },
+        );
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent { code, .. })
+                if matches!(
+                    code,
+                    KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right
+                ) =>
+            {
+                let _ = self.cluster.move_selection(*code);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                ..
+            }) => {
+                if let Some(item) = self
+                    .selected()
+                    .filter(|item| self.cluster.item_enabled(*item))
+                {
+                    self.toggle_item(item);
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            Event::Key(key) if self.cluster.activate_mnemonic(*key) => {
+                if let Some(item) = self
+                    .selected()
+                    .filter(|item| self.cluster.item_enabled(*item))
+                {
+                    self.toggle_item(item);
+                }
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let item = hit_bounds
+                    .contains(position)
+                    .then(|| position.offset(-absolute_bounds.left(), -absolute_bounds.top()))
+                    .and_then(|local| self.cluster.item_at_local_point(local));
+                if let Some(item) = item.filter(|item| self.cluster.item_enabled(*item)) {
+                    self.cluster.set_selected(item);
+                    self.cluster.pressed_item = Some(item);
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::Move { .. } => EventResult::handled(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.cluster.pressed_item;
+                self.cluster.pressed_item = None;
+                let item = hit_bounds
+                    .contains(position)
+                    .then(|| position.offset(-absolute_bounds.left(), -absolute_bounds.top()))
+                    .and_then(|local| self.cluster.item_at_local_point(local));
+                if let Some(item) = item
+                    .filter(|item| self.cluster.item_enabled(*item))
+                    .filter(|item| Some(*item) == was_pressed)
+                {
+                    self.cluster.set_selected(item);
+                    self.toggle_item(item);
+                }
+                EventResult::handled()
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+
+        hit_bounds.contains(point).then_some(self.id())
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id() != target {
+            return false;
+        }
+
+        self.cluster.pressed_item = None;
+        true
+    }
+
+    fn toggle_item(&mut self, index: usize) {
+        if let Some(mask) = self.mask_for(index) {
+            self.value ^= mask;
+        }
+    }
+
+    fn set_checked(&mut self, index: usize, checked: bool) {
+        let Some(mask) = self.mask_for(index) else {
+            return;
+        };
+
+        if checked {
+            self.value |= mask;
+        } else {
+            self.value &= !mask;
+        }
+    }
+
+    fn clear_unused_bits(&mut self) {
+        let item_count = self.cluster.items.len().min(u32::BITS as usize);
+        self.value &= match item_count {
+            0 => 0,
+            count if count == u32::BITS as usize => u32::MAX,
+            count => (1_u32 << count) - 1,
+        };
+    }
+
+    fn mask_for(&self, index: usize) -> Option<u32> {
+        (index < self.cluster.items.len() && index < u32::BITS as usize).then(|| 1_u32 << index)
+    }
+}
+
+/// A multi-state checkbox group modeled after FV's `TMultiCheckBoxes`.
+///
+/// Each item owns a small state field inside one packed `u32` value. FV
+/// cycles these states downward through a marker table, so this widget keeps
+/// the same packed representation instead of flattening it into separate
+/// booleans.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MultiCheckBoxes {
+    cluster: ClusterState,
+    value: u32,
+    bits_per_item: u8,
+    state_count: u8,
+    marker_states: Vec<char>,
+}
+
+impl MultiCheckBoxes {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        items: impl IntoIterator<Item = impl Into<String>>,
+        bits_per_item: u8,
+        marker_states: impl Into<String>,
+    ) -> Self {
+        let theme = Theme::default();
+        let marker_states: Vec<char> = marker_states.into().chars().collect();
+        let bits_per_item = bits_per_item.max(1);
+        let state_count = marker_states.len().clamp(1, u8::MAX as usize) as u8;
+        Self {
+            cluster: ClusterState::new(id, bounds, items, &theme.desktop_controls),
+            value: 0,
+            bits_per_item,
+            state_count,
+            marker_states,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.cluster.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.cluster.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.cluster.help_ctx()
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.cluster.selected()
+    }
+
+    #[must_use]
+    pub const fn value(&self) -> u32 {
+        self.value
+    }
+
+    #[must_use]
+    pub const fn bits_per_item(&self) -> u8 {
+        self.bits_per_item
+    }
+
+    #[must_use]
+    pub const fn state_count(&self) -> u8 {
+        self.state_count
+    }
+
+    #[must_use]
+    pub fn state_for(&self, index: usize) -> u8 {
+        self.mask_and_shift_for(index)
+            .map_or(0, |(mask, shift)| ((self.value >> shift) & mask) as u8)
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.cluster.set_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.cluster.set_selected(selected);
+        self
+    }
+
+    #[must_use]
+    pub fn with_disabled_item(mut self, index: usize) -> Self {
+        self.cluster.set_item_enabled(index, false);
+        self
+    }
+
+    #[must_use]
+    pub fn with_value(mut self, value: u32) -> Self {
+        self.value = value;
+        self.clear_unused_bits();
+        self
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.cluster.is_focusable()
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.cluster.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.cluster.draw_multibox(
+            surface,
+            parent_origin,
+            clip,
+            surface_origin,
+            focused == Some(self.id()),
+            " [ ] ",
+            |item_index| self.marker_for_state(self.state_for(item_index)),
+        );
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent { code, .. })
+                if matches!(
+                    code,
+                    KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right
+                ) =>
+            {
+                let _ = self.cluster.move_selection(*code);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                ..
+            }) => {
+                if let Some(item) = self
+                    .selected()
+                    .filter(|item| self.cluster.item_enabled(*item))
+                {
+                    self.cycle_item(item);
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            Event::Key(key) if self.cluster.activate_mnemonic(*key) => {
+                if let Some(item) = self
+                    .selected()
+                    .filter(|item| self.cluster.item_enabled(*item))
+                {
+                    self.cycle_item(item);
+                }
+                EventResult::handled()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let item = hit_bounds
+                    .contains(position)
+                    .then(|| position.offset(-absolute_bounds.left(), -absolute_bounds.top()))
+                    .and_then(|local| self.cluster.item_at_local_point(local));
+                if let Some(item) = item.filter(|item| self.cluster.item_enabled(*item)) {
+                    self.cluster.set_selected(item);
+                    self.cluster.pressed_item = Some(item);
+                    EventResult::handled()
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::Move { .. } => EventResult::handled(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.cluster.pressed_item;
+                self.cluster.pressed_item = None;
+                let item = hit_bounds
+                    .contains(position)
+                    .then(|| position.offset(-absolute_bounds.left(), -absolute_bounds.top()))
+                    .and_then(|local| self.cluster.item_at_local_point(local));
+                if let Some(item) = item
+                    .filter(|item| self.cluster.item_enabled(*item))
+                    .filter(|item| Some(*item) == was_pressed)
+                {
+                    self.cluster.set_selected(item);
+                    self.cycle_item(item);
+                }
+                EventResult::handled()
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+
+        hit_bounds.contains(point).then_some(self.id())
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id() != target {
+            return false;
+        }
+
+        self.cluster.pressed_item = None;
+        true
+    }
+
+    fn cycle_item(&mut self, index: usize) {
+        let current = self.state_for(index) as i16 - 1;
+        let next = if current >= self.state_count as i16 || current < 0 {
+            self.state_count.saturating_sub(1)
+        } else {
+            current as u8
+        };
+        self.set_state(index, next);
+    }
+
+    fn set_state(&mut self, index: usize, state: u8) {
+        let Some((mask, shift)) = self.mask_and_shift_for(index) else {
+            return;
+        };
+
+        let bounded = state
+            .min(self.max_encodable_state())
+            .min(self.state_count.saturating_sub(1));
+        self.value = (self.value & !(mask << shift)) | ((u32::from(bounded) & mask) << shift);
+    }
+
+    fn marker_for_state(&self, state: u8) -> char {
+        self.marker_states
+            .get(state as usize)
+            .copied()
+            .unwrap_or(' ')
+    }
+
+    fn clear_unused_bits(&mut self) {
+        let used_bits = self
+            .cluster
+            .items
+            .len()
+            .saturating_mul(self.bits_per_item as usize)
+            .min(u32::BITS as usize);
+        self.value &= match used_bits {
+            0 => 0,
+            bits if bits == u32::BITS as usize => u32::MAX,
+            bits => (1_u32 << bits) - 1,
+        };
+    }
+
+    fn max_encodable_state(&self) -> u8 {
+        if self.bits_per_item >= u8::BITS as u8 {
+            u8::MAX
+        } else {
+            ((1_u16 << self.bits_per_item) - 1) as u8
+        }
+    }
+
+    fn mask_and_shift_for(&self, index: usize) -> Option<(u32, u32)> {
+        let shift = index.checked_mul(self.bits_per_item as usize)?;
+        if index >= self.cluster.items.len()
+            || shift >= u32::BITS as usize
+            || self.bits_per_item == 0
+            || self.bits_per_item > u32::BITS as u8
+        {
+            return None;
+        }
+
+        let mask = if self.bits_per_item as u32 >= u32::BITS {
+            u32::MAX
+        } else {
+            (1_u32 << self.bits_per_item) - 1
+        };
+        Some((mask, shift as u32))
+    }
+}
+
 /// A command-emitting button widget.
 ///
 /// Buttons are modeled in terms of commands because that mirrors Free Vision's
@@ -9147,6 +9833,8 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::InputLine(_)
             | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
             | Self::Button(_) => false,
         }
     }
@@ -13515,5 +14203,212 @@ mod tests {
 
         assert!(result.is_handled());
         assert_eq!(radio.selected(), Some(2));
+    }
+
+    #[test]
+    fn check_boxes_space_toggles_selected_item() {
+        let mut checks = CheckBoxes::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 3),
+            ["~S~hadow", "~C~olor", "~M~ouse"],
+        )
+        .with_selected(1)
+        .with_checked_item(0);
+
+        let result = checks.route_event_to(
+            checks.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(checks.checked_mask(), 0b011);
+        assert!(checks.is_checked(0));
+        assert!(checks.is_checked(1));
+        assert!(!checks.is_checked(2));
+    }
+
+    #[test]
+    fn check_boxes_hotkey_toggles_matching_item() {
+        let mut checks = CheckBoxes::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 3),
+            ["~S~hadow", "~C~olor", "~M~ouse"],
+        )
+        .with_checked_item(0);
+
+        let result = checks.route_event_to(
+            checks.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('m'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(checks.selected(), Some(2));
+        assert_eq!(checks.checked_mask(), 0b101);
+    }
+
+    #[test]
+    fn check_boxes_arrow_navigation_skips_disabled_items() {
+        let mut checks = CheckBoxes::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 4),
+            ["~O~ne", "~T~wo", "T~h~ree", "~F~our"],
+        )
+        .with_disabled_item(1)
+        .with_selected(0);
+
+        let result = checks.route_event_to(
+            checks.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(checks.selected(), Some(2));
+        assert_eq!(checks.checked_mask(), 0);
+    }
+
+    #[test]
+    fn check_boxes_mouse_click_toggles_pressed_item() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Checks", Rect::new(1, 1, 22, 8)).with_child(
+            CheckBoxes::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 14, 2),
+                ["~S~hadow", "~C~olor"],
+            )
+            .into(),
+        );
+        root.push_child(dialog.into());
+
+        let press = Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(5, 4),
+        });
+        assert_eq!(root.handle_event(&press), None);
+
+        let release = Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(5, 4),
+        });
+        assert_eq!(root.handle_event(&release), None);
+
+        let WidgetNode::Dialog(dialog) = &root.children[0] else {
+            panic!("expected dialog child");
+        };
+        let WidgetNode::CheckBoxes(checks) = &dialog.window.children[0] else {
+            panic!("expected checkbox child");
+        };
+        assert_eq!(checks.checked_mask(), 0b001);
+    }
+
+    #[test]
+    fn multi_check_boxes_space_cycles_selected_item_state() {
+        let mut multi = MultiCheckBoxes::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 2),
+            ["~P~rint", "~W~atch"],
+            2,
+            " X?",
+        )
+        .with_selected(0);
+
+        let first = multi.route_event_to(
+            multi.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert!(first.is_handled());
+        assert_eq!(multi.state_for(0), 2);
+
+        let second = multi.route_event_to(
+            multi.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert!(second.is_handled());
+        assert_eq!(multi.state_for(0), 1);
+
+        let third = multi.route_event_to(
+            multi.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert!(third.is_handled());
+        assert_eq!(multi.state_for(0), 0);
+    }
+
+    #[test]
+    fn multi_check_boxes_hotkey_moves_selection_and_cycles_state() {
+        let mut multi = MultiCheckBoxes::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 2),
+            ["~P~rint", "~W~atch"],
+            2,
+            " X?",
+        )
+        .with_value(0b01);
+
+        let result = multi.route_event_to(
+            multi.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('w'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(multi.selected(), Some(1));
+        assert_eq!(multi.state_for(0), 1);
+        assert_eq!(multi.state_for(1), 2);
+    }
+
+    #[test]
+    fn multi_check_boxes_mouse_click_cycles_pressed_item() {
+        let mut root = Root::new(Rect::new(0, 0, 34, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Multi", Rect::new(1, 1, 24, 8)).with_child(
+            MultiCheckBoxes::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 16, 2),
+                ["~P~rint", "~W~atch"],
+                2,
+                " X?",
+            )
+            .into(),
+        );
+        root.push_child(dialog.into());
+
+        let press = Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(5, 4),
+        });
+        assert_eq!(root.handle_event(&press), None);
+
+        let release = Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(5, 4),
+        });
+        assert_eq!(root.handle_event(&release), None);
+
+        let WidgetNode::Dialog(dialog) = &root.children[0] else {
+            panic!("expected dialog child");
+        };
+        let WidgetNode::MultiCheckBoxes(multi) = &dialog.window.children[0] else {
+            panic!("expected multi checkbox child");
+        };
+        assert_eq!(multi.state_for(0), 2);
     }
 }

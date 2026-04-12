@@ -1745,3 +1745,32 @@ That will turn the current analysis into a concrete, reviewable code structure.
       that view's first focusable target
     - manually re-tested in the demo after the fix: cursor keys now stay local
       to the active control/view and the old cross-window jumps are gone
+  - checkbox control:
+    - added a first `CheckBoxes` widget as the second concrete member of the
+      cluster family, reusing the same FV-style grid layout, palette family,
+      navigation, and hit testing as `RadioButtons`
+    - state currently follows FV's `TCheckBoxes` shape by using a `u32`
+      bitmask, which keeps later data exchange and command-surface work
+      straightforward
+    - supported behavior so far: arrow navigation, space toggle, mnemonic
+      toggle, mouse click toggle, disabled-item skipping, theme propagation,
+      and demo integration
+    - `examples/hello_window.rs` now shows both radio buttons and check boxes
+      in the palette-inspection dialog so both cluster variants can be
+      compared visually in one run
+    - after adding the check boxes, the demo dialog was increased to `48x18`
+      and the buttons were moved down so there is still room for the next
+      control additions
+  - multi-state checkbox control:
+    - added a first `MultiCheckBoxes` widget as the next cluster-family member
+      after plain `CheckBoxes`
+    - it keeps FV's packed-state idea: one `u32` stores all item states, with
+      a configurable `bits_per_item` width and a marker table string used for
+      rendering each state inside the `[ ]` box
+    - interaction currently mirrors the other cluster controls: arrows move the
+      local selection, hotkeys and space cycle the selected item, mouse click
+      cycles the pressed item, and disabled items are skipped
+    - `examples/hello_window.rs` now includes a `MultiCheckBoxes` sample under
+      the plain checkbox group, the dialog height is now `48x21`, the default
+      example bounds are `80x22`, and the buttons were moved further down to
+      keep room for future controls

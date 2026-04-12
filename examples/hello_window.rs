@@ -1,7 +1,7 @@
 use fvision::{
-    Application, Button, CommandId, Dialog, HelpContext, InputLine, KeyCode, KeyEvent, Label,
-    MenuBar, MenuItem, Modifiers, RadioButtons, Rect, StaticText, StatusDef, StatusItem,
-    StatusLine, Theme, WidgetId, Window,
+    Application, Button, CheckBoxes, CommandId, Dialog, HelpContext, InputLine, KeyCode, KeyEvent,
+    Label, MenuBar, MenuItem, Modifiers, MultiCheckBoxes, RadioButtons, Rect, StaticText,
+    StatusDef, StatusItem, StatusLine, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -25,6 +25,10 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         324 => {
             Some("The radio buttons are the first cluster-family control in the Rust port.".into())
         }
+        325 => Some("The check boxes reuse the same FV cluster base with a bitmask value.".into()),
+        326 => {
+            Some("Multi-state boxes cycle through a marker table instead of plain on/off.".into())
+        }
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -39,7 +43,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
 fn main() -> std::io::Result<()> {
     const CM_QUIT: CommandId = CommandId::new(2);
 
-    let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 18));
+    let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 22));
     // Keep the default color theme active here so palette work can be checked
     // across windows, dialogs, and popup menus in one screen.
     app.set_theme(Theme::default());
@@ -120,7 +124,7 @@ fn main() -> std::io::Result<()> {
             .into(),
         );
 
-    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(18, 1, 48, 16))
+    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(18, 1, 48, 21))
         .with_help_ctx(320)
         .with_child(
             Label::new(WidgetId::new(6), Rect::new(3, 3, 8, 1), "~N~ame")
@@ -151,9 +155,44 @@ fn main() -> std::io::Result<()> {
             .into(),
         )
         .with_child(
+            Label::new(WidgetId::new(12), Rect::new(3, 10, 9, 1), "~F~lags")
+                .with_link(WidgetId::new(13))
+                .with_help_ctx(325)
+                .into(),
+        )
+        .with_child(
+            CheckBoxes::new(
+                WidgetId::new(13),
+                Rect::new(12, 10, 20, 3),
+                ["~S~hadow", "~C~olor", "~M~ouse"],
+            )
+            .with_help_ctx(325)
+            .with_checked_item(0)
+            .with_checked_item(1)
+            .into(),
+        )
+        .with_child(
+            Label::new(WidgetId::new(14), Rect::new(3, 14, 9, 1), "~S~tates")
+                .with_link(WidgetId::new(15))
+                .with_help_ctx(326)
+                .into(),
+        )
+        .with_child(
+            MultiCheckBoxes::new(
+                WidgetId::new(15),
+                Rect::new(12, 14, 20, 2),
+                ["~P~rint", "~W~atch"],
+                2,
+                " X?",
+            )
+            .with_help_ctx(326)
+            .with_value(0b01)
+            .into(),
+        )
+        .with_child(
             Button::new(
                 WidgetId::new(8),
-                Rect::new(13, 11, 8, 2),
+                Rect::new(13, 18, 8, 2),
                 "OK",
                 CommandId::new(40),
             )
@@ -164,7 +203,7 @@ fn main() -> std::io::Result<()> {
         .with_child(
             Button::new(
                 WidgetId::new(9),
-                Rect::new(24, 11, 10, 2),
+                Rect::new(24, 18, 10, 2),
                 "Cancel",
                 CommandId::new(41),
             )
