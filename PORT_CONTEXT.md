@@ -1886,6 +1886,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
         - this keeps single click as selection only
         - it keeps the behavior local to the history chooser instead of adding
           ad-hoc mouse timing logic to the whole runtime
+      - command dispatch now also has an explicit FV-style `CM_RECORD_HISTORY`
+        seam
+        - button command results carry a `record_history` marker so dialog
+          acceptance/cancel still records linked history inputs before the
+          actual command bubbles out
+        - `Dialog::finalize_dialog_result` now preserves that marker instead
+          of accidentally dropping it while rebuilding the command result
+        - `Root` can also handle `CM_RECORD_HISTORY` directly, which keeps the
+          history family aligned with Pascal `TButton.Press` /
+          `THistory.HandleEvent`
     - `Root` now exposes a small public `add_history_entry(history_id, text)`
       helper so examples and client code can seed known history values without
       reaching into private runtime internals

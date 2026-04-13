@@ -3,10 +3,10 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_OK, CM_PASTE, CM_REDO,
-    CM_RESIZE, CM_UNDO, CM_ZOOM, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
-    FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point,
-    Rect, Style, Surface, TextEmphasis, Theme,
+    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_OK, CM_PASTE,
+    CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_UNDO, CM_ZOOM, Cell, CommandId, ControlThemeContext,
+    ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers,
+    MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -25,6 +25,7 @@ enum EventResult {
         command: CommandId,
         focus: Option<WidgetId>,
         feedback: Option<FeedbackUpdate>,
+        record_history: bool,
     },
 }
 
@@ -72,6 +73,24 @@ impl EventResult {
             command,
             focus: None,
             feedback: None,
+            record_history: false,
+        }
+    }
+
+    fn with_record_history(self) -> Self {
+        match self {
+            Self::Command {
+                command,
+                focus,
+                feedback,
+                ..
+            } => Self::Command {
+                command,
+                focus,
+                feedback,
+                record_history: true,
+            },
+            other => other,
         }
     }
 
@@ -86,11 +105,15 @@ impl EventResult {
                 feedback,
             },
             Self::Command {
-                command, feedback, ..
+                command,
+                feedback,
+                record_history,
+                ..
             } => Self::Command {
                 command,
                 focus: Some(target),
                 feedback,
+                record_history,
             },
         }
     }
@@ -105,10 +128,16 @@ impl EventResult {
                 focus,
                 feedback: Some(feedback),
             },
-            Self::Command { command, focus, .. } => Self::Command {
+            Self::Command {
+                command,
+                focus,
+                record_history,
+                ..
+            } => Self::Command {
                 command,
                 focus,
                 feedback: Some(feedback),
+                record_history,
             },
         }
     }
@@ -135,6 +164,13 @@ impl EventResult {
         match self {
             Self::Handled { feedback, .. } | Self::Command { feedback, .. } => feedback.as_ref(),
             Self::Ignored => None,
+        }
+    }
+
+    const fn should_record_history(&self) -> bool {
+        match self {
+            Self::Command { record_history, .. } => *record_history,
+            Self::Ignored | Self::Handled { .. } => false,
         }
     }
 }
@@ -3930,6 +3966,74 @@ impl WidgetNode {
         }
     }
 
+    fn collect_history_specs(
+        &self,
+        specs: &mut Vec<HistorySpec>,
+        parent_origin: Point,
+        clip: Rect,
+    ) {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let Some(child_clip) = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip) else {
+                    return;
+                };
+                for child in &window.children {
+                    child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let Some(child_clip) = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip) else {
+                    return;
+                };
+                for child in &dialog.window.children {
+                    child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
+            Self::History(history) => {
+                let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: history.id(),
+                        linked_input: history.linked_to(),
+                        history_id: history.history_id(),
+                        help_ctx: history.help_ctx(),
+                    });
+                }
+            }
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => {}
+        }
+    }
+
     fn input_line_bounds_for(
         &self,
         target: WidgetId,
@@ -4759,6 +4863,10 @@ impl Root {
             self.apply_feedback_update(feedback.clone());
         }
 
+        if result.should_record_history() {
+            self.record_all_history_inputs();
+        }
+
         let command = result.command_id();
         if let Some(command) = command {
             return self.handle_command_output(command);
@@ -4881,6 +4989,11 @@ impl Root {
         // the menu chrome should disappear whether the command is consumed
         // internally or bubbles out to the application.
         self.reset_menu_state();
+
+        if command == CM_RECORD_HISTORY {
+            self.record_all_history_inputs();
+            return None;
+        }
 
         if command == CM_FILE_HISTORY {
             if let Some(focused) = self.focused {
@@ -5124,6 +5237,14 @@ impl Root {
         })
     }
 
+    fn all_history_specs(&self) -> Vec<HistorySpec> {
+        let mut specs = Vec::new();
+        for child in &self.children {
+            child.collect_history_specs(&mut specs, self.bounds.origin, self.content_bounds());
+        }
+        specs
+    }
+
     fn find_input_line_bounds(&self, input_id: WidgetId) -> Option<Rect> {
         self.children.iter().find_map(|child| {
             child.input_line_bounds_for(input_id, self.bounds.origin, self.content_bounds())
@@ -5153,6 +5274,15 @@ impl Root {
         };
         if let Some(text) = self.input_line_text(input_id) {
             self.history_add(history.history_id, &text);
+        }
+    }
+
+    fn record_all_history_inputs(&mut self) {
+        let specs = self.all_history_specs();
+        for spec in specs {
+            if let Some(text) = self.input_line_text(spec.linked_input) {
+                self.history_add(spec.history_id, &text);
+            }
         }
     }
 
@@ -10375,7 +10505,7 @@ impl Button {
                 let was_pressed = self.pressed;
                 self.pressed = false;
                 if was_pressed {
-                    EventResult::command(self.command)
+                    EventResult::command(self.command).with_record_history()
                 } else {
                     EventResult::handled()
                 }
@@ -10383,7 +10513,7 @@ impl Button {
             Event::Key(KeyEvent {
                 code: KeyCode::Enter | KeyCode::Char(' '),
                 ..
-            }) => EventResult::command(self.command),
+            }) => EventResult::command(self.command).with_record_history(),
             _ => EventResult::ignored(),
         }
     }
@@ -10426,7 +10556,7 @@ impl Button {
                 let was_pressed = self.pressed;
                 self.pressed = false;
                 if was_pressed && hit_bounds.contains(position) {
-                    EventResult::command(self.command)
+                    EventResult::command(self.command).with_record_history()
                 } else {
                     EventResult::handled()
                 }
@@ -12131,9 +12261,15 @@ impl Dialog {
         let Some(command) = result.command_id() else {
             return result;
         };
+        let record_history = result.should_record_history();
 
         if self.role_for(source) == Some(ButtonRole::Cancel) {
-            return EventResult::command(command);
+            let result = EventResult::command(command);
+            return if record_history {
+                result.with_record_history()
+            } else {
+                result
+            };
         }
 
         // Dialog acceptance should be vetoable by validating child controls.
@@ -12148,7 +12284,12 @@ impl Dialog {
                 .with_feedback(FeedbackUpdate::Set(feedback));
         }
 
-        EventResult::command(command)
+        let result = EventResult::command(command);
+        if record_history {
+            result.with_record_history()
+        } else {
+            result
+        }
     }
 }
 
@@ -17556,6 +17697,93 @@ mod tests {
             Some("older")
         );
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn record_history_command_records_all_linked_inputs() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 32, 8))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                        .with_text("alpha")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(12, 2, 3, 1),
+                        WidgetId::new(2),
+                        1,
+                    )
+                    .into(),
+                )
+                .with_child(
+                    InputLine::new(WidgetId::new(4), Rect::new(2, 4, 10, 1), 10)
+                        .with_text("beta")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(5),
+                        Rect::new(12, 4, 3, 1),
+                        WidgetId::new(4),
+                        2,
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        assert_eq!(root.handle_event(&Event::Command(CM_RECORD_HISTORY)), None);
+        assert_eq!(root.history_store.get(&1), Some(&vec!["alpha".to_string()]));
+        assert_eq!(root.history_store.get(&2), Some(&vec!["beta".to_string()]));
+    }
+
+    #[test]
+    fn button_command_records_history_before_dispatch() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 28, 8))
+                .with_child(
+                    InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 12)
+                        .with_text("typed-value")
+                        .into(),
+                )
+                .with_child(
+                    History::new(
+                        WidgetId::new(3),
+                        Rect::new(14, 2, 3, 1),
+                        WidgetId::new(2),
+                        1,
+                    )
+                    .into(),
+                )
+                .with_child(
+                    Button::new(
+                        WidgetId::new(4),
+                        Rect::new(2, 4, 8, 2),
+                        "OK",
+                        CommandId::new(42),
+                    )
+                    .default()
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            Some(CommandId::new(42))
+        );
+        assert_eq!(
+            root.history_store.get(&1),
+            Some(&vec!["typed-value".to_string()])
+        );
     }
 
     #[test]

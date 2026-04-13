@@ -55,6 +55,7 @@ pub const CM_SCROLLBAR_CLICKED: CommandId = CommandId::new(54);
 pub const CM_SELECT_WINDOW_NUM: CommandId = CommandId::new(55);
 pub const CM_LIST_ITEM_SELECTED: CommandId = CommandId::new(56);
 pub const CM_QUIT_APP: CommandId = CommandId::new(57);
+pub const CM_RECORD_HISTORY: CommandId = CommandId::new(60);
 
 /// App/menu-level convenience commands.
 pub const CM_NEW: CommandId = CommandId::new(30);
