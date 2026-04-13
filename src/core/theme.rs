@@ -266,6 +266,14 @@ pub struct HistoryTheme {
     pub side_style: Style,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DropDownTheme {
+    pub normal_style: Style,
+    pub focused_style: Style,
+    pub divider_style: Style,
+    pub arrow_style: Style,
+}
+
 /// Palette roles for editor-style scrolling text views.
 ///
 /// FV editors do not reuse input-line colors. Their selected text swaps to a
@@ -334,6 +342,7 @@ pub struct ControlThemeSet {
     pub label: LabelTheme,
     pub input_line: InputLineTheme,
     pub history: HistoryTheme,
+    pub drop_down: DropDownTheme,
     pub editor: EditorTheme,
     pub list_viewer: ListViewerTheme,
     pub cluster: ClusterTheme,
@@ -444,6 +453,12 @@ impl Theme {
                     arrow_style: Style::new(Color::Default, Color::Default),
                     side_style: Style::new(Color::Default, Color::Default),
                 },
+                drop_down: DropDownTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    focused_style: Style::new(Color::Default, Color::Default),
+                    divider_style: Style::new(Color::Default, Color::Default),
+                    arrow_style: Style::new(Color::Default, Color::Default),
+                },
                 editor: EditorTheme {
                     normal_style: Style::new(palette_color(0), palette_color(7)),
                     focused_style: Style::new(palette_color(0), palette_color(7)),
@@ -504,6 +519,12 @@ impl Theme {
                 history: HistoryTheme {
                     arrow_style: dos_style(0x10),
                     side_style: dos_style(0x17),
+                },
+                drop_down: DropDownTheme {
+                    normal_style: dos_style(0x17),
+                    focused_style: dos_style(0x1F),
+                    divider_style: dos_style(0x17),
+                    arrow_style: dos_style(0x17),
                 },
                 editor: EditorTheme {
                     normal_style: dos_style(0x1E),
@@ -572,6 +593,16 @@ impl Theme {
                     //   side cells (entry 23) -> gray on green   ($27)
                     arrow_style: dos_style(0x20),
                     side_style: dos_style(0x27),
+                },
+                drop_down: DropDownTheme {
+                    // This is a Rust extension rather than a native FV
+                    // control, but it is intentionally styled like a compact,
+                    // read-only blue field with a spacer and a scrollbar-tip
+                    // drop-arrow segment.
+                    normal_style: dos_style(0x1F),
+                    focused_style: dos_style(0x1F),
+                    divider_style: dos_style(0x1F),
+                    arrow_style: dos_style(0x31),
                 },
                 editor: EditorTheme {
                     normal_style: dos_style(0x7A),
@@ -735,6 +766,14 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.history.side_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.history.arrow_style = Style::new(palette_color(0), palette_color(7));
+        theme.desktop_controls.drop_down.normal_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.drop_down.focused_style =
+            Style::new(palette_color(0), palette_color(7));
+        theme.desktop_controls.drop_down.divider_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.drop_down.arrow_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.focused_style =
@@ -786,6 +825,10 @@ impl Theme {
         theme.dialog_controls.input_line.selection_style = dos_style(0x70);
         theme.dialog_controls.history.side_style = dos_style(0x07);
         theme.dialog_controls.history.arrow_style = dos_style(0x70);
+        theme.dialog_controls.drop_down.normal_style = dos_style(0x07);
+        theme.dialog_controls.drop_down.focused_style = dos_style(0x70);
+        theme.dialog_controls.drop_down.divider_style = dos_style(0x07);
+        theme.dialog_controls.drop_down.arrow_style = dos_style(0x70);
         theme.dialog_controls.editor.normal_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.editor.focused_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.editor.selection_style =
@@ -851,6 +894,10 @@ impl Theme {
         theme.dialog_controls.input_line.cursor_style = dos_style(0x07).with_reverse(true);
         theme.dialog_controls.history.side_style = dos_style(0x07);
         theme.dialog_controls.history.arrow_style = dos_style(0x70);
+        theme.dialog_controls.drop_down.normal_style = dos_style(0x07);
+        theme.dialog_controls.drop_down.focused_style = dos_style(0x70);
+        theme.dialog_controls.drop_down.divider_style = dos_style(0x07);
+        theme.dialog_controls.drop_down.arrow_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
@@ -963,6 +1010,14 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.history.side_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.history.arrow_style = Style::new(palette_color(0), palette_color(6));
+        theme.desktop_controls.drop_down.normal_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.drop_down.focused_style =
+            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+        theme.desktop_controls.drop_down.divider_style =
+            Style::new(palette_color(8), palette_color(0));
+        theme.desktop_controls.drop_down.arrow_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.focused_style =
@@ -1017,6 +1072,14 @@ impl Theme {
             Style::new(palette_color(15), palette_color(6));
         theme.dialog_controls.history.side_style = Style::new(palette_color(8), palette_color(2));
         theme.dialog_controls.history.arrow_style = Style::new(palette_color(0), palette_color(2));
+        theme.dialog_controls.drop_down.normal_style =
+            Style::new(palette_color(15), palette_color(4));
+        theme.dialog_controls.drop_down.focused_style =
+            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+        theme.dialog_controls.drop_down.divider_style =
+            Style::new(palette_color(15), palette_color(4));
+        theme.dialog_controls.drop_down.arrow_style =
+            Style::new(palette_color(4), palette_color(6));
         theme.dialog_controls.editor.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.editor.focused_style =
             Style::new(palette_color(15), palette_color(0));

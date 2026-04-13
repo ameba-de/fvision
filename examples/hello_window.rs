@@ -1,5 +1,5 @@
 use fvision::{
-    Application, Button, CheckBoxes, CommandId, Dialog, HelpContext, History, InputLine,
+    Application, Button, CheckBoxes, CommandId, Dialog, DropDown, HelpContext, History, InputLine,
     InputValidator, KeyCode, KeyEvent, Label, ListBox, MenuBar, MenuItem, Modifiers,
     MultiCheckBoxes, PictureValidator, RadioButtons, Rect, StaticText, StatusDef, StatusItem,
     StatusLine, Theme, WidgetId, Window,
@@ -41,6 +41,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         }
         332 => Some("Picture validator: optional group, so both 'A' and 'ABC' are valid.".into()),
         333 => Some("Password mode: the field renders '*' while keeping the real value.".into()),
+        334 => {
+            Some("Rust extension: a read-only dropdown reuses the history chooser popup.".into())
+        }
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -310,13 +313,29 @@ fn main() -> std::io::Result<()> {
                 .into(),
         )
         .with_child(
-            Label::new(WidgetId::new(29), Rect::new(27, 21, 10, 1), "~P~asswd")
+            Label::new(WidgetId::new(29), Rect::new(27, 21, 10, 1), "~P~reset")
                 .with_link(WidgetId::new(30))
+                .with_help_ctx(334)
+                .into(),
+        )
+        .with_child(
+            DropDown::new(
+                WidgetId::new(30),
+                Rect::new(38, 21, 10, 1),
+                ["Alpha", "Bravo", "Cascade", "Dialog", "Palette"],
+            )
+            .with_selected(2)
+            .with_help_ctx(334)
+            .into(),
+        )
+        .with_child(
+            Label::new(WidgetId::new(35), Rect::new(27, 23, 10, 1), "~P~asswd")
+                .with_link(WidgetId::new(31))
                 .with_help_ctx(333)
                 .into(),
         )
         .with_child(
-            InputLine::new(WidgetId::new(30), Rect::new(38, 21, 10, 1), 8)
+            InputLine::new(WidgetId::new(31), Rect::new(38, 23, 10, 1), 8)
                 .with_password(true)
                 .with_text("secret")
                 .with_help_ctx(333)

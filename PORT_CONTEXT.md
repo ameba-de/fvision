@@ -1973,3 +1973,27 @@ That will turn the current analysis into a concrete, reviewable code structure.
         cursor logic, or validator behavior
       - `examples/hello_window.rs` includes a password field in the dialog so
         the masked rendering can be inspected manually
+    - added a Rust-extension `DropDown` control because FV has no stock
+      dropdown widget
+      - the public API now consistently uses `DropDown`; the earlier
+        `ComboBox` naming was removed to avoid mixed terminology
+      - visually it is a read-only closed field, not an editable `InputLine`
+      - in dialogs it is intentionally styled as an all-blue field with a
+        spacer plus a scrollbar-tip style down-arrow segment
+      - clicking the control or pressing `Down` while it has focus opens the
+        same chooser window used by `THistory`
+      - unlike history, the programmer supplies a fixed item list and the
+        ordering never changes
+      - the root still stores the popup in `history_popup` for now, but an
+        accompanying `history_popup_target` tracks whether the chooser is
+        currently serving a history input or a dropdown
+      - the original explicit divider line produced an optical illusion where
+        the arrow looked shifted right, because the divider glyph itself is
+        centered in its cell
+        - the fix was to turn that divider cell into plain spacing
+        - the arrow cell now borrows the scrollbar-tip color treatment
+          instead, which visually reads much more like a compact dropdown end
+          cap
+      - `examples/hello_window.rs` now includes a `Preset` dropdown so popup
+        geometry and chrome can be compared manually next to the classic FV
+        controls

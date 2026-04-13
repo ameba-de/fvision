@@ -3,10 +3,10 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_OK, CM_PASTE,
-    CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_UNDO, CM_ZOOM, Cell, CommandId, ControlThemeContext,
-    ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers,
-    MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme,
+    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_OK, CM_OPEN_DROP_DOWN,
+    CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_UNDO, CM_ZOOM, Cell, CommandId,
+    ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs,
+    Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -1363,6 +1363,21 @@ struct HistorySpec {
     help_ctx: HelpContext,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DropDownPopupData {
+    widget_id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    items: Vec<String>,
+    selected: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PopupTarget {
+    HistoryInput(WidgetId),
+    DropDown(WidgetId),
+}
+
 /// FV-style list viewer used inside a history chooser.
 ///
 /// The Pascal implementation derives `THistoryViewer` from `TListViewer`.
@@ -1378,7 +1393,13 @@ impl HistoryViewer {
     const ID: WidgetId = WidgetId(0xF0_0001);
 
     #[must_use]
-    pub fn new(bounds: Rect, history_id: u16, items: Vec<String>, theme: &Theme) -> Self {
+    pub fn new(
+        bounds: Rect,
+        history_id: u16,
+        items: Vec<String>,
+        initial_selected: usize,
+        theme: &Theme,
+    ) -> Self {
         let list_width = bounds.size.width.saturating_sub(3);
         let max_item_width = items
             .iter()
@@ -1396,8 +1417,8 @@ impl HistoryViewer {
         if horizontal_needed {
             list_box = list_box.with_horizontal_scrollbar();
         }
-        if list_box.items.len() > 1 {
-            let _ = list_box.focus_item(1);
+        if !list_box.items.is_empty() {
+            let _ = list_box.focus_item(initial_selected.min(list_box.items.len() - 1));
         }
         Self::apply_list_box_theme(&mut list_box, theme);
         Self {
@@ -1499,13 +1520,14 @@ impl HistoryWindow {
         history_id: u16,
         help_ctx: HelpContext,
         items: Vec<String>,
+        initial_selected: usize,
         theme: &Theme,
     ) -> Self {
         Self {
             linked_input,
             help_ctx,
             bounds,
-            viewer: HistoryViewer::new(bounds, history_id, items, theme),
+            viewer: HistoryViewer::new(bounds, history_id, items, initial_selected, theme),
             pointer_capture: false,
             close_pressed: false,
             last_clicked_item: None,
@@ -3351,6 +3373,7 @@ pub enum WidgetNode {
     StaticText(StaticText),
     Label(Label),
     History(History),
+    DropDown(DropDown),
     InputLine(InputLine),
     ListBox(ListBox),
     RadioButtons(RadioButtons),
@@ -3370,6 +3393,7 @@ impl WidgetNode {
             Self::StaticText(text) => text.id(),
             Self::Label(label) => label.id(),
             Self::History(history) => history.id(),
+            Self::DropDown(drop_down) => drop_down.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
@@ -3389,6 +3413,7 @@ impl WidgetNode {
             Self::StaticText(text) => text.bounds(),
             Self::Label(label) => label.bounds(),
             Self::History(history) => history.bounds(),
+            Self::DropDown(drop_down) => drop_down.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
@@ -3407,6 +3432,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3425,6 +3451,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3447,6 +3474,9 @@ impl WidgetNode {
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
             Self::History(history) => history.apply_control_theme(theme.control_themes(context)),
+            Self::DropDown(drop_down) => {
+                drop_down.apply_control_theme(theme.control_themes(context))
+            }
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
             }
@@ -3492,6 +3522,9 @@ impl WidgetNode {
             Self::History(history) => {
                 history.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::DropDown(drop_down) => {
+                drop_down.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -3519,6 +3552,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
             Self::StaticText(_) | Self::Label(_) | Self::History(_) => {}
+            Self::DropDown(drop_down) => ids.push(drop_down.id()),
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
             Self::ListBox(list_box) => {
@@ -3553,6 +3587,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
             Self::History(history) => history.route_event_to(target, event),
+            Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::ListBox(list_box) => list_box.route_event_to(target, event),
             Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
@@ -3585,6 +3620,9 @@ impl WidgetNode {
             Self::History(history) => {
                 history.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::DropDown(drop_down) => {
+                drop_down.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -3613,6 +3651,7 @@ impl WidgetNode {
             Self::StaticText(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::History(history) => history.hit_test(point, parent_origin, clip),
+            Self::DropDown(drop_down) => drop_down.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
@@ -3634,6 +3673,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) | Self::Label(_) => None,
             Self::History(history) => history.focus_target_at(point, parent_origin, clip),
+            Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
@@ -3651,6 +3691,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::History(_) => false,
+            Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
             Self::InputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
             Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
@@ -3668,6 +3709,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
             Self::StaticText(_) | Self::Label(_) | Self::History(_) => None,
+            Self::DropDown(drop_down) => Some(drop_down.id()),
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
             Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
@@ -3691,6 +3733,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3709,6 +3752,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3727,6 +3771,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3745,6 +3790,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::RadioButtons(_)
             | Self::ListBox(_)
             | Self::CheckBoxes(_)
@@ -3763,6 +3809,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3781,6 +3828,7 @@ impl WidgetNode {
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
             Self::History(history) => (history.id() == target).then_some(history.help_ctx()),
+            Self::DropDown(drop_down) => (drop_down.id() == target).then_some(drop_down.help_ctx()),
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
@@ -3814,6 +3862,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -3833,6 +3882,7 @@ impl WidgetNode {
             Self::Scroller(_) | Self::StaticText(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::History(_) => None,
+            Self::DropDown(_) => None,
             Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3858,6 +3908,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3887,6 +3938,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3956,6 +4008,7 @@ impl WidgetNode {
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4025,12 +4078,82 @@ impl WidgetNode {
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => {}
+        }
+    }
+
+    fn drop_down_popup_data(
+        &self,
+        target: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<DropDownPopupData> {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                window
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
+            Self::DropDown(drop_down) if drop_down.id() == target => drop_down
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip)
+                .map(|bounds| DropDownPopupData {
+                    widget_id: drop_down.id(),
+                    bounds,
+                    help_ctx: drop_down.help_ctx(),
+                    items: drop_down.items().to_vec(),
+                    selected: drop_down.selected_index(),
+                }),
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::DropDown(_) => None,
         }
     }
 
@@ -4081,10 +4204,15 @@ impl WidgetNode {
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
                 .intersect(clip),
+            Self::DropDown(drop_down) if drop_down.id() == target => drop_down
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4109,6 +4237,9 @@ impl WidgetNode {
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
+            Self::DropDown(drop_down) if drop_down.id() == target => {
+                Some(drop_down.selected_text().unwrap_or_default().to_string())
+            }
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
@@ -4119,6 +4250,7 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
+            Self::DropDown(_) => None,
             Self::InputLine(_) => None,
         }
     }
@@ -4141,6 +4273,9 @@ impl WidgetNode {
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
+            Self::DropDown(drop_down) if drop_down.id() == target => {
+                Some(Some(drop_down.set_text_selection(text)))
+            }
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
@@ -4151,7 +4286,35 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
+            Self::DropDown(_) => None,
             Self::InputLine(_) => None,
+        }
+    }
+
+    fn set_drop_down_selected(&mut self, target: WidgetId, index: usize) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
+            Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::DropDown(_) => false,
         }
     }
 
@@ -4171,7 +4334,8 @@ impl WidgetNode {
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
-            | Self::History(_) => {}
+            | Self::History(_)
+            | Self::DropDown(_) => {}
             Self::InputLine(input_line) => {
                 if previous == Some(input_line.id()) {
                     input_line.set_focus_state(false);
@@ -4231,6 +4395,12 @@ impl From<History> for WidgetNode {
     }
 }
 
+impl From<DropDown> for WidgetNode {
+    fn from(value: DropDown) -> Self {
+        Self::DropDown(value)
+    }
+}
+
 impl From<InputLine> for WidgetNode {
     fn from(value: InputLine) -> Self {
         Self::InputLine(value)
@@ -4286,6 +4456,7 @@ pub struct Root {
     status_line: Option<StatusLine>,
     history_store: BTreeMap<u16, Vec<String>>,
     history_popup: Option<HistoryWindow>,
+    history_popup_target: Option<PopupTarget>,
 }
 
 impl Root {
@@ -4306,6 +4477,7 @@ impl Root {
             status_line: None,
             history_store: BTreeMap::new(),
             history_popup: None,
+            history_popup_target: None,
         }
     }
 
@@ -4357,6 +4529,7 @@ impl Root {
         self.pointer_capture = None;
         self.reset_menu_state();
         self.history_popup = None;
+        self.history_popup_target = None;
         self.ensure_focus();
     }
 
@@ -5003,6 +5176,14 @@ impl Root {
             }
         }
 
+        if command == CM_OPEN_DROP_DOWN {
+            if let Some(focused) = self.focused {
+                if self.open_drop_down(focused) {
+                    return None;
+                }
+            }
+        }
+
         if self.handle_internal_window_command(command) {
             self.ensure_focus();
             return None;
@@ -5054,12 +5235,37 @@ impl Root {
         };
 
         self.pointer_capture = None;
+        self.history_popup_target = Some(PopupTarget::HistoryInput(history.linked_input));
+        let initial_selected = usize::from(items.len() > 1);
         self.history_popup = Some(HistoryWindow::new(
             self.history_popup_bounds(input_bounds),
             history.linked_input,
             history.history_id,
             history.help_ctx,
             items,
+            initial_selected,
+            &self.theme,
+        ));
+        true
+    }
+
+    fn open_drop_down(&mut self, drop_down_id: WidgetId) -> bool {
+        let Some(drop_down) = self.find_drop_down(drop_down_id) else {
+            return false;
+        };
+        if drop_down.items.is_empty() {
+            return false;
+        }
+
+        self.pointer_capture = None;
+        self.history_popup_target = Some(PopupTarget::DropDown(drop_down.widget_id));
+        self.history_popup = Some(HistoryWindow::new(
+            self.history_popup_bounds(drop_down.bounds),
+            drop_down.widget_id,
+            0,
+            drop_down.help_ctx,
+            drop_down.items,
+            drop_down.selected,
             &self.theme,
         ));
         true
@@ -5172,6 +5378,7 @@ impl Root {
                 window.close_pressed = false;
                 if should_close {
                     self.history_popup = None;
+                    self.history_popup_target = None;
                 }
                 EventDispatch::Consumed(None)
             }
@@ -5217,17 +5424,29 @@ impl Root {
         let Some(window) = self.history_popup.take() else {
             return EventDispatch::Continue;
         };
-        let selection = window.selection().map(ToOwned::to_owned);
-        let linked_input = window.linked_input();
-        if let Some(selection) = selection {
-            self.apply_input_line_text(linked_input, &selection);
-            self.change_focus(Some(linked_input));
+        let target = self.history_popup_target.take();
+        match target {
+            Some(PopupTarget::HistoryInput(linked_input)) => {
+                let selection = window.selection().map(ToOwned::to_owned);
+                if let Some(selection) = selection {
+                    self.apply_input_line_text(linked_input, &selection);
+                    self.change_focus(Some(linked_input));
+                }
+            }
+            Some(PopupTarget::DropDown(drop_down_id)) => {
+                if let Some(selected) = window.viewer().selected() {
+                    self.apply_drop_down_selection(drop_down_id, selected);
+                    self.change_focus(Some(drop_down_id));
+                }
+            }
+            None => {}
         }
         EventDispatch::Consumed(None)
     }
 
     fn cancel_history_popup(&mut self) -> EventDispatch {
         self.history_popup = None;
+        self.history_popup_target = None;
         EventDispatch::Consumed(None)
     }
 
@@ -5243,6 +5462,12 @@ impl Root {
             child.collect_history_specs(&mut specs, self.bounds.origin, self.content_bounds());
         }
         specs
+    }
+
+    fn find_drop_down(&self, drop_down_id: WidgetId) -> Option<DropDownPopupData> {
+        self.children.iter().find_map(|child| {
+            child.drop_down_popup_data(drop_down_id, self.bounds.origin, self.content_bounds())
+        })
     }
 
     fn find_input_line_bounds(&self, input_id: WidgetId) -> Option<Rect> {
@@ -5263,6 +5488,14 @@ impl Root {
                 if let Some(feedback) = feedback {
                     self.apply_feedback_update(feedback);
                 }
+                return;
+            }
+        }
+    }
+
+    fn apply_drop_down_selection(&mut self, target: WidgetId, selected: usize) {
+        for child in &mut self.children {
+            if child.set_drop_down_selected(target, selected) {
                 return;
             }
         }
@@ -7864,6 +8097,273 @@ impl History {
     fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
         self.hit_test(point, parent_origin, clip)
             .map(|_| self.linked_to)
+    }
+}
+
+/// A read-only single-line chooser that opens a popup list.
+///
+/// Free Vision does not ship a stock dropdown, but the history chooser pieces
+/// already give us the right interaction model for a compact "closed field
+/// opens list window" control. The widget itself owns stable item ordering,
+/// while the popup window is reused from the history family.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DropDown {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    items: Vec<String>,
+    selected: usize,
+    pressed: bool,
+    normal_style: Themed<Style>,
+    focused_style: Themed<Style>,
+    divider_style: Themed<Style>,
+    arrow_style: Themed<Style>,
+}
+
+impl DropDown {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        items: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        let theme = Theme::default();
+        let items: Vec<String> = items.into_iter().map(Into::into).collect();
+        let mut drop_down = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            items,
+            selected: 0,
+            pressed: false,
+            normal_style: Themed::new(theme.desktop_controls.drop_down.normal_style),
+            focused_style: Themed::new(theme.desktop_controls.drop_down.focused_style),
+            divider_style: Themed::new(theme.desktop_controls.drop_down.divider_style),
+            arrow_style: Themed::new(theme.desktop_controls.drop_down.arrow_style),
+        };
+        drop_down.clamp_selected();
+        drop_down
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn items(&self) -> &[String] {
+        &self.items
+    }
+
+    #[must_use]
+    pub fn selected_index(&self) -> usize {
+        self.selected
+    }
+
+    #[must_use]
+    pub fn selected_text(&self) -> Option<&str> {
+        self.items.get(self.selected).map(String::as_str)
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.selected = selected;
+        self.clamp_selected();
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.normal_style
+            .apply_theme(controls.drop_down.normal_style);
+        self.focused_style
+            .apply_theme(controls.drop_down.focused_style);
+        self.divider_style
+            .apply_theme(controls.drop_down.divider_style);
+        self.arrow_style.apply_theme(controls.drop_down.arrow_style);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        if self.bounds.size.width == 0 {
+            return;
+        }
+
+        let has_focus = focused == Some(self.id);
+        let field_style = if has_focus {
+            self.focused_style.resolve()
+        } else {
+            self.normal_style.resolve()
+        };
+        let arrow_style = self.arrow_style.resolve();
+        let width = self.bounds.size.width as usize;
+        let text_width = width.saturating_sub(3);
+
+        for offset in 0..width {
+            let position = absolute_bounds.origin.offset(offset as i32, 0);
+            let style = match offset {
+                idx if idx + 2 == width => field_style,
+                idx if idx + 1 == width => arrow_style,
+                _ => field_style,
+            };
+            let symbol = match offset {
+                idx if idx + 2 == width => " ",
+                idx if idx + 1 == width => "▼",
+                _ => " ",
+            };
+            let _ = surface.write_cell(
+                position,
+                Cell::new(symbol, style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+
+        if let Some(text) = self.selected_text() {
+            let visible_text: String = text.chars().take(text_width).collect();
+            surface.write_text(
+                Point::new(absolute_bounds.left() + 1, absolute_bounds.top()),
+                &visible_text,
+                field_style,
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                EventResult::command(CM_OPEN_DROP_DOWN).with_focus(self.id)
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if hit_bounds.contains(position) => {
+                self.pressed = true;
+                EventResult::handled().with_focus(self.id)
+            }
+            MouseEvent::Move { position } => {
+                if self.pressed {
+                    self.pressed = hit_bounds.contains(position);
+                    return EventResult::handled().with_focus(self.id);
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.pressed;
+                self.pressed = false;
+                if was_pressed && hit_bounds.contains(position) {
+                    EventResult::command(CM_OPEN_DROP_DOWN).with_focus(self.id)
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+        hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.hit_test(point, parent_origin, clip)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id != target {
+            return false;
+        }
+        self.pressed = false;
+        true
+    }
+
+    fn set_selected(&mut self, selected: usize) -> bool {
+        if self.items.is_empty() {
+            self.selected = 0;
+            return false;
+        }
+        let selected = selected.min(self.items.len() - 1);
+        let changed = self.selected != selected;
+        self.selected = selected;
+        changed
+    }
+
+    fn set_text_selection(&mut self, text: &str) -> FeedbackUpdate {
+        if let Some(index) = self.items.iter().position(|item| item == text) {
+            self.selected = index;
+        }
+        FeedbackUpdate::ClearFrom(self.id)
+    }
+
+    fn clamp_selected(&mut self) {
+        if self.items.is_empty() {
+            self.selected = 0;
+        } else {
+            self.selected = self.selected.min(self.items.len() - 1);
+        }
     }
 }
 
@@ -12311,6 +12811,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -17397,6 +17898,131 @@ mod tests {
 
         assert!(root.history_popup.is_some());
         assert_eq!(root.history_store.get(&1), Some(&vec!["alpha".to_string()]));
+    }
+
+    #[test]
+    fn down_on_drop_down_opens_popup_with_current_selection() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "DropDown", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    DropDown::new(
+                        WidgetId::new(2),
+                        Rect::new(2, 2, 12, 1),
+                        ["Alpha", "Beta", "Gamma"],
+                    )
+                    .with_selected(1)
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+
+        assert!(root.history_popup.is_some());
+        assert_eq!(
+            root.history_popup_target,
+            Some(PopupTarget::DropDown(WidgetId::new(2)))
+        );
+        assert_eq!(
+            root.history_popup
+                .as_ref()
+                .expect("dropdown popup")
+                .viewer()
+                .selected(),
+            Some(1)
+        );
+    }
+
+    #[test]
+    fn drop_down_mouse_click_opens_popup() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "DropDown", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    DropDown::new(
+                        WidgetId::new(2),
+                        Rect::new(2, 2, 12, 1),
+                        ["Alpha", "Beta", "Gamma"],
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(5, 4),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(5, 4),
+            })),
+            None
+        );
+
+        assert!(root.history_popup.is_some());
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn enter_in_drop_down_popup_applies_selection_to_drop_down() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "DropDown", Rect::new(1, 1, 24, 6))
+                .with_child(
+                    DropDown::new(
+                        WidgetId::new(2),
+                        Rect::new(2, 2, 12, 1),
+                        ["Alpha", "Beta", "Gamma"],
+                    )
+                    .with_selected(0)
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+
+        assert!(root.history_popup.is_none());
+        assert_eq!(root.history_popup_target, None);
+        assert_eq!(
+            root.input_line_text(WidgetId::new(2)).as_deref(),
+            Some("Beta")
+        );
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
     }
 
     #[test]

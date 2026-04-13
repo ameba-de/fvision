@@ -56,6 +56,7 @@ pub const CM_SELECT_WINDOW_NUM: CommandId = CommandId::new(55);
 pub const CM_LIST_ITEM_SELECTED: CommandId = CommandId::new(56);
 pub const CM_QUIT_APP: CommandId = CommandId::new(57);
 pub const CM_RECORD_HISTORY: CommandId = CommandId::new(60);
+pub const CM_OPEN_DROP_DOWN: CommandId = CommandId::new(61);
 
 /// App/menu-level convenience commands.
 pub const CM_NEW: CommandId = CommandId::new(30);
