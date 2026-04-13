@@ -1,8 +1,7 @@
 use fvision::{
-    Application, Button, CheckBoxes, CommandId, Dialog, DropDown, HelpContext, History, InputLine,
-    InputValidator, KeyCode, KeyEvent, Label, ListBox, MenuBar, MenuItem, Modifiers,
-    MultiCheckBoxes, PictureValidator, RadioButtons, Rect, StaticText, StatusDef, StatusItem,
-    StatusLine, Theme, WidgetId, Window,
+    Application, Button, CommandId, Dialog, HelpContext, InputLine, InputValidator, KeyCode,
+    KeyEvent, Label, MenuBar, MenuItem, Modifiers, ProgressBar, RangeValidator, Rect, StaticText,
+    StatusDef, StatusItem, StatusLine, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -18,11 +17,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         320 => Some(
             "A simple dialog is shown together with the windows for palette inspection.".into(),
         ),
-        321 => Some("Use this input line to inspect focused dialog colors and the cursor.".into()),
-        322 => Some("The default button is useful for checking dialog button colors.".into()),
-        323 => {
-            Some("The secondary button helps compare focused and unfocused dialog controls.".into())
-        }
+        321 => Some("Enter a value from 0 to 100, then press OK to apply it to the bar.".into()),
+        322 => Some("Applies the typed percentage to the progress bar.".into()),
+        323 => Some("Closes the progress-bar demo dialog.".into()),
         324 => {
             Some("The radio buttons are the first cluster-family control in the Rust port.".into())
         }
@@ -44,6 +41,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         334 => {
             Some("Rust extension: a read-only dropdown reuses the history chooser popup.".into())
         }
+        335 => Some("Rust extension: progress bar with optional centered percentage label.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -57,6 +55,8 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
 
 fn main() -> std::io::Result<()> {
     const CM_QUIT: CommandId = CommandId::new(2);
+    const CM_APPLY_PROGRESS: CommandId = CommandId::new(40);
+    const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
 
     let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 24));
     // Keep the default color theme active here so palette work can be checked
@@ -139,214 +139,41 @@ fn main() -> std::io::Result<()> {
             .into(),
         );
 
-    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(15, 0, 52, 28))
+    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(21, 4, 38, 11))
         .with_help_ctx(320)
         .with_child(
-            Label::new(WidgetId::new(6), Rect::new(3, 3, 8, 1), "~N~ame")
+            Label::new(WidgetId::new(6), Rect::new(3, 3, 8, 1), "~V~alue")
                 .with_link(WidgetId::new(7))
                 .with_help_ctx(321)
                 .into(),
         )
         .with_child(
-            InputLine::new(WidgetId::new(7), Rect::new(12, 3, 28, 1), 64)
-                .with_text("palette-history-entry-with-a-very-long-name")
+            InputLine::new(WidgetId::new(7), Rect::new(12, 3, 4, 1), 3)
+                .with_input_validator(InputValidator::Range(
+                    RangeValidator::new(0, 100).with_message("Use a value between 0 and 100."),
+                ))
+                .with_text("73")
                 .with_help_ctx(321)
                 .into(),
         )
         .with_child(
-            History::new(
-                WidgetId::new(18),
-                Rect::new(40, 3, 3, 1),
-                WidgetId::new(7),
-                1,
-            )
-            .with_help_ctx(321)
-            .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(10), Rect::new(3, 6, 8, 1), "~M~ode")
-                .with_link(WidgetId::new(11))
-                .with_help_ctx(324)
+            StaticText::new(WidgetId::new(36), Rect::new(3, 5, 8, 1), "Progress")
+                .with_help_ctx(335)
                 .into(),
         )
         .with_child(
-            RadioButtons::new(
-                WidgetId::new(11),
-                Rect::new(12, 6, 18, 3),
-                ["~C~olor", "~M~onochrome", "~D~ark"],
-            )
-            .with_help_ctx(324)
-            .with_selected(0)
-            .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(12), Rect::new(3, 10, 9, 1), "~F~lags")
-                .with_link(WidgetId::new(13))
-                .with_help_ctx(325)
-                .into(),
-        )
-        .with_child(
-            CheckBoxes::new(
-                WidgetId::new(13),
-                Rect::new(12, 10, 20, 3),
-                ["~S~hadow", "~C~olor", "~M~ouse"],
-            )
-            .with_help_ctx(325)
-            .with_checked_item(0)
-            .with_checked_item(1)
-            .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(14), Rect::new(3, 14, 9, 1), "~S~tates")
-                .with_link(WidgetId::new(15))
-                .with_help_ctx(326)
-                .into(),
-        )
-        .with_child(
-            MultiCheckBoxes::new(
-                WidgetId::new(15),
-                Rect::new(12, 14, 20, 2),
-                ["~P~rint", "~W~atch"],
-                2,
-                " X?",
-            )
-            .with_help_ctx(326)
-            .with_value(0b01)
-            .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(16), Rect::new(33, 6, 8, 1), "~I~tems")
-                .with_link(WidgetId::new(17))
-                .with_help_ctx(327)
-                .into(),
-        )
-        .with_child(
-            ListBox::new(
-                WidgetId::new(17),
-                Rect::new(33, 7, 15, 9),
-                [
-                    "Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot", "Golf", "Hotel",
-                    "India", "Juliet", "Kilo", "Lima",
-                ],
-            )
-            .with_help_ctx(327)
-            .with_selected(2)
-            .without_divider()
-            .with_vertical_scrollbar()
-            .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(19), Rect::new(3, 17, 8, 1), "~D~ate")
-                .with_link(WidgetId::new(20))
-                .with_help_ctx(328)
-                .into(),
-        )
-        .with_child(
-            InputLine::new(WidgetId::new(20), Rect::new(12, 17, 12, 1), 10)
-                .with_input_validator(InputValidator::Picture(
-                    PictureValidator::new("##/##/####", true)
-                        .with_message("Use the date format DD/MM/YYYY."),
-                ))
-                .with_text("13/04/2026")
-                .with_help_ctx(328)
-                .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(21), Rect::new(27, 17, 8, 1), "~T~ag")
-                .with_link(WidgetId::new(22))
-                .with_help_ctx(329)
-                .into(),
-        )
-        .with_child(
-            InputLine::new(WidgetId::new(22), Rect::new(36, 17, 12, 1), 8)
-                .with_input_validator(InputValidator::Picture(
-                    PictureValidator::new("##;#&&", true)
-                        .with_message("Use two digits, a literal #, and two letters."),
-                ))
-                .with_text("12#AB")
-                .with_help_ctx(329)
-                .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(23), Rect::new(3, 19, 8, 1), "~Y~esNo")
-                .with_link(WidgetId::new(24))
-                .with_help_ctx(330)
-                .into(),
-        )
-        .with_child(
-            InputLine::new(WidgetId::new(24), Rect::new(12, 19, 12, 1), 3)
-                .with_input_validator(InputValidator::Picture(
-                    PictureValidator::new("YES,NO", false).with_message("Use YES or NO."),
-                ))
-                .with_text("YES")
-                .with_help_ctx(330)
-                .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(25), Rect::new(27, 19, 8, 1), "~R~ep")
-                .with_link(WidgetId::new(26))
-                .with_help_ctx(331)
-                .into(),
-        )
-        .with_child(
-            InputLine::new(WidgetId::new(26), Rect::new(36, 19, 12, 1), 3)
-                .with_input_validator(InputValidator::Picture(
-                    PictureValidator::new("*3#", false).with_message("Use exactly three digits."),
-                ))
-                .with_text("123")
-                .with_help_ctx(331)
-                .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(27), Rect::new(3, 21, 8, 1), "~O~pt")
-                .with_link(WidgetId::new(28))
-                .with_help_ctx(332)
-                .into(),
-        )
-        .with_child(
-            InputLine::new(WidgetId::new(28), Rect::new(12, 21, 12, 1), 3)
-                .with_input_validator(InputValidator::Picture(
-                    PictureValidator::new("A[BC]", false).with_message("Use A or ABC."),
-                ))
-                .with_text("ABC")
-                .with_help_ctx(332)
-                .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(29), Rect::new(27, 21, 10, 1), "~P~reset")
-                .with_link(WidgetId::new(30))
-                .with_help_ctx(334)
-                .into(),
-        )
-        .with_child(
-            DropDown::new(
-                WidgetId::new(30),
-                Rect::new(38, 21, 10, 1),
-                ["Alpha", "Bravo", "Cascade", "Dialog", "Palette"],
-            )
-            .with_selected(2)
-            .with_help_ctx(334)
-            .into(),
-        )
-        .with_child(
-            Label::new(WidgetId::new(35), Rect::new(27, 23, 10, 1), "~P~asswd")
-                .with_link(WidgetId::new(31))
-                .with_help_ctx(333)
-                .into(),
-        )
-        .with_child(
-            InputLine::new(WidgetId::new(31), Rect::new(38, 23, 10, 1), 8)
-                .with_password(true)
-                .with_text("secret")
-                .with_help_ctx(333)
+            ProgressBar::new(WidgetId::new(37), Rect::new(12, 5, 18, 1), 0, 100)
+                .with_position(73)
+                .with_label(true)
+                .with_help_ctx(335)
                 .into(),
         )
         .with_child(
             Button::new(
                 WidgetId::new(8),
-                Rect::new(13, 24, 8, 2),
+                Rect::new(9, 7, 8, 2),
                 "OK",
-                CommandId::new(40),
+                CM_APPLY_PROGRESS,
             )
             .default()
             .with_help_ctx(322)
@@ -355,9 +182,9 @@ fn main() -> std::io::Result<()> {
         .with_child(
             Button::new(
                 WidgetId::new(9),
-                Rect::new(24, 24, 10, 2),
+                Rect::new(20, 7, 10, 2),
                 "Cancel",
-                CommandId::new(41),
+                CM_CANCEL_DIALOG,
             )
             .with_help_ctx(323)
             .into(),
@@ -366,17 +193,20 @@ fn main() -> std::io::Result<()> {
     app.root_mut().push_child(first_window.into());
     app.root_mut().push_child(second_window.into());
     app.root_mut().push_child(dialog.into());
-    app.root_mut().add_history_entry(1, "monochrome-reference");
-    app.root_mut()
-        .add_history_entry(1, "dark-palette-experiment");
-    app.root_mut()
-        .add_history_entry(1, "shadow-disabled-layout");
-    app.root_mut()
-        .add_history_entry(1, "palette-history-entry-with-a-very-long-name");
     app.root_mut().set_focus(WidgetId::new(7));
 
     while let Some(command) = app.run_until_command()? {
-        if command == CM_QUIT {
+        if command == CM_APPLY_PROGRESS {
+            if let Some(text) = app.root_mut().input_line_text_value(WidgetId::new(7)) {
+                if let Ok(position) = text.parse::<u32>() {
+                    let _ = app
+                        .root_mut()
+                        .set_progress_bar_position(WidgetId::new(37), position);
+                }
+            }
+            continue;
+        }
+        if command == CM_QUIT || command == CM_CANCEL_DIALOG {
             break;
         }
     }

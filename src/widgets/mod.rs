@@ -3374,6 +3374,7 @@ pub enum WidgetNode {
     Label(Label),
     History(History),
     DropDown(DropDown),
+    ProgressBar(ProgressBar),
     InputLine(InputLine),
     ListBox(ListBox),
     RadioButtons(RadioButtons),
@@ -3394,6 +3395,7 @@ impl WidgetNode {
             Self::Label(label) => label.id(),
             Self::History(history) => history.id(),
             Self::DropDown(drop_down) => drop_down.id(),
+            Self::ProgressBar(progress_bar) => progress_bar.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
@@ -3414,6 +3416,7 @@ impl WidgetNode {
             Self::Label(label) => label.bounds(),
             Self::History(history) => history.bounds(),
             Self::DropDown(drop_down) => drop_down.bounds(),
+            Self::ProgressBar(progress_bar) => progress_bar.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
@@ -3433,6 +3436,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3452,6 +3456,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3476,6 +3481,9 @@ impl WidgetNode {
             Self::History(history) => history.apply_control_theme(theme.control_themes(context)),
             Self::DropDown(drop_down) => {
                 drop_down.apply_control_theme(theme.control_themes(context))
+            }
+            Self::ProgressBar(progress_bar) => {
+                progress_bar.apply_control_theme(theme.control_themes(context))
             }
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
@@ -3525,6 +3533,9 @@ impl WidgetNode {
             Self::DropDown(drop_down) => {
                 drop_down.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::ProgressBar(progress_bar) => {
+                progress_bar.draw(surface, parent_origin, clip, surface_origin);
+            }
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -3551,7 +3562,7 @@ impl WidgetNode {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
-            Self::StaticText(_) | Self::Label(_) | Self::History(_) => {}
+            Self::StaticText(_) | Self::Label(_) | Self::History(_) | Self::ProgressBar(_) => {}
             Self::DropDown(drop_down) => ids.push(drop_down.id()),
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
@@ -3585,7 +3596,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
-            Self::StaticText(_) | Self::Label(_) => EventResult::ignored(),
+            Self::StaticText(_) | Self::Label(_) | Self::ProgressBar(_) => EventResult::ignored(),
             Self::History(history) => history.route_event_to(target, event),
             Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
@@ -3623,6 +3634,7 @@ impl WidgetNode {
             Self::DropDown(drop_down) => {
                 drop_down.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::ProgressBar(_) => EventResult::ignored(),
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -3652,6 +3664,7 @@ impl WidgetNode {
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::History(history) => history.hit_test(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.hit_test(point, parent_origin, clip),
+            Self::ProgressBar(progress_bar) => progress_bar.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
@@ -3671,7 +3684,7 @@ impl WidgetNode {
                 edit_window.focus_target_at(point, parent_origin, clip)
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
-            Self::StaticText(_) | Self::Label(_) => None,
+            Self::StaticText(_) | Self::Label(_) | Self::ProgressBar(_) => None,
             Self::History(history) => history.focus_target_at(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
@@ -3690,7 +3703,11 @@ impl WidgetNode {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
-            Self::Scroller(_) | Self::StaticText(_) | Self::Label(_) | Self::History(_) => false,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_) => false,
             Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
             Self::InputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
@@ -3708,7 +3725,7 @@ impl WidgetNode {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
-            Self::StaticText(_) | Self::Label(_) | Self::History(_) => None,
+            Self::StaticText(_) | Self::Label(_) | Self::History(_) | Self::ProgressBar(_) => None,
             Self::DropDown(drop_down) => Some(drop_down.id()),
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
@@ -3734,6 +3751,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3753,6 +3771,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3772,6 +3791,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3791,6 +3811,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::RadioButtons(_)
             | Self::ListBox(_)
             | Self::CheckBoxes(_)
@@ -3810,6 +3831,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3829,6 +3851,9 @@ impl WidgetNode {
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
             Self::History(history) => (history.id() == target).then_some(history.help_ctx()),
             Self::DropDown(drop_down) => (drop_down.id() == target).then_some(drop_down.help_ctx()),
+            Self::ProgressBar(progress_bar) => {
+                (progress_bar.id() == target).then_some(progress_bar.help_ctx())
+            }
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
@@ -3863,6 +3888,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -3879,7 +3905,7 @@ impl WidgetNode {
             Self::Window(window) => window.label_hotkey_target(key),
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
-            Self::Scroller(_) | Self::StaticText(_) => None,
+            Self::Scroller(_) | Self::StaticText(_) | Self::ProgressBar(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::History(_) => None,
             Self::DropDown(_) => None,
@@ -3909,6 +3935,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3939,6 +3966,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4008,6 +4036,7 @@ impl WidgetNode {
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::ProgressBar(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
@@ -4078,6 +4107,7 @@ impl WidgetNode {
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::ProgressBar(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
@@ -4147,6 +4177,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4212,6 +4243,7 @@ impl WidgetNode {
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::Label(_)
+            | Self::ProgressBar(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
@@ -4245,6 +4277,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::ProgressBar(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4281,6 +4314,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::ProgressBar(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4308,6 +4342,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4315,6 +4350,36 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::Button(_)
             | Self::DropDown(_) => false,
+        }
+    }
+
+    fn set_progress_bar_position(&mut self, target: WidgetId, position: u32) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
+            Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
+                progress_bar.set_position(position)
+            }
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::ProgressBar(_) => false,
         }
     }
 
@@ -4335,6 +4400,7 @@ impl WidgetNode {
             | Self::StaticText(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::ProgressBar(_)
             | Self::DropDown(_) => {}
             Self::InputLine(input_line) => {
                 if previous == Some(input_line.id()) {
@@ -4398,6 +4464,12 @@ impl From<History> for WidgetNode {
 impl From<DropDown> for WidgetNode {
     fn from(value: DropDown) -> Self {
         Self::DropDown(value)
+    }
+}
+
+impl From<ProgressBar> for WidgetNode {
+    fn from(value: ProgressBar) -> Self {
+        Self::ProgressBar(value)
     }
 }
 
@@ -4586,6 +4658,27 @@ impl Root {
     /// known history values before the user opens a linked history chooser.
     pub fn add_history_entry(&mut self, history_id: u16, text: &str) {
         self.history_add(history_id, text);
+    }
+
+    /// Reads the current contents of a specific input-like widget.
+    ///
+    /// This is primarily useful for examples and small applications that want
+    /// to react to dialog state without reaching into the retained tree.
+    #[must_use]
+    pub fn input_line_text_value(&self, target: WidgetId) -> Option<String> {
+        self.input_line_text(target)
+    }
+
+    /// Updates a progress bar widget by id.
+    ///
+    /// The value is clamped into the widget's configured `min..=max` range.
+    pub fn set_progress_bar_position(&mut self, target: WidgetId, position: u32) -> bool {
+        for child in &mut self.children {
+            if child.set_progress_bar_position(target, position) {
+                return true;
+            }
+        }
+        false
     }
 
     #[must_use]
@@ -8364,6 +8457,195 @@ impl DropDown {
         } else {
             self.selected = self.selected.min(self.items.len() - 1);
         }
+    }
+}
+
+/// A non-interactive single-line progress indicator.
+///
+/// Free Vision does not include a stock progress bar, so this is a deliberate
+/// Rust extension for long-running tasks. It keeps the API small on purpose:
+/// a numeric range, a current position, and an optional centered percentage
+/// label.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProgressBar {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    min: u32,
+    max: u32,
+    position: u32,
+    label: bool,
+    empty_style: Themed<Style>,
+    filled_style: Themed<Style>,
+    label_style: Themed<Style>,
+}
+
+impl ProgressBar {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+        let theme = Theme::default();
+        let mut progress_bar = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            min,
+            max,
+            position: min,
+            label: false,
+            empty_style: Themed::new(theme.desktop_controls.progress_bar.empty_style),
+            filled_style: Themed::new(theme.desktop_controls.progress_bar.filled_style),
+            label_style: Themed::new(theme.desktop_controls.progress_bar.label_style),
+        };
+        progress_bar.clamp_position();
+        progress_bar
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_label(mut self, label: bool) -> Self {
+        self.label = label;
+        self
+    }
+
+    #[must_use]
+    pub fn with_position(mut self, position: u32) -> Self {
+        self.position = position;
+        self.clamp_position();
+        self
+    }
+
+    fn set_position(&mut self, position: u32) -> bool {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        let clamped = position.clamp(lower, upper);
+        let changed = self.position != clamped;
+        self.position = clamped;
+        changed
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.empty_style
+            .apply_theme(controls.progress_bar.empty_style);
+        self.filled_style
+            .apply_theme(controls.progress_bar.filled_style);
+        self.label_style
+            .apply_theme(controls.progress_bar.label_style);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let width = self.bounds.size.width as usize;
+        if width == 0 {
+            return;
+        }
+
+        let filled_width = self.filled_width(width);
+        let empty_style = self.empty_style.resolve();
+        let filled_style = self.filled_style.resolve();
+
+        for offset in 0..width {
+            let style = if offset < filled_width {
+                filled_style
+            } else {
+                empty_style
+            };
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(offset as i32, 0),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+
+        if !self.label {
+            return;
+        }
+
+        let text = format!("{}%", self.percent_complete());
+        let text_width = text.chars().count();
+        if text_width == 0 || text_width > width {
+            return;
+        }
+        let start = (width - text_width) / 2;
+        let emphasis = self.label_style.resolve();
+        for (index, ch) in text.chars().enumerate() {
+            let column = start + index;
+            let segment_style = if column < filled_width {
+                filled_style
+            } else {
+                empty_style
+            };
+            let label_style = Style {
+                foreground: emphasis.foreground,
+                background: segment_style.background,
+                bold: emphasis.bold,
+                underline: emphasis.underline,
+                reverse: emphasis.reverse,
+            };
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(column as i32, 0),
+                Cell::new(ch.to_string(), label_style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+        hit_bounds.contains(point).then_some(self.id)
+    }
+
+    fn clamp_position(&mut self) {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        self.position = self.position.clamp(lower, upper);
+    }
+
+    fn filled_width(&self, width: usize) -> usize {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        let span = upper.saturating_sub(lower);
+        if span == 0 {
+            return width;
+        }
+        let completed = self.position.saturating_sub(lower);
+        ((completed as u64 * width as u64) / span as u64) as usize
+    }
+
+    fn percent_complete(&self) -> u32 {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        let span = upper.saturating_sub(lower);
+        if span == 0 {
+            return 100;
+        }
+        let completed = self.position.saturating_sub(lower);
+        ((completed as u64 * 100) / span as u64) as u32
     }
 }
 
@@ -12812,6 +13094,7 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::ProgressBar(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -17790,6 +18073,58 @@ mod tests {
         };
         assert_eq!(list_box.selected(), Some(1));
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn progress_bar_renders_fill_and_centered_label() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Progress", Rect::new(1, 1, 20, 6))
+                .with_child(
+                    ProgressBar::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 0, 100)
+                        .with_position(50)
+                        .with_label(true)
+                        .into(),
+                )
+                .into(),
+        );
+
+        let surface = root.render();
+        assert_eq!(
+            surface.get(4, 4).unwrap().style.background,
+            root.theme
+                .dialog_controls
+                .progress_bar
+                .filled_style
+                .background
+        );
+        assert_eq!(
+            surface.get(13, 4).unwrap().style.background,
+            root.theme
+                .dialog_controls
+                .progress_bar
+                .empty_style
+                .background
+        );
+        assert_eq!(surface.get(7, 4).unwrap().symbol, "5");
+        assert_eq!(surface.get(8, 4).unwrap().symbol, "0");
+        assert_eq!(surface.get(9, 4).unwrap().symbol, "%");
+        assert_eq!(
+            surface.get(7, 4).unwrap().style.background,
+            root.theme
+                .dialog_controls
+                .progress_bar
+                .filled_style
+                .background
+        );
+        assert_eq!(
+            surface.get(9, 4).unwrap().style.background,
+            root.theme
+                .dialog_controls
+                .progress_bar
+                .empty_style
+                .background
+        );
     }
 
     #[test]

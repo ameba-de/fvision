@@ -274,6 +274,13 @@ pub struct DropDownTheme {
     pub arrow_style: Style,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ProgressBarTheme {
+    pub empty_style: Style,
+    pub filled_style: Style,
+    pub label_style: Style,
+}
+
 /// Palette roles for editor-style scrolling text views.
 ///
 /// FV editors do not reuse input-line colors. Their selected text swaps to a
@@ -343,6 +350,7 @@ pub struct ControlThemeSet {
     pub input_line: InputLineTheme,
     pub history: HistoryTheme,
     pub drop_down: DropDownTheme,
+    pub progress_bar: ProgressBarTheme,
     pub editor: EditorTheme,
     pub list_viewer: ListViewerTheme,
     pub cluster: ClusterTheme,
@@ -459,6 +467,11 @@ impl Theme {
                     divider_style: Style::new(Color::Default, Color::Default),
                     arrow_style: Style::new(Color::Default, Color::Default),
                 },
+                progress_bar: ProgressBarTheme {
+                    empty_style: Style::new(palette_color(15), palette_color(4)),
+                    filled_style: Style::new(palette_color(15), palette_color(2)),
+                    label_style: Style::new(palette_color(15), Color::Default).with_bold(true),
+                },
                 editor: EditorTheme {
                     normal_style: Style::new(palette_color(0), palette_color(7)),
                     focused_style: Style::new(palette_color(0), palette_color(7)),
@@ -525,6 +538,11 @@ impl Theme {
                     focused_style: dos_style(0x1F),
                     divider_style: dos_style(0x17),
                     arrow_style: dos_style(0x17),
+                },
+                progress_bar: ProgressBarTheme {
+                    empty_style: dos_style(0x17),
+                    filled_style: dos_style(0x2F),
+                    label_style: Style::new(palette_color(15), Color::Default).with_bold(true),
                 },
                 editor: EditorTheme {
                     normal_style: dos_style(0x1E),
@@ -603,6 +621,14 @@ impl Theme {
                     focused_style: dos_style(0x1F),
                     divider_style: dos_style(0x1F),
                     arrow_style: dos_style(0x31),
+                },
+                progress_bar: ProgressBarTheme {
+                    // This is a Rust extension. Blue for the unfinished
+                    // portion and green for completed work keeps it readable
+                    // while still feeling at home in the FV palette.
+                    empty_style: dos_style(0x1F),
+                    filled_style: dos_style(0x2F),
+                    label_style: Style::new(palette_color(15), Color::Default).with_bold(true),
                 },
                 editor: EditorTheme {
                     normal_style: dos_style(0x7A),
@@ -829,6 +855,9 @@ impl Theme {
         theme.dialog_controls.drop_down.focused_style = dos_style(0x70);
         theme.dialog_controls.drop_down.divider_style = dos_style(0x07);
         theme.dialog_controls.drop_down.arrow_style = dos_style(0x70);
+        theme.dialog_controls.progress_bar.empty_style = dos_style(0x07);
+        theme.dialog_controls.progress_bar.filled_style = dos_style(0x70);
+        theme.dialog_controls.progress_bar.label_style = dos_style(0x0F);
         theme.dialog_controls.editor.normal_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.editor.focused_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.editor.selection_style =
@@ -898,6 +927,9 @@ impl Theme {
         theme.dialog_controls.drop_down.focused_style = dos_style(0x70);
         theme.dialog_controls.drop_down.divider_style = dos_style(0x07);
         theme.dialog_controls.drop_down.arrow_style = dos_style(0x70);
+        theme.dialog_controls.progress_bar.empty_style = dos_style(0x07);
+        theme.dialog_controls.progress_bar.filled_style = dos_style(0x70);
+        theme.dialog_controls.progress_bar.label_style = dos_style(0x0F);
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
@@ -1080,6 +1112,12 @@ impl Theme {
             Style::new(palette_color(15), palette_color(4));
         theme.dialog_controls.drop_down.arrow_style =
             Style::new(palette_color(4), palette_color(6));
+        theme.dialog_controls.progress_bar.empty_style =
+            Style::new(palette_color(15), palette_color(4));
+        theme.dialog_controls.progress_bar.filled_style =
+            Style::new(palette_color(15), palette_color(2));
+        theme.dialog_controls.progress_bar.label_style =
+            Style::new(palette_color(15), Color::Default).with_bold(true);
         theme.dialog_controls.editor.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.editor.focused_style =
             Style::new(palette_color(15), palette_color(0));

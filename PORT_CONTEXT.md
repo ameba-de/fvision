@@ -1997,3 +1997,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `examples/hello_window.rs` now includes a `Preset` dropdown so popup
         geometry and chrome can be compared manually next to the classic FV
         controls
+    - added a Rust-extension `ProgressBar` control because FV does not appear
+      to ship a stock progress indicator
+      - it is intentionally non-interactive and non-focusable
+      - its public state is just `min`, `max`, `position` (`u32`) plus a
+        boolean flag for a centered percentage label
+      - current dialog palette choice is blue for the unfinished portion and
+        green for the completed portion, with a white centered label when the
+        label flag is enabled
+      - `examples/hello_window.rs` now includes a sample progress bar so the
+        color split and percentage rendering can be inspected manually
+      - the demo dialog was later simplified into a small progress-bar test
+        bed: one numeric `InputLine`, one `ProgressBar`, and OK/Cancel buttons
+        - pressing `OK` applies the typed `0..100` value to the bar

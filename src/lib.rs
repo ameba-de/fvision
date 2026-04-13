@@ -51,7 +51,7 @@ pub use widgets::{
     Button, ButtonRole, CheckBoxes, Dialog, DropDown, EditWindow, Feedback, FeedbackLevel,
     FilterValidator, HC_NO_CONTEXT, HelpContext, History, HistoryViewer, HistoryWindow, InputLine,
     InputValidator, Label, ListBox, MenuBar, MenuItem, MultiCheckBoxes, PictureValidator,
-    RadioButtons, RangeValidator, Root, ScrollBarOrientation, Scroller, StandardScrollBarOptions,
-    StaticText, StatusDef, StatusItem, StatusLine, StringLookupValidator, ValidationResult,
-    WidgetId, WidgetNode, Window,
+    ProgressBar, RadioButtons, RangeValidator, Root, ScrollBarOrientation, Scroller,
+    StandardScrollBarOptions, StaticText, StatusDef, StatusItem, StatusLine, StringLookupValidator,
+    ValidationResult, WidgetId, WidgetNode, Window,
 };
