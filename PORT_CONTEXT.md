@@ -1901,3 +1901,65 @@ That will turn the current analysis into a concrete, reviewable code structure.
         some desktop/default and shadow-disabled cases, but the authored FV
         window/dialog/menu/status colors are no longer tied to the terminal's
         palette
+    - `InputLine` validation is no longer only a bare function-pointer hook
+      - the public validator family now includes:
+        - `InputValidator::Custom`
+        - `InputValidator::Filter` (`FilterValidator`)
+        - `InputValidator::Range` (`RangeValidator`)
+        - `InputValidator::StringLookup` (`StringLookupValidator`)
+      - `with_validator(fn)` still works for compatibility
+      - `with_input_validator(...)` is the new path for built-in validator
+        objects
+      - filter/range validators can reject invalid intermediate typed input,
+        while lookup validators only enforce final-value validity
+    - `examples/hello_window.rs` now includes three validator-backed dialog
+      inputs for manual inspection:
+      - `Age` with a range validator (`18..99`)
+      - `Code` with an uppercase hexadecimal filter validator
+      - `Preset` with a case-insensitive string-lookup validator
+    - `InputValidator` now also has a full FV-style `Picture` variant
+      (`PictureValidator`)
+      - supported grammar now matches the real `TPXPictureValidator` surface:
+        - `#` digit
+        - `?` letter
+        - `&` uppercase letter
+        - `!` uppercase any character
+        - `@` any character
+        - literal characters and `;` escapes
+        - alternatives separated by `,`
+        - optional groups `[...]`
+        - required groups `{...}`
+        - FV-style `*` repetition over the following segment, including
+          numeric counts such as `*3#`
+      - autofill mode can insert literal separators while typing, and the
+        input line remaps its cursor through validator-produced text so
+        typing continues in the correct place after those inserted literals
+      - regression coverage now includes:
+        - autofill plus uppercase transformation
+        - invalid masked input rejection
+        - incomplete masked values failing final validation
+        - optional groups
+        - required groups
+        - alternatives
+        - exact repetition
+        - unbounded repetition
+        - escaped special literals
+    - `examples/hello_window.rs` now also includes a masked `Date` field using
+      `PictureValidator::new("##/##/####", true)` so picture-validator
+      behavior can be inspected manually
+    - for manual comparison against real FV, `examples/hello_window.rs` now
+      uses the lower dialog area as a small picture-validator playground
+      instead of the earlier mixed validator showcase
+      - current fields exercise:
+        - classic date autofill
+        - escaped literal `#`
+        - alternatives with `YES,NO`
+        - exact repetition with `*3#`
+        - optional group behavior with `A[BC]`
+    - `InputLine` now also supports a simple boolean password mode via
+      `.with_password(true)`
+      - this is a Rust extension, not a known dedicated FV control
+      - it only changes rendering (`*` masking), not the stored text,
+        cursor logic, or validator behavior
+      - `examples/hello_window.rs` includes a password field in the dialog so
+        the masked rendering can be inspected manually

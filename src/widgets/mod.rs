@@ -599,12 +599,676 @@ pub enum ValidationResult {
     Invalid(Cow<'static, str>),
 }
 
-/// A small, portable validation hook for `InputLine`.
+/// A validator that accepts only characters from a specific allow-list.
 ///
-/// Function pointers keep the first validation API simple and cloneable while
-/// we are still shaping the widget runtime. If we later need richer captured
-/// validators, we can widen this boundary deliberately.
-pub type InputValidator = fn(&str) -> ValidationResult;
+/// This is the first Rust pass of FV's `TFilterValidator`: it can reject
+/// invalid intermediate input while the user types and also validate the
+/// whole field at commit time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilterValidator {
+    valid_chars: String,
+    message: Cow<'static, str>,
+}
+
+impl FilterValidator {
+    #[must_use]
+    pub fn new(valid_chars: impl Into<String>) -> Self {
+        Self {
+            valid_chars: valid_chars.into(),
+            message: Cow::Borrowed("Input contains invalid characters."),
+        }
+    }
+
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<Cow<'static, str>>) -> Self {
+        self.message = message.into();
+        self
+    }
+
+    fn validate_input(&self, value: &str) -> bool {
+        value.chars().all(|ch| self.valid_chars.contains(ch))
+    }
+
+    fn validate(&self, value: &str) -> ValidationResult {
+        if self.validate_input(value) {
+            ValidationResult::Valid
+        } else {
+            ValidationResult::Invalid(self.message.clone())
+        }
+    }
+}
+
+/// A signed decimal range validator in the spirit of FV's `TRangeValidator`.
+///
+/// The first Rust pass keeps the parsing rules intentionally narrow and
+/// predictable: decimal integers only, permissive intermediate typing, and a
+/// strict final range check.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RangeValidator {
+    min: i64,
+    max: i64,
+    message: Cow<'static, str>,
+}
+
+impl RangeValidator {
+    #[must_use]
+    pub fn new(min: i64, max: i64) -> Self {
+        Self {
+            min,
+            max,
+            message: Cow::Owned(format!("Value must be between {min} and {max}.")),
+        }
+    }
+
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<Cow<'static, str>>) -> Self {
+        self.message = message.into();
+        self
+    }
+
+    fn validate_input(&self, value: &str) -> bool {
+        if value.is_empty() {
+            return true;
+        }
+        if value == "-" {
+            return self.min < 0;
+        }
+
+        let mut chars = value.chars();
+        match chars.next() {
+            Some('-') => self.min < 0 && chars.all(|ch| ch.is_ascii_digit()),
+            Some(first) => first.is_ascii_digit() && chars.all(|ch| ch.is_ascii_digit()),
+            None => true,
+        }
+    }
+
+    fn validate(&self, value: &str) -> ValidationResult {
+        match value.parse::<i64>() {
+            Ok(number) if (self.min..=self.max).contains(&number) => ValidationResult::Valid,
+            _ => ValidationResult::Invalid(self.message.clone()),
+        }
+    }
+}
+
+/// A lookup validator similar to FV's `TStringLookupValidator`.
+///
+/// This variant does not constrain intermediate typing. It only checks that
+/// the final value matches one of the configured entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StringLookupValidator {
+    values: Vec<String>,
+    case_sensitive: bool,
+    message: Cow<'static, str>,
+}
+
+impl StringLookupValidator {
+    #[must_use]
+    pub fn new(values: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            values: values.into_iter().map(Into::into).collect(),
+            case_sensitive: true,
+            message: Cow::Borrowed("Value is not in the allowed list."),
+        }
+    }
+
+    #[must_use]
+    pub const fn case_insensitive(mut self) -> Self {
+        self.case_sensitive = false;
+        self
+    }
+
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<Cow<'static, str>>) -> Self {
+        self.message = message.into();
+        self
+    }
+
+    fn validate(&self, value: &str) -> ValidationResult {
+        let matches = if self.case_sensitive {
+            self.values.iter().any(|candidate| candidate == value)
+        } else {
+            self.values
+                .iter()
+                .any(|candidate| candidate.eq_ignore_ascii_case(value))
+        };
+
+        if matches {
+            ValidationResult::Valid
+        } else {
+            ValidationResult::Invalid(self.message.clone())
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PictureStatus {
+    Complete(String),
+    Incomplete(String),
+    Empty,
+    Error,
+    Syntax,
+    Ambiguous(String),
+    IncompNoFill(String),
+}
+
+/// A first-pass picture validator inspired by FV's `TPXPictureValidator`.
+///
+/// The Rust port now follows FV's full picture-grammar surface, including:
+/// - simple masks (`#`, `?`, `&`, `!`, `@`)
+/// - literal characters and `;` escapes
+/// - alternatives separated by `,`
+/// - optional groups `[...]`
+/// - required groups `{...}`
+/// - FV-style `*` repetition over the following segment
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PictureValidator {
+    picture: String,
+    auto_fill: bool,
+    picture_chars: Vec<char>,
+    syntax_ok: bool,
+    message: Cow<'static, str>,
+}
+
+impl PictureValidator {
+    #[must_use]
+    pub fn new(picture: impl Into<String>, auto_fill: bool) -> Self {
+        let picture = picture.into();
+        let picture_chars: Vec<char> = picture.chars().collect();
+        let syntax_ok = Self::syntax_check(&picture_chars);
+        Self {
+            picture,
+            auto_fill,
+            picture_chars,
+            syntax_ok,
+            message: Cow::Borrowed("Input does not conform to picture."),
+        }
+    }
+
+    #[must_use]
+    pub fn with_message(mut self, message: impl Into<Cow<'static, str>>) -> Self {
+        self.message = message.into();
+        self
+    }
+
+    #[must_use]
+    pub fn picture(&self) -> &str {
+        &self.picture
+    }
+
+    fn syntax_check(picture: &[char]) -> bool {
+        if picture.is_empty() {
+            return false;
+        }
+
+        let Some(last) = picture.last() else {
+            return false;
+        };
+        if *last == ';' {
+            return false;
+        }
+        if *last == '*' && picture.get(picture.len().saturating_sub(2)) != Some(&';') {
+            return false;
+        }
+
+        let mut bracket_level = 0i32;
+        let mut brace_level = 0i32;
+        let mut index = 0usize;
+        while index < picture.len() {
+            match picture[index] {
+                '[' => bracket_level += 1,
+                ']' => bracket_level -= 1,
+                '{' => brace_level += 1,
+                '}' => brace_level -= 1,
+                ';' => index += 1,
+                _ => {}
+            }
+            index += 1;
+        }
+
+        bracket_level == 0 && brace_level == 0
+    }
+
+    fn is_complete(result: &PictureStatus) -> bool {
+        matches!(
+            result,
+            PictureStatus::Complete(_) | PictureStatus::Ambiguous(_)
+        )
+    }
+
+    fn is_incomplete(result: &PictureStatus) -> bool {
+        matches!(
+            result,
+            PictureStatus::Incomplete(_) | PictureStatus::IncompNoFill(_)
+        )
+    }
+
+    fn match_picture(&self, value: &str, auto_fill: bool) -> PictureStatus {
+        if !self.syntax_ok {
+            return PictureStatus::Syntax;
+        }
+        if value.is_empty() {
+            return PictureStatus::Empty;
+        }
+
+        let mut engine = PictureEngine::new(&self.picture_chars, value);
+        let mut result = engine.process(engine.picture.len());
+
+        if !matches!(result, PictureStatus::Error | PictureStatus::Syntax)
+            && engine.j < engine.input.len()
+        {
+            result = PictureStatus::Error;
+        }
+
+        if matches!(result, PictureStatus::Incomplete(_)) && auto_fill {
+            let mut reprocess = false;
+            while engine.i < engine.picture.len()
+                && !PictureEngine::is_special(engine.picture[engine.i])
+            {
+                if engine.picture[engine.i] == ';' {
+                    engine.i += 1;
+                    if engine.i >= engine.picture.len() {
+                        break;
+                    }
+                }
+                engine.input.push(engine.picture[engine.i]);
+                engine.i += 1;
+                reprocess = true;
+            }
+            if reprocess {
+                engine.i = 0;
+                engine.j = 0;
+                result = engine.process(engine.picture.len());
+                if !matches!(result, PictureStatus::Error | PictureStatus::Syntax)
+                    && engine.j < engine.input.len()
+                {
+                    result = PictureStatus::Error;
+                }
+            }
+        }
+
+        match result {
+            PictureStatus::Ambiguous(output) => PictureStatus::Complete(output),
+            PictureStatus::IncompNoFill(output) => PictureStatus::Incomplete(output),
+            other => other,
+        }
+    }
+
+    fn apply_input(&self, value: &str) -> Option<String> {
+        match self.match_picture(value, self.auto_fill) {
+            PictureStatus::Complete(output)
+            | PictureStatus::Incomplete(output)
+            | PictureStatus::Ambiguous(output)
+            | PictureStatus::IncompNoFill(output) => Some(output),
+            PictureStatus::Empty => Some(String::new()),
+            PictureStatus::Error | PictureStatus::Syntax => None,
+        }
+    }
+
+    fn validate(&self, value: &str) -> ValidationResult {
+        match self.match_picture(value, false) {
+            PictureStatus::Complete(_) | PictureStatus::Empty => ValidationResult::Valid,
+            PictureStatus::Incomplete(_)
+            | PictureStatus::Error
+            | PictureStatus::Syntax
+            | PictureStatus::Ambiguous(_)
+            | PictureStatus::IncompNoFill(_) => ValidationResult::Invalid(self.message.clone()),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PictureEngine<'a> {
+    picture: &'a [char],
+    input: Vec<char>,
+    i: usize,
+    j: usize,
+}
+
+impl<'a> PictureEngine<'a> {
+    fn new(picture: &'a [char], value: &str) -> Self {
+        Self {
+            picture,
+            input: value.chars().collect(),
+            i: 0,
+            j: 0,
+        }
+    }
+
+    fn is_special(ch: char) -> bool {
+        matches!(
+            ch,
+            '#' | '?' | '&' | '!' | '@' | '*' | '{' | '}' | '[' | ']' | ','
+        )
+    }
+
+    fn current_output(&self) -> String {
+        self.input.iter().collect()
+    }
+
+    fn consume(&mut self, ch: char) {
+        if self.j < self.input.len() {
+            self.input[self.j] = ch;
+        } else {
+            self.input.push(ch);
+        }
+        self.j += 1;
+        self.i += 1;
+    }
+
+    fn to_group_end(&self, mut index: usize, term: usize) -> usize {
+        let mut bracket_level = 0i32;
+        let mut brace_level = 0i32;
+        loop {
+            if index != term {
+                match self.picture[index] {
+                    '[' => bracket_level += 1,
+                    ']' => bracket_level -= 1,
+                    '{' => brace_level += 1,
+                    '}' => brace_level -= 1,
+                    ';' => index += 1,
+                    '*' => {
+                        index += 1;
+                        while index < term && self.picture[index].is_ascii_digit() {
+                            index += 1;
+                        }
+                        index = self.to_group_end(index, term);
+                        continue;
+                    }
+                    _ => {}
+                }
+                index += 1;
+            }
+            if (bracket_level == 0 && brace_level == 0) || index == term {
+                break;
+            }
+        }
+        index
+    }
+
+    fn skip_to_comma(&mut self, term: usize) -> bool {
+        loop {
+            self.i = self.to_group_end(self.i, term);
+            if self.i == term || self.picture[self.i] == ',' {
+                break;
+            }
+        }
+        if self.i < term && self.picture[self.i] == ',' {
+            self.i += 1;
+        }
+        self.i < term
+    }
+
+    fn calc_term(&self, term: usize) -> usize {
+        self.to_group_end(self.i, term)
+    }
+
+    fn iteration(&mut self, term: usize) -> PictureStatus {
+        let mut iteration_count = 0usize;
+        self.i += 1;
+        while self.i < term && self.picture[self.i].is_ascii_digit() {
+            iteration_count = iteration_count * 10 + (self.picture[self.i] as u8 - b'0') as usize;
+            self.i += 1;
+        }
+        if self.i > term {
+            return PictureStatus::Syntax;
+        }
+
+        let restart_i = self.i;
+        let new_term = self.calc_term(term);
+
+        let mut result = PictureStatus::Error;
+        if iteration_count != 0 {
+            for _ in 0..iteration_count {
+                self.i = restart_i;
+                result = self.process(new_term);
+                if !PictureValidator::is_complete(&result) {
+                    if matches!(result, PictureStatus::Empty) {
+                        result = PictureStatus::Incomplete(self.current_output());
+                    }
+                    self.i = new_term;
+                    return result;
+                }
+            }
+        } else {
+            loop {
+                self.i = restart_i;
+                result = self.process(new_term);
+                if !PictureValidator::is_complete(&result) {
+                    break;
+                }
+            }
+            if matches!(result, PictureStatus::Empty | PictureStatus::Error) {
+                result = PictureStatus::Ambiguous(self.current_output());
+            }
+        }
+
+        self.i = new_term;
+        result
+    }
+
+    fn group(&mut self, term: usize) -> PictureStatus {
+        let group_term = self.calc_term(term);
+        self.i += 1;
+        let result = self.process(group_term.saturating_sub(1));
+        if !PictureValidator::is_incomplete(&result) {
+            self.i = group_term;
+        }
+        result
+    }
+
+    fn check_complete(&self, mut result: PictureStatus, term: usize) -> PictureStatus {
+        let mut index = self.i;
+        if PictureValidator::is_incomplete(&result) {
+            loop {
+                if index >= term {
+                    break;
+                }
+                match self.picture[index] {
+                    '[' => index = self.to_group_end(index, term),
+                    '*' if index + 1 >= term || !self.picture[index + 1].is_ascii_digit() => {
+                        index += 1;
+                        index = self.to_group_end(index, term);
+                    }
+                    _ => break,
+                }
+                if index == term {
+                    result = PictureStatus::Ambiguous(self.current_output());
+                    break;
+                }
+            }
+        }
+        result
+    }
+
+    fn scan(&mut self, term: usize) -> PictureStatus {
+        let mut result = PictureStatus::Empty;
+        while self.i != term && self.picture[self.i] != ',' {
+            if self.j >= self.input.len() {
+                return self.check_complete(result, term);
+            }
+
+            let ch = self.input[self.j];
+            match self.picture[self.i] {
+                '#' => {
+                    if !ch.is_ascii_digit() {
+                        return PictureStatus::Error;
+                    }
+                    self.consume(ch);
+                }
+                '?' => {
+                    if !ch.is_ascii_alphabetic() {
+                        return PictureStatus::Error;
+                    }
+                    self.consume(ch);
+                }
+                '&' => {
+                    if !ch.is_ascii_alphabetic() {
+                        return PictureStatus::Error;
+                    }
+                    self.consume(ch.to_ascii_uppercase());
+                }
+                '!' => self.consume(ch.to_ascii_uppercase()),
+                '@' => self.consume(ch),
+                '*' => {
+                    result = self.iteration(term);
+                    if !PictureValidator::is_complete(&result) {
+                        return result;
+                    }
+                }
+                '{' => {
+                    result = self.group(term);
+                    if !PictureValidator::is_complete(&result) {
+                        return result;
+                    }
+                }
+                '[' => {
+                    result = self.group(term);
+                    if PictureValidator::is_incomplete(&result) {
+                        return result;
+                    }
+                    if matches!(result, PictureStatus::Error) {
+                        result = PictureStatus::Ambiguous(self.current_output());
+                    }
+                }
+                _ => {
+                    if self.picture[self.i] == ';' {
+                        self.i += 1;
+                        if self.i >= term {
+                            return PictureStatus::Syntax;
+                        }
+                    }
+                    let expected = self.picture[self.i];
+                    if !expected.eq_ignore_ascii_case(&ch) {
+                        if ch != ' ' {
+                            return PictureStatus::Error;
+                        }
+                    }
+                    self.consume(expected);
+                }
+            }
+
+            result = if matches!(result, PictureStatus::Ambiguous(_)) {
+                PictureStatus::IncompNoFill(self.current_output())
+            } else {
+                PictureStatus::Incomplete(self.current_output())
+            };
+        }
+
+        if matches!(result, PictureStatus::IncompNoFill(_)) {
+            PictureStatus::Ambiguous(self.current_output())
+        } else {
+            PictureStatus::Complete(self.current_output())
+        }
+    }
+
+    fn process(&mut self, term: usize) -> PictureStatus {
+        let mut incomplete_seen = false;
+        let mut incomplete_i = 0usize;
+        let mut incomplete_j = 0usize;
+        let mut old_i = self.i;
+        let old_j = self.j;
+
+        loop {
+            let mut result = self.scan(term);
+            if matches!(
+                result,
+                PictureStatus::Complete(_) | PictureStatus::Ambiguous(_)
+            ) && incomplete_seen
+                && self.j < incomplete_j
+            {
+                result = PictureStatus::Incomplete(self.current_output());
+                self.j = incomplete_j;
+            }
+
+            if matches!(result, PictureStatus::Error | PictureStatus::Incomplete(_)) {
+                let final_result = result.clone();
+                if !incomplete_seen && matches!(result, PictureStatus::Incomplete(_)) {
+                    incomplete_seen = true;
+                    incomplete_i = self.i;
+                    incomplete_j = self.j;
+                }
+                self.i = old_i;
+                self.j = old_j;
+                if !self.skip_to_comma(term) {
+                    if incomplete_seen {
+                        self.i = incomplete_i;
+                        self.j = incomplete_j;
+                        return PictureStatus::Incomplete(self.current_output());
+                    }
+                    return final_result;
+                }
+                old_i = self.i;
+                continue;
+            }
+
+            return if matches!(result, PictureStatus::Complete(_)) && incomplete_seen {
+                PictureStatus::Ambiguous(self.current_output())
+            } else {
+                result
+            };
+        }
+    }
+}
+
+/// The first-pass validator family for `InputLine`.
+///
+/// FV has a richer validator hierarchy. Rust now exposes the most useful
+/// built-in variants directly while still keeping a `Custom` escape hatch for
+/// simple function-based checks.
+#[derive(Debug, Clone)]
+pub enum InputValidator {
+    Custom(fn(&str) -> ValidationResult),
+    Filter(FilterValidator),
+    Range(RangeValidator),
+    StringLookup(StringLookupValidator),
+    Picture(PictureValidator),
+}
+
+impl InputValidator {
+    #[must_use]
+    pub const fn custom(validator: fn(&str) -> ValidationResult) -> Self {
+        Self::Custom(validator)
+    }
+
+    #[must_use]
+    pub fn filter(valid_chars: impl Into<String>) -> Self {
+        Self::Filter(FilterValidator::new(valid_chars))
+    }
+
+    #[must_use]
+    pub fn range(min: i64, max: i64) -> Self {
+        Self::Range(RangeValidator::new(min, max))
+    }
+
+    #[must_use]
+    pub fn string_lookup(values: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::StringLookup(StringLookupValidator::new(values))
+    }
+
+    #[must_use]
+    pub fn picture(picture: impl Into<String>, auto_fill: bool) -> Self {
+        Self::Picture(PictureValidator::new(picture, auto_fill))
+    }
+
+    fn apply_input(&self, value: &str) -> Option<String> {
+        match self {
+            Self::Custom(_) | Self::StringLookup(_) => Some(value.to_string()),
+            Self::Filter(validator) => validator.validate_input(value).then(|| value.to_string()),
+            Self::Range(validator) => validator.validate_input(value).then(|| value.to_string()),
+            Self::Picture(validator) => validator.apply_input(value),
+        }
+    }
+
+    fn validate(&self, value: &str) -> ValidationResult {
+        match self {
+            Self::Custom(validator) => validator(value),
+            Self::Filter(validator) => validator.validate(value),
+            Self::Range(validator) => validator.validate(value),
+            Self::StringLookup(validator) => validator.validate(value),
+            Self::Picture(validator) => validator.validate(value),
+        }
+    }
+}
 
 /// A generic feedback message emitted by widgets or containers.
 ///
@@ -7085,6 +7749,7 @@ pub struct InputLine {
     bounds: Rect,
     help_ctx: HelpContext,
     max_len: usize,
+    password: bool,
     text: String,
     cursor: usize,
     selection_anchor: Option<usize>,
@@ -7106,6 +7771,7 @@ impl InputLine {
             bounds,
             help_ctx: HC_NO_CONTEXT,
             max_len,
+            password: false,
             text: String::new(),
             cursor: 0,
             selection_anchor: None,
@@ -7153,7 +7819,20 @@ impl InputLine {
     }
 
     #[must_use]
-    pub fn with_validator(mut self, validator: InputValidator) -> Self {
+    pub const fn with_password(mut self, enable: bool) -> Self {
+        self.password = enable;
+        self
+    }
+
+    #[must_use]
+    pub fn with_validator(mut self, validator: fn(&str) -> ValidationResult) -> Self {
+        self.validator = Some(InputValidator::custom(validator));
+        let _ = self.revalidate();
+        self
+    }
+
+    #[must_use]
+    pub fn with_input_validator(mut self, validator: InputValidator) -> Self {
         self.validator = Some(validator);
         let _ = self.revalidate();
         self
@@ -7216,7 +7895,12 @@ impl InputLine {
         // FV reserves the first cell as left padding / scroll-arrow space and
         // the last cell for the right-side indicator. Text therefore starts in
         // the second cell, not at the view origin.
-        let visible: Vec<char> = self.text.chars().take(text_width).collect();
+        let visible: Vec<char> = self
+            .text
+            .chars()
+            .take(text_width)
+            .map(|ch| if self.password && ch != ' ' { '*' } else { ch })
+            .collect();
         for offset in 0..width {
             let position = absolute_bounds.origin.offset(offset as i32, 0);
             let text_index = offset.checked_sub(1);
@@ -7418,50 +8102,36 @@ impl InputLine {
             return None;
         }
 
-        let selection_feedback = self.delete_selection();
-        if self.char_len() >= self.max_len {
-            return selection_feedback;
-        }
-
-        let mut chars: Vec<char> = self.text.chars().collect();
-        chars.insert(self.cursor, ch);
-        self.cursor += 1;
-        self.text = chars.into_iter().collect();
-        self.selection_anchor = None;
-        self.validation_feedback_update()
+        let max_len = self.max_len;
+        self.apply_text_edit(|chars, cursor| {
+            if chars.len() >= max_len {
+                return false;
+            }
+            chars.insert(*cursor, ch);
+            *cursor += 1;
+            true
+        })
     }
 
     fn backspace(&mut self) -> Option<FeedbackUpdate> {
-        if let Some(feedback) = self.delete_selection() {
-            return Some(feedback);
-        }
-
-        if self.cursor == 0 {
-            return None;
-        }
-
-        let mut chars: Vec<char> = self.text.chars().collect();
-        self.cursor -= 1;
-        chars.remove(self.cursor);
-        self.text = chars.into_iter().collect();
-        self.selection_anchor = None;
-        self.validation_feedback_update()
+        self.apply_text_edit(|chars, cursor| {
+            if *cursor == 0 {
+                return false;
+            }
+            *cursor -= 1;
+            chars.remove(*cursor);
+            true
+        })
     }
 
     fn delete(&mut self) -> Option<FeedbackUpdate> {
-        if let Some(feedback) = self.delete_selection() {
-            return Some(feedback);
-        }
-
-        let mut chars: Vec<char> = self.text.chars().collect();
-        if self.cursor >= chars.len() {
-            return None;
-        }
-
-        chars.remove(self.cursor);
-        self.text = chars.into_iter().collect();
-        self.selection_anchor = None;
-        self.validation_feedback_update()
+        self.apply_text_edit(|chars, cursor| {
+            if *cursor >= chars.len() {
+                return false;
+            }
+            chars.remove(*cursor);
+            true
+        })
     }
 
     fn move_cursor_left(&mut self, extend_selection: bool) {
@@ -7501,26 +8171,57 @@ impl InputLine {
         Some((anchor.min(self.cursor), anchor.max(self.cursor)))
     }
 
-    fn delete_selection(&mut self) -> Option<FeedbackUpdate> {
-        let Some((start, end)) = self.selection_range() else {
+    fn apply_text_edit(
+        &mut self,
+        edit: impl FnOnce(&mut Vec<char>, &mut usize) -> bool,
+    ) -> Option<FeedbackUpdate> {
+        let selection = self.selection_range();
+        let mut chars: Vec<char> = self.text.chars().collect();
+        let mut cursor = self.cursor;
+
+        if let Some((start, end)) = selection {
+            chars.drain(start..end);
+            cursor = start;
+        }
+
+        if !edit(&mut chars, &mut cursor) {
+            return selection.is_some().then(|| {
+                self.text = chars.into_iter().collect();
+                self.cursor = cursor;
+                self.selection_anchor = None;
+                self.validation_feedback_update()
+            })?;
+        }
+
+        let candidate: String = chars.iter().collect();
+        let raw_prefix: String = chars.iter().take(cursor).collect();
+        let (validated_candidate, validated_cursor) = match self.validator.as_ref() {
+            Some(validator) => (
+                validator.apply_input(&candidate),
+                validator
+                    .apply_input(&raw_prefix)
+                    .map(|prefix| prefix.chars().count()),
+            ),
+            None => (Some(candidate), Some(cursor)),
+        };
+        let Some(candidate) = validated_candidate else {
             return None;
         };
 
-        let mut chars: Vec<char> = self.text.chars().collect();
-        chars.drain(start..end);
-        self.text = chars.into_iter().collect();
-        self.cursor = start;
+        self.text = candidate;
+        self.cursor = validated_cursor.unwrap_or(cursor);
         self.selection_anchor = None;
+        self.clamp_state();
         self.validation_feedback_update()
     }
 
     fn revalidate(&mut self) -> bool {
-        let Some(validator) = self.validator else {
+        let Some(ref validator) = self.validator else {
             self.validation_message = None;
             return true;
         };
 
-        match validator(&self.text) {
+        match validator.validate(&self.text) {
             ValidationResult::Valid => {
                 self.validation_message = None;
                 true
@@ -11897,6 +12598,278 @@ mod tests {
 
         assert!(input.is_valid());
         assert_eq!(input.validation_message(), None);
+    }
+
+    #[test]
+    fn filter_validator_rejects_invalid_typed_characters() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+            .with_input_validator(InputValidator::Filter(
+                FilterValidator::new("0123456789").with_message("digits only"),
+            ));
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('1'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(input.text(), "1");
+        assert!(input.is_valid());
+    }
+
+    #[test]
+    fn range_validator_allows_intermediate_typing_and_rejects_out_of_range_value() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+            .with_input_validator(InputValidator::Range(
+                RangeValidator::new(-10, 20).with_message("out of range"),
+            ));
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('-'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert_eq!(input.text(), "-");
+        assert!(!input.is_valid());
+        assert_eq!(input.validation_message(), Some("out of range"));
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('2'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('1'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(input.text(), "-21");
+        assert!(!input.is_valid());
+        assert_eq!(input.validation_message(), Some("out of range"));
+    }
+
+    #[test]
+    fn range_validator_blocks_non_numeric_input() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+            .with_input_validator(InputValidator::range(0, 99));
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('4'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(input.text(), "4");
+        assert!(input.is_valid());
+    }
+
+    #[test]
+    fn string_lookup_validator_requires_final_match() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+            .with_input_validator(InputValidator::StringLookup(
+                StringLookupValidator::new(["Color", "Monochrome", "Dark"])
+                    .case_insensitive()
+                    .with_message("unknown mode"),
+            ))
+            .with_text("sepia");
+
+        assert!(!input.is_valid());
+        assert_eq!(input.validation_message(), Some("unknown mode"));
+
+        let _ = input.set_text_content("dark");
+
+        assert!(input.is_valid());
+        assert_eq!(input.validation_message(), None);
+    }
+
+    #[test]
+    fn picture_validator_autofills_literals_and_upcases_masked_input() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+            .with_input_validator(InputValidator::Picture(PictureValidator::new(
+                "##/&&", true,
+            )));
+
+        for ch in ['1', '2', 'a', 'b'] {
+            let _ = input.route_event_to(
+                WidgetId::new(1),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Char(ch),
+                    modifiers: Modifiers::default(),
+                }),
+            );
+        }
+
+        assert_eq!(input.text(), "12/AB");
+        assert!(input.is_valid());
+    }
+
+    #[test]
+    fn picture_validator_rejects_invalid_input_for_mask() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+            .with_input_validator(InputValidator::picture("##/##", true));
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('1'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(input.text(), "1");
+        assert!(!input.is_valid());
+    }
+
+    #[test]
+    fn picture_validator_marks_incomplete_value_invalid_on_commit() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+            .with_input_validator(InputValidator::Picture(
+                PictureValidator::new("##/##/####", true).with_message("Use the full date format."),
+            ));
+
+        let _ = input.set_text_content("12/3");
+
+        assert!(!input.is_valid());
+        assert_eq!(
+            input.validation_message(),
+            Some("Use the full date format.")
+        );
+    }
+
+    #[test]
+    fn picture_validator_supports_optional_groups() {
+        let validator = PictureValidator::new("A[BC]", false);
+
+        assert!(matches!(validator.validate("A"), ValidationResult::Valid));
+        assert!(matches!(validator.validate("ABC"), ValidationResult::Valid));
+        assert!(matches!(
+            validator.validate("AB"),
+            ValidationResult::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn picture_validator_supports_required_groups() {
+        let validator = PictureValidator::new("A{BC}", false);
+
+        assert!(matches!(validator.validate("ABC"), ValidationResult::Valid));
+        assert!(matches!(
+            validator.validate("A"),
+            ValidationResult::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn picture_validator_supports_alternatives() {
+        let validator = PictureValidator::new("YES,NO", false);
+
+        assert_eq!(validator.apply_input("yes"), Some("YES".to_string()));
+        assert_eq!(validator.apply_input("no"), Some("NO".to_string()));
+        assert!(matches!(
+            validator.validate("maybe"),
+            ValidationResult::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn picture_validator_supports_exact_repetition() {
+        let validator = PictureValidator::new("*3#", false);
+
+        assert!(matches!(validator.validate("123"), ValidationResult::Valid));
+        assert!(matches!(
+            validator.validate("12"),
+            ValidationResult::Invalid(_)
+        ));
+        assert!(matches!(
+            validator.validate("1234"),
+            ValidationResult::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn picture_validator_supports_unbounded_repetition() {
+        let validator = PictureValidator::new("*#", false);
+
+        assert!(matches!(validator.validate("7"), ValidationResult::Valid));
+        assert!(matches!(
+            validator.validate("12345"),
+            ValidationResult::Valid
+        ));
+        assert!(matches!(
+            validator.validate("12A"),
+            ValidationResult::Invalid(_)
+        ));
+    }
+
+    #[test]
+    fn picture_validator_supports_escaped_special_literals() {
+        let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+            .with_input_validator(InputValidator::Picture(PictureValidator::new(
+                "##;#&&", true,
+            )));
+
+        for ch in ['1', '2', '#', 'a', 'b'] {
+            let _ = input.route_event_to(
+                WidgetId::new(1),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Char(ch),
+                    modifiers: Modifiers::default(),
+                }),
+            );
+        }
+
+        assert_eq!(input.text(), "12#AB");
+        assert!(input.is_valid());
+    }
+
+    #[test]
+    fn password_input_line_masks_rendered_text_but_keeps_real_value() {
+        let input = InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            .with_password(true)
+            .with_text("secret");
+        assert_eq!(input.text(), "secret");
+
+        let mut root = Root::new(Rect::new(0, 0, 20, 8));
+        let window =
+            Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(input.into());
+
+        root.push_child(window.into());
+        let surface = root.render();
+
+        assert_eq!(surface.get(4, 3).unwrap().symbol, "*");
+        assert_eq!(surface.get(5, 3).unwrap().symbol, "*");
     }
 
     #[test]

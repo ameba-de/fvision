@@ -436,11 +436,9 @@ impl Theme {
                 input_line: InputLineTheme {
                     normal_style: Style::new(palette_color(0), palette_color(7)),
                     focused_style: Style::new(palette_color(0), palette_color(7)),
-                    invalid_style: Style::new(palette_color(15), palette_color(1))
-                        .with_bold(true),
+                    invalid_style: Style::new(palette_color(15), palette_color(1)).with_bold(true),
                     selection_style: Style::new(palette_color(15), palette_color(4)),
-                    cursor_style: Style::new(palette_color(0), palette_color(7))
-                        .with_reverse(true),
+                    cursor_style: Style::new(palette_color(0), palette_color(7)).with_reverse(true),
                 },
                 history: HistoryTheme {
                     arrow_style: Style::new(Color::Default, Color::Default),
@@ -499,8 +497,7 @@ impl Theme {
                 input_line: InputLineTheme {
                     normal_style: dos_style(0x17),
                     focused_style: dos_style(0x17),
-                    invalid_style: Style::new(palette_color(15), palette_color(4))
-                        .with_bold(true),
+                    invalid_style: Style::new(palette_color(15), palette_color(4)).with_bold(true),
                     selection_style: Style::new(palette_color(15), palette_color(4)),
                     cursor_style: dos_style(0x17).with_reverse(true),
                 },
@@ -564,8 +561,7 @@ impl Theme {
                     // version of the resolved focused field color here.
                     normal_style: dos_style(0x1F),
                     focused_style: dos_style(0x1F),
-                    invalid_style: Style::new(palette_color(15), palette_color(4))
-                        .with_bold(true),
+                    invalid_style: Style::new(palette_color(15), palette_color(4)).with_bold(true),
                     selection_style: dos_style(0x2F),
                     cursor_style: dos_style(0x1F).with_reverse(true),
                 },
@@ -666,8 +662,7 @@ impl Theme {
                 active_icon_style: Style::new(palette_color(2), palette_color(7)),
                 inactive_icon_style: Style::new(palette_color(8), palette_color(7)),
                 dragging_icon_style: dos_style(0x7A),
-                active_title_style: Style::new(palette_color(15), palette_color(7))
-                    .with_bold(true),
+                active_title_style: Style::new(palette_color(15), palette_color(7)).with_bold(true),
                 inactive_title_style: Style::new(palette_color(8), palette_color(7)),
                 dragging_title_style: dos_style(0x7A),
                 active_content_style: Style::new(palette_color(0), palette_color(7)),
@@ -728,10 +723,8 @@ impl Theme {
         let mut theme = Self::color();
         theme.mode = ThemeMode::BlackWhite;
         theme.background_style = Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.label.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.static_text_style =
-            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.static_text_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.light_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.desktop_controls.label.hotkey_style =
@@ -740,10 +733,8 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.input_line.focused_style =
             Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.history.side_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.history.arrow_style =
-            Style::new(palette_color(0), palette_color(7));
+        theme.desktop_controls.history.side_style = Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.history.arrow_style = Style::new(palette_color(0), palette_color(7));
         theme.desktop_controls.editor.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.focused_style =
@@ -795,10 +786,8 @@ impl Theme {
         theme.dialog_controls.input_line.selection_style = dos_style(0x70);
         theme.dialog_controls.history.side_style = dos_style(0x07);
         theme.dialog_controls.history.arrow_style = dos_style(0x70);
-        theme.dialog_controls.editor.normal_style =
-            Style::new(palette_color(0), palette_color(7));
-        theme.dialog_controls.editor.focused_style =
-            Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.editor.normal_style = Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.editor.focused_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.editor.selection_style =
             Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
@@ -811,16 +800,14 @@ impl Theme {
         theme.dialog_controls.cluster.selected_hotkey_style = dos_style(0x0F);
         theme.dialog_controls.cluster.disabled_style = dos_style(0x78);
         theme.dialog_controls.input_line.cursor_style = dos_style(0x0F).with_reverse(true);
-        theme.dialog_controls.button.normal_style =
-            Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.button.normal_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.button.default_style =
             Style::new(palette_color(15), palette_color(7));
         theme.dialog_controls.button.focused_style =
             Style::new(palette_color(15), palette_color(7)).with_reverse(true);
         theme.dialog_controls.button.pressed_style =
             Style::new(palette_color(0), palette_color(7)).with_bold(true);
-        theme.dialog_controls.button.shadow_style =
-            Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.button.shadow_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.button.shadows_enabled = true;
         theme.scrollbar.track_style = Style::new(palette_color(15), palette_color(0));
         theme.scrollbar.arrow_style = Style::new(palette_color(15), palette_color(0));
@@ -880,10 +867,8 @@ impl Theme {
         theme.window_controls.button.shadows_enabled = false;
         theme.dialog_controls.button.shadows_enabled = false;
         theme.desktop_controls.button.shadow_style = Style::new(palette_color(0), Color::Default);
-        theme.window_controls.button.shadow_style =
-            Style::new(palette_color(0), palette_color(0));
-        theme.dialog_controls.button.shadow_style =
-            Style::new(palette_color(0), palette_color(7));
+        theme.window_controls.button.shadow_style = Style::new(palette_color(0), palette_color(0));
+        theme.dialog_controls.button.shadow_style = Style::new(palette_color(0), palette_color(7));
         theme.scrollbar.horizontal_left_arrow = '<';
         theme.scrollbar.horizontal_right_arrow = '>';
         theme.scrollbar.vertical_up_arrow = '^';
@@ -967,8 +952,7 @@ impl Theme {
         let mut theme = Self::color();
         theme.mode = ThemeMode::Dark;
         theme.background_style = Style::new(palette_color(8), palette_color(0));
-        theme.desktop_controls.label.normal_style =
-            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.light_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.desktop_controls.label.hotkey_style =
@@ -977,10 +961,8 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.input_line.focused_style =
             Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.history.side_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.history.arrow_style =
-            Style::new(palette_color(0), palette_color(6));
+        theme.desktop_controls.history.side_style = Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.history.arrow_style = Style::new(palette_color(0), palette_color(6));
         theme.desktop_controls.editor.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.focused_style =
@@ -1015,16 +997,14 @@ impl Theme {
             Style::new(palette_color(0), palette_color(6));
         theme.desktop_controls.button.pressed_style =
             Style::new(palette_color(15), palette_color(4)).with_bold(true);
-        theme.desktop_controls.button.shadow_style =
-            Style::new(palette_color(8), palette_color(0));
+        theme.desktop_controls.button.shadow_style = Style::new(palette_color(8), palette_color(0));
         theme.desktop_controls.button.shadows_enabled = true;
         theme.scrollbar.track_style = Style::new(palette_color(14), palette_color(0));
         theme.scrollbar.arrow_style = Style::new(palette_color(14), palette_color(0));
         theme.scrollbar.thumb_style = Style::new(palette_color(15), palette_color(0));
         theme.scrollbar.disabled_track_style = Style::new(palette_color(8), palette_color(0));
         theme.window_controls = theme.desktop_controls;
-        theme.dialog_controls.label.normal_style =
-            Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.label.light_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.dialog_controls.label.hotkey_style =
@@ -1036,10 +1016,8 @@ impl Theme {
         theme.dialog_controls.input_line.selection_style =
             Style::new(palette_color(15), palette_color(6));
         theme.dialog_controls.history.side_style = Style::new(palette_color(8), palette_color(2));
-        theme.dialog_controls.history.arrow_style =
-            Style::new(palette_color(0), palette_color(2));
-        theme.dialog_controls.editor.normal_style =
-            Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.history.arrow_style = Style::new(palette_color(0), palette_color(2));
+        theme.dialog_controls.editor.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.editor.focused_style =
             Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.editor.selection_style =
@@ -1064,16 +1042,13 @@ impl Theme {
             Style::new(palette_color(8), palette_color(0));
         theme.dialog_controls.input_line.cursor_style =
             Style::new(palette_color(0), palette_color(15));
-        theme.dialog_controls.button.normal_style =
-            Style::new(palette_color(15), palette_color(4));
+        theme.dialog_controls.button.normal_style = Style::new(palette_color(15), palette_color(4));
         theme.dialog_controls.button.default_style =
             Style::new(palette_color(15), palette_color(4)).with_bold(true);
-        theme.dialog_controls.button.focused_style =
-            Style::new(palette_color(0), palette_color(6));
+        theme.dialog_controls.button.focused_style = Style::new(palette_color(0), palette_color(6));
         theme.dialog_controls.button.pressed_style =
             Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.button.shadow_style =
-            Style::new(palette_color(8), palette_color(0));
+        theme.dialog_controls.button.shadow_style = Style::new(palette_color(8), palette_color(0));
         theme.dialog_controls.button.shadows_enabled = true;
         theme.window.active_frame_style = Style::new(palette_color(15), palette_color(6));
         theme.window.active_icon_style = Style::new(palette_color(15), palette_color(6));

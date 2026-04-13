@@ -1,7 +1,8 @@
 use fvision::{
-    Application, Button, CheckBoxes, CommandId, Dialog, HelpContext, History, InputLine, KeyCode,
-    KeyEvent, Label, ListBox, MenuBar, MenuItem, Modifiers, MultiCheckBoxes, RadioButtons, Rect,
-    StaticText, StatusDef, StatusItem, StatusLine, Theme, WidgetId, Window,
+    Application, Button, CheckBoxes, CommandId, Dialog, HelpContext, History, InputLine,
+    InputValidator, KeyCode, KeyEvent, Label, ListBox, MenuBar, MenuItem, Modifiers,
+    MultiCheckBoxes, PictureValidator, RadioButtons, Rect, StaticText, StatusDef, StatusItem,
+    StatusLine, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -32,6 +33,14 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         327 => {
             Some("The list box is the first FV-style scrolling chooser in the Rust port.".into())
         }
+        328 => Some("Picture validator: classic date mask with autofilled separators.".into()),
+        329 => Some("Picture validator: escaped literal '#' plus forced-uppercase letters.".into()),
+        330 => Some("Picture validator: alternative branches separated by commas.".into()),
+        331 => {
+            Some("Picture validator: exact FV-style repetition over the following segment.".into())
+        }
+        332 => Some("Picture validator: optional group, so both 'A' and 'ABC' are valid.".into()),
+        333 => Some("Password mode: the field renders '*' while keeping the real value.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -127,7 +136,7 @@ fn main() -> std::io::Result<()> {
             .into(),
         );
 
-    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(15, 1, 52, 22))
+    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(15, 0, 52, 28))
         .with_help_ctx(320)
         .with_child(
             Label::new(WidgetId::new(6), Rect::new(3, 3, 8, 1), "~N~ame")
@@ -224,9 +233,99 @@ fn main() -> std::io::Result<()> {
             .into(),
         )
         .with_child(
+            Label::new(WidgetId::new(19), Rect::new(3, 17, 8, 1), "~D~ate")
+                .with_link(WidgetId::new(20))
+                .with_help_ctx(328)
+                .into(),
+        )
+        .with_child(
+            InputLine::new(WidgetId::new(20), Rect::new(12, 17, 12, 1), 10)
+                .with_input_validator(InputValidator::Picture(
+                    PictureValidator::new("##/##/####", true)
+                        .with_message("Use the date format DD/MM/YYYY."),
+                ))
+                .with_text("13/04/2026")
+                .with_help_ctx(328)
+                .into(),
+        )
+        .with_child(
+            Label::new(WidgetId::new(21), Rect::new(27, 17, 8, 1), "~T~ag")
+                .with_link(WidgetId::new(22))
+                .with_help_ctx(329)
+                .into(),
+        )
+        .with_child(
+            InputLine::new(WidgetId::new(22), Rect::new(36, 17, 12, 1), 8)
+                .with_input_validator(InputValidator::Picture(
+                    PictureValidator::new("##;#&&", true)
+                        .with_message("Use two digits, a literal #, and two letters."),
+                ))
+                .with_text("12#AB")
+                .with_help_ctx(329)
+                .into(),
+        )
+        .with_child(
+            Label::new(WidgetId::new(23), Rect::new(3, 19, 8, 1), "~Y~esNo")
+                .with_link(WidgetId::new(24))
+                .with_help_ctx(330)
+                .into(),
+        )
+        .with_child(
+            InputLine::new(WidgetId::new(24), Rect::new(12, 19, 12, 1), 3)
+                .with_input_validator(InputValidator::Picture(
+                    PictureValidator::new("YES,NO", false).with_message("Use YES or NO."),
+                ))
+                .with_text("YES")
+                .with_help_ctx(330)
+                .into(),
+        )
+        .with_child(
+            Label::new(WidgetId::new(25), Rect::new(27, 19, 8, 1), "~R~ep")
+                .with_link(WidgetId::new(26))
+                .with_help_ctx(331)
+                .into(),
+        )
+        .with_child(
+            InputLine::new(WidgetId::new(26), Rect::new(36, 19, 12, 1), 3)
+                .with_input_validator(InputValidator::Picture(
+                    PictureValidator::new("*3#", false).with_message("Use exactly three digits."),
+                ))
+                .with_text("123")
+                .with_help_ctx(331)
+                .into(),
+        )
+        .with_child(
+            Label::new(WidgetId::new(27), Rect::new(3, 21, 8, 1), "~O~pt")
+                .with_link(WidgetId::new(28))
+                .with_help_ctx(332)
+                .into(),
+        )
+        .with_child(
+            InputLine::new(WidgetId::new(28), Rect::new(12, 21, 12, 1), 3)
+                .with_input_validator(InputValidator::Picture(
+                    PictureValidator::new("A[BC]", false).with_message("Use A or ABC."),
+                ))
+                .with_text("ABC")
+                .with_help_ctx(332)
+                .into(),
+        )
+        .with_child(
+            Label::new(WidgetId::new(29), Rect::new(27, 21, 10, 1), "~P~asswd")
+                .with_link(WidgetId::new(30))
+                .with_help_ctx(333)
+                .into(),
+        )
+        .with_child(
+            InputLine::new(WidgetId::new(30), Rect::new(38, 21, 10, 1), 8)
+                .with_password(true)
+                .with_text("secret")
+                .with_help_ctx(333)
+                .into(),
+        )
+        .with_child(
             Button::new(
                 WidgetId::new(8),
-                Rect::new(13, 19, 8, 2),
+                Rect::new(13, 24, 8, 2),
                 "OK",
                 CommandId::new(40),
             )
@@ -237,7 +336,7 @@ fn main() -> std::io::Result<()> {
         .with_child(
             Button::new(
                 WidgetId::new(9),
-                Rect::new(24, 19, 10, 2),
+                Rect::new(24, 24, 10, 2),
                 "Cancel",
                 CommandId::new(41),
             )
