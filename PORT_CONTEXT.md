@@ -2078,3 +2078,40 @@ That will turn the current analysis into a concrete, reviewable code structure.
         trailing blank cell at the far right
       - the demo now uses the built-in menu-bar clock instead of a separate
         desktop `ClockView`
+    - standard dialog helpers now include `MessageBox` and `InputBox`
+      - both are builder-style wrappers over the ordinary `Dialog` widget,
+        similar in spirit to `StatusDialog`
+      - `MessageBox` mirrors FV's default titles and classic `MF_*` flags
+        (`MF_WARNING`, `MF_ERROR`, `MF_INFORMATION`, `MF_CONFIRMATION`,
+        `MF_OK_BUTTON`, `MF_OK_CANCEL`, `MF_YES_NO_CANCEL`, etc.)
+        - default size is `40x9`
+        - standard buttons are created as regular command-emitting `Button`
+          widgets with the expected `CM_OK`, `CM_CANCEL`, `CM_YES`, `CM_NO`
+        - FV fidelity note: helper message boxes use normal button chrome for
+          `Yes` / `OK`; they are centered using the Pascal `X := -2` row-width
+          formula rather than treating `OK` as a default-styled button
+        - FV fidelity note: helper message text now wraps inside `StaticText`
+          instead of depending on explicit newlines, and the visible button row
+          sits at Rust client-space `height - 4` so the full button body and
+          shadow remain visible in the framed dialog
+      - `InputBox` mirrors FV's quick prompt dialog with a linked `Label`,
+        one `InputLine`, and standard `OK` / `Cancel` buttons
+        - default size is `60x8`
+        - helper exposes `input_id()` so callers can read the typed value back
+          through `Root::input_line_text_value(...)`
+        - FV fidelity note: the linked label does not use the extra marker cell
+          in this helper, and the `OK` / `Cancel` row sits at `Size.Y - 4` so
+          button shadows remain visible like Pascal `InputBoxRect`
+      - modal execution support now exists at the application layer:
+        - `Root` can confine focus and hit testing to one active modal child
+        - `Application::execute_modal[_with_drivers]` runs such a child until
+          it returns a command
+        - `Application::message_box[_with_drivers]` and
+          `Application::input_box[_with_drivers]` now provide Pascal-style
+          synchronous helper flows on top of that
+        - `examples/hello_window.rs` now exposes both helpers through the
+          `File -> Message Box` / `File -> Input Box` demo commands and
+          reflects their result in the status text
+      - current remaining limitation:
+        - this is still an application-owned modal API, not a global singleton
+          helper layer like original Pascal `MessageBox(...)`

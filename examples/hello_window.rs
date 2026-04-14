@@ -1,9 +1,9 @@
 use fvision::{
     Application, ArrowGauge, BarGauge, Button, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME,
-    CommandId, Gauge, HelpContext, InputLine, InputValidator, KeyCode, KeyEvent, Label, MenuBar,
-    MenuItem, Modifiers, PercentGauge, ProgressBar, RangeValidator, Rect, SD_ALL_BUTTONS,
-    SpinnerGauge, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Theme,
-    WidgetId, Window,
+    CommandId, Gauge, HelpContext, InputBox, InputLine, InputValidator, KeyCode, KeyEvent, Label,
+    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, PercentGauge,
+    ProgressBar, RangeValidator, Rect, SD_ALL_BUTTONS, SpinnerGauge, StaticText, StatusDef,
+    StatusDialog, StatusItem, StatusLine, StatusText, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -11,6 +11,8 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         200 => Some("Open the File menu from the menu bar.".into()),
         210 => Some("Quit the demo from the menu or with F3.".into()),
         220 => Some("Open a fake submenu tree for visual comparison with FV.".into()),
+        226 => Some("Open the standard FV-style MessageBox helper.".into()),
+        227 => Some("Open the standard FV-style InputBox helper.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -48,6 +50,8 @@ fn main() -> std::io::Result<()> {
     const CM_QUIT: CommandId = CommandId::new(2);
     const CM_APPLY_PROGRESS: CommandId = CommandId::new(40);
     const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
+    const CM_DEMO_MESSAGE_BOX: CommandId = CommandId::new(42);
+    const CM_DEMO_INPUT_BOX: CommandId = CommandId::new(43);
 
     let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 24));
     // Keep the default color theme active here so palette work can be checked
@@ -62,6 +66,9 @@ fn main() -> std::io::Result<()> {
                     "~S~amples",
                     220,
                     vec![
+                        MenuItem::new("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226),
+                        MenuItem::new("~I~nput Box", CM_DEMO_INPUT_BOX, 227),
+                        MenuItem::separator(),
                         MenuItem::submenu(
                             "~C~ascade",
                             221,
@@ -103,6 +110,34 @@ fn main() -> std::io::Result<()> {
                     },
                     CM_QUIT,
                 )],
+            ))
+            .with_def(StatusDef::new(
+                0,
+                u16::MAX,
+                vec![
+                    StatusItem::new(
+                        "~B~ox",
+                        KeyEvent {
+                            code: KeyCode::Char('b'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_MESSAGE_BOX,
+                    ),
+                    StatusItem::new(
+                        "~I~nput",
+                        KeyEvent {
+                            code: KeyCode::Char('i'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_INPUT_BOX,
+                    ),
+                ],
             ))
             .with_hint_provider(hint_for_context),
     );
@@ -302,6 +337,43 @@ fn main() -> std::io::Result<()> {
                     .root_mut()
                     .set_status_text(WidgetId::new(35), format!("Running at {text}%"));
             }
+            continue;
+        }
+        if command == CM_DEMO_MESSAGE_BOX {
+            let result = app.message_box(MessageBox::new(
+                WidgetId::new(500),
+                WidgetId::new(501),
+                WidgetId::new(510),
+                "This is the standard FV-style MessageBox helper.",
+                MF_INFORMATION | MF_OK_BUTTON,
+            ))?;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!("MessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
+            );
+            continue;
+        }
+        if command == CM_DEMO_INPUT_BOX {
+            let (result, text) = app.input_box(
+                InputBox::new(
+                    WidgetId::new(520),
+                    WidgetId::new(521),
+                    WidgetId::new(522),
+                    WidgetId::new(530),
+                    "InputBox",
+                    "~N~ame",
+                    24,
+                )
+                .with_text("Turbo Vision"),
+            )?;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(
+                    "InputBox returned {:?}: {}",
+                    result.unwrap_or(CM_CANCEL),
+                    if text.is_empty() { "<empty>" } else { &text }
+                ),
+            );
             continue;
         }
         if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {

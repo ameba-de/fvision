@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::{
     core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme},
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
-    widgets::{EventDispatch, MenuBar, Root, StatusLine},
+    widgets::{EventDispatch, InputBox, MenuBar, MessageBox, Root, StatusLine, WidgetNode},
 };
 
 /// The root application object.
@@ -132,6 +132,90 @@ impl Application {
         self.run_until_command_with_drivers(&mut input, &mut output)
     }
 
+    /// Executes one dialog-like child modally and returns the terminating
+    /// command.
+    ///
+    /// This is the main Pascal-style nested dialog helper for callers that
+    /// want a ready-made modal flow instead of managing retained-tree state
+    /// manually.
+    pub fn execute_modal_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        child: impl Into<WidgetNode>,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<Option<CommandId>> {
+        let child = child.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+
+        let result = self.run_with_loop(input, output, |_| true);
+        let _ = self.root.end_modal(child_id);
+        result
+    }
+
+    /// Executes one dialog-like child modally using the built-in ANSI
+    /// drivers.
+    pub fn execute_modal(&mut self, child: impl Into<WidgetNode>) -> io::Result<Option<CommandId>> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.execute_modal_with_drivers(child, &mut input, &mut output)
+    }
+
+    /// Displays a standard FV-style message box and returns its command.
+    pub fn message_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        message_box: MessageBox,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<Option<CommandId>> {
+        self.execute_modal_with_drivers(message_box, input, output)
+    }
+
+    /// Displays a standard FV-style message box with the built-in ANSI
+    /// drivers.
+    pub fn message_box(&mut self, message_box: MessageBox) -> io::Result<Option<CommandId>> {
+        self.execute_modal(message_box)
+    }
+
+    /// Displays a standard FV-style input box and returns both the dialog
+    /// command and the resulting text.
+    pub fn input_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        input_box: InputBox,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(Option<CommandId>, String)> {
+        let input_id = input_box.input_id();
+        let child: WidgetNode = input_box.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let value = self
+            .root
+            .input_line_text_value(input_id)
+            .unwrap_or_default();
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok((result, value))
+    }
+
+    /// Displays a standard FV-style input box with the built-in ANSI drivers.
+    pub fn input_box(&mut self, input_box: InputBox) -> io::Result<(Option<CommandId>, String)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.input_box_with_drivers(input_box, &mut input, &mut output)
+    }
+
     fn run_with_loop<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         input: &mut I,
@@ -239,7 +323,10 @@ fn finish_with_cleanup<T>(result: io::Result<T>, cleanup: io::Result<()>) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ClockView, MemoryInputDriver, MemoryOutputDriver, MenuBar, WidgetId};
+    use crate::{
+        ClockView, MF_OK_BUTTON, MemoryInputDriver, MemoryOutputDriver, MenuBar, MessageBox,
+        WidgetId,
+    };
 
     #[test]
     fn escape_does_not_exit_loop() {
@@ -327,5 +414,34 @@ mod tests {
         app.set_menu_bar(MenuBar::new(vec![]).with_show_clock(true));
 
         assert!(periodic_redraw_timeout(app.root()).is_some());
+    }
+
+    #[test]
+    fn execute_modal_with_drivers_restores_non_modal_tree_after_completion() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .execute_modal_with_drivers(
+                MessageBox::new(
+                    WidgetId::new(1),
+                    WidgetId::new(2),
+                    WidgetId::new(10),
+                    "Hi",
+                    MF_OK_BUTTON,
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("modal message box executes");
+
+        assert_eq!(result, Some(crate::CM_OK));
+        assert_eq!(app.root().modal_child(), None);
     }
 }

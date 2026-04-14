@@ -3,11 +3,11 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_OK, CM_OPEN_DROP_DOWN,
-    CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO,
-    CM_ZOOM, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode,
-    KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface,
-    TextEmphasis, Theme,
+    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_NO, CM_OK,
+    CM_OPEN_DROP_DOWN, CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_STATUS_PAUSE,
+    CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell, CommandId, ControlThemeContext,
+    ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers,
+    MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -4910,6 +4910,8 @@ pub struct Root {
     children: Vec<WidgetNode>,
     background: Cell,
     focused: Option<WidgetId>,
+    modal_child: Option<WidgetId>,
+    pre_modal_focus: Option<Option<WidgetId>>,
     pointer_capture: Option<WidgetId>,
     feedback: Option<Feedback>,
     clipboard: Option<String>,
@@ -4931,6 +4933,8 @@ impl Root {
             children: Vec::new(),
             background: Cell::new(theme.background_pattern.to_string(), theme.background_style),
             focused: None,
+            modal_child: None,
+            pre_modal_focus: None,
             pointer_capture: None,
             feedback: None,
             clipboard: None,
@@ -5001,6 +5005,59 @@ impl Root {
         child.apply_theme(&self.theme);
         self.children.push(child);
         self.ensure_focus();
+    }
+
+    /// Inserts one child as the active modal view.
+    ///
+    /// While a modal child is active, keyboard focus, hit testing, and focus
+    /// traversal stay confined to that one top-level subtree.
+    pub fn begin_modal(&mut self, child: WidgetNode) -> bool {
+        if self.modal_child.is_some() {
+            return false;
+        }
+
+        let modal_id = child.id();
+        self.pre_modal_focus = Some(self.focused);
+        self.pointer_capture = None;
+        self.reset_menu_state();
+        self.history_popup = None;
+        self.history_popup_target = None;
+        self.push_child(child);
+        self.modal_child = Some(modal_id);
+        self.ensure_focus();
+        true
+    }
+
+    /// Removes the active modal child and restores pre-modal focus when
+    /// possible.
+    pub fn end_modal(&mut self, target: WidgetId) -> bool {
+        if self.modal_child != Some(target) {
+            return false;
+        }
+
+        let Some(target_index) = self.children.iter().position(|child| child.id() == target) else {
+            self.modal_child = None;
+            self.pre_modal_focus = None;
+            self.ensure_focus();
+            return false;
+        };
+
+        self.pointer_capture = None;
+        self.children.remove(target_index);
+        self.modal_child = None;
+        let restore_focus = self.pre_modal_focus.take().flatten();
+        self.ensure_focus();
+        if let Some(restore_focus) = restore_focus {
+            if self.focusable_ids().contains(&restore_focus) {
+                self.change_focus(Some(restore_focus));
+            }
+        }
+        true
+    }
+
+    #[must_use]
+    pub const fn modal_child(&self) -> Option<WidgetId> {
+        self.modal_child
     }
 
     pub fn set_status_line(&mut self, status_line: StatusLine) {
@@ -5120,6 +5177,10 @@ impl Root {
 
         if self.history_popup.is_some() {
             return self.handle_history_popup_event(event);
+        }
+
+        if self.modal_child.is_some() {
+            return self.handle_modal_event(event);
         }
 
         if let Event::Command(command) = event {
@@ -5360,7 +5421,7 @@ impl Root {
 
     fn focusable_ids(&self) -> Vec<WidgetId> {
         let mut ids = Vec::new();
-        for child in &self.children {
+        for child in self.iter_active_children() {
             child.collect_focusable_ids(&mut ids);
         }
         ids
@@ -5371,8 +5432,7 @@ impl Root {
             return None;
         };
 
-        self.children
-            .iter()
+        self.iter_active_children()
             .find_map(|child| child.label_hotkey_target(*key))
     }
 
@@ -5397,6 +5457,7 @@ impl Root {
             // Free Vision uses F6 / Shift+F6 to switch between top-level
             // views. Arrow keys belong to the focused widget and should not
             // leak into global focus traversal.
+            KeyCode::Function(6) if self.modal_child.is_some() => true,
             KeyCode::Function(6) if !key.modifiers.shift => {
                 self.move_top_level_focus(1);
                 true
@@ -5426,6 +5487,9 @@ impl Root {
     }
 
     fn move_top_level_focus(&mut self, direction: i32) {
+        if self.modal_child.is_some() {
+            return;
+        }
         if self.children.is_empty() {
             self.change_focus(None);
             return;
@@ -5521,7 +5585,11 @@ impl Root {
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        let modal_child = self.modal_child;
         for child in &mut self.children {
+            if modal_child.is_some_and(|modal| child.id() != modal) {
+                continue;
+            }
             let result = child.route_event_to(target, event);
             if result.is_handled() {
                 return result;
@@ -5533,9 +5601,13 @@ impl Root {
 
     fn route_mouse_event_to(&mut self, target: WidgetId, mouse: MouseEvent) -> EventResult {
         let content_bounds = self.content_bounds();
+        let parent_origin = self.bounds.origin;
+        let modal_child = self.modal_child;
         for child in &mut self.children {
-            let result =
-                child.route_mouse_event_to(target, mouse, self.bounds.origin, content_bounds);
+            if modal_child.is_some_and(|modal| child.id() != modal) {
+                continue;
+            }
+            let result = child.route_mouse_event_to(target, mouse, parent_origin, content_bounds);
             if result.is_handled() {
                 return result;
             }
@@ -5632,7 +5704,11 @@ impl Root {
     }
 
     fn route_command_to(&mut self, target: WidgetId, command: CommandId) -> EventResult {
+        let modal_child = self.modal_child;
         for child in &mut self.children {
+            if modal_child.is_some_and(|modal| child.id() != modal) {
+                continue;
+            }
             let result = child.route_command_to(target, command, &mut self.clipboard);
             if result.is_handled() {
                 return result;
@@ -6444,14 +6520,13 @@ impl Root {
     }
 
     fn hit_test(&self, point: Point) -> Option<WidgetId> {
-        self.children
-            .iter()
+        self.iter_active_children()
             .rev()
             .find_map(|child| child.hit_test(point, self.bounds.origin, self.content_bounds()))
     }
 
     fn resolve_focus_target(&self, point: Point) -> Option<WidgetId> {
-        self.children.iter().rev().find_map(|child| {
+        self.iter_active_children().rev().find_map(|child| {
             child.focus_target_at(point, self.bounds.origin, self.content_bounds())
         })
     }
@@ -6463,11 +6538,63 @@ impl Root {
     }
 
     fn cancel_pointer_interaction_for(&mut self, target: WidgetId) {
+        let modal_child = self.modal_child;
         for child in &mut self.children {
+            if modal_child.is_some_and(|modal| child.id() != modal) {
+                continue;
+            }
             if child.cancel_pointer_interaction(target) {
                 return;
             }
         }
+    }
+
+    fn handle_modal_event(&mut self, event: &Event) -> EventDispatch {
+        if let Event::Command(command) = event {
+            if let Some(focused) = self.focused {
+                let result = self.route_command_to(focused, *command);
+                if result.is_handled() {
+                    return EventDispatch::Consumed(self.apply_event_result(result));
+                }
+            }
+            return EventDispatch::Consumed(self.handle_command_output(*command));
+        }
+
+        if let Event::Mouse(mouse) = event {
+            return self
+                .handle_mouse_event(*mouse)
+                .map_or(EventDispatch::Consumed(None), |command| {
+                    EventDispatch::Consumed(Some(command))
+                });
+        }
+
+        if let Some(focus_target) = self.handle_label_hotkey(event) {
+            self.change_focus(Some(focus_target));
+            return EventDispatch::Consumed(None);
+        }
+
+        if let Some(focused) = self.focused {
+            let focused_result = self.route_event_to(focused, event);
+            if focused_result.is_handled() {
+                return EventDispatch::Consumed(self.apply_event_result(focused_result));
+            }
+        }
+
+        if self.try_open_history_from_focused_input(event) {
+            return EventDispatch::Consumed(None);
+        }
+
+        if self.handle_focus_navigation(event) {
+            return EventDispatch::Consumed(None);
+        }
+
+        EventDispatch::Consumed(None)
+    }
+
+    fn iter_active_children(&self) -> impl DoubleEndedIterator<Item = &WidgetNode> {
+        self.children
+            .iter()
+            .filter(move |child| self.modal_child.is_none_or(|modal| child.id() == modal))
     }
 }
 
@@ -8211,13 +8338,58 @@ impl StaticText {
         self.style.apply_theme(controls.static_text_style);
     }
 
+    fn wrapped_lines(&self, width: usize) -> Vec<String> {
+        if width == 0 {
+            return Vec::new();
+        }
+
+        let mut lines = Vec::new();
+        for raw_line in self.text.split('\n') {
+            if raw_line.is_empty() {
+                lines.push(String::new());
+                continue;
+            }
+
+            let mut remaining = raw_line.trim_end();
+            while !remaining.is_empty() {
+                let char_count = remaining.chars().count();
+                if char_count <= width {
+                    lines.push(remaining.to_string());
+                    break;
+                }
+
+                let split_byte = remaining
+                    .char_indices()
+                    .nth(width)
+                    .map_or(remaining.len(), |(index, _)| index);
+                let candidate = &remaining[..split_byte];
+                let break_at = candidate
+                    .char_indices()
+                    .rev()
+                    .find(|(_, ch)| ch.is_whitespace())
+                    .map(|(index, _)| index)
+                    .filter(|index| *index > 0)
+                    .unwrap_or(split_byte);
+
+                lines.push(remaining[..break_at].trim_end().to_string());
+                remaining = remaining[break_at..].trim_start();
+            }
+        }
+
+        lines
+    }
+
     fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
             return;
         };
 
-        for (line_index, line) in self.text.lines().enumerate() {
+        for (line_index, line) in self
+            .wrapped_lines(absolute_bounds.size.width as usize)
+            .into_iter()
+            .enumerate()
+        {
             let y = absolute_bounds.top() + line_index as i32;
             if y >= absolute_bounds.bottom() {
                 break;
@@ -8225,7 +8397,7 @@ impl StaticText {
 
             surface.write_text(
                 Point::new(absolute_bounds.left(), y),
-                line,
+                &line,
                 self.style.resolve(),
                 surface_origin,
                 clipped_bounds,
@@ -8243,6 +8415,290 @@ pub const SD_CANCEL_BUTTON: u16 = 0x0001;
 pub const SD_PAUSE_BUTTON: u16 = 0x0002;
 pub const SD_RESUME_BUTTON: u16 = 0x0004;
 pub const SD_ALL_BUTTONS: u16 = SD_CANCEL_BUTTON | SD_PAUSE_BUTTON | SD_RESUME_BUTTON;
+
+/// Standard FV message-box class flags.
+///
+/// These mirror `MsgBox` closely enough that classic Free Vision code reads
+/// naturally in Rust as well.
+pub const MF_WARNING: u16 = 0x0000;
+pub const MF_ERROR: u16 = 0x0001;
+pub const MF_INFORMATION: u16 = 0x0002;
+pub const MF_CONFIRMATION: u16 = 0x0003;
+
+/// Standard FV message-box button flags.
+pub const MF_YES_BUTTON: u16 = 0x0100;
+pub const MF_NO_BUTTON: u16 = 0x0200;
+pub const MF_OK_BUTTON: u16 = 0x0400;
+pub const MF_CANCEL_BUTTON: u16 = 0x0800;
+pub const MF_YES_NO_CANCEL: u16 = MF_YES_BUTTON | MF_NO_BUTTON | MF_CANCEL_BUTTON;
+pub const MF_OK_CANCEL: u16 = MF_OK_BUTTON | MF_CANCEL_BUTTON;
+
+fn message_box_title(options: u16) -> &'static str {
+    match options & 0x0003 {
+        MF_ERROR => "Error",
+        MF_INFORMATION => "Information",
+        MF_CONFIRMATION => "Confirm",
+        _ => "Warning",
+    }
+}
+
+fn message_box_buttons(options: u16) -> Vec<(&'static str, CommandId, ButtonRole)> {
+    let mut buttons = Vec::new();
+    if (options & MF_YES_BUTTON) != 0 {
+        buttons.push(("~Y~es", CM_YES, ButtonRole::Normal));
+    }
+    if (options & MF_NO_BUTTON) != 0 {
+        buttons.push(("~N~o", CM_NO, ButtonRole::Normal));
+    }
+    if (options & MF_OK_BUTTON) != 0 {
+        buttons.push(("O~k~", CM_OK, ButtonRole::Normal));
+    }
+    if (options & MF_CANCEL_BUTTON) != 0 {
+        buttons.push(("Cancel", CM_CANCEL, ButtonRole::Cancel));
+    }
+    buttons
+}
+
+fn centered_button_row_start(dialog_width: u16, button_count: usize) -> i32 {
+    let total_width = (button_count as i32 * 10) + ((button_count.saturating_sub(1)) as i32 * 2);
+    (dialog_width as i32 - total_width).max(0) / 2
+}
+
+/// A builder-style wrapper for FV's standard `MessageBox` dialogs.
+///
+/// Rust keeps this as a dialog wrapper rather than a global function so
+/// applications can insert it into the retained tree using the same modal
+/// command flow as the rest of the toolkit.
+#[derive(Debug, Clone)]
+pub struct MessageBox {
+    dialog: Dialog,
+}
+
+impl MessageBox {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        message_id: WidgetId,
+        button_id_base: WidgetId,
+        message: impl Into<String>,
+        options: u16,
+    ) -> Self {
+        Self::with_bounds(
+            id,
+            Rect::new(0, 0, 40, 9),
+            message_id,
+            button_id_base,
+            message,
+            options,
+        )
+    }
+
+    #[must_use]
+    pub fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        message_id: WidgetId,
+        button_id_base: WidgetId,
+        message: impl Into<String>,
+        options: u16,
+    ) -> Self {
+        let mut dialog = Dialog::new(id, message_box_title(options), bounds);
+        let message_bounds = Rect::new(
+            3,
+            2,
+            bounds.size.width.saturating_sub(5),
+            bounds.size.height.saturating_sub(5),
+        );
+        dialog.push_child(StaticText::new(message_id, message_bounds, message).into());
+
+        let buttons = message_box_buttons(options);
+        // Child coordinates are relative to the inner dialog content area, so
+        // the FV helper row must sit one line higher than the raw Pascal
+        // `Size.Y - 3` formula to keep the full button body and shadow visible.
+        let button_y = bounds.size.height as i32 - 4;
+        let mut button_x = centered_button_row_start(bounds.size.width, buttons.len());
+        for (index, (label, command, role)) in buttons.into_iter().enumerate() {
+            let id = WidgetId::new(button_id_base.0 + index as u64);
+            let mut button = Button::new(id, Rect::new(button_x, button_y, 10, 2), label, command)
+                .with_role(role);
+            if role == ButtonRole::Cancel {
+                button = button.cancel();
+            }
+            dialog.push_child(button.into());
+            button_x += 12;
+        }
+
+        Self { dialog }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.dialog.id()
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.dialog.title()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.dialog.bounds()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+}
+
+impl From<MessageBox> for WidgetNode {
+    fn from(value: MessageBox) -> Self {
+        WidgetNode::Dialog(value.dialog)
+    }
+}
+
+/// A builder-style wrapper for FV's standard `InputBox` helper.
+///
+/// This keeps the Pascal "quick prompt dialog" convenience while still using
+/// the ordinary `Dialog`, `InputLine`, and `Button` widgets underneath.
+#[derive(Debug, Clone)]
+pub struct InputBox {
+    dialog: Dialog,
+    input_id: WidgetId,
+}
+
+impl InputBox {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        label_id: WidgetId,
+        input_id: WidgetId,
+        button_id_base: WidgetId,
+        title: impl Into<String>,
+        label: impl Into<String>,
+        limit: usize,
+    ) -> Self {
+        Self::with_bounds(
+            id,
+            Rect::new(0, 0, 60, 8),
+            label_id,
+            input_id,
+            button_id_base,
+            title,
+            label,
+            limit,
+        )
+    }
+
+    #[must_use]
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        label_id: WidgetId,
+        input_id: WidgetId,
+        button_id_base: WidgetId,
+        title: impl Into<String>,
+        label: impl Into<String>,
+        limit: usize,
+    ) -> Self {
+        let title = title.into();
+        let label = label.into();
+        let label_width = marked_text_width(&label) as i32;
+        let mut dialog = Dialog::new(id, title, bounds);
+
+        let input = InputLine::new(
+            input_id,
+            Rect::new(
+                4 + label_width,
+                2,
+                bounds
+                    .size
+                    .width
+                    .saturating_sub((7 + label_width.max(0)) as u16),
+                1,
+            ),
+            limit,
+        );
+        dialog.push_child(input.into());
+        dialog.push_child(
+            Label::new(
+                label_id,
+                Rect::new(2, 2, (1 + label_width.max(0)) as u16, 1),
+                label,
+            )
+            .with_link(input_id)
+            .into(),
+        );
+
+        let button_y = bounds.size.height as i32 - 4;
+        dialog.push_child(
+            Button::new(
+                button_id_base,
+                Rect::new(bounds.size.width as i32 - 24, button_y, 10, 2),
+                "O~k~",
+                CM_OK,
+            )
+            .default()
+            .into(),
+        );
+        dialog.push_child(
+            Button::new(
+                WidgetId::new(button_id_base.0 + 1),
+                Rect::new(bounds.size.width as i32 - 12, button_y, 10, 2),
+                "Cancel",
+                CM_CANCEL,
+            )
+            .cancel()
+            .into(),
+        );
+
+        Self { dialog, input_id }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.dialog.id()
+    }
+
+    #[must_use]
+    pub const fn input_id(&self) -> WidgetId {
+        self.input_id
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.dialog.title()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.dialog.bounds()
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        let text = text.into();
+        for child in &mut self.dialog.window.children {
+            let _ = child.set_input_line_text(self.input_id, &text);
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+}
+
+impl From<InputBox> for WidgetNode {
+    fn from(value: InputBox) -> Self {
+        WidgetNode::Dialog(value.dialog)
+    }
+}
 
 /// An updateable status text view.
 ///
@@ -20160,5 +20616,165 @@ mod tests {
             root.input_line_text(WidgetId::new(2)).as_deref(),
             Some("palette-history-entry-with-a-very-long-name")
         );
+    }
+
+    #[test]
+    fn message_box_uses_standard_title_and_emits_ok_command() {
+        let message_box = MessageBox::new(
+            WidgetId::new(10),
+            WidgetId::new(11),
+            WidgetId::new(20),
+            "Hello",
+            MF_INFORMATION | MF_OK_BUTTON,
+        );
+        assert_eq!(message_box.title(), "Information");
+        assert_eq!(message_box.bounds(), Rect::new(0, 0, 40, 9));
+
+        let mut root = Root::new(Rect::new(0, 0, 80, 25));
+        root.push_child(message_box.into());
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            Some(CM_OK)
+        );
+    }
+
+    #[test]
+    fn input_box_keeps_typed_text_and_activates_default_ok_button() {
+        let input_box = InputBox::new(
+            WidgetId::new(30),
+            WidgetId::new(31),
+            WidgetId::new(32),
+            WidgetId::new(40),
+            "Prompt",
+            "~N~ame",
+            16,
+        )
+        .with_text("ab");
+        assert_eq!(input_box.bounds(), Rect::new(0, 0, 60, 8));
+        assert_eq!(input_box.input_id(), WidgetId::new(32));
+
+        let mut root = Root::new(Rect::new(0, 0, 80, 25));
+        root.push_child(input_box.into());
+
+        assert_eq!(root.focused(), Some(WidgetId::new(32)));
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Char('c'),
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(
+            root.input_line_text_value(WidgetId::new(32)).as_deref(),
+            Some("c")
+        );
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            Some(CM_OK)
+        );
+    }
+
+    #[test]
+    fn message_box_uses_normal_button_style_and_pascal_row_position() {
+        let message_box = MessageBox::new(
+            WidgetId::new(10),
+            WidgetId::new(11),
+            WidgetId::new(20),
+            "Hello",
+            MF_OK_CANCEL,
+        );
+
+        let WidgetNode::Dialog(dialog) = WidgetNode::from(message_box) else {
+            panic!("expected dialog");
+        };
+
+        let mut buttons = dialog
+            .window
+            .children
+            .iter()
+            .filter_map(|child| match child {
+                WidgetNode::Button(button) => Some(button),
+                _ => None,
+            });
+
+        let ok = buttons.next().expect("ok button");
+        let cancel = buttons.next().expect("cancel button");
+        assert_eq!(ok.bounds(), Rect::new(9, 5, 10, 2));
+        assert_eq!(ok.role(), ButtonRole::Normal);
+        assert_eq!(cancel.bounds(), Rect::new(21, 5, 10, 2));
+        assert_eq!(cancel.role(), ButtonRole::Cancel);
+    }
+
+    #[test]
+    fn input_box_matches_pascal_label_and_button_layout() {
+        let input_box = InputBox::new(
+            WidgetId::new(30),
+            WidgetId::new(31),
+            WidgetId::new(32),
+            WidgetId::new(40),
+            "Prompt",
+            "~N~ame",
+            16,
+        );
+
+        let WidgetNode::Dialog(dialog) = WidgetNode::from(input_box) else {
+            panic!("expected dialog");
+        };
+
+        let mut label_found = false;
+        let mut ok_found = false;
+        let mut cancel_found = false;
+        for child in &dialog.window.children {
+            match child {
+                WidgetNode::Label(label) => {
+                    label_found = true;
+                    assert!(!label.show_markers);
+                    assert_eq!(label.bounds(), Rect::new(2, 2, 5, 1));
+                }
+                WidgetNode::Button(button) if button.command() == CM_OK => {
+                    ok_found = true;
+                    assert_eq!(button.bounds(), Rect::new(36, 4, 10, 2));
+                    assert_eq!(button.role(), ButtonRole::Default);
+                }
+                WidgetNode::Button(button) if button.command() == CM_CANCEL => {
+                    cancel_found = true;
+                    assert_eq!(button.bounds(), Rect::new(48, 4, 10, 2));
+                    assert_eq!(button.role(), ButtonRole::Cancel);
+                }
+                _ => {}
+            }
+        }
+
+        assert!(label_found);
+        assert!(ok_found);
+        assert!(cancel_found);
+    }
+
+    #[test]
+    fn static_text_wraps_words_within_bounds() {
+        let mut surface = Surface::new(crate::core::Size::new(12, 4));
+        StaticText::new(
+            WidgetId::new(1),
+            Rect::new(1, 0, 10, 4),
+            "one two three four",
+        )
+        .draw(
+            &mut surface,
+            Point::new(0, 0),
+            Rect::new(0, 0, 12, 4),
+            Point::new(0, 0),
+        );
+
+        assert_eq!(surface.get(1, 0).unwrap().symbol, "o");
+        assert_eq!(surface.get(7, 0).unwrap().symbol, "o");
+        assert_eq!(surface.get(1, 1).unwrap().symbol, "t");
+        assert_eq!(surface.get(7, 1).unwrap().symbol, "f");
     }
 }
