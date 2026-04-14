@@ -58,6 +58,12 @@ pub const CM_QUIT_APP: CommandId = CommandId::new(57);
 pub const CM_RECORD_HISTORY: CommandId = CommandId::new(60);
 pub const CM_OPEN_DROP_DOWN: CommandId = CommandId::new(61);
 
+/// FV status-view commands.
+pub const CM_STATUS_UPDATE: CommandId = CommandId::new(300);
+pub const CM_STATUS_DONE: CommandId = CommandId::new(301);
+pub const CM_STATUS_PAUSE: CommandId = CommandId::new(302);
+pub const CM_STATUS_RESUME: CommandId = CommandId::new(303);
+
 /// App/menu-level convenience commands.
 pub const CM_NEW: CommandId = CommandId::new(30);
 pub const CM_OPEN: CommandId = CommandId::new(31);

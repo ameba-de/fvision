@@ -1,6 +1,7 @@
 //! Top-level application runtime types.
 
 use std::io;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
     core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme},
@@ -144,7 +145,14 @@ impl Application {
                 loop {
                     self.render_with_output(output)?;
 
-                    let event = input.read_event()?;
+                    let event = if let Some(timeout) = periodic_redraw_timeout(&self.root) {
+                        match input.read_event_timeout(timeout)? {
+                            Some(event) => event,
+                            None => continue,
+                        }
+                    } else {
+                        input.read_event()?
+                    };
                     if let Event::Resize(size) = event {
                         self.set_display_size(size);
                         continue;
@@ -186,6 +194,22 @@ fn should_exit(event: &Event) -> bool {
     )
 }
 
+fn periodic_redraw_timeout(root: &Root) -> Option<Duration> {
+    if !root.has_live_clock() {
+        return None;
+    }
+
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO);
+    let nanos = elapsed.subsec_nanos();
+    Some(if nanos == 0 {
+        Duration::from_secs(1)
+    } else {
+        Duration::from_nanos(1_000_000_000_u64 - u64::from(nanos))
+    })
+}
+
 fn with_input_driver<I: InputDriver + ?Sized, T>(
     input: &mut I,
     operation: impl FnOnce(&mut I) -> io::Result<T>,
@@ -215,7 +239,7 @@ fn finish_with_cleanup<T>(result: io::Result<T>, cleanup: io::Result<()>) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MemoryInputDriver, MemoryOutputDriver};
+    use crate::{ClockView, MemoryInputDriver, MemoryOutputDriver, MenuBar, WidgetId};
 
     #[test]
     fn escape_does_not_exit_loop() {
@@ -284,5 +308,24 @@ mod tests {
         assert_eq!(output.exit_count(), 1);
         assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
         assert!(output.render_count() >= 1);
+    }
+
+    #[test]
+    fn clock_views_enable_periodic_redraws() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        assert_eq!(periodic_redraw_timeout(app.root()), None);
+
+        app.root_mut()
+            .push_child(ClockView::new(WidgetId::new(1), Rect::new(0, 0, 8, 1)).into());
+
+        assert!(periodic_redraw_timeout(app.root()).is_some());
+    }
+
+    #[test]
+    fn menu_bar_clock_enables_periodic_redraws() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.set_menu_bar(MenuBar::new(vec![]).with_show_clock(true));
+
+        assert!(periodic_redraw_timeout(app.root()).is_some());
     }
 }

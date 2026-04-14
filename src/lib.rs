@@ -48,10 +48,12 @@ pub use driver::{
     OutputDriver, WindowsInputDriver, WindowsOutputDriver,
 };
 pub use widgets::{
-    Button, ButtonRole, CheckBoxes, Dialog, DropDown, EditWindow, Feedback, FeedbackLevel,
-    FilterValidator, HC_NO_CONTEXT, HelpContext, History, HistoryViewer, HistoryWindow, InputLine,
-    InputValidator, Label, ListBox, MenuBar, MenuItem, MultiCheckBoxes, PictureValidator,
-    ProgressBar, RadioButtons, RangeValidator, Root, ScrollBarOrientation, Scroller,
-    StandardScrollBarOptions, StaticText, StatusDef, StatusItem, StatusLine, StringLookupValidator,
+    AppStatusText, ArrowGauge, BarGauge, Button, ButtonRole, CheckBoxes, ClockView, Dialog,
+    DropDown, EditWindow, Feedback, FeedbackLevel, FilterValidator, Gauge, HC_NO_CONTEXT,
+    HelpContext, History, HistoryViewer, HistoryWindow, InputLine, InputValidator, Label, ListBox,
+    MenuBar, MenuItem, MultiCheckBoxes, PercentGauge, PictureValidator, ProgressBar, RadioButtons,
+    RangeValidator, Root, SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON,
+    ScrollBarOrientation, Scroller, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef,
+    StatusDialog, StatusItem, StatusLine, StatusMessageDialog, StatusText, StringLookupValidator,
     ValidationResult, WidgetId, WidgetNode, Window,
 };

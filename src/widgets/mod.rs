@@ -4,9 +4,10 @@ use std::{borrow::Cow, collections::BTreeMap};
 
 use crate::core::{
     ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_OK, CM_OPEN_DROP_DOWN,
-    CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_UNDO, CM_ZOOM, Cell, CommandId,
-    ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs,
-    Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme,
+    CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO,
+    CM_ZOOM, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode,
+    KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface,
+    TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -2192,6 +2193,7 @@ pub struct MenuBar {
     items: Vec<MenuItem>,
     active_index: Option<usize>,
     pressed_index: Option<usize>,
+    show_clock: bool,
     normal_style: Themed<Style>,
     selected_style: Themed<Style>,
     disabled_style: Themed<Style>,
@@ -2859,6 +2861,7 @@ impl MenuBar {
             items,
             active_index: None,
             pressed_index: None,
+            show_clock: false,
             normal_style: Themed::new(theme.menu_bar.normal_style),
             selected_style: Themed::new(theme.menu_bar.selected_style),
             disabled_style: Themed::new(theme.menu_bar.disabled_style),
@@ -2871,6 +2874,17 @@ impl MenuBar {
     #[must_use]
     pub fn items(&self) -> &[MenuItem] {
         &self.items
+    }
+
+    #[must_use]
+    pub const fn show_clock(&self) -> bool {
+        self.show_clock
+    }
+
+    #[must_use]
+    pub const fn with_show_clock(mut self, show_clock: bool) -> Self {
+        self.show_clock = show_clock;
+        self
     }
 
     fn item(&self, index: usize) -> Option<&MenuItem> {
@@ -2947,6 +2961,21 @@ impl MenuBar {
                 bounds,
             );
             x += text.chars().count() as i32;
+        }
+
+        if self.show_clock {
+            let clock = current_local_time_string();
+            let clock_width = clock.chars().count() as i32;
+            let clock_x = bounds.right() - clock_width - 1;
+            if clock_x >= x && clock_x >= bounds.left() {
+                surface.write_text(
+                    Point::new(clock_x, bounds.top()),
+                    &clock,
+                    normal_style,
+                    surface_origin,
+                    bounds,
+                );
+            }
         }
     }
 
@@ -3371,10 +3400,17 @@ pub enum WidgetNode {
     EditWindow(EditWindow),
     Scroller(Scroller),
     StaticText(StaticText),
+    StatusText(StatusText),
+    ClockView(ClockView),
     Label(Label),
     History(History),
     DropDown(DropDown),
     ProgressBar(ProgressBar),
+    Gauge(Gauge),
+    PercentGauge(PercentGauge),
+    BarGauge(BarGauge),
+    ArrowGauge(ArrowGauge),
+    SpinnerGauge(SpinnerGauge),
     InputLine(InputLine),
     ListBox(ListBox),
     RadioButtons(RadioButtons),
@@ -3392,10 +3428,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
+            Self::StatusText(text) => text.id(),
+            Self::ClockView(clock) => clock.id(),
             Self::Label(label) => label.id(),
             Self::History(history) => history.id(),
             Self::DropDown(drop_down) => drop_down.id(),
             Self::ProgressBar(progress_bar) => progress_bar.id(),
+            Self::Gauge(gauge) => gauge.id(),
+            Self::PercentGauge(gauge) => gauge.id(),
+            Self::BarGauge(gauge) => gauge.id(),
+            Self::ArrowGauge(gauge) => gauge.id(),
+            Self::SpinnerGauge(gauge) => gauge.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
@@ -3413,10 +3456,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
+            Self::StatusText(text) => text.bounds(),
+            Self::ClockView(clock) => clock.bounds(),
             Self::Label(label) => label.bounds(),
             Self::History(history) => history.bounds(),
             Self::DropDown(drop_down) => drop_down.bounds(),
             Self::ProgressBar(progress_bar) => progress_bar.bounds(),
+            Self::Gauge(gauge) => gauge.bounds(),
+            Self::PercentGauge(gauge) => gauge.bounds(),
+            Self::BarGauge(gauge) => gauge.bounds(),
+            Self::ArrowGauge(gauge) => gauge.bounds(),
+            Self::SpinnerGauge(gauge) => gauge.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
@@ -3433,10 +3483,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3453,10 +3510,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3477,6 +3541,8 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
+            Self::StatusText(text) => text.apply_control_theme(theme.control_themes(context)),
+            Self::ClockView(clock) => clock.apply_control_theme(theme.control_themes(context)),
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
             Self::History(history) => history.apply_control_theme(theme.control_themes(context)),
             Self::DropDown(drop_down) => {
@@ -3485,6 +3551,11 @@ impl WidgetNode {
             Self::ProgressBar(progress_bar) => {
                 progress_bar.apply_control_theme(theme.control_themes(context))
             }
+            Self::Gauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
+            Self::PercentGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
+            Self::BarGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
+            Self::ArrowGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
+            Self::SpinnerGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
             }
@@ -3526,6 +3597,12 @@ impl WidgetNode {
             Self::StaticText(text) => {
                 text.draw(surface, parent_origin, clip, surface_origin);
             }
+            Self::StatusText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::ClockView(clock) => {
+                clock.draw(surface, parent_origin, clip, surface_origin);
+            }
             Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin, focused),
             Self::History(history) => {
                 history.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -3536,6 +3613,11 @@ impl WidgetNode {
             Self::ProgressBar(progress_bar) => {
                 progress_bar.draw(surface, parent_origin, clip, surface_origin);
             }
+            Self::Gauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::PercentGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::BarGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::ArrowGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::SpinnerGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -3562,7 +3644,17 @@ impl WidgetNode {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
-            Self::StaticText(_) | Self::Label(_) | Self::History(_) | Self::ProgressBar(_) => {}
+            Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => {}
             Self::DropDown(drop_down) => ids.push(drop_down.id()),
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
@@ -3596,7 +3688,16 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
-            Self::StaticText(_) | Self::Label(_) | Self::ProgressBar(_) => EventResult::ignored(),
+            Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => EventResult::ignored(),
             Self::History(history) => history.route_event_to(target, event),
             Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
@@ -3626,7 +3727,9 @@ impl WidgetNode {
             Self::Scroller(scroller) => {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::StaticText(_) => EventResult::ignored(),
+            Self::StaticText(_) | Self::StatusText(_) | Self::ClockView(_) => {
+                EventResult::ignored()
+            }
             Self::Label(label) => label.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::History(history) => {
                 history.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -3634,7 +3737,12 @@ impl WidgetNode {
             Self::DropDown(drop_down) => {
                 drop_down.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::ProgressBar(_) => EventResult::ignored(),
+            Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => EventResult::ignored(),
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -3660,11 +3768,16 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
-            Self::StaticText(_) => None,
+            Self::StaticText(_) | Self::StatusText(_) | Self::ClockView(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::History(history) => history.hit_test(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.hit_test(point, parent_origin, clip),
             Self::ProgressBar(progress_bar) => progress_bar.hit_test(point, parent_origin, clip),
+            Self::Gauge(_) => None,
+            Self::PercentGauge(_) => None,
+            Self::BarGauge(_) => None,
+            Self::ArrowGauge(_) => None,
+            Self::SpinnerGauge(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
@@ -3684,7 +3797,16 @@ impl WidgetNode {
                 edit_window.focus_target_at(point, parent_origin, clip)
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
-            Self::StaticText(_) | Self::Label(_) | Self::ProgressBar(_) => None,
+            Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => None,
             Self::History(history) => history.focus_target_at(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
@@ -3705,9 +3827,16 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::ProgressBar(_) => false,
+            Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => false,
             Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
             Self::InputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
@@ -3725,7 +3854,17 @@ impl WidgetNode {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
-            Self::StaticText(_) | Self::Label(_) | Self::History(_) | Self::ProgressBar(_) => None,
+            Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => None,
             Self::DropDown(drop_down) => Some(drop_down.id()),
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
@@ -3748,10 +3887,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3768,10 +3914,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.command_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3788,10 +3941,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3808,10 +3968,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::RadioButtons(_)
             | Self::ListBox(_)
             | Self::CheckBoxes(_)
@@ -3828,10 +3995,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3848,12 +4022,19 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::StatusText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::ClockView(clock) => (clock.id() == target).then_some(clock.help_ctx()),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
             Self::History(history) => (history.id() == target).then_some(history.help_ctx()),
             Self::DropDown(drop_down) => (drop_down.id() == target).then_some(drop_down.help_ctx()),
             Self::ProgressBar(progress_bar) => {
                 (progress_bar.id() == target).then_some(progress_bar.help_ctx())
             }
+            Self::Gauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::PercentGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::BarGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::ArrowGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::SpinnerGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
@@ -3885,10 +4066,17 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -3905,7 +4093,16 @@ impl WidgetNode {
             Self::Window(window) => window.label_hotkey_target(key),
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
-            Self::Scroller(_) | Self::StaticText(_) | Self::ProgressBar(_) => None,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::History(_) => None,
             Self::DropDown(_) => None,
@@ -3932,10 +4129,17 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -3963,10 +4167,17 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4035,8 +4246,15 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
@@ -4106,8 +4324,15 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
@@ -4175,9 +4400,16 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4242,8 +4474,15 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
@@ -4275,9 +4514,16 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4312,9 +4558,16 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4340,9 +4593,16 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)
@@ -4350,6 +4610,41 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::Button(_)
             | Self::DropDown(_) => false,
+        }
+    }
+
+    fn set_status_text(&mut self, target: WidgetId, text: &str) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
+            Self::StatusText(status) if status.id() == target => status.set_text_content(text),
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => false,
         }
     }
 
@@ -4370,6 +4665,8 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
@@ -4379,7 +4676,51 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_)
-            | Self::ProgressBar(_) => false,
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => false,
+        }
+    }
+
+    fn set_gauge_current(&mut self, target: WidgetId, current: u32) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
+            Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
+            Self::PercentGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
+            Self::BarGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
+            Self::ArrowGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
+            Self::SpinnerGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => false,
         }
     }
 
@@ -4398,9 +4739,16 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::DropDown(_) => {}
             Self::InputLine(input_line) => {
                 if previous == Some(input_line.id()) {
@@ -4443,6 +4791,18 @@ impl From<StaticText> for WidgetNode {
     }
 }
 
+impl From<StatusText> for WidgetNode {
+    fn from(value: StatusText) -> Self {
+        Self::StatusText(value)
+    }
+}
+
+impl From<ClockView> for WidgetNode {
+    fn from(value: ClockView) -> Self {
+        Self::ClockView(value)
+    }
+}
+
 impl From<Scroller> for WidgetNode {
     fn from(value: Scroller) -> Self {
         Self::Scroller(value)
@@ -4470,6 +4830,36 @@ impl From<DropDown> for WidgetNode {
 impl From<ProgressBar> for WidgetNode {
     fn from(value: ProgressBar) -> Self {
         Self::ProgressBar(value)
+    }
+}
+
+impl From<Gauge> for WidgetNode {
+    fn from(value: Gauge) -> Self {
+        Self::Gauge(value)
+    }
+}
+
+impl From<PercentGauge> for WidgetNode {
+    fn from(value: PercentGauge) -> Self {
+        Self::PercentGauge(value)
+    }
+}
+
+impl From<BarGauge> for WidgetNode {
+    fn from(value: BarGauge) -> Self {
+        Self::BarGauge(value)
+    }
+}
+
+impl From<ArrowGauge> for WidgetNode {
+    fn from(value: ArrowGauge) -> Self {
+        Self::ArrowGauge(value)
+    }
+}
+
+impl From<SpinnerGauge> for WidgetNode {
+    fn from(value: SpinnerGauge) -> Self {
+        Self::SpinnerGauge(value)
     }
 }
 
@@ -4669,6 +5059,17 @@ impl Root {
         self.input_line_text(target)
     }
 
+    /// Updates an FV-style status text view by id.
+    pub fn set_status_text(&mut self, target: WidgetId, text: impl Into<String>) -> bool {
+        let text = text.into();
+        for child in &mut self.children {
+            if child.set_status_text(target, &text) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Updates a progress bar widget by id.
     ///
     /// The value is clamped into the widget's configured `min..=max` range.
@@ -4681,9 +5082,32 @@ impl Root {
         false
     }
 
+    /// Updates one of the FV gauge-family widgets by id.
+    ///
+    /// Gauges are passive status views, so applications normally drive them
+    /// from external state changes rather than direct input.
+    pub fn set_gauge_current(&mut self, target: WidgetId, current: u32) -> bool {
+        for child in &mut self.children {
+            if child.set_gauge_current(target, current) {
+                return true;
+            }
+        }
+        false
+    }
+
     #[must_use]
     pub fn feedback(&self) -> Option<&Feedback> {
         self.feedback.as_ref()
+    }
+
+    /// Reports whether the current tree contains a passive clock gadget.
+    ///
+    /// The application loop uses this to decide whether it should wake up for
+    /// periodic redraws even when no user input arrives.
+    #[must_use]
+    pub fn has_live_clock(&self) -> bool {
+        self.menu_bar.as_ref().is_some_and(MenuBar::show_clock)
+            || self.children.iter().any(WidgetNode::contains_clock_view)
     }
 
     /// Routes an event through the retained tree.
@@ -7810,6 +8234,282 @@ impl StaticText {
     }
 }
 
+/// Standard FV status-dialog button flags.
+///
+/// These intentionally mirror the Pascal constants so higher-level helpers can
+/// stay close to the original API shape even though the Rust runtime uses a
+/// different internal event model.
+pub const SD_CANCEL_BUTTON: u16 = 0x0001;
+pub const SD_PAUSE_BUTTON: u16 = 0x0002;
+pub const SD_RESUME_BUTTON: u16 = 0x0004;
+pub const SD_ALL_BUTTONS: u16 = SD_CANCEL_BUTTON | SD_PAUSE_BUTTON | SD_RESUME_BUTTON;
+
+/// An updateable status text view.
+///
+/// FV's `TStatus` descends from `TParamText` and is meant to be updated by an
+/// external activity. The Rust port keeps that same "passive status view"
+/// spirit, but uses direct setter APIs instead of pointer-based parameter
+/// blocks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusText {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    update_command: CommandId,
+    text: String,
+    style: Themed<Style>,
+}
+
+impl StatusText {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        update_command: CommandId,
+        text: impl Into<String>,
+    ) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            update_command,
+            text: text.into(),
+            style: Themed::new(theme.desktop_controls.gauge.normal_style),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn update_command(&self) -> CommandId {
+        self.update_command
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
+    }
+
+    fn set_text_content(&mut self, text: impl Into<String>) -> bool {
+        let text = text.into();
+        let changed = self.text != text;
+        self.text = text;
+        changed
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        // FV status views do not use ordinary static-text colors. They map
+        // through the owner's status palette, which in our theme model lives
+        // next to the gauge family because both descend from `TStatus`.
+        self.style.apply_theme(controls.gauge.normal_style);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        for (line_index, line) in self.text.lines().enumerate() {
+            let y = absolute_bounds.top() + line_index as i32;
+            if y >= absolute_bounds.bottom() {
+                break;
+            }
+
+            surface.write_text(
+                Point::new(absolute_bounds.left(), y),
+                line,
+                self.style.resolve(),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+}
+
+/// A desktop/application flavored status text view.
+///
+/// In FV, `TAppStatus` exists mainly to pick up the application palette
+/// instead of dialog/window colors. In the Rust port the desktop owner already
+/// provides that palette, so this wrapper is intentionally thin and semantic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppStatusText {
+    inner: StatusText,
+}
+
+impl AppStatusText {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        update_command: CommandId,
+        text: impl Into<String>,
+    ) -> Self {
+        Self {
+            inner: StatusText::new(id, bounds, update_command, text),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.inner.id()
+    }
+
+    #[must_use]
+    pub const fn update_command(&self) -> CommandId {
+        self.inner.update_command()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.inner = self.inner.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.inner = self.inner.with_text(text);
+        self
+    }
+}
+
+impl From<AppStatusText> for WidgetNode {
+    fn from(value: AppStatusText) -> Self {
+        WidgetNode::StatusText(value.inner)
+    }
+}
+
+/// A simple digital clock view.
+///
+/// FV's `TClockView` is a lightweight gadget that redraws a local time string.
+/// The Rust port keeps it passive and non-focusable for now. It computes the
+/// current time during drawing, so it updates whenever the application redraws.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClockView {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    style: Themed<Style>,
+}
+
+impl ClockView {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            style: Themed::new(theme.desktop_controls.gauge.other_style),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        // `TClockView` uses the owner's secondary color slot in Pascal.
+        self.style.apply_theme(controls.gauge.other_style);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let style = self.style.resolve();
+        let width = self.bounds.size.width as usize;
+        for offset in 0..width {
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(offset as i32, 0),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        surface.write_text(
+            absolute_bounds.origin,
+            &current_local_time_string(),
+            style,
+            surface_origin,
+            clipped_bounds,
+        );
+    }
+}
+
+#[cfg(unix)]
+fn current_local_time_string() -> String {
+    use std::mem::MaybeUninit;
+
+    let mut now = 0 as libc::time_t;
+    unsafe {
+        libc::time(&mut now);
+        let mut local = MaybeUninit::<libc::tm>::uninit();
+        if libc::localtime_r(&now, local.as_mut_ptr()).is_null() {
+            return "00:00:00".to_string();
+        }
+        let local = local.assume_init();
+        format!(
+            "{:02}:{:02}:{:02}",
+            local.tm_hour, local.tm_min, local.tm_sec
+        )
+    }
+}
+
+#[cfg(not(unix))]
+fn current_local_time_string() -> String {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    let day_seconds = seconds % 86_400;
+    let hour = day_seconds / 3_600;
+    let minute = (day_seconds % 3_600) / 60;
+    let second = day_seconds % 60;
+    format!("{hour:02}:{minute:02}:{second:02}")
+}
+
 /// A linked/static text widget with mnemonic behavior.
 ///
 /// Labels use bounds relative to their parent content area, not the global
@@ -8646,6 +9346,484 @@ impl ProgressBar {
         }
         let completed = self.position.saturating_sub(lower);
         ((completed as u64 * 100) / span as u64) as u32
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GaugeState {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    min: u32,
+    max: u32,
+    current: u32,
+    normal_style: Themed<Style>,
+    other_style: Themed<Style>,
+    highlight_style: Themed<Style>,
+    empty_style: Themed<Style>,
+    filled_style: Themed<Style>,
+}
+
+impl GaugeState {
+    fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+        let theme = Theme::default();
+        let mut state = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            min,
+            max,
+            current: min,
+            normal_style: Themed::new(theme.desktop_controls.gauge.normal_style),
+            other_style: Themed::new(theme.desktop_controls.gauge.other_style),
+            highlight_style: Themed::new(theme.desktop_controls.gauge.highlight_style),
+            empty_style: Themed::new(theme.desktop_controls.gauge.empty_style),
+            filled_style: Themed::new(theme.desktop_controls.gauge.filled_style),
+        };
+        state.clamp_current();
+        state
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.normal_style.apply_theme(controls.gauge.normal_style);
+        self.other_style.apply_theme(controls.gauge.other_style);
+        self.highlight_style
+            .apply_theme(controls.gauge.highlight_style);
+        self.empty_style.apply_theme(controls.gauge.empty_style);
+        self.filled_style.apply_theme(controls.gauge.filled_style);
+    }
+
+    fn set_current(&mut self, current: u32) -> bool {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        let clamped = current.clamp(lower, upper);
+        let changed = self.current != clamped;
+        self.current = clamped;
+        changed
+    }
+
+    fn clamp_current(&mut self) {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        self.current = self.current.clamp(lower, upper);
+    }
+
+    fn percent_complete(&self) -> u32 {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        let span = upper.saturating_sub(lower);
+        if span == 0 {
+            return 100;
+        }
+        let completed = self.current.saturating_sub(lower);
+        ((completed as u64 * 100) / span as u64) as u32
+    }
+
+    fn filled_width(&self, width: usize) -> usize {
+        let lower = self.min.min(self.max);
+        let upper = self.min.max(self.max);
+        let span = upper.saturating_sub(lower);
+        if span == 0 {
+            return width;
+        }
+        let completed = self.current.saturating_sub(lower);
+        ((completed as u64 * width as u64) / span as u64) as usize
+    }
+}
+
+/// A textual numeric gauge.
+///
+/// This mirrors the concrete `TGauge` behavior more closely than our Rust
+/// `ProgressBar`: it is part of the status/gauge family and simply displays
+/// the current value as text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gauge {
+    state: GaugeState,
+}
+
+impl Gauge {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+        Self {
+            state: GaugeState::new(id, bounds, min, max),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.state.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.state.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.state.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.state.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_current(mut self, current: u32) -> Self {
+        let _ = self.state.set_current(current);
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.state.apply_control_theme(controls);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self
+            .state
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let style = self.state.normal_style.resolve();
+        for offset in 0..self.state.bounds.size.width as usize {
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(offset as i32, 0),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        surface.write_text(
+            absolute_bounds.origin,
+            &self.state.current.to_string(),
+            style,
+            surface_origin,
+            clipped_bounds,
+        );
+    }
+}
+
+/// A centered textual percentage gauge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PercentGauge {
+    state: GaugeState,
+}
+
+impl PercentGauge {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+        Self {
+            state: GaugeState::new(id, bounds, min, max),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.state.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.state.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.state.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.state.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_current(mut self, current: u32) -> Self {
+        let _ = self.state.set_current(current);
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.state.apply_control_theme(controls);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self
+            .state
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let style = self.state.normal_style.resolve();
+        let width = self.state.bounds.size.width as usize;
+        for offset in 0..width {
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(offset as i32, 0),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let text = format!("{}%", self.state.percent_complete());
+        let text_width = text.chars().count();
+        let start = width.saturating_sub(text_width) / 2;
+        surface.write_text(
+            absolute_bounds.origin.offset(start as i32, 0),
+            &text,
+            style,
+            surface_origin,
+            clipped_bounds,
+        );
+    }
+}
+
+/// A filled bar gauge with centered percentage text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BarGauge {
+    state: GaugeState,
+}
+
+impl BarGauge {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+        Self {
+            state: GaugeState::new(id, bounds, min, max),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.state.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.state.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.state.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.state.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_current(mut self, current: u32) -> Self {
+        let _ = self.state.set_current(current);
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.state.apply_control_theme(controls);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self
+            .state
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let width = self.state.bounds.size.width as usize;
+        if width == 0 {
+            return;
+        }
+        let empty_style = self.state.empty_style.resolve();
+        let filled_style = self.state.filled_style.resolve();
+        let filled_width = self.state.filled_width(width);
+        for offset in 0..width {
+            let style = if offset < filled_width {
+                filled_style
+            } else {
+                empty_style
+            };
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(offset as i32, 0),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let text = format!("{}%", self.state.percent_complete());
+        let text_width = text.chars().count();
+        let start = width.saturating_sub(text_width) / 2;
+        let label_style = if self.state.percent_complete() < 50 {
+            empty_style
+        } else {
+            filled_style
+        };
+        surface.write_text(
+            absolute_bounds.origin.offset(start as i32, 0),
+            &text,
+            label_style,
+            surface_origin,
+            clipped_bounds,
+        );
+    }
+}
+
+/// A left- or right-facing arrow fill gauge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrowGauge {
+    state: GaugeState,
+    right: bool,
+}
+
+impl ArrowGauge {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32, right: bool) -> Self {
+        Self {
+            state: GaugeState::new(id, bounds, min, max),
+            right,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.state.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.state.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.state.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.state.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_current(mut self, current: u32) -> Self {
+        let _ = self.state.set_current(current);
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.state.apply_control_theme(controls);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self
+            .state
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let width = self.state.bounds.size.width as usize;
+        let style = self.state.normal_style.resolve();
+        let fill_width = self.state.filled_width(width);
+        let arrow = if self.right { ">" } else { "<" };
+        for offset in 0..width {
+            let symbol = if self.right {
+                (offset < fill_width).then_some(arrow).unwrap_or(" ")
+            } else if offset >= width.saturating_sub(fill_width) {
+                arrow
+            } else {
+                " "
+            };
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(offset as i32, 0),
+                Cell::new(symbol, style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+}
+
+/// A one-cell spinner gauge.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpinnerGauge {
+    state: GaugeState,
+}
+
+impl SpinnerGauge {
+    const GLYPHS: [&'static str; 4] = ["│", "/", "─", "\\"];
+
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+        let mut state = GaugeState::new(id, bounds, 1, 4);
+        let _ = state.set_current(1);
+        Self { state }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.state.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.state.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.state.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.state.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_current(mut self, current: u32) -> Self {
+        let _ = self.state.set_current(current);
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.state.apply_control_theme(controls);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self
+            .state
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let style = self.state.normal_style.resolve();
+        let width = self.state.bounds.size.width as usize;
+        for offset in 0..width {
+            let _ = surface.write_cell(
+                absolute_bounds.origin.offset(offset as i32, 0),
+                Cell::new(" ", style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let glyph_index = self.state.current.saturating_sub(1) as usize % Self::GLYPHS.len();
+        let x = (width.saturating_sub(1) / 2) as i32;
+        let _ = surface.write_cell(
+            absolute_bounds.origin.offset(x, 0),
+            Cell::new(Self::GLYPHS[glyph_index], style),
+            surface_origin,
+            clipped_bounds,
+        );
     }
 }
 
@@ -13075,7 +14253,166 @@ impl Dialog {
     }
 }
 
+/// A builder-style wrapper for FV status dialogs.
+///
+/// The Rust port uses this as a convenience constructor around `Dialog`
+/// rather than as a separate retained-tree primitive. It still emits the
+/// standard FV status commands on its buttons, so applications can keep a
+/// command-oriented workflow.
+#[derive(Debug, Clone)]
+pub struct StatusDialog {
+    dialog: Dialog,
+}
+
+impl StatusDialog {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        title: impl Into<String>,
+        bounds: Rect,
+        button_id_base: WidgetId,
+        flags: u16,
+    ) -> Self {
+        let mut dialog = Dialog::new(id, title, bounds);
+        Self::insert_standard_buttons(&mut dialog, button_id_base, flags);
+        Self { dialog }
+    }
+
+    fn insert_standard_buttons(dialog: &mut Dialog, button_id_base: WidgetId, flags: u16) {
+        let mut labels = Vec::new();
+        if (flags & SD_CANCEL_BUTTON) != 0 {
+            labels.push(("Cancel", CM_CANCEL, ButtonRole::Cancel));
+        }
+        if (flags & SD_PAUSE_BUTTON) != 0 {
+            labels.push(("~P~ause", CM_STATUS_PAUSE, ButtonRole::Normal));
+        }
+        if (flags & SD_RESUME_BUTTON) != 0 {
+            labels.push(("~R~esume", CM_STATUS_RESUME, ButtonRole::Normal));
+        }
+        if labels.is_empty() {
+            return;
+        }
+
+        let width = dialog.bounds().size.width as i32;
+        let y = dialog.bounds().size.height as i32 - 3;
+        let count = labels.len() as i32;
+        let mut gap = (width - (count * 10) - 2) / (count + 1);
+        if gap < 2 {
+            gap = 2;
+        }
+        let mut x = gap;
+        for (index, (label, command, role)) in labels.into_iter().enumerate() {
+            let id = WidgetId::new(button_id_base.0 + index as u64);
+            let mut button = Button::new(id, Rect::new(x, y, 10, 2), label, command);
+            if role == ButtonRole::Cancel {
+                button = button.cancel();
+            }
+            dialog.push_child(button.into());
+            x += 12 + gap;
+        }
+    }
+
+    #[must_use]
+    pub fn with_child(mut self, child: WidgetNode) -> Self {
+        self.dialog.push_child(child);
+        self
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+}
+
+impl From<StatusDialog> for WidgetNode {
+    fn from(value: StatusDialog) -> Self {
+        WidgetNode::Dialog(value.dialog)
+    }
+}
+
+/// A convenience status dialog with an explanatory static text block.
+///
+/// This mirrors the Pascal split between `TStatusDlg` and
+/// `TStatusMessageDlg`, while still building on the regular Rust `Dialog`
+/// primitive underneath.
+#[derive(Debug, Clone)]
+pub struct StatusMessageDialog {
+    dialog: StatusDialog,
+}
+
+impl StatusMessageDialog {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        title: impl Into<String>,
+        bounds: Rect,
+        button_id_base: WidgetId,
+        flags: u16,
+        message_id: WidgetId,
+        message: impl Into<String>,
+    ) -> Self {
+        let dialog = StatusDialog::new(id, title, bounds, button_id_base, flags).with_child(
+            StaticText::new(
+                message_id,
+                Rect::new(
+                    2,
+                    2,
+                    bounds.size.width.saturating_sub(4),
+                    bounds.size.height,
+                ),
+                message,
+            )
+            .into(),
+        );
+        Self { dialog }
+    }
+
+    #[must_use]
+    pub fn with_child(mut self, child: WidgetNode) -> Self {
+        self.dialog = self.dialog.with_child(child);
+        self
+    }
+}
+
+impl From<StatusMessageDialog> for WidgetNode {
+    fn from(value: StatusMessageDialog) -> Self {
+        value.dialog.into()
+    }
+}
+
 impl WidgetNode {
+    fn contains_clock_view(&self) -> bool {
+        match self {
+            Self::ClockView(_) => true,
+            Self::Window(window) => window.children.iter().any(WidgetNode::contains_clock_view),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .any(WidgetNode::contains_clock_view),
+            Self::EditWindow(_) => false,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => false,
+        }
+    }
+
     fn contains_id(&self, id: WidgetId) -> bool {
         if self.id() == id {
             return true;
@@ -13091,10 +14428,17 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
             | Self::RadioButtons(_)

@@ -1,7 +1,9 @@
 use fvision::{
-    Application, Button, CommandId, Dialog, HelpContext, InputLine, InputValidator, KeyCode,
-    KeyEvent, Label, MenuBar, MenuItem, Modifiers, ProgressBar, RangeValidator, Rect, StaticText,
-    StatusDef, StatusItem, StatusLine, Theme, WidgetId, Window,
+    Application, ArrowGauge, BarGauge, Button, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME,
+    CommandId, Gauge, HelpContext, InputLine, InputValidator, KeyCode, KeyEvent, Label, MenuBar,
+    MenuItem, Modifiers, PercentGauge, ProgressBar, RangeValidator, Rect, SD_ALL_BUTTONS,
+    SpinnerGauge, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Theme,
+    WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -15,33 +17,22 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         224 => Some("This submenu item is intentionally disabled.".into()),
         225 => Some("A final leaf command on the third menu level.".into()),
         320 => Some(
-            "A simple dialog is shown together with the windows for palette inspection.".into(),
+            "This status dialog compares the Rust progress bar against the FV gauge family.".into(),
         ),
-        321 => Some("Enter a value from 0 to 100, then press OK to apply it to the bar.".into()),
-        322 => Some("Applies the typed percentage to the progress bar.".into()),
-        323 => Some("Closes the progress-bar demo dialog.".into()),
-        324 => {
-            Some("The radio buttons are the first cluster-family control in the Rust port.".into())
+        321 => {
+            Some("Enter a value from 0 to 100, then press Apply to update the status views.".into())
         }
-        325 => Some("The check boxes reuse the same FV cluster base with a bitmask value.".into()),
-        326 => {
-            Some("Multi-state boxes cycle through a marker table instead of plain on/off.".into())
+        322 => {
+            Some("Applies the typed percentage to the progress bar and the gauge family.".into())
         }
-        327 => {
-            Some("The list box is the first FV-style scrolling chooser in the Rust port.".into())
-        }
-        328 => Some("Picture validator: classic date mask with autofilled separators.".into()),
-        329 => Some("Picture validator: escaped literal '#' plus forced-uppercase letters.".into()),
-        330 => Some("Picture validator: alternative branches separated by commas.".into()),
-        331 => {
-            Some("Picture validator: exact FV-style repetition over the following segment.".into())
-        }
-        332 => Some("Picture validator: optional group, so both 'A' and 'ABC' are valid.".into()),
-        333 => Some("Password mode: the field renders '*' while keeping the real value.".into()),
-        334 => {
-            Some("Rust extension: a read-only dropdown reuses the history chooser popup.".into())
-        }
+        323 => Some("Closes the status/gauge demo dialog.".into()),
+        324 => Some("FV-style updateable status text driven by the application loop.".into()),
         335 => Some("Rust extension: progress bar with optional centered percentage label.".into()),
+        336 => Some("FV TGauge: plain numeric current value.".into()),
+        337 => Some("FV TPercentGauge: centered textual percentage.".into()),
+        338 => Some("FV TBarGauge: filled bar with centered percentage text.".into()),
+        339 => Some("FV TArrowGauge: directional arrow fill.".into()),
+        340 => Some("FV TSpinnerGauge: one-cell spinner frame.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -62,40 +53,43 @@ fn main() -> std::io::Result<()> {
     // Keep the default color theme active here so palette work can be checked
     // across windows, dialogs, and popup menus in one screen.
     app.set_theme(Theme::default());
-    app.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
-        "~F~ile",
-        200,
-        vec![
-            MenuItem::submenu(
-                "~S~amples",
-                220,
-                vec![
-                    MenuItem::submenu(
-                        "~C~ascade",
-                        221,
-                        vec![
-                            MenuItem::new("Leaf ~A~", CommandId::new(30), 223),
-                            MenuItem::new("Leaf ~B~", CommandId::new(31), 224).disabled(),
-                            MenuItem::submenu(
-                                "~M~ore",
-                                222,
-                                vec![MenuItem::new("Deep ~I~tem", CommandId::new(32), 225)],
-                            ),
-                        ],
-                    ),
-                    MenuItem::new("Plain ~I~tem", CommandId::new(33), 223),
-                ],
-            ),
-            MenuItem::separator(),
-            MenuItem::new("~Q~uit", CM_QUIT, 210).with_hotkey(
-                "F3",
-                KeyEvent {
-                    code: KeyCode::Function(3),
-                    modifiers: Modifiers::default(),
-                },
-            ),
-        ],
-    )]));
+    app.set_menu_bar(
+        MenuBar::new(vec![MenuItem::submenu(
+            "~F~ile",
+            200,
+            vec![
+                MenuItem::submenu(
+                    "~S~amples",
+                    220,
+                    vec![
+                        MenuItem::submenu(
+                            "~C~ascade",
+                            221,
+                            vec![
+                                MenuItem::new("Leaf ~A~", CommandId::new(30), 223),
+                                MenuItem::new("Leaf ~B~", CommandId::new(31), 224).disabled(),
+                                MenuItem::submenu(
+                                    "~M~ore",
+                                    222,
+                                    vec![MenuItem::new("Deep ~I~tem", CommandId::new(32), 225)],
+                                ),
+                            ],
+                        ),
+                        MenuItem::new("Plain ~I~tem", CommandId::new(33), 223),
+                    ],
+                ),
+                MenuItem::separator(),
+                MenuItem::new("~Q~uit", CM_QUIT, 210).with_hotkey(
+                    "F3",
+                    KeyEvent {
+                        code: KeyCode::Function(3),
+                        modifiers: Modifiers::default(),
+                    },
+                ),
+            ],
+        )])
+        .with_show_clock(true),
+    );
     app.set_status_line(
         StatusLine::new()
             .with_def(StatusDef::new(
@@ -139,74 +133,178 @@ fn main() -> std::io::Result<()> {
             .into(),
         );
 
-    let dialog = Dialog::new(WidgetId::new(5), "Dialog", Rect::new(21, 4, 38, 11))
-        .with_help_ctx(320)
-        .with_child(
-            Label::new(WidgetId::new(6), Rect::new(3, 3, 8, 1), "~V~alue")
-                .with_link(WidgetId::new(7))
-                .with_help_ctx(321)
-                .into(),
+    let dialog = StatusDialog::new(
+        WidgetId::new(5),
+        "Status/Gauge Demo",
+        Rect::new(18, 3, 44, 16),
+        WidgetId::new(100),
+        SD_ALL_BUTTONS,
+    )
+    .with_help_ctx(320)
+    .with_child(
+        StatusText::new(
+            WidgetId::new(35),
+            Rect::new(3, 2, 26, 1),
+            CommandId::new(300),
+            "Running at 73%",
         )
-        .with_child(
-            InputLine::new(WidgetId::new(7), Rect::new(12, 3, 4, 1), 3)
-                .with_input_validator(InputValidator::Range(
-                    RangeValidator::new(0, 100).with_message("Use a value between 0 and 100."),
-                ))
-                .with_text("73")
-                .with_help_ctx(321)
-                .into(),
-        )
-        .with_child(
-            StaticText::new(WidgetId::new(36), Rect::new(3, 5, 8, 1), "Progress")
-                .with_help_ctx(335)
-                .into(),
-        )
-        .with_child(
-            ProgressBar::new(WidgetId::new(37), Rect::new(12, 5, 18, 1), 0, 100)
-                .with_position(73)
-                .with_label(true)
-                .with_help_ctx(335)
-                .into(),
-        )
-        .with_child(
-            Button::new(
-                WidgetId::new(8),
-                Rect::new(9, 7, 8, 2),
-                "OK",
-                CM_APPLY_PROGRESS,
-            )
-            .default()
-            .with_help_ctx(322)
+        .with_help_ctx(324)
+        .into(),
+    )
+    .with_child(
+        Label::new(WidgetId::new(6), Rect::new(3, 4, 8, 1), "~V~alue")
+            .with_link(WidgetId::new(7))
+            .with_help_ctx(321)
             .into(),
-        )
-        .with_child(
-            Button::new(
-                WidgetId::new(9),
-                Rect::new(20, 7, 10, 2),
-                "Cancel",
-                CM_CANCEL_DIALOG,
-            )
-            .with_help_ctx(323)
+    )
+    .with_child(
+        InputLine::new(WidgetId::new(7), Rect::new(12, 4, 4, 1), 3)
+            .with_input_validator(InputValidator::Range(
+                RangeValidator::new(0, 100).with_message("Use a value between 0 and 100."),
+            ))
+            .with_text("73")
+            .with_help_ctx(321)
             .into(),
-        );
+    )
+    .with_child(
+        StaticText::new(WidgetId::new(36), Rect::new(3, 6, 7, 1), "Gauge")
+            .with_help_ctx(336)
+            .into(),
+    )
+    .with_child(
+        Gauge::new(WidgetId::new(37), Rect::new(12, 6, 5, 1), 0, 100)
+            .with_current(73)
+            .with_help_ctx(336)
+            .into(),
+    )
+    .with_child(
+        StaticText::new(WidgetId::new(38), Rect::new(20, 6, 8, 1), "Percent")
+            .with_help_ctx(337)
+            .into(),
+    )
+    .with_child(
+        PercentGauge::new(WidgetId::new(39), Rect::new(30, 6, 8, 1), 0, 100)
+            .with_current(73)
+            .with_help_ctx(337)
+            .into(),
+    )
+    .with_child(
+        StaticText::new(WidgetId::new(40), Rect::new(3, 8, 8, 1), "Bar")
+            .with_help_ctx(338)
+            .into(),
+    )
+    .with_child(
+        BarGauge::new(WidgetId::new(41), Rect::new(12, 8, 26, 1), 0, 100)
+            .with_current(73)
+            .with_help_ctx(338)
+            .into(),
+    )
+    .with_child(
+        StaticText::new(WidgetId::new(42), Rect::new(3, 10, 8, 1), "Arrow")
+            .with_help_ctx(339)
+            .into(),
+    )
+    .with_child(
+        ArrowGauge::new(WidgetId::new(43), Rect::new(12, 10, 26, 1), 0, 100, true)
+            .with_current(73)
+            .with_help_ctx(339)
+            .into(),
+    )
+    .with_child(
+        StaticText::new(WidgetId::new(44), Rect::new(3, 12, 8, 1), "Spinner")
+            .with_help_ctx(340)
+            .into(),
+    )
+    .with_child(
+        SpinnerGauge::new(WidgetId::new(45), Rect::new(12, 12, 3, 1))
+            .with_current(3)
+            .with_help_ctx(340)
+            .into(),
+    )
+    .with_child(
+        StaticText::new(WidgetId::new(46), Rect::new(20, 12, 8, 1), "Progress")
+            .with_help_ctx(335)
+            .into(),
+    )
+    .with_child(
+        ProgressBar::new(WidgetId::new(47), Rect::new(30, 12, 8, 1), 0, 100)
+            .with_position(73)
+            .with_label(true)
+            .with_help_ctx(335)
+            .into(),
+    )
+    .with_child(
+        Button::new(
+            WidgetId::new(8),
+            Rect::new(3, 13, 10, 2),
+            "Apply",
+            CM_APPLY_PROGRESS,
+        )
+        .default()
+        .with_help_ctx(322)
+        .into(),
+    );
 
     app.root_mut().push_child(first_window.into());
     app.root_mut().push_child(second_window.into());
     app.root_mut().push_child(dialog.into());
     app.root_mut().set_focus(WidgetId::new(7));
 
+    let mut paused = false;
+
     while let Some(command) = app.run_until_command()? {
         if command == CM_APPLY_PROGRESS {
+            if paused {
+                let _ = app
+                    .root_mut()
+                    .set_status_text(WidgetId::new(35), "Paused - resume to update");
+                continue;
+            }
             if let Some(text) = app.root_mut().input_line_text_value(WidgetId::new(7)) {
                 if let Ok(position) = text.parse::<u32>() {
+                    let spinner_phase = ((position.min(100) * 3) / 100) + 1;
                     let _ = app
                         .root_mut()
-                        .set_progress_bar_position(WidgetId::new(37), position);
+                        .set_gauge_current(WidgetId::new(37), position);
+                    let _ = app
+                        .root_mut()
+                        .set_gauge_current(WidgetId::new(39), position);
+                    let _ = app
+                        .root_mut()
+                        .set_gauge_current(WidgetId::new(41), position);
+                    let _ = app
+                        .root_mut()
+                        .set_gauge_current(WidgetId::new(43), position);
+                    let _ = app
+                        .root_mut()
+                        .set_gauge_current(WidgetId::new(45), spinner_phase);
+                    let _ = app
+                        .root_mut()
+                        .set_progress_bar_position(WidgetId::new(47), position);
+                    let _ = app
+                        .root_mut()
+                        .set_status_text(WidgetId::new(35), format!("Running at {position}%"));
                 }
             }
             continue;
         }
-        if command == CM_QUIT || command == CM_CANCEL_DIALOG {
+        if command == CM_STATUS_PAUSE {
+            paused = true;
+            let _ = app
+                .root_mut()
+                .set_status_text(WidgetId::new(35), "Paused - resume to continue");
+            continue;
+        }
+        if command == CM_STATUS_RESUME {
+            paused = false;
+            if let Some(text) = app.root_mut().input_line_text_value(WidgetId::new(7)) {
+                let _ = app
+                    .root_mut()
+                    .set_status_text(WidgetId::new(35), format!("Running at {text}%"));
+            }
+            continue;
+        }
+        if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {
             break;
         }
     }

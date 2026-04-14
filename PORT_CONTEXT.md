@@ -2010,3 +2010,71 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - the demo dialog was later simplified into a small progress-bar test
         bed: one numeric `InputLine`, one `ProgressBar`, and OK/Cancel buttons
         - pressing `OK` applies the typed `0..100` value to the bar
+    - after checking `packages/fv/src/statuses.pas`, FV does in fact already
+      ship a real gauge/status family
+      - relevant Pascal types are `TGauge`, `TPercentGauge`, `TBarGauge`,
+        `TArrowGauge`, and `TSpinnerGauge`
+      - the earlier Rust `ProgressBar` therefore overlaps most closely with
+        FV's `TBarGauge`, even though it still remains a useful dialog-friendly
+        Rust extension
+    - Rust now has first-pass concrete ports of the FV gauge family:
+      `Gauge`, `PercentGauge`, `BarGauge`, `ArrowGauge`, and `SpinnerGauge`
+      - they are passive, non-focusable status views for now
+      - `Root` now exposes `set_gauge_current(widget_id, current)` so examples
+        and applications can drive them cleanly without reaching into the
+        retained tree internals
+      - `examples/hello_window.rs` now compares the FV gauge family directly
+        against the existing Rust `ProgressBar` in one dialog
+        - one `0..100` input drives all gauges from the `OK` button
+        - the spinner uses a simple derived phase from the same numeric input
+      - current scope is the concrete gauge widgets only; the broader FV
+        status/dialog wrappers such as `TStatusDlg` are still future work
+    - added a first-pass wrapper layer around the gauge family:
+      `StatusText`, `StatusDialog`, and `StatusMessageDialog`
+      - `StatusText` is an updateable passive status view, meant to be driven
+        by application code through `Root::set_status_text(widget_id, text)`
+      - `StatusDialog` and `StatusMessageDialog` are currently builder-style
+        wrappers over the regular Rust `Dialog`, not separate retained-tree
+        primitives
+        - this keeps the implementation simple and maintainable while still
+          exposing the familiar FV concepts and standard status buttons
+      - FV status command constants are now present in `core/event.rs`:
+        `CM_STATUS_UPDATE`, `CM_STATUS_DONE`, `CM_STATUS_PAUSE`,
+        `CM_STATUS_RESUME`
+      - status dialog button flags are now exposed too:
+        `SD_CANCEL_BUTTON`, `SD_PAUSE_BUTTON`, `SD_RESUME_BUTTON`,
+        `SD_ALL_BUTTONS`
+      - the current Rust model deliberately lets the application loop handle
+        pause/resume policy instead of recreating FV's old `evStatus` payload
+        broadcasts immediately
+        - the updated `examples/hello_window.rs` now demonstrates this by
+          using a `StatusDialog` with pause/resume buttons, a live
+          `StatusText`, and the gauge family driven from one numeric input
+    - `TClockView` now has a first Rust port as `ClockView`
+      - it is a passive, non-focusable status gadget that renders the current
+        local time in `HH:MM:SS`
+      - on Unix it uses `libc::time` + `localtime_r`; non-Unix builds fall
+        back to a simple UTC-like time-of-day calculation so the type still
+        compiles before platform-specific clock work is expanded
+      - current behavior is intentionally simple: it refreshes whenever the
+        application redraws, not yet through a dedicated timer/idle tick path
+      - `AppStatusText` and `ClockView` are now both publicly exported
+      - `examples/hello_window.rs` shows a desktop clock near the upper-right
+        corner so the status-family gadgets can be inspected without a
+        separate example
+      - the runtime now supports periodic redraw deadlines through
+        `InputDriver::read_event_timeout(Duration)`
+        - the current application loop only uses that path when the retained
+          tree actually contains a live clock source
+        - redraw timing snaps to the next second boundary so the clock can
+          tick without synthetic events or a dedicated helper thread
+        - built-in ANSI input and the memory driver implement timed waits;
+          the default trait implementation still blocks, so custom hosts can
+          adopt timed redraws incrementally
+    - `MenuBar` now supports an optional built-in clock via
+      `with_show_clock(true)`
+      - default remains off
+      - the clock is drawn flush-right in ordinary menu-bar colors with one
+        trailing blank cell at the far right
+      - the demo now uses the built-in menu-bar clock instead of a separate
+        desktop `ClockView`

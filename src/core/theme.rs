@@ -281,6 +281,15 @@ pub struct ProgressBarTheme {
     pub label_style: Style,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct GaugeTheme {
+    pub normal_style: Style,
+    pub other_style: Style,
+    pub highlight_style: Style,
+    pub empty_style: Style,
+    pub filled_style: Style,
+}
+
 /// Palette roles for editor-style scrolling text views.
 ///
 /// FV editors do not reuse input-line colors. Their selected text swaps to a
@@ -351,6 +360,7 @@ pub struct ControlThemeSet {
     pub history: HistoryTheme,
     pub drop_down: DropDownTheme,
     pub progress_bar: ProgressBarTheme,
+    pub gauge: GaugeTheme,
     pub editor: EditorTheme,
     pub list_viewer: ListViewerTheme,
     pub cluster: ClusterTheme,
@@ -472,6 +482,14 @@ impl Theme {
                     filled_style: Style::new(palette_color(15), palette_color(2)),
                     label_style: Style::new(palette_color(15), Color::Default).with_bold(true),
                 },
+                gauge: GaugeTheme {
+                    normal_style: Style::new(palette_color(15), palette_color(4)),
+                    other_style: Style::new(palette_color(15), palette_color(4)),
+                    highlight_style: Style::new(palette_color(14), palette_color(4))
+                        .with_bold(true),
+                    empty_style: Style::new(palette_color(15), palette_color(4)),
+                    filled_style: Style::new(palette_color(15), palette_color(2)),
+                },
                 editor: EditorTheme {
                     normal_style: Style::new(palette_color(0), palette_color(7)),
                     focused_style: Style::new(palette_color(0), palette_color(7)),
@@ -543,6 +561,13 @@ impl Theme {
                     empty_style: dos_style(0x17),
                     filled_style: dos_style(0x2F),
                     label_style: Style::new(palette_color(15), Color::Default).with_bold(true),
+                },
+                gauge: GaugeTheme {
+                    normal_style: dos_style(0x1E),
+                    other_style: dos_style(0x17),
+                    highlight_style: dos_style(0x1F),
+                    empty_style: dos_style(0x17),
+                    filled_style: dos_style(0x2F),
                 },
                 editor: EditorTheme {
                     normal_style: dos_style(0x1E),
@@ -629,6 +654,15 @@ impl Theme {
                     empty_style: dos_style(0x1F),
                     filled_style: dos_style(0x2F),
                     label_style: Style::new(palette_color(15), Color::Default).with_bold(true),
+                },
+                gauge: GaugeTheme {
+                    // FV's status family uses the owner's palette for normal
+                    // text plus a dedicated filled/empty bar pair.
+                    normal_style: dos_style(0x70),
+                    other_style: dos_style(0x70),
+                    highlight_style: dos_style(0x7F),
+                    empty_style: dos_style(0x1F),
+                    filled_style: dos_style(0x2F),
                 },
                 editor: EditorTheme {
                     normal_style: dos_style(0x7A),
@@ -858,6 +892,11 @@ impl Theme {
         theme.dialog_controls.progress_bar.empty_style = dos_style(0x07);
         theme.dialog_controls.progress_bar.filled_style = dos_style(0x70);
         theme.dialog_controls.progress_bar.label_style = dos_style(0x0F);
+        theme.dialog_controls.gauge.normal_style = dos_style(0x07);
+        theme.dialog_controls.gauge.other_style = dos_style(0x07);
+        theme.dialog_controls.gauge.highlight_style = dos_style(0x0F);
+        theme.dialog_controls.gauge.empty_style = dos_style(0x07);
+        theme.dialog_controls.gauge.filled_style = dos_style(0x70);
         theme.dialog_controls.editor.normal_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.editor.focused_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.editor.selection_style =
@@ -930,6 +969,11 @@ impl Theme {
         theme.dialog_controls.progress_bar.empty_style = dos_style(0x07);
         theme.dialog_controls.progress_bar.filled_style = dos_style(0x70);
         theme.dialog_controls.progress_bar.label_style = dos_style(0x0F);
+        theme.dialog_controls.gauge.normal_style = dos_style(0x07);
+        theme.dialog_controls.gauge.other_style = dos_style(0x07);
+        theme.dialog_controls.gauge.highlight_style = dos_style(0x0F);
+        theme.dialog_controls.gauge.empty_style = dos_style(0x07);
+        theme.dialog_controls.gauge.filled_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
@@ -1118,6 +1162,12 @@ impl Theme {
             Style::new(palette_color(15), palette_color(2));
         theme.dialog_controls.progress_bar.label_style =
             Style::new(palette_color(15), Color::Default).with_bold(true);
+        theme.dialog_controls.gauge.normal_style = Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.gauge.other_style = Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.gauge.highlight_style =
+            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+        theme.dialog_controls.gauge.empty_style = Style::new(palette_color(15), palette_color(4));
+        theme.dialog_controls.gauge.filled_style = Style::new(palette_color(15), palette_color(2));
         theme.dialog_controls.editor.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.editor.focused_style =
             Style::new(palette_color(15), palette_color(0));

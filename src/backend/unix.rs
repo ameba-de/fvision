@@ -1,5 +1,6 @@
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::time::Duration;
 
 use crate::{
     core::{Event, KeyCode, KeyEvent, Modifiers, Point, Size, Surface},
@@ -540,6 +541,39 @@ impl AnsiBackend {
         self.read_escape_event()
     }
 
+    pub(super) fn read_terminal_event_with_timeout(
+        &mut self,
+        timeout: Duration,
+    ) -> io::Result<Option<TerminalEvent>> {
+        if take_resize_pending() {
+            let size = self.refresh_terminal_size()?;
+            trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
+            return Ok(Some(TerminalEvent::Resize(size)));
+        }
+
+        let timeout_ms = timeout
+            .as_millis()
+            .clamp(0, i32::MAX as u128)
+            .try_into()
+            .expect("clamped timeout fits in i32");
+        let first_byte = match self.read_byte_with_timeout(timeout_ms)? {
+            ByteRead::Byte(byte) => byte,
+            ByteRead::Resize => {
+                let size = self.refresh_terminal_size()?;
+                trace_terminal_event(&TerminalEvent::Resize(size), "resize-read");
+                return Ok(Some(TerminalEvent::Resize(size)));
+            }
+            ByteRead::Timeout => return Ok(None),
+        };
+        if first_byte != 0x1b {
+            let (bytes, event) = self.read_text_event(first_byte)?;
+            trace_bytes("byte", &bytes, &event);
+            return Ok(Some(event));
+        }
+
+        self.read_escape_event().map(Some)
+    }
+
     fn read_escape_event(&mut self) -> io::Result<TerminalEvent> {
         let next_byte = match self.read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS)? {
             ByteRead::Byte(byte) => byte,
@@ -707,6 +741,16 @@ impl InputDriver for AnsiInputDriver {
             .read_terminal_event_from_stdin()?
             .into_runtime_event()
             .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"))
+    }
+
+    fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        let Some(event) = self.backend.read_terminal_event_with_timeout(timeout)? else {
+            return Ok(None);
+        };
+        event
+            .into_runtime_event()
+            .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"))
+            .map(Some)
     }
 }
 

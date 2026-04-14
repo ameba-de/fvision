@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::env;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
+use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core::{
@@ -89,6 +90,17 @@ pub trait InputDriver {
 
     /// Blocks until the next normalized input event is available.
     fn read_event(&mut self) -> io::Result<Event>;
+
+    /// Waits up to the requested duration for the next normalized input event.
+    ///
+    /// This gives passive widgets such as clocks a way to trigger periodic
+    /// redraws without forcing every host to implement its own outer poll
+    /// loop. Drivers that do not support timed waits can keep the default
+    /// implementation, which simply blocks for the next event.
+    fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        let _ = timeout;
+        self.read_event().map(Some)
+    }
 }
 
 /// A replaceable renderer for the retained FV surface.
@@ -184,6 +196,10 @@ impl InputDriver for MemoryInputDriver {
         self.events.pop_front().ok_or_else(|| {
             io::Error::new(io::ErrorKind::UnexpectedEof, "memory input queue is empty")
         })
+    }
+
+    fn read_event_timeout(&mut self, _timeout: Duration) -> io::Result<Option<Event>> {
+        Ok(self.events.pop_front())
     }
 }
 
@@ -350,6 +366,13 @@ impl InputDriver for WindowsInputDriver {
     }
 
     fn read_event(&mut self) -> io::Result<Event> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Windows console input driver is only a skeleton for now",
+        ))
+    }
+
+    fn read_event_timeout(&mut self, _timeout: Duration) -> io::Result<Option<Event>> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "Windows console input driver is only a skeleton for now",
@@ -1000,6 +1023,7 @@ fn is_modified_csi_prefix(bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
     use crate::core::{Cell, Size};
+    use std::time::Duration;
 
     #[test]
     fn ansi_renderer_emits_initial_clear_and_cell_content() {
@@ -1374,5 +1398,16 @@ mod tests {
         );
         assert!(decode_known_escape_sequence(b"[3~").is_some());
         assert!(decode_known_escape_sequence(b"[<0;4;5M").is_some());
+    }
+
+    #[test]
+    fn memory_input_driver_timeout_returns_none_when_queue_is_empty() {
+        let mut input = MemoryInputDriver::default();
+
+        let event = input
+            .read_event_timeout(Duration::from_millis(250))
+            .expect("timed memory waits should not fail");
+
+        assert_eq!(event, None);
     }
 }
