@@ -1,13 +1,20 @@
 //! High-level widget building blocks.
 
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{
+    borrow::Cow,
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_NO, CM_OK,
-    CM_OPEN_DROP_DOWN, CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell, CommandId, ControlThemeContext,
-    ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers,
-    MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme,
+    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_CLEAR, CM_FILE_HISTORY,
+    CM_FILE_OPEN, CM_FILE_REPLACE, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_RECORD_HISTORY,
+    CM_REDO, CM_RESIZE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell,
+    CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent,
+    MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis,
+    Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -3398,6 +3405,7 @@ pub enum WidgetNode {
     Window(Window),
     Dialog(Dialog),
     EditWindow(EditWindow),
+    FileDialog(FileDialog),
     Scroller(Scroller),
     StaticText(StaticText),
     StatusText(StatusText),
@@ -3426,6 +3434,7 @@ impl WidgetNode {
             Self::Window(window) => window.id(),
             Self::Dialog(dialog) => dialog.id(),
             Self::EditWindow(edit_window) => edit_window.id(),
+            Self::FileDialog(file_dialog) => file_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
             Self::StatusText(text) => text.id(),
@@ -3454,6 +3463,7 @@ impl WidgetNode {
             Self::Window(window) => window.bounds(),
             Self::Dialog(dialog) => dialog.bounds(),
             Self::EditWindow(edit_window) => edit_window.bounds(),
+            Self::FileDialog(file_dialog) => file_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
             Self::StatusText(text) => text.bounds(),
@@ -3481,6 +3491,7 @@ impl WidgetNode {
             Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
+            Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3508,6 +3519,7 @@ impl WidgetNode {
             Self::Window(window) => window.set_desktop_bounds(desktop_bounds),
             Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
+            Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3539,6 +3551,7 @@ impl WidgetNode {
             Self::Window(window) => window.apply_theme(theme),
             Self::Dialog(dialog) => dialog.apply_theme(theme),
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
+            Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::StatusText(text) => text.apply_control_theme(theme.control_themes(context)),
@@ -3590,6 +3603,9 @@ impl WidgetNode {
             }
             Self::EditWindow(edit_window) => {
                 edit_window.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::Scroller(scroller) => {
                 scroller.draw(surface, parent_origin, clip, surface_origin);
@@ -3644,6 +3660,7 @@ impl WidgetNode {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
+            Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3687,6 +3704,7 @@ impl WidgetNode {
             Self::Window(window) => window.route_event_to(target, event),
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
+            Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_)
             | Self::StatusText(_)
@@ -3723,6 +3741,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::EditWindow(edit_window) => {
                 edit_window.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::Scroller(scroller) => {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -3767,6 +3788,7 @@ impl WidgetNode {
             Self::Window(window) => window.hit_test(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
+            Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) | Self::StatusText(_) | Self::ClockView(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
@@ -3795,6 +3817,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
             Self::EditWindow(edit_window) => {
                 edit_window.focus_target_at(point, parent_origin, clip)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.focus_target_at(point, parent_origin, clip)
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
@@ -3825,6 +3850,7 @@ impl WidgetNode {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
+            Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3854,6 +3880,7 @@ impl WidgetNode {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
+            Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::StaticText(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3885,6 +3912,7 @@ impl WidgetNode {
             Self::Window(window) => window.find_button_by_role(role),
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
+            Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3912,6 +3940,7 @@ impl WidgetNode {
             Self::Window(window) => window.command_for(target),
             Self::Dialog(dialog) => dialog.command_for(target),
             Self::EditWindow(edit_window) => edit_window.command_for(target),
+            Self::FileDialog(file_dialog) => file_dialog.command_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3939,6 +3968,7 @@ impl WidgetNode {
             Self::Window(window) => window.role_for(target),
             Self::Dialog(dialog) => dialog.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
+            Self::FileDialog(file_dialog) => file_dialog.role_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3966,6 +3996,7 @@ impl WidgetNode {
             Self::Window(window) => window.first_invalid(),
             Self::Dialog(dialog) => dialog.first_invalid(),
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
+            Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3993,6 +4024,7 @@ impl WidgetNode {
             Self::Window(window) => window.feedback_for(target),
             Self::Dialog(dialog) => dialog.feedback_for(target),
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
+            Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -4020,6 +4052,7 @@ impl WidgetNode {
             Self::Window(window) => window.help_ctx_for(target),
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
+            Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::StatusText(text) => (text.id() == target).then_some(text.help_ctx()),
@@ -4064,6 +4097,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.text_cursor_position(parent_origin, clip, focused)
             }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -4093,6 +4129,7 @@ impl WidgetNode {
             Self::Window(window) => window.label_hotkey_target(key),
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
+            Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -4126,6 +4163,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_command_to(target, command, clipboard),
             Self::EditWindow(edit_window) => {
                 edit_window.route_command_to(target, command, clipboard)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.route_command_to(target, command, clipboard)
             }
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -4164,6 +4204,9 @@ impl WidgetNode {
             }
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -4234,6 +4277,27 @@ impl WidgetNode {
                     child.history_spec_for_linked_input(linked_input, origin, child_clip)
                 })
             }
+            Self::FileDialog(file_dialog)
+                if file_dialog.file_history.linked_to() == linked_input =>
+            {
+                let content_origin = file_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = file_dialog
+                    .file_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                absolute_bounds.intersect(clip).map(|_| HistorySpec {
+                    widget_id: file_dialog.file_history.id(),
+                    linked_input,
+                    history_id: file_dialog.file_history.history_id(),
+                    help_ctx: file_dialog.file_history.help_ctx(),
+                })
+            }
+            Self::FileDialog(_) => None,
             Self::History(history) if history.linked_to() == linked_input => {
                 let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
                 absolute_bounds.intersect(clip).map(|_| HistorySpec {
@@ -4308,6 +4372,26 @@ impl WidgetNode {
                 };
                 for child in &dialog.window.children {
                     child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
+            Self::FileDialog(file_dialog) => {
+                let content_origin = file_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = file_dialog
+                    .file_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: file_dialog.file_history.id(),
+                        linked_input: file_dialog.file_history.linked_to(),
+                        history_id: file_dialog.file_history.history_id(),
+                        help_ctx: file_dialog.file_history.help_ctx(),
+                    });
                 }
             }
             Self::History(history) => {
@@ -4386,6 +4470,7 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
+            Self::FileDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -4463,6 +4548,20 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
+            Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
+                let content_origin = file_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                file_dialog
+                    .file_name
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::FileDialog(_) => None,
             Self::InputLine(input_line) if input_line.id() == target => input_line
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -4505,6 +4604,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.input_line_text_owned(target)),
+            Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
+                Some(file_dialog.file_name.text().to_string())
+            }
+            Self::FileDialog(_) => None,
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
@@ -4534,6 +4637,44 @@ impl WidgetNode {
         }
     }
 
+    fn file_dialog_selected_path_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::FileDialog(file_dialog) if file_dialog.id() == target => {
+                Some(file_dialog.selected_path())
+            }
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::FileDialog(_) => None,
+        }
+    }
+
     fn set_input_line_text(
         &mut self,
         target: WidgetId,
@@ -4549,6 +4690,10 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
+            Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
+                Some(file_dialog.file_name.set_text_content(text))
+            }
+            Self::FileDialog(_) => None,
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
@@ -4589,6 +4734,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
+            Self::FileDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
             Self::EditWindow(_)
             | Self::Scroller(_)
@@ -4624,6 +4770,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
+            Self::FileDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
             Self::EditWindow(_)
             | Self::Scroller(_)
@@ -4659,6 +4806,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
+            Self::FileDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
                 progress_bar.set_position(position)
             }
@@ -4696,6 +4844,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
+            Self::FileDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
             Self::PercentGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
             Self::BarGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -4735,6 +4884,9 @@ impl WidgetNode {
                 for child in &mut dialog.window.children {
                     child.apply_focus_change(previous, current);
                 }
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.apply_focus_change(previous, current);
             }
             Self::EditWindow(_)
             | Self::Scroller(_)
@@ -4776,6 +4928,12 @@ impl From<Window> for WidgetNode {
 impl From<Dialog> for WidgetNode {
     fn from(value: Dialog) -> Self {
         Self::Dialog(value)
+    }
+}
+
+impl From<FileDialog> for WidgetNode {
+    fn from(value: FileDialog) -> Self {
+        Self::FileDialog(value)
     }
 }
 
@@ -5114,6 +5272,18 @@ impl Root {
     #[must_use]
     pub fn input_line_text_value(&self, target: WidgetId) -> Option<String> {
         self.input_line_text(target)
+    }
+
+    /// Reads the resolved selection from a file dialog by widget id.
+    ///
+    /// The returned value uses the dialog's current directory plus the active
+    /// file-name field, so callers do not need to reconstruct relative paths
+    /// themselves after a modal file chooser closes.
+    #[must_use]
+    pub fn file_dialog_selected_path_value(&self, target: WidgetId) -> Option<String> {
+        self.children
+            .iter()
+            .find_map(|child| child.file_dialog_selected_path_owned(target))
     }
 
     /// Updates an FV-style status text view by id.
@@ -8697,6 +8867,1307 @@ impl InputBox {
 impl From<InputBox> for WidgetNode {
     fn from(value: InputBox) -> Self {
         WidgetNode::Dialog(value.dialog)
+    }
+}
+
+/// Standard FV file-dialog button flags.
+pub const FD_OK_BUTTON: u16 = 0x0001;
+pub const FD_OPEN_BUTTON: u16 = 0x0002;
+pub const FD_REPLACE_BUTTON: u16 = 0x0004;
+pub const FD_CLEAR_BUTTON: u16 = 0x0008;
+pub const FD_HELP_BUTTON: u16 = 0x0010;
+pub const FD_NO_LOAD_DIR: u16 = 0x0100;
+
+#[derive(Debug, Clone)]
+struct FileDialogEntry {
+    name: String,
+    is_dir: bool,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl FileDialogEntry {
+    fn display_name(&self) -> String {
+        if self.is_dir {
+            format!("{}/", self.name)
+        } else {
+            self.name.clone()
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct FileInfoPane {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    path: String,
+    summary: String,
+    style: Themed<Style>,
+}
+
+impl FileInfoPane {
+    fn new(id: WidgetId, bounds: Rect) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            path: String::new(),
+            summary: String::new(),
+            style: Themed::new(theme.dialog_controls.editor.selection_style),
+        }
+    }
+
+    fn apply_theme(&mut self, controls: &ControlThemeSet) {
+        // FV gives the file-info pane its own palette slot (`CInfoPane`),
+        // which resolves through the dialog/app palette chain to the same
+        // cyan-on-blue slot we already use for the dialog editor selection
+        // role in color mode (`$13`).
+        self.style.apply_theme(controls.editor.selection_style);
+    }
+
+    fn update(&mut self, directory: &Path, wildcard: &str, selected: Option<&FileDialogEntry>) {
+        self.path = shrink_middle(
+            &format!("{}{}", directory.display(), wildcard_suffix(wildcard)),
+            self.bounds.size.width.saturating_sub(1) as usize,
+        );
+        self.summary = selected.map(file_entry_summary).unwrap_or_default();
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        let style = self.style.resolve();
+        for row in 0..self.bounds.size.height as i32 {
+            for x in absolute_bounds.left()..absolute_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, absolute_bounds.top() + row),
+                    Cell::new(" ", style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        surface.write_text(
+            absolute_bounds.origin.offset(1, 0),
+            &self.path,
+            style,
+            surface_origin,
+            clipped_bounds,
+        );
+        if self.bounds.size.height > 1 {
+            surface.write_text(
+                absolute_bounds.origin.offset(0, 1),
+                &self.summary,
+                style,
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+}
+
+/// A first-pass FV-style standard file dialog.
+///
+/// This keeps the original `StdDlg` idea intact: a modal chooser built from an
+/// input line, history button, file list, side buttons, and a live info pane.
+#[derive(Debug, Clone)]
+pub struct FileDialog {
+    window: Window,
+    help_ctx: HelpContext,
+    file_name: InputLine,
+    input_label: Label,
+    file_history: History,
+    file_list: ListBox,
+    files_label: Label,
+    buttons: Vec<Button>,
+    info_pane: FileInfoPane,
+    file_entries: Vec<FileDialogEntry>,
+    last_clicked_item: Option<usize>,
+    wildcard: String,
+    directory: PathBuf,
+}
+
+impl FileDialog {
+    const FILE_NAME_OFFSET: u64 = 1;
+    const INPUT_LABEL_OFFSET: u64 = 2;
+    const FILE_HISTORY_OFFSET: u64 = 3;
+    const FILE_LIST_OFFSET: u64 = 4;
+    const FILES_LABEL_OFFSET: u64 = 5;
+    const INFO_PANE_OFFSET: u64 = 6;
+    const BUTTON_BASE_OFFSET: u64 = 20;
+
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        wildcard: impl Into<String>,
+        title: impl Into<String>,
+        input_name: impl Into<String>,
+        options: u16,
+        history_id: u16,
+    ) -> Self {
+        Self::with_bounds(
+            id,
+            Rect::new(0, 0, 49, 19),
+            wildcard,
+            title,
+            input_name,
+            options,
+            history_id,
+        )
+    }
+
+    #[must_use]
+    pub fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        wildcard: impl Into<String>,
+        title: impl Into<String>,
+        input_name: impl Into<String>,
+        options: u16,
+        history_id: u16,
+    ) -> Self {
+        let wildcard = wildcard.into();
+        let title = title.into();
+        let input_name = input_name.into();
+        let (directory, wildcard_mask) = parse_wildcard_spec(&wildcard);
+        let theme = Theme::default();
+
+        let mut window = Window::new(id, title, bounds);
+        window.apply_frame_theme(&theme.dialog);
+        window.show_zoom = false;
+        window.show_grow = false;
+
+        let file_name_id = WidgetId::new(id.0 + Self::FILE_NAME_OFFSET);
+        let file_list_id = WidgetId::new(id.0 + Self::FILE_LIST_OFFSET);
+
+        let mut dialog = Self {
+            help_ctx: HC_NO_CONTEXT,
+            window,
+            // Follow FV's file-dialog geometry closely here: the control block
+            // starts high in the dialog, the text strip is a touch wider than
+            // our first pass, and the file list / history strip line up with a
+            // single spacer before the side-button column.
+            file_name: InputLine::new(file_name_id, Rect::new(1, 2, 29, 1), 255)
+                .with_text(wildcard.clone()),
+            input_label: Label::new(
+                WidgetId::new(id.0 + Self::INPUT_LABEL_OFFSET),
+                Rect::new(1, 1, marked_text_width(&input_name) as u16 + 1, 1),
+                input_name,
+            )
+            .with_link(file_name_id),
+            file_history: History::new(
+                WidgetId::new(id.0 + Self::FILE_HISTORY_OFFSET),
+                Rect::new(30, 2, 3, 1),
+                file_name_id,
+                history_id,
+            ),
+            file_list: ListBox::new(
+                file_list_id,
+                Rect::new(1, 5, 31, 8),
+                std::iter::empty::<&str>(),
+            )
+            .without_divider()
+            .with_vertical_scrollbar(),
+            files_label: Label::new(
+                WidgetId::new(id.0 + Self::FILES_LABEL_OFFSET),
+                Rect::new(1, 4, 6, 1),
+                "~F~iles",
+            )
+            .with_link(file_list_id),
+            buttons: build_file_dialog_buttons(id, options),
+            info_pane: FileInfoPane::new(
+                WidgetId::new(id.0 + Self::INFO_PANE_OFFSET),
+                Rect::new(0, 15, 47, 2),
+            ),
+            file_entries: Vec::new(),
+            last_clicked_item: None,
+            wildcard: wildcard_mask,
+            directory,
+        };
+        dialog.apply_theme(&theme);
+        if (options & FD_NO_LOAD_DIR) == 0 {
+            dialog.read_directory();
+        } else {
+            dialog.sync_info_pane();
+        }
+        dialog
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.window.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.window.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn file_name_id(&self) -> WidgetId {
+        self.file_name.id()
+    }
+
+    #[must_use]
+    pub fn selected_path(&self) -> String {
+        self.resolve_input_path(self.file_name.text())
+            .display()
+            .to_string()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self.window = self.window.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_file_name_text(mut self, text: impl Into<String>) -> Self {
+        let text = text.into();
+        let _ = self.file_name.set_text_content(&text);
+        self.sync_info_pane();
+        self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.window.apply_frame_theme(&theme.dialog);
+        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        self.file_name.apply_control_theme(controls);
+        self.input_label.apply_control_theme(controls);
+        self.file_history.apply_control_theme(controls);
+        self.file_list.apply_theme(theme, controls);
+        self.files_label.apply_control_theme(controls);
+        for button in &mut self.buttons {
+            button.apply_control_theme(controls);
+        }
+        self.info_pane.apply_theme(controls);
+    }
+
+    fn recenter_within(&mut self, desktop_bounds: Rect) {
+        self.window.desktop_bounds = desktop_bounds;
+        let width = self.window.bounds.size.width as i32;
+        let height = self.window.bounds.size.height as i32;
+        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
+        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
+        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
+            centered_x,
+            centered_y,
+            self.window.bounds.size.width,
+            self.window.bounds.size.height,
+        ));
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if target == self.id() {
+            return Some(self.help_ctx);
+        }
+        if target == self.file_name.id() {
+            return Some(self.file_name.help_ctx());
+        }
+        if target == self.input_label.id() {
+            return Some(self.input_label.help_ctx());
+        }
+        if target == self.file_history.id() {
+            return Some(self.file_history.help_ctx());
+        }
+        if target == self.file_list.id() {
+            return Some(self.file_list.help_ctx());
+        }
+        if target == self.files_label.id() {
+            return Some(self.files_label.help_ctx());
+        }
+        if target == self.info_pane.id {
+            return Some(self.info_pane.help_ctx);
+        }
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::help_ctx)
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id()
+            || id == self.file_name.id()
+            || id == self.input_label.id()
+            || id == self.file_history.id()
+            || id == self.file_list.id()
+            || id == self.files_label.id()
+            || id == self.info_pane.id
+            || self.buttons.iter().any(|button| button.id() == id)
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        Some(self.file_name.id())
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        ids.push(self.file_name.id());
+        ids.push(self.file_list.id());
+        ids.extend(self.buttons.iter().map(Button::id));
+    }
+
+    fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.input_label
+            .matches_mnemonic(key)
+            .or_else(|| self.files_label.matches_mnemonic(key))
+    }
+
+    fn read_directory(&mut self) {
+        let entries = read_directory_entries(&self.directory, &self.wildcard);
+        let selected_name = self.focused_entry().map(|entry| entry.name.clone());
+        self.file_list.items = entries.iter().map(FileDialogEntry::display_name).collect();
+        self.file_list.focused_item = selected_name
+            .and_then(|name| entries.iter().position(|entry| entry.name == name))
+            .unwrap_or(0);
+        self.file_list.top_item = 0;
+        self.file_list.horizontal_offset = 0;
+        self.file_list.clamp_state();
+        self.file_entries = entries;
+        self.sync_list_focus_to_input();
+        self.sync_info_pane();
+    }
+
+    fn focused_entry(&self) -> Option<&FileDialogEntry> {
+        self.file_list
+            .selected()
+            .and_then(|index| self.file_entries.get(index))
+    }
+
+    fn sync_list_focus_to_input(&mut self) {
+        if let Some(entry) = self.focused_entry() {
+            let _ = self.file_name.set_text_content(&entry.display_name());
+        }
+    }
+
+    fn sync_info_pane(&mut self) {
+        let selected = self.focused_entry().cloned();
+        self.info_pane
+            .update(&self.directory, &self.wildcard, selected.as_ref());
+    }
+
+    fn set_directory_and_mask(&mut self, directory: PathBuf, wildcard: String) {
+        self.directory = directory;
+        self.wildcard = if wildcard.is_empty() {
+            all_files_pattern().to_string()
+        } else {
+            wildcard
+        };
+        self.read_directory();
+    }
+
+    fn resolve_input_path(&self, text: &str) -> PathBuf {
+        let trimmed = text.trim();
+        let path = Path::new(trimmed);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.directory.join(path)
+        }
+    }
+
+    fn handle_submit(&mut self, command: CommandId) -> EventResult {
+        if command == CM_FILE_CLEAR {
+            let _ = self.file_name.set_text_content("");
+            self.sync_info_pane();
+            return EventResult::command(CM_FILE_CLEAR).with_focus(self.file_name.id());
+        }
+
+        let raw = self.file_name.text().trim().to_string();
+        if raw.is_empty() {
+            return EventResult::handled().with_feedback(FeedbackUpdate::Set(
+                Feedback::error("Please enter or select a file name.")
+                    .with_source(self.file_name.id()),
+            ));
+        }
+
+        if contains_wildcards(&raw) {
+            let (directory, wildcard) = parse_wildcard_spec_from_base(&raw, &self.directory);
+            self.set_directory_and_mask(directory, wildcard.clone());
+            let _ = self.file_name.set_text_content(&raw);
+            return EventResult::handled().with_focus(self.file_list.id());
+        }
+
+        let path = self.resolve_input_path(&raw);
+        if path.is_dir() {
+            self.set_directory_and_mask(path, self.wildcard.clone());
+            let _ = self.file_name.set_text_content(all_files_pattern());
+            return EventResult::handled().with_focus(self.file_list.id());
+        }
+
+        EventResult::command(command)
+            .with_focus(self.file_name.id())
+            .with_record_history()
+    }
+
+    fn activate_focused_entry(&mut self, command: CommandId) -> EventResult {
+        let Some(entry) = self.focused_entry().cloned() else {
+            return EventResult::ignored();
+        };
+        if entry.is_dir {
+            let next_directory = if entry.name == ".." {
+                self.directory
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| self.directory.clone())
+            } else {
+                self.directory.join(&entry.name)
+            };
+            self.set_directory_and_mask(next_directory, self.wildcard.clone());
+            let _ = self.file_name.set_text_content(all_files_pattern());
+            EventResult::handled().with_focus(self.file_list.id())
+        } else {
+            let _ = self.file_name.set_text_content(&entry.name);
+            EventResult::command(command)
+                .with_focus(self.file_name.id())
+                .with_record_history()
+        }
+    }
+
+    fn contains_focus(&self, focused: Option<WidgetId>) -> bool {
+        let Some(focused) = focused else {
+            return false;
+        };
+        self.contains_id(focused)
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let window_focused = if self.contains_focus(focused) {
+            Some(self.window.id())
+        } else {
+            focused
+        };
+        self.window
+            .draw(surface, parent_origin, clip, surface_origin, window_focused);
+
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return;
+        };
+
+        self.file_name.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.input_label.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.file_history.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.file_list.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.files_label.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        for button in &self.buttons {
+            button.draw(
+                surface,
+                content_origin,
+                content_clip,
+                surface_origin,
+                focused,
+            );
+        }
+        self.info_pane
+            .draw(surface, content_origin, content_clip, surface_origin);
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        if focused != Some(self.file_name.id()) {
+            return None;
+        }
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.file_name
+            .text_cursor_position(content_origin, content_clip, focused)
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.role() == role)
+            .map(Button::id)
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::command)
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::role)
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        let _ = target;
+        None
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.file_name.first_invalid()
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if target == self.file_list.id() {
+            self.last_clicked_item = None;
+            return self.file_list.cancel_pointer_interaction(target);
+        }
+        if target == self.file_history.id() {
+            self.file_history.pressed = false;
+            return true;
+        }
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            return button.cancel_pointer_interaction(target);
+        }
+        if target == self.id() {
+            self.window.close_pressed = false;
+            self.window.zoom_pressed = false;
+            self.window.finish_drag();
+            return true;
+        }
+        false
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if point.y == absolute_bounds.top() && absolute_bounds.contains(point) {
+            return Some(self.id());
+        }
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.file_name
+            .hit_test(point, content_origin, content_clip)
+            .or_else(|| {
+                self.input_label
+                    .hit_test(point, content_origin, content_clip)
+            })
+            .or_else(|| {
+                self.file_history
+                    .hit_test(point, content_origin, content_clip)
+            })
+            .or_else(|| self.file_list.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.files_label
+                    .hit_test(point, content_origin, content_clip)
+            })
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| absolute_bounds.contains(point).then_some(self.id()))
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.file_name
+            .hit_test(point, content_origin, content_clip)
+            .map(|_| self.file_name.id())
+            .or_else(|| {
+                self.input_label
+                    .hit_test(point, content_origin, content_clip)
+                    .map(|_| self.file_name.id())
+            })
+            .or_else(|| {
+                self.file_history
+                    .focus_target_at(point, content_origin, content_clip)
+            })
+            .or_else(|| self.file_list.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.files_label
+                    .hit_test(point, content_origin, content_clip)
+                    .map(|_| self.file_list.id())
+            })
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| self.first_focusable())
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        let _ = clipboard;
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            if button.command() == command {
+                return self.handle_submit(command);
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        let _ = command;
+        let _ = clipboard_available;
+        if self.buttons.iter().any(|button| button.id() == target) {
+            return Some(true);
+        }
+        None
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if let Event::Key(key) = event {
+            let drag_result = self.window.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                return drag_result;
+            }
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) if target == self.file_list.id() => {
+                self.last_clicked_item = None;
+                return self.activate_focused_entry(CM_FILE_OPEN);
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) if target == self.file_name.id() => {
+                self.last_clicked_item = None;
+                let submit_command = self
+                    .find_button_by_role(ButtonRole::Default)
+                    .and_then(|button_id| self.command_for(button_id))
+                    .unwrap_or(CM_FILE_OPEN);
+                return self.handle_submit(submit_command);
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) => {
+                if self.command_for(target).is_some() {
+                    if let Some(button) =
+                        self.buttons.iter_mut().find(|button| button.id() == target)
+                    {
+                        let result = button.route_event_to(target, event);
+                        if let Some(command) = result.command_id() {
+                            return self.handle_submit(command);
+                        }
+                        return result;
+                    }
+                }
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
+                    if let Some(button) = self
+                        .buttons
+                        .iter_mut()
+                        .find(|button| button.id() == default_button)
+                    {
+                        let result = button.route_event_to(default_button, event);
+                        if let Some(command) = result.command_id() {
+                            return self.handle_submit(command);
+                        }
+                        return result;
+                    }
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                ..
+            }) => {
+                self.last_clicked_item = None;
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
+                    if let Some(command) = self.command_for(cancel_button) {
+                        return EventResult::command(command);
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        let previous_selection = self.file_list.selected();
+        let result = if target == self.file_name.id() {
+            self.file_name.route_event_to(target, event)
+        } else if target == self.file_history.id() {
+            self.file_history.route_event_to(target, event)
+        } else if target == self.file_list.id() {
+            self.file_list.route_event_to(target, event)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_event_to(target, event)
+        } else {
+            EventResult::ignored()
+        };
+
+        if target == self.file_list.id() && self.file_list.selected() != previous_selection {
+            self.sync_list_focus_to_input();
+            self.sync_info_pane();
+        }
+
+        if let Some(command) = result.command_id() {
+            return self.handle_submit(command);
+        }
+        result
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if target == self.id() {
+            let absolute_bounds = self
+                .window
+                .bounds
+                .translate(parent_origin.x, parent_origin.y);
+            let Some(window_clip) = absolute_bounds.intersect(clip) else {
+                return EventResult::ignored();
+            };
+            let close_activated = matches!(
+                mouse,
+                MouseEvent::Up {
+                    button: MouseButton::Left,
+                    position,
+                } if self
+                    .window
+                    .close_pressed
+                    && self
+                        .window
+                        .close_button_bounds(absolute_bounds)
+                        .and_then(|bounds| bounds.intersect(window_clip))
+                        .is_some_and(|bounds| bounds.contains(position))
+            );
+            let result = self
+                .window
+                .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if close_activated {
+                return EventResult::command(CM_CANCEL);
+            }
+            return result;
+        }
+
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return EventResult::ignored();
+        };
+        let clicked_item = match mouse {
+            MouseEvent::Down { position, .. } | MouseEvent::Up { position, .. } => self
+                .file_list
+                .item_at_position(position, self.file_list.bounds.translate(content_origin.x, content_origin.y)),
+            MouseEvent::Move { .. }
+            | MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. } => None,
+        };
+
+        let previous_selection = self.file_list.selected();
+        let result = if target == self.file_name.id() {
+            self.last_clicked_item = None;
+            self.file_name
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.input_label.id() {
+            self.last_clicked_item = None;
+            self.input_label
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.file_history.id() {
+            self.last_clicked_item = None;
+            self.file_history
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.file_list.id() {
+            let result = self
+                .file_list
+                .route_mouse_event_to(target, mouse, content_origin, content_clip);
+            match mouse {
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    if clicked_item.is_none() {
+                        self.last_clicked_item = None;
+                    }
+                }
+                MouseEvent::Up {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    if let Some(item) = clicked_item {
+                        if self.last_clicked_item == Some(item) {
+                            self.last_clicked_item = None;
+                            return self.activate_focused_entry(CM_FILE_OPEN);
+                        }
+                        self.last_clicked_item = Some(item);
+                    } else {
+                        self.last_clicked_item = None;
+                    }
+                }
+                MouseEvent::Move { .. }
+                | MouseEvent::ScrollUp { .. }
+                | MouseEvent::ScrollDown { .. }
+                | MouseEvent::Down { .. }
+                | MouseEvent::Up { .. } => {}
+            }
+            result
+        } else if target == self.files_label.id() {
+            self.last_clicked_item = None;
+            self.files_label
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            self.last_clicked_item = None;
+            button.route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else {
+            self.last_clicked_item = None;
+            EventResult::ignored()
+        };
+
+        if target == self.file_list.id() && self.file_list.selected() != previous_selection {
+            self.sync_list_focus_to_input();
+            self.sync_info_pane();
+        }
+
+        if let Some(command) = result.command_id() {
+            return self.handle_submit(command);
+        }
+        result
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        if previous == Some(self.file_name.id()) {
+            self.file_name.set_focus_state(false);
+        }
+        if current == Some(self.file_name.id()) {
+            self.file_name.set_focus_state(true);
+        }
+    }
+}
+
+fn build_file_dialog_buttons(id: WidgetId, options: u16) -> Vec<Button> {
+    let mut buttons = Vec::new();
+    let mut y = 2;
+    let mut role = ButtonRole::Default;
+    for (label, command, enabled) in [
+        ("~O~pen", CM_FILE_OPEN, (options & FD_OPEN_BUTTON) != 0),
+        ("O~k~", CM_FILE_OPEN, (options & FD_OK_BUTTON) != 0),
+        (
+            "~R~eplace",
+            CM_FILE_REPLACE,
+            (options & FD_REPLACE_BUTTON) != 0,
+        ),
+        ("~C~lear", CM_FILE_CLEAR, (options & FD_CLEAR_BUTTON) != 0),
+    ] {
+        if !enabled {
+            continue;
+        }
+        let mut button = Button::new(
+            WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
+            Rect::new(34, y, 11, 2),
+            label,
+            command,
+        )
+        .with_role(role);
+        if role == ButtonRole::Default {
+            button = button.default();
+            role = ButtonRole::Normal;
+        }
+        buttons.push(button);
+        y += 3;
+    }
+    buttons.push(
+        Button::new(
+            WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
+            Rect::new(34, y, 11, 2),
+            "Cancel",
+            CM_CANCEL,
+        )
+        .cancel(),
+    );
+    buttons
+}
+
+fn shrink_middle(text: &str, width: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= width {
+        return text.to_string();
+    }
+    if width <= 3 {
+        return chars.into_iter().take(width).collect();
+    }
+    let left = (width - 1) / 2;
+    let right = width - left - 1;
+    let mut output: String = chars.iter().take(left).collect();
+    output.push('~');
+    output.extend(chars.iter().rev().take(right).rev());
+    output
+}
+
+fn wildcard_suffix(mask: &str) -> String {
+    if mask.is_empty() {
+        String::new()
+    } else if mask.starts_with(std::path::MAIN_SEPARATOR) {
+        mask.to_string()
+    } else {
+        format!("{}{}", std::path::MAIN_SEPARATOR, mask)
+    }
+}
+
+fn file_entry_summary(entry: &FileDialogEntry) -> String {
+    if matches!(entry.name.as_str(), "" | "." | "..") {
+        return String::new();
+    }
+
+    let (month, day, year, hour, minute, suffix) =
+        entry.modified.and_then(format_file_timestamp_parts).unwrap_or((
+            "---".to_string(),
+            0,
+            0,
+            0,
+            0,
+            'a',
+        ));
+
+    if entry.is_dir {
+        format!(
+            " {:<12} {:<9} {:>3} {:>2}, {:>4}  {:>2}:{:02}{}m",
+            shrink_middle(&entry.name, 12),
+            "<DIR>",
+            month,
+            day,
+            year,
+            hour,
+            minute,
+            suffix
+        )
+    } else {
+        format!(
+            " {:<12} {:>9} {:>3} {:>2}, {:>4}  {:>2}:{:02}{}m",
+            shrink_middle(&entry.name, 12),
+            entry.size,
+            month,
+            day,
+            year,
+            hour,
+            minute,
+            suffix
+        )
+    }
+}
+
+#[cfg(unix)]
+fn format_file_timestamp_parts(
+    modified: SystemTime,
+) -> Option<(String, u32, i32, u32, u32, char)> {
+    use std::mem::MaybeUninit;
+
+    let duration = modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    let mut seconds = duration.as_secs() as libc::time_t;
+    unsafe {
+        let mut local = MaybeUninit::<libc::tm>::uninit();
+        if libc::localtime_r(&mut seconds, local.as_mut_ptr()).is_null() {
+            return None;
+        }
+        let local = local.assume_init();
+        let month = match local.tm_mon {
+            0 => "Jan",
+            1 => "Feb",
+            2 => "Mar",
+            3 => "Apr",
+            4 => "May",
+            5 => "Jun",
+            6 => "Jul",
+            7 => "Aug",
+            8 => "Sep",
+            9 => "Oct",
+            10 => "Nov",
+            11 => "Dec",
+            _ => "---",
+        };
+        let mut hour = (local.tm_hour % 12) as u32;
+        if hour == 0 {
+            hour = 12;
+        }
+        Some((
+            month.to_string(),
+            local.tm_mday as u32,
+            local.tm_year + 1900,
+            hour,
+            local.tm_min as u32,
+            if local.tm_hour >= 12 { 'p' } else { 'a' },
+        ))
+    }
+}
+
+#[cfg(not(unix))]
+fn format_file_timestamp_parts(
+    _modified: SystemTime,
+) -> Option<(String, u32, i32, u32, u32, char)> {
+    None
+}
+
+fn all_files_pattern() -> &'static str {
+    #[cfg(unix)]
+    {
+        "*"
+    }
+    #[cfg(not(unix))]
+    {
+        "*.*"
+    }
+}
+
+fn contains_wildcards(text: &str) -> bool {
+    text.contains('*') || text.contains('?') || text.contains(';')
+}
+
+fn parse_wildcard_spec(spec: &str) -> (PathBuf, String) {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    parse_wildcard_spec_from_base(spec, &cwd)
+}
+
+fn parse_wildcard_spec_from_base(spec: &str, base: &Path) -> (PathBuf, String) {
+    let trimmed = spec.trim();
+    if trimmed.is_empty() {
+        return (base.to_path_buf(), all_files_pattern().to_string());
+    }
+
+    let path = Path::new(trimmed);
+    if !contains_wildcards(trimmed) && path.is_dir() {
+        return (path.to_path_buf(), all_files_pattern().to_string());
+    }
+
+    let directory = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(|parent| {
+            if parent.is_absolute() {
+                parent.to_path_buf()
+            } else {
+                base.join(parent)
+            }
+        })
+        .unwrap_or_else(|| base.to_path_buf());
+    let wildcard = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(all_files_pattern())
+        .to_string();
+    (directory, wildcard)
+}
+
+fn read_directory_entries(directory: &Path, wildcard: &str) -> Vec<FileDialogEntry> {
+    let mut entries = Vec::new();
+    entries.push(FileDialogEntry {
+        name: "..".to_string(),
+        is_dir: true,
+        size: 0,
+        modified: None,
+    });
+    if let Ok(read_dir) = fs::read_dir(directory) {
+        for item in read_dir.flatten() {
+            let Ok(file_type) = item.file_type() else {
+                continue;
+            };
+            let name = item.file_name().to_string_lossy().to_string();
+            if name == "." || name == ".." {
+                continue;
+            }
+            if file_type.is_dir() || matches_mask_list(&name, wildcard) {
+                let metadata = item.metadata().ok();
+                entries.push(FileDialogEntry {
+                    name,
+                    is_dir: file_type.is_dir(),
+                    size: metadata.as_ref().map_or(0, |meta| meta.len()),
+                    modified: metadata.and_then(|meta| meta.modified().ok()),
+                });
+            }
+        }
+    }
+    entries.sort_by(|left, right| {
+        use std::cmp::Ordering;
+        if left.name == ".." {
+            return Ordering::Less;
+        }
+        if right.name == ".." {
+            return Ordering::Greater;
+        }
+        match (left.is_dir, right.is_dir) {
+            (true, false) => Ordering::Less,
+            (false, true) => Ordering::Greater,
+            _ => compare_file_names(&left.name, &right.name),
+        }
+    });
+    entries
+}
+
+fn compare_file_names(left: &str, right: &str) -> std::cmp::Ordering {
+    #[cfg(unix)]
+    {
+        left.cmp(right)
+    }
+    #[cfg(not(unix))]
+    {
+        left.to_ascii_lowercase().cmp(&right.to_ascii_lowercase())
+    }
+}
+
+fn matches_mask_list(name: &str, masks: &str) -> bool {
+    masks
+        .split(';')
+        .any(|mask| wildcard_match(mask.trim(), name))
+}
+
+fn wildcard_match(pattern: &str, text: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let text: Vec<char> = text.chars().collect();
+    let (mut p, mut t, mut star, mut match_index) = (0usize, 0usize, None, 0usize);
+
+    while t < text.len() {
+        let chars_equal = p < pattern.len() && char_eq(pattern[p], text[t]);
+        if p < pattern.len() && (pattern[p] == '?' || chars_equal) {
+            p += 1;
+            t += 1;
+        } else if p < pattern.len() && pattern[p] == '*' {
+            star = Some(p);
+            p += 1;
+            match_index = t;
+        } else if let Some(star_index) = star {
+            p = star_index + 1;
+            match_index += 1;
+            t = match_index;
+        } else {
+            return false;
+        }
+    }
+
+    while p < pattern.len() && pattern[p] == '*' {
+        p += 1;
+    }
+    p == pattern.len()
+}
+
+fn char_eq(left: char, right: char) -> bool {
+    #[cfg(unix)]
+    {
+        left == right
+    }
+    #[cfg(not(unix))]
+    {
+        left.eq_ignore_ascii_case(&right)
     }
 }
 
@@ -12582,6 +14053,7 @@ pub struct Button {
     shadow_style: Themed<Style>,
     chrome: Themed<ButtonChrome>,
     default_emphasis: Themed<TextEmphasis>,
+    hotkey_style: Themed<Style>,
     hotkey_emphasis: Themed<TextEmphasis>,
     shadows_enabled: Themed<bool>,
     pressed: bool,
@@ -12605,6 +14077,7 @@ impl Button {
             shadow_style: Themed::new(theme.desktop_controls.button.shadow_style),
             chrome: Themed::new(theme.desktop_controls.button.chrome),
             default_emphasis: Themed::new(theme.desktop_controls.button.default_emphasis),
+            hotkey_style: Themed::new(theme.desktop_controls.button.hotkey_style),
             hotkey_emphasis: Themed::new(theme.desktop_controls.button.hotkey_emphasis),
             shadows_enabled: Themed::new(theme.desktop_controls.button.shadows_enabled),
             pressed: false,
@@ -12695,10 +14168,22 @@ impl Button {
         self.chrome.apply_theme(controls.button.chrome);
         self.default_emphasis
             .apply_theme(controls.button.default_emphasis);
+        self.hotkey_style.apply_theme(controls.button.hotkey_style);
         self.hotkey_emphasis
             .apply_theme(controls.button.hotkey_emphasis);
         self.shadows_enabled
             .apply_theme(controls.button.shadows_enabled);
+    }
+
+    fn resolved_hotkey_style(&self, base_style: Style) -> Style {
+        let hotkey = self.hotkey_style.resolve();
+        self.hotkey_emphasis.resolve().apply(Style {
+            foreground: hotkey.foreground,
+            background: base_style.background,
+            bold: hotkey.bold,
+            underline: hotkey.underline,
+            reverse: hotkey.reverse,
+        })
     }
 
     fn draw(
@@ -12798,7 +14283,7 @@ impl Button {
             Point::new(label_x, absolute_bounds.top()),
             &self.label,
             style,
-            self.hotkey_emphasis.resolve().apply(style),
+            self.resolved_hotkey_style(style),
             surface_origin,
             clipped_bounds,
         );
@@ -12839,7 +14324,7 @@ impl Button {
                     Point::new(label_x, bottom_y),
                     &self.label,
                     style,
-                    self.hotkey_emphasis.resolve().apply(style),
+                    self.resolved_hotkey_style(style),
                     surface_origin,
                     clipped_bounds,
                 );
@@ -12870,7 +14355,7 @@ impl Button {
             Point::new(label_x, top_y),
             &self.label,
             style,
-            self.hotkey_emphasis.resolve().apply(style),
+            self.resolved_hotkey_style(style),
             surface_origin,
             clipped_bounds,
         );
@@ -14847,6 +16332,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(WidgetNode::contains_clock_view),
+            Self::FileDialog(_) => false,
             Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -14881,6 +16367,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(|child| child.contains_id(id)),
+            Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -20755,6 +22242,198 @@ mod tests {
         assert!(label_found);
         assert!(ok_found);
         assert!(cancel_found);
+    }
+
+    #[test]
+    fn dialog_default_button_hotkey_stays_yellow() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 10));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 6)).with_child(
+                Button::new(
+                    WidgetId::new(2),
+                    Rect::new(2, 2, 8, 2),
+                    "~O~k",
+                    CM_OK,
+                )
+                .default()
+                .into(),
+            )
+            .into(),
+        );
+
+        let surface = root.render();
+        let hotkey = surface.get(7, 4).unwrap();
+
+        assert_eq!(hotkey.symbol, "O");
+        assert_eq!(hotkey.style.foreground, Color::Rgb(255, 255, 85));
+        assert_eq!(hotkey.style.background, test_palette_color(2));
+    }
+
+    #[test]
+    fn file_dialog_matches_current_fv_geometry_and_enter_from_input_hands_focus_to_list() {
+        let file_dialog = FileDialog::new(
+            WidgetId::new(100),
+            "*",
+            "Open",
+            "~N~ame",
+            FD_OPEN_BUTTON,
+            1,
+        );
+
+        assert_eq!(file_dialog.file_name.bounds(), Rect::new(1, 2, 29, 1));
+        assert_eq!(file_dialog.file_history.bounds(), Rect::new(30, 2, 3, 1));
+        assert_eq!(file_dialog.file_list.bounds(), Rect::new(1, 5, 31, 8));
+        assert_eq!(file_dialog.buttons[0].bounds(), Rect::new(34, 2, 11, 2));
+
+        let mut root = Root::new(Rect::new(0, 0, 80, 24));
+        let input_id = file_dialog.file_name.id();
+        let list_id = file_dialog.file_list.id();
+        root.push_child(file_dialog.into());
+        root.set_focus(input_id);
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(root.focused(), Some(list_id));
+    }
+
+    #[test]
+    fn file_info_pane_uses_fv_cyan_on_blue_palette_and_inset_path() {
+        let mut root = Root::new(Rect::new(0, 0, 80, 24));
+        root.push_child(
+            FileDialog::new(
+                WidgetId::new(100),
+                "*",
+                "Open",
+                "~N~ame",
+                FD_OPEN_BUTTON,
+                1,
+            )
+            .into(),
+        );
+
+        let surface = root.render();
+        let path_cell = surface.get(2, 16).unwrap();
+
+        assert_ne!(path_cell.symbol, " ");
+        assert_eq!(path_cell.style.background, Color::Rgb(0, 0, 170));
+        assert_eq!(path_cell.style.foreground, Color::Rgb(0, 170, 170));
+    }
+
+    #[test]
+    fn file_dialog_keeps_list_focus_after_opening_directory_from_list() {
+        let mut file_dialog = FileDialog::new(
+            WidgetId::new(100),
+            "*",
+            "Open",
+            "~N~ame",
+            FD_OPEN_BUTTON,
+            1,
+        );
+        file_dialog.directory = PathBuf::from("/tmp");
+        file_dialog.file_entries = vec![
+            FileDialogEntry {
+                name: "..".to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            },
+            FileDialogEntry {
+                name: "subdir".to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            },
+        ];
+        file_dialog.file_list.items = file_dialog
+            .file_entries
+            .iter()
+            .map(FileDialogEntry::display_name)
+            .collect();
+        file_dialog.file_list.focused_item = 1;
+
+        let result = file_dialog.activate_focused_entry(CM_FILE_OPEN);
+
+        assert_eq!(result, EventResult::handled().with_focus(file_dialog.file_list.id()));
+    }
+
+    #[test]
+    fn file_dialog_double_click_on_directory_activates_it_like_enter() {
+        let mut file_dialog = FileDialog::new(
+            WidgetId::new(100),
+            "*",
+            "Open",
+            "~N~ame",
+            FD_OPEN_BUTTON,
+            1,
+        );
+        file_dialog.directory = PathBuf::from("/tmp");
+        file_dialog.file_entries = vec![
+            FileDialogEntry {
+                name: "..".to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            },
+            FileDialogEntry {
+                name: "subdir".to_string(),
+                is_dir: true,
+                size: 0,
+                modified: None,
+            },
+        ];
+        file_dialog.file_list.items = file_dialog
+            .file_entries
+            .iter()
+            .map(FileDialogEntry::display_name)
+            .collect();
+        let click = Point::new(4, 7);
+
+        let first_down = file_dialog.route_mouse_event_to(
+            file_dialog.file_list.id(),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: click,
+            },
+            Point::new(0, 0),
+            Rect::new(0, 0, 80, 24),
+        );
+        assert_eq!(first_down, EventResult::handled().with_focus(file_dialog.file_list.id()));
+        let first_up = file_dialog.route_mouse_event_to(
+            file_dialog.file_list.id(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position: click,
+            },
+            Point::new(0, 0),
+            Rect::new(0, 0, 80, 24),
+        );
+        assert_eq!(first_up, EventResult::handled().with_focus(file_dialog.file_list.id()));
+        let _ = file_dialog.route_mouse_event_to(
+            file_dialog.file_list.id(),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: click,
+            },
+            Point::new(0, 0),
+            Rect::new(0, 0, 80, 24),
+        );
+        let second_up = file_dialog.route_mouse_event_to(
+            file_dialog.file_list.id(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position: click,
+            },
+            Point::new(0, 0),
+            Rect::new(0, 0, 80, 24),
+        );
+
+        assert_eq!(second_up, EventResult::handled().with_focus(file_dialog.file_list.id()));
+        assert_eq!(file_dialog.file_name.text(), "*");
     }
 
     #[test]

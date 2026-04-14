@@ -2115,3 +2115,83 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - current remaining limitation:
         - this is still an application-owned modal API, not a global singleton
           helper layer like original Pascal `MessageBox(...)`
+    - standard dialog helpers now also include a first-pass `FileDialog`
+      - implemented as a dedicated composite widget rather than a plain
+        `Dialog` wrapper because it owns coordinated state:
+        `InputLine`, linked `Label`, `History` button, `ListBox`, info pane,
+        and the standard file-dialog button column
+      - public surface currently includes:
+        - `FileDialog`
+        - `FD_OK_BUTTON`
+        - `FD_OPEN_BUTTON`
+        - `FD_REPLACE_BUTTON`
+        - `FD_CLEAR_BUTTON`
+        - `FD_HELP_BUTTON`
+        - `FD_NO_LOAD_DIR`
+        - `Application::file_dialog[_with_drivers](...)`
+        - `Application::save_as[_with_drivers](initial_path, history_id)`
+      - current behavior:
+        - reads the real filesystem
+        - keeps a current directory plus wildcard mask
+        - shows `..`, directories first, then matching files
+        - `Enter` on a directory descends into it
+        - wildcard input such as `src/*.rs` reloads the listing
+        - modal completion returns the resolved selected path via
+          `Root::file_dialog_selected_path_value(...)`
+        - `save_as` now mirrors FV's dedicated helper flow:
+          - dialog title `Save As`
+          - input label `S~a~ve as...`
+          - `OK` button variant instead of `Open`
+          - helper help context equivalent to `hcSaveAs`
+          - if the chosen path already exists, the helper follows up with the
+            standard replace-confirmation message box before returning success
+          - return shape is Rust-native `(bool, String)` but the boolean maps
+            directly to FV's `SaveAs(...)` success result
+      - demo coverage:
+        - `examples/hello_window.rs` exposes it through
+          `File -> File Dialog` and a matching status-line command
+        - result is written back into the status text for quick inspection
+      - recent FV-fidelity adjustments:
+        - the control block now starts one row earlier than the first Rust
+          draft
+        - the file-name strip is now one cell wider and one cell further left
+          than the previous draft
+          - later FV comparison tightened it back by one cell, so the current
+            width is `29` with the history trigger back at `x = 30`
+        - the file list sits further left and the side-button column now starts
+          one cell earlier, leaving a tighter Pascal-like spacer between list
+          and buttons
+        - `Enter` from the file-name field now behaves like pressing the
+          dialog's default file action:
+          wildcard or directory input reloads and hands focus to the file list,
+          while a concrete file path still proceeds to the dialog command
+        - opening a directory from the file list now keeps focus in the file
+          list, so repeated cursor navigation continues there instead of
+          bouncing back into the file-name field
+        - mouse double-click on a file-list row now activates it through the
+          same path as `Enter`
+          - directories descend into the directory and keep list focus
+          - files complete the dialog selection
+        - the bottom info pane now follows FV's dedicated `CInfoPane` palette
+          slot instead of generic dialog text styling
+          - in color mode that means cyan on blue (`$13`), not the generic
+            dialog list colors
+          - the pane origin is now back at the Pascal coordinate, while the
+            visible path itself still starts one cell in from the left like
+            `TFileInfoPane.Draw`
+    - known first-pass limitations:
+        - no dedicated Help button behavior yet even though the public flag is
+          reserved
+        - no horizontal file list scrolling yet beyond what generic `ListBox`
+          already provides
+        - fidelity against FV layout and info-pane details still needs a real
+          side-by-side comparison once manual testing starts
+    - button hotkeys no longer rely only on bold/underline emphasis
+      - FV buttons use a real shortcut color path, so the Rust button theme
+        now keeps a dedicated hotkey style and only borrows the current
+        button-state background
+      - this especially fixed the default-button mnemonic color in dialogs,
+        which looked wrong when it was rendered as emphasized default text
+      - current color-mode rule:
+        button mnemonics use explicit VGA yellow foreground on both normal and
+        default buttons, with the active button background preserved underneath

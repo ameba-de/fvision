@@ -162,6 +162,9 @@ pub const CM_DELETE_SELECTION: CommandId = CommandId::new(565);
 pub const CM_IDENT_BLOCK: CommandId = CommandId::new(566);
 pub const CM_UNIDENT_BLOCK: CommandId = CommandId::new(567);
 pub const CM_FILE_HISTORY: CommandId = CommandId::new(600);
+pub const CM_FILE_OPEN: CommandId = CommandId::new(601);
+pub const CM_FILE_REPLACE: CommandId = CommandId::new(602);
+pub const CM_FILE_CLEAR: CommandId = CommandId::new(603);
 pub const CM_CURSOR_CHANGED: CommandId = CommandId::new(700);
 
 /// A normalized key identity after terminal decoding.

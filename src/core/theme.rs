@@ -317,6 +317,7 @@ pub struct ButtonTheme {
     pub focused_style: Style,
     pub pressed_style: Style,
     pub shadow_style: Style,
+    pub hotkey_style: Style,
     pub chrome: ButtonChrome,
     pub default_emphasis: TextEmphasis,
     pub hotkey_emphasis: TextEmphasis,
@@ -518,6 +519,7 @@ impl Theme {
                         .with_reverse(true)
                         .with_bold(true),
                     shadow_style: Style::new(palette_color(0), Color::Default),
+                    hotkey_style: Style::new(Color::Default, Color::Default).with_bold(true),
                     chrome: ButtonChrome::BRACKETS,
                     default_emphasis: TextEmphasis {
                         bold: true,
@@ -593,6 +595,10 @@ impl Theme {
                     focused_style: dos_style(0x1F),
                     pressed_style: dos_style(0x1F).with_bold(true),
                     shadow_style: dos_style(0x08),
+                    // FV button mnemonics stay yellow across normal and
+                    // default button bodies; the active button background is
+                    // borrowed later when the widget resolves the final style.
+                    hotkey_style: dos_style(0x0E),
                     chrome: ButtonChrome::BRACKETS,
                     default_emphasis: TextEmphasis {
                         bold: true,
@@ -700,6 +706,11 @@ impl Theme {
                     focused_style: dos_style(0x2F),
                     pressed_style: Style::new(palette_color(0), palette_color(7)).with_bold(true),
                     shadow_style: Style::new(palette_color(0), palette_color(7)),
+                    // FV keeps the button hotkey itself yellow, even on the
+                    // green default button. The widget preserves the current
+                    // button background while taking only the mnemonic
+                    // foreground from this slot.
+                    hotkey_style: dos_style(0x0E),
                     chrome: ButtonChrome::BRACKETS,
                     default_emphasis: TextEmphasis {
                         bold: false,
@@ -872,6 +883,7 @@ impl Theme {
                 .with_bold(true);
         theme.desktop_controls.button.shadow_style =
             Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.button.hotkey_style = dos_style(0x70);
         theme.desktop_controls.button.shadows_enabled = true;
         theme.window_controls = theme.desktop_controls;
         theme.dialog_controls.label.normal_style = Style::new(palette_color(0), palette_color(7));
@@ -919,6 +931,7 @@ impl Theme {
         theme.dialog_controls.button.pressed_style =
             Style::new(palette_color(0), palette_color(7)).with_bold(true);
         theme.dialog_controls.button.shadow_style = Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.button.hotkey_style = dos_style(0x70);
         theme.dialog_controls.button.shadows_enabled = true;
         theme.scrollbar.track_style = Style::new(palette_color(15), palette_color(0));
         theme.scrollbar.arrow_style = Style::new(palette_color(15), palette_color(0));
@@ -1129,6 +1142,7 @@ impl Theme {
         theme.desktop_controls.button.pressed_style =
             Style::new(palette_color(15), palette_color(4)).with_bold(true);
         theme.desktop_controls.button.shadow_style = Style::new(palette_color(8), palette_color(0));
+        theme.desktop_controls.button.hotkey_style = dos_style(0x71);
         theme.desktop_controls.button.shadows_enabled = true;
         theme.scrollbar.track_style = Style::new(palette_color(14), palette_color(0));
         theme.scrollbar.arrow_style = Style::new(palette_color(14), palette_color(0));
@@ -1200,6 +1214,7 @@ impl Theme {
         theme.dialog_controls.button.pressed_style =
             Style::new(palette_color(15), palette_color(6)).with_bold(true);
         theme.dialog_controls.button.shadow_style = Style::new(palette_color(8), palette_color(0));
+        theme.dialog_controls.button.hotkey_style = dos_style(0x71);
         theme.dialog_controls.button.shadows_enabled = true;
         theme.window.active_frame_style = Style::new(palette_color(15), palette_color(6));
         theme.window.active_icon_style = Style::new(palette_color(15), palette_color(6));

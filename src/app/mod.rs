@@ -1,13 +1,21 @@
 //! Top-level application runtime types.
 
 use std::io;
+use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme},
+    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, CM_OK},
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
-    widgets::{EventDispatch, InputBox, MenuBar, MessageBox, Root, StatusLine, WidgetNode},
+    widgets::{
+        EventDispatch, FileDialog, InputBox, MenuBar, MessageBox, Root, StatusLine, WidgetId,
+        WidgetNode, FD_HELP_BUTTON, FD_OK_BUTTON, HC_NO_CONTEXT, MF_CONFIRMATION, MF_OK_CANCEL,
+    },
 };
+
+const HC_SAVE_AS: u16 = 0xFF04;
+const SAVE_AS_DIALOG_ID: u64 = u64::MAX - 100;
+const SAVE_AS_MESSAGE_BOX_ID: u64 = u64::MAX - 200;
 
 /// The root application object.
 ///
@@ -216,6 +224,102 @@ impl Application {
         self.input_box_with_drivers(input_box, &mut input, &mut output)
     }
 
+    /// Displays an FV-style file dialog and returns both the terminating
+    /// command and the resolved selected path.
+    pub fn file_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        file_dialog: FileDialog,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(Option<CommandId>, String)> {
+        let dialog_id = file_dialog.id();
+        let child: WidgetNode = file_dialog.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let value = self
+            .root
+            .file_dialog_selected_path_value(dialog_id)
+            .unwrap_or_default();
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok((result, value))
+    }
+
+    /// Displays an FV-style file dialog with the built-in ANSI drivers.
+    pub fn file_dialog(
+        &mut self,
+        file_dialog: FileDialog,
+    ) -> io::Result<(Option<CommandId>, String)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.file_dialog_with_drivers(file_dialog, &mut input, &mut output)
+    }
+
+    /// Displays the standard FV-style `SaveAs` helper and returns whether the
+    /// user completed it successfully plus the resulting file path.
+    pub fn save_as_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        initial_path: impl Into<String>,
+        history_id: u16,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, String)> {
+        let initial_path = initial_path.into();
+        let dialog = FileDialog::new(
+            WidgetId::new(SAVE_AS_DIALOG_ID),
+            "*",
+            "Save As",
+            "S~a~ve as...",
+            FD_OK_BUTTON | FD_HELP_BUTTON,
+            history_id,
+        )
+        .with_file_name_text(initial_path.clone())
+        .with_help_ctx(HC_SAVE_AS);
+        let (result, path) = self.file_dialog_with_drivers(dialog, input, output)?;
+        if result != Some(crate::CM_FILE_OPEN) {
+            return Ok((false, path));
+        }
+        if !Path::new(&path).exists() {
+            return Ok((true, path));
+        }
+
+        let replace_prompt = format!(
+            "Replace file?\n\n{}",
+            shrink_path_for_prompt(&path, 33)
+        );
+        let confirmation = self.message_box_with_drivers(
+            MessageBox::new(
+                WidgetId::new(SAVE_AS_MESSAGE_BOX_ID),
+                WidgetId::new(SAVE_AS_MESSAGE_BOX_ID + 1),
+                WidgetId::new(SAVE_AS_MESSAGE_BOX_ID + 10),
+                replace_prompt,
+                MF_CONFIRMATION | MF_OK_CANCEL,
+            )
+            .with_help_ctx(HC_NO_CONTEXT),
+            input,
+            output,
+        )?;
+        Ok((confirmation == Some(CM_OK), path))
+    }
+
+    /// Displays the standard FV-style `SaveAs` helper with the built-in ANSI
+    /// drivers.
+    pub fn save_as(
+        &mut self,
+        initial_path: impl Into<String>,
+        history_id: u16,
+    ) -> io::Result<(bool, String)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.save_as_with_drivers(initial_path, history_id, &mut input, &mut output)
+    }
+
     fn run_with_loop<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         input: &mut I,
@@ -294,6 +398,22 @@ fn periodic_redraw_timeout(root: &Root) -> Option<Duration> {
     })
 }
 
+fn shrink_path_for_prompt(path: &str, width: usize) -> String {
+    let chars: Vec<char> = path.chars().collect();
+    if chars.len() <= width {
+        return path.to_string();
+    }
+    if width <= 3 {
+        return chars.into_iter().take(width).collect();
+    }
+    let left = (width - 1) / 2;
+    let right = width - left - 1;
+    let mut output: String = chars.iter().take(left).collect();
+    output.push('~');
+    output.extend(chars.iter().rev().take(right).rev());
+    output
+}
+
 fn with_input_driver<I: InputDriver + ?Sized, T>(
     input: &mut I,
     operation: impl FnOnce(&mut I) -> io::Result<T>,
@@ -323,6 +443,8 @@ fn finish_with_cleanup<T>(result: io::Result<T>, cleanup: io::Result<()>) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs, path::PathBuf};
+
     use crate::{
         ClockView, MF_OK_BUTTON, MemoryInputDriver, MemoryOutputDriver, MenuBar, MessageBox,
         WidgetId,
@@ -443,5 +565,57 @@ mod tests {
 
         assert_eq!(result, Some(crate::CM_OK));
         assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn save_as_returns_true_for_new_path() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let path = unique_test_path("save-as-new");
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .save_as_with_drivers(path.to_string_lossy().to_string(), 9, &mut input, &mut output)
+            .expect("save_as succeeds");
+
+        assert_eq!(result, (true, path.to_string_lossy().to_string()));
+    }
+
+    #[test]
+    fn save_as_requires_replace_confirmation_for_existing_file() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let path = unique_test_path("save-as-existing");
+        fs::write(&path, b"existing").expect("create test file");
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .save_as_with_drivers(path.to_string_lossy().to_string(), 9, &mut input, &mut output)
+            .expect("save_as succeeds");
+
+        assert_eq!(result, (false, path.to_string_lossy().to_string()));
+        let _ = fs::remove_file(&path);
+    }
+
+    fn unique_test_path(prefix: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or(Duration::ZERO)
+            .as_nanos();
+        std::env::temp_dir().join(format!("fvision-{prefix}-{stamp}.tmp"))
     }
 }

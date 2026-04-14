@@ -1,9 +1,10 @@
 use fvision::{
     Application, ArrowGauge, BarGauge, Button, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME,
-    CommandId, Gauge, HelpContext, InputBox, InputLine, InputValidator, KeyCode, KeyEvent, Label,
-    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, PercentGauge,
-    ProgressBar, RangeValidator, Rect, SD_ALL_BUTTONS, SpinnerGauge, StaticText, StatusDef,
-    StatusDialog, StatusItem, StatusLine, StatusText, Theme, WidgetId, Window,
+    CommandId, FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, Gauge, HelpContext, InputBox,
+    InputLine, InputValidator, KeyCode, KeyEvent, Label, MF_INFORMATION, MF_OK_BUTTON, MenuBar,
+    MenuItem, MessageBox, Modifiers, PercentGauge, ProgressBar, RangeValidator, Rect,
+    SD_ALL_BUTTONS, SpinnerGauge, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine,
+    StatusText, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -13,6 +14,8 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         220 => Some("Open a fake submenu tree for visual comparison with FV.".into()),
         226 => Some("Open the standard FV-style MessageBox helper.".into()),
         227 => Some("Open the standard FV-style InputBox helper.".into()),
+        228 => Some("Open the standard FV-style FileDialog helper.".into()),
+        229 => Some("Open the standard FV-style Save As helper.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -52,6 +55,8 @@ fn main() -> std::io::Result<()> {
     const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
     const CM_DEMO_MESSAGE_BOX: CommandId = CommandId::new(42);
     const CM_DEMO_INPUT_BOX: CommandId = CommandId::new(43);
+    const CM_DEMO_FILE_DIALOG: CommandId = CommandId::new(44);
+    const CM_DEMO_SAVE_AS: CommandId = CommandId::new(45);
 
     let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 24));
     // Keep the default color theme active here so palette work can be checked
@@ -68,6 +73,8 @@ fn main() -> std::io::Result<()> {
                     vec![
                         MenuItem::new("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226),
                         MenuItem::new("~I~nput Box", CM_DEMO_INPUT_BOX, 227),
+                        MenuItem::new("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228),
+                        MenuItem::new("Save ~A~s", CM_DEMO_SAVE_AS, 229),
                         MenuItem::separator(),
                         MenuItem::submenu(
                             "~C~ascade",
@@ -136,6 +143,17 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                         CM_DEMO_INPUT_BOX,
+                    ),
+                    StatusItem::new(
+                        "~F~ile",
+                        KeyEvent {
+                            code: KeyCode::Char('f'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_FILE_DIALOG,
                     ),
                 ],
             ))
@@ -372,6 +390,37 @@ fn main() -> std::io::Result<()> {
                     "InputBox returned {:?}: {}",
                     result.unwrap_or(CM_CANCEL),
                     if text.is_empty() { "<empty>" } else { &text }
+                ),
+            );
+            continue;
+        }
+        if command == CM_DEMO_FILE_DIALOG {
+            let (result, path) = app.file_dialog(FileDialog::new(
+                WidgetId::new(540),
+                "*",
+                "Open",
+                "~N~ame",
+                FD_OPEN_BUTTON | FD_CLEAR_BUTTON,
+                9,
+            ))?;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(
+                    "FileDialog returned {:?}: {}",
+                    result.unwrap_or(CM_CANCEL),
+                    if path.is_empty() { "<empty>" } else { &path }
+                ),
+            );
+            continue;
+        }
+        if command == CM_DEMO_SAVE_AS {
+            let (saved, path) = app.save_as("demo.txt", 9)?;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(
+                    "SaveAs returned {}: {}",
+                    saved,
+                    if path.is_empty() { "<empty>" } else { &path }
                 ),
             );
             continue;
