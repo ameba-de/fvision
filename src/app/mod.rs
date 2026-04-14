@@ -8,14 +8,18 @@ use crate::{
     core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, CM_OK},
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
-        EventDispatch, FileDialog, InputBox, MenuBar, MessageBox, Root, StatusLine, WidgetId,
-        WidgetNode, FD_HELP_BUTTON, FD_OK_BUTTON, HC_NO_CONTEXT, MF_CONFIRMATION, MF_OK_CANCEL,
+        ChDirDialog, EventDispatch, FileDialog, InputBox, MenuBar, MessageBox, Root, StatusLine,
+        WidgetId, WidgetNode, FD_HELP_BUTTON, FD_OK_BUTTON, HC_NO_CONTEXT, MF_CONFIRMATION,
+        MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL,
     },
 };
 
 const HC_SAVE_AS: u16 = 0xFF04;
+const HC_CHANGE_DIR: u16 = 0xFF06;
 const SAVE_AS_DIALOG_ID: u64 = u64::MAX - 100;
 const SAVE_AS_MESSAGE_BOX_ID: u64 = u64::MAX - 200;
+const CHANGE_DIR_DIALOG_ID: u64 = u64::MAX - 300;
+const CHANGE_DIR_MESSAGE_BOX_ID: u64 = u64::MAX - 400;
 
 /// The root application object.
 ///
@@ -261,6 +265,44 @@ impl Application {
         self.file_dialog_with_drivers(file_dialog, &mut input, &mut output)
     }
 
+    /// Displays an FV-style change-directory dialog and returns both the
+    /// terminating command and the selected directory string.
+    pub fn ch_dir_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        ch_dir_dialog: ChDirDialog,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(Option<CommandId>, String)> {
+        let dialog_id = ch_dir_dialog.id();
+        let child: WidgetNode = ch_dir_dialog.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let value = self
+            .root
+            .ch_dir_dialog_selected_directory_value(dialog_id)
+            .unwrap_or_default();
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok((result, value))
+    }
+
+    /// Displays an FV-style change-directory dialog with the built-in ANSI
+    /// drivers.
+    pub fn ch_dir_dialog(
+        &mut self,
+        ch_dir_dialog: ChDirDialog,
+    ) -> io::Result<(Option<CommandId>, String)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.ch_dir_dialog_with_drivers(ch_dir_dialog, &mut input, &mut output)
+    }
+
     /// Displays the standard FV-style `SaveAs` helper and returns whether the
     /// user completed it successfully plus the resulting file path.
     pub fn save_as_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -318,6 +360,76 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.save_as_with_drivers(initial_path, history_id, &mut input, &mut output)
+    }
+
+    /// Displays the standard FV-style `SelectDir` helper and returns whether
+    /// the user completed it successfully plus the resulting directory.
+    pub fn select_dir_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        initial_directory: impl Into<String>,
+        history_id: u16,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, String)> {
+        let old_directory = std::env::current_dir().unwrap_or_else(|_| Path::new("/").to_path_buf());
+        let mut seed = initial_directory.into();
+        if seed.trim().is_empty() {
+            seed = old_directory.display().to_string();
+        }
+
+        loop {
+            let dialog = ChDirDialog::new(WidgetId::new(CHANGE_DIR_DIALOG_ID), history_id)
+                .with_help_ctx(HC_CHANGE_DIR)
+                .with_directory(&seed);
+            let (result, directory) = self.ch_dir_dialog_with_drivers(dialog, input, output)?;
+            if result != Some(CM_OK) {
+                let _ = std::env::set_current_dir(&old_directory);
+                return Ok((false, directory));
+            }
+
+            if std::env::set_current_dir(Path::new(&directory)).is_ok() {
+                let selected = std::env::current_dir()
+                    .unwrap_or_else(|_| Path::new(&directory).to_path_buf())
+                    .display()
+                    .to_string();
+                let _ = std::env::set_current_dir(&old_directory);
+                return Ok((
+                    true,
+                    if selected.ends_with(std::path::MAIN_SEPARATOR) {
+                        selected
+                    } else {
+                        format!("{selected}{}", std::path::MAIN_SEPARATOR)
+                    },
+                ));
+            }
+
+            let _ = self.message_box_with_drivers(
+                MessageBox::new(
+                    WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID),
+                    WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID + 1),
+                    WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID + 10),
+                    "Invalid directory.",
+                    MF_ERROR | MF_OK_BUTTON,
+                )
+                .with_help_ctx(HC_NO_CONTEXT),
+                input,
+                output,
+            )?;
+            seed = directory;
+            let _ = std::env::set_current_dir(&old_directory);
+        }
+    }
+
+    /// Displays the standard FV-style `SelectDir` helper with the built-in
+    /// ANSI drivers.
+    pub fn select_dir(
+        &mut self,
+        initial_directory: impl Into<String>,
+        history_id: u16,
+    ) -> io::Result<(bool, String)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.select_dir_with_drivers(initial_directory, history_id, &mut input, &mut output)
     }
 
     fn run_with_loop<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -443,12 +555,58 @@ fn finish_with_cleanup<T>(result: io::Result<T>, cleanup: io::Result<()>) -> io:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs, path::PathBuf};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        sync::{Mutex, OnceLock},
+    };
 
     use crate::{
         ClockView, MF_OK_BUTTON, MemoryInputDriver, MemoryOutputDriver, MenuBar, MessageBox,
         WidgetId,
     };
+
+    fn cwd_test_lock() -> &'static Mutex<()> {
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| Mutex::new(()))
+    }
+
+    fn lock_cwd() -> std::sync::MutexGuard<'static, ()> {
+        cwd_test_lock()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn normalized_expected_path(path: &Path) -> String {
+        if path.exists() {
+            return path
+                .canonicalize()
+                .unwrap_or_else(|_| path.to_path_buf())
+                .display()
+                .to_string();
+        }
+
+        let file_name = path.file_name().map(|name| name.to_os_string());
+        let parent = path.parent().unwrap_or_else(|| Path::new(""));
+        let normalized_parent = if parent.as_os_str().is_empty() {
+            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+        } else if parent.exists() {
+            parent
+                .canonicalize()
+                .unwrap_or_else(|_| parent.to_path_buf())
+        } else if parent.is_absolute() {
+            parent.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("."))
+                .join(parent)
+        };
+
+        match file_name {
+            Some(file_name) => normalized_parent.join(file_name).display().to_string(),
+            None => normalized_parent.display().to_string(),
+        }
+    }
 
     #[test]
     fn escape_does_not_exit_loop() {
@@ -583,7 +741,136 @@ mod tests {
             .save_as_with_drivers(path.to_string_lossy().to_string(), 9, &mut input, &mut output)
             .expect("save_as succeeds");
 
-        assert_eq!(result, (true, path.to_string_lossy().to_string()));
+        assert_eq!(result, (true, normalized_expected_path(&path)));
+    }
+
+    #[test]
+    fn save_as_returns_full_resolved_path_for_relative_name() {
+        let _cwd_guard = lock_cwd();
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let directory = unique_test_directory("save-as-relative");
+        let old_directory = std::env::current_dir().expect("current dir");
+        std::env::set_current_dir(&directory).expect("switch into dialog directory");
+
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .save_as_with_drivers("demo.txt", 9, &mut input, &mut output)
+            .expect("save_as succeeds");
+
+        let expected_result_path = directory
+            .canonicalize()
+            .unwrap_or_else(|_| directory.clone())
+            .join("demo.txt")
+            .display()
+            .to_string();
+
+        let _ = std::env::set_current_dir(&old_directory);
+        let _ = fs::remove_dir_all(&directory);
+
+        assert_eq!(result, (true, expected_result_path));
+    }
+
+    #[test]
+    fn file_dialog_ok_button_returns_selected_path() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let path = unique_test_path("file-dialog-ok");
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .file_dialog_with_drivers(
+                FileDialog::new(
+                    WidgetId::new(700),
+                    "*",
+                    "Open",
+                    "~N~ame",
+                    FD_OK_BUTTON,
+                    9,
+                )
+                .with_file_name_text(path.to_string_lossy().to_string()),
+                &mut input,
+                &mut output,
+            )
+            .expect("file_dialog succeeds");
+
+        assert_eq!(result, (Some(crate::CM_FILE_OPEN), normalized_expected_path(&path)));
+    }
+
+    #[test]
+    fn file_dialog_list_navigation_then_ok_returns_full_resolved_path() {
+        let _cwd_guard = lock_cwd();
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let directory = unique_test_directory("file-dialog-list-ok");
+        let file_path = directory.join("report.txt");
+        fs::write(&file_path, b"demo").expect("create file");
+
+        let old_directory = std::env::current_dir().expect("current dir");
+        std::env::set_current_dir(&directory).expect("switch into dialog directory");
+
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .file_dialog_with_drivers(
+                FileDialog::new(
+                    WidgetId::new(710),
+                    "*",
+                    "Open",
+                    "~N~ame",
+                    FD_OK_BUTTON,
+                    9,
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("file_dialog succeeds");
+
+        let expected_path = normalized_expected_path(&file_path);
+
+        let _ = std::env::set_current_dir(&old_directory);
+        let _ = fs::remove_dir_all(&directory);
+
+        assert_eq!(
+            result,
+            (Some(crate::CM_FILE_OPEN), expected_path)
+        );
     }
 
     #[test]
@@ -607,8 +894,55 @@ mod tests {
             .save_as_with_drivers(path.to_string_lossy().to_string(), 9, &mut input, &mut output)
             .expect("save_as succeeds");
 
-        assert_eq!(result, (false, path.to_string_lossy().to_string()));
+        assert_eq!(result, (false, normalized_expected_path(&path)));
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn select_dir_returns_directory_and_restores_previous_working_directory() {
+        let _cwd_guard = lock_cwd();
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let old_directory = std::env::current_dir().expect("current dir");
+        let directory = unique_test_directory("select-dir");
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .select_dir_with_drivers(
+                directory.to_string_lossy().to_string(),
+                9,
+                &mut input,
+                &mut output,
+            )
+            .expect("select_dir succeeds");
+        let resolved_directory = directory.canonicalize().expect("canonical test directory");
+
+        assert_eq!(
+            result,
+            (
+                true,
+                format!(
+                    "{}{}",
+                    resolved_directory.display(),
+                    std::path::MAIN_SEPARATOR
+                )
+            )
+        );
+        assert_eq!(std::env::current_dir().expect("cwd restored"), old_directory);
+        let _ = fs::remove_dir_all(&directory);
     }
 
     fn unique_test_path(prefix: &str) -> PathBuf {
@@ -617,5 +951,15 @@ mod tests {
             .unwrap_or(Duration::ZERO)
             .as_nanos();
         std::env::temp_dir().join(format!("fvision-{prefix}-{stamp}.tmp"))
+    }
+
+    fn unique_test_directory(prefix: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or(Duration::ZERO)
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("fvision-{prefix}-{stamp}"));
+        fs::create_dir_all(&path).expect("create test directory");
+        path
     }
 }

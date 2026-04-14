@@ -2195,3 +2195,55 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - current color-mode rule:
         button mnemonics use explicit VGA yellow foreground on both normal and
         default buttons, with the active button background preserved underneath
+
+- `StdDlg` directory-dialog family:
+    - first-pass `DirListBox`, `ChDirDialog`, `EditChDirDialog`, and
+      `Application::select_dir[_with_drivers]` are now in
+    - structure intentionally mirrors the existing `FileDialog` path:
+      modal execution happens through `Root::begin_modal` / `end_modal`, and
+      `Root` exposes `ch_dir_dialog_selected_directory_value(...)` so the
+      helper can recover the final directory string after the dialog closes
+    - `ChDirDialog` behavior currently follows FV in the important places:
+      - title is `Change Directory`
+      - controls are:
+        input line + history button
+        directory tree list with vertical scrollbar
+        `OK`, `Chdir`, and `Revert` buttons
+      - `Enter` on the directory tree performs the same action as `Chdir`
+      - `Enter` in the directory input resolves the typed path, reloads the
+        tree to that directory when valid, and moves focus into the tree view
+      - mouse double-click on a tree row also performs `Chdir`
+      - `Revert` reloads from the real process current directory
+      - the input field keeps a real terminal cursor and the tree keeps focus
+        after a successful in-dialog directory change
+      - the default button swaps between `OK` and `Chdir` depending on whether
+        the tree currently has focus, matching the Pascal `SetState` behavior
+    - `select_dir` intentionally restores the caller's previous current
+      directory after the modal helper finishes, like Pascal `SelectDir`
+      - on successful validation it temporarily `chdir`s into the chosen path
+        to mirror FV's final validation behavior, captures the resulting
+        absolute directory, then restores the previous working directory
+      - invalid final input currently shows a standard `MessageBox("Invalid directory.")`
+        and reopens the chooser with the attempted directory preserved
+        instead of validating inline inside the still-open dialog
+    - known first-pass limitation:
+      the rendered directory tree uses a modern UTF-8 tree/prefix treatment
+      rather than a byte-for-byte copy of FV's original `PathDir` /
+      `FirstDir` / `MiddleDir` / `LastDir` glyph sequence; behavior is in
+      place, but the exact tree glyphs may still need a later fidelity pass
+
+2026-04-15: file/save dialog return-path contract tightened
+    - `FileDialog::selected_path()` now returns a normalized full path, not
+      just the visible file-name field resolved naively against the current
+      dialog directory
+      - existing files are canonicalized
+      - non-existing save targets normalize their parent directory and then
+        append the final file name, so helpers like `save_as("demo.txt")`
+        return a full path as well
+    - app-level regressions now cover:
+      - `FileDialog` list navigation followed by `OK` returning a full path
+      - `SaveAs` with a relative file name returning a full resolved path
+    - macOS note:
+      canonical paths may come back as `/private/var/...` rather than the
+      user-facing `/var/...` temp alias; tests were updated to expect the
+      stronger normalized contract

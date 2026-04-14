@@ -166,6 +166,7 @@ pub const CM_FILE_OPEN: CommandId = CommandId::new(601);
 pub const CM_FILE_REPLACE: CommandId = CommandId::new(602);
 pub const CM_FILE_CLEAR: CommandId = CommandId::new(603);
 pub const CM_CURSOR_CHANGED: CommandId = CommandId::new(700);
+pub const CM_REVERT: CommandId = CommandId::new(805);
 
 /// A normalized key identity after terminal decoding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

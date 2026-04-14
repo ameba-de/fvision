@@ -28,8 +28,8 @@
 //! points for custom hosts.
 //! Standard helper flows like [`Application::message_box`],
 //! [`Application::input_box`], [`Application::file_dialog`], and
-//! [`Application::save_as`] mirror the classic FV modal helpers on top of the
-//! retained tree.
+//! [`Application::save_as`], and [`Application::select_dir`] mirror the
+//! classic FV modal helpers on top of the retained tree.
 //!
 //! # Example
 //!
@@ -52,15 +52,16 @@ pub use driver::{
     OutputDriver, WindowsInputDriver, WindowsOutputDriver,
 };
 pub use widgets::{
-    AppStatusText, ArrowGauge, BarGauge, Button, ButtonRole, CheckBoxes, ClockView, Dialog,
-    DropDown, EditWindow, FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON,
-    FD_OPEN_BUTTON, FD_REPLACE_BUTTON, Feedback, FeedbackLevel, FileDialog, FilterValidator, Gauge,
-    HC_NO_CONTEXT, HelpContext, History, HistoryViewer, HistoryWindow, InputBox, InputLine,
-    InputValidator, Label, ListBox, MF_CANCEL_BUTTON, MF_CONFIRMATION, MF_ERROR, MF_INFORMATION,
-    MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL, MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, MenuBar,
-    MenuItem, MessageBox, MultiCheckBoxes, PercentGauge, PictureValidator, ProgressBar,
-    RadioButtons, RangeValidator, Root, SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON,
-    SD_RESUME_BUTTON, ScrollBarOrientation, Scroller, SpinnerGauge, StandardScrollBarOptions,
-    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusMessageDialog, StatusText,
-    StringLookupValidator, ValidationResult, WidgetId, WidgetNode, Window,
+    AppStatusText, ArrowGauge, BarGauge, Button, ButtonRole, ChDirDialog, CheckBoxes, ClockView,
+    Dialog, DirListBox, DropDown, EditChDirDialog, EditWindow, FD_CLEAR_BUTTON, FD_HELP_BUTTON,
+    FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON, FD_REPLACE_BUTTON, Feedback, FeedbackLevel,
+    FileDialog, FilterValidator, Gauge, HC_NO_CONTEXT, HelpContext, History, HistoryViewer,
+    HistoryWindow, InputBox, InputLine, InputValidator, Label, ListBox, MF_CANCEL_BUTTON,
+    MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL,
+    MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, MenuBar, MenuItem, MessageBox, MultiCheckBoxes,
+    PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root,
+    SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollBarOrientation,
+    Scroller, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef, StatusDialog,
+    StatusItem, StatusLine, StatusMessageDialog, StatusText, StringLookupValidator,
+    ValidationResult, WidgetId, WidgetNode, Window,
 };

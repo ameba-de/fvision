@@ -3,18 +3,19 @@
 use std::{
     borrow::Cow,
     collections::BTreeMap,
+    ffi::OsStr,
     fs,
     path::{Path, PathBuf},
     time::SystemTime,
 };
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_CLEAR, CM_FILE_HISTORY,
-    CM_FILE_OPEN, CM_FILE_REPLACE, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_RECORD_HISTORY,
-    CM_REDO, CM_RESIZE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell,
-    CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent,
-    MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis,
-    Theme,
+    ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_CLEAR,
+    CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE,
+    CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_STATUS_PAUSE, CM_STATUS_RESUME,
+    CM_UNDO, CM_YES, CM_ZOOM, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point,
+    Rect, Style, Surface, TextEmphasis, Theme,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -3406,6 +3407,7 @@ pub enum WidgetNode {
     Dialog(Dialog),
     EditWindow(EditWindow),
     FileDialog(FileDialog),
+    ChDirDialog(ChDirDialog),
     Scroller(Scroller),
     StaticText(StaticText),
     StatusText(StatusText),
@@ -3435,6 +3437,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.id(),
             Self::EditWindow(edit_window) => edit_window.id(),
             Self::FileDialog(file_dialog) => file_dialog.id(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
             Self::StatusText(text) => text.id(),
@@ -3464,6 +3467,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.bounds(),
             Self::EditWindow(edit_window) => edit_window.bounds(),
             Self::FileDialog(file_dialog) => file_dialog.bounds(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
             Self::StatusText(text) => text.bounds(),
@@ -3492,6 +3496,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3520,6 +3525,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3552,6 +3558,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.apply_theme(theme),
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::StatusText(text) => text.apply_control_theme(theme.control_themes(context)),
@@ -3607,6 +3614,9 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::Scroller(scroller) => {
                 scroller.draw(surface, parent_origin, clip, surface_origin);
             }
@@ -3661,6 +3671,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3705,6 +3716,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_)
             | Self::StatusText(_)
@@ -3744,6 +3756,9 @@ impl WidgetNode {
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::Scroller(scroller) => {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -3789,6 +3804,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_) | Self::StatusText(_) | Self::ClockView(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
@@ -3821,6 +3837,9 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.focus_target_at(point, parent_origin, clip)
             }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.focus_target_at(point, parent_origin, clip)
+            }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
             | Self::StatusText(_)
@@ -3851,6 +3870,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3881,6 +3901,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
             Self::StaticText(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3913,6 +3934,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3941,6 +3963,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.command_for(target),
             Self::EditWindow(edit_window) => edit_window.command_for(target),
             Self::FileDialog(file_dialog) => file_dialog.command_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3969,6 +3992,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::FileDialog(file_dialog) => file_dialog.role_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -3997,6 +4021,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.first_invalid(),
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
             Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -4025,6 +4050,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.feedback_for(target),
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
             Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -4053,6 +4079,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
             Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::StatusText(text) => (text.id() == target).then_some(text.help_ctx()),
@@ -4100,6 +4127,9 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.text_cursor_position(parent_origin, clip, focused)
             }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -4130,6 +4160,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::StatusText(_)
@@ -4166,6 +4197,9 @@ impl WidgetNode {
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_command_to(target, command, clipboard)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.route_command_to(target, command, clipboard)
             }
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -4207,6 +4241,9 @@ impl WidgetNode {
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -4297,7 +4334,28 @@ impl WidgetNode {
                     help_ctx: file_dialog.file_history.help_ctx(),
                 })
             }
+            Self::ChDirDialog(ch_dir_dialog)
+                if ch_dir_dialog.dir_history.linked_to() == linked_input =>
+            {
+                let content_origin = ch_dir_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = ch_dir_dialog
+                    .dir_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                absolute_bounds.intersect(clip).map(|_| HistorySpec {
+                    widget_id: ch_dir_dialog.dir_history.id(),
+                    linked_input,
+                    history_id: ch_dir_dialog.dir_history.history_id(),
+                    help_ctx: ch_dir_dialog.dir_history.help_ctx(),
+                })
+            }
             Self::FileDialog(_) => None,
+            Self::ChDirDialog(_) => None,
             Self::History(history) if history.linked_to() == linked_input => {
                 let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
                 absolute_bounds.intersect(clip).map(|_| HistorySpec {
@@ -4394,6 +4452,26 @@ impl WidgetNode {
                     });
                 }
             }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                let content_origin = ch_dir_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = ch_dir_dialog
+                    .dir_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: ch_dir_dialog.dir_history.id(),
+                        linked_input: ch_dir_dialog.dir_history.linked_to(),
+                        history_id: ch_dir_dialog.dir_history.history_id(),
+                        help_ctx: ch_dir_dialog.dir_history.help_ctx(),
+                    });
+                }
+            }
             Self::History(history) => {
                 let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
                 if absolute_bounds.intersect(clip).is_some() {
@@ -4471,6 +4549,7 @@ impl WidgetNode {
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
             Self::FileDialog(_) => None,
+            Self::ChDirDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -4562,6 +4641,20 @@ impl WidgetNode {
                     .intersect(clip)
             }
             Self::FileDialog(_) => None,
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
+                let content_origin = ch_dir_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                ch_dir_dialog
+                    .dir_input
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ChDirDialog(_) => None,
             Self::InputLine(input_line) if input_line.id() == target => input_line
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -4608,6 +4701,10 @@ impl WidgetNode {
                 Some(file_dialog.file_name.text().to_string())
             }
             Self::FileDialog(_) => None,
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
+                Some(ch_dir_dialog.dir_input.text().to_string())
+            }
+            Self::ChDirDialog(_) => None,
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
@@ -4651,6 +4748,9 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) if file_dialog.id() == target => {
                 Some(file_dialog.selected_path())
             }
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
+                Some(ch_dir_dialog.selected_directory())
+            }
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
@@ -4671,7 +4771,47 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_)
-            | Self::FileDialog(_) => None,
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
+        }
+    }
+
+    fn ch_dir_dialog_selected_directory_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
+                Some(ch_dir_dialog.selected_directory())
+            }
+            Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLine(_)
+            | Self::ListBox(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
         }
     }
 
@@ -4694,6 +4834,10 @@ impl WidgetNode {
                 Some(file_dialog.file_name.set_text_content(text))
             }
             Self::FileDialog(_) => None,
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
+                Some(ch_dir_dialog.dir_input.set_text_content(text))
+            }
+            Self::ChDirDialog(_) => None,
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
@@ -4735,6 +4879,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
             Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
             Self::EditWindow(_)
             | Self::Scroller(_)
@@ -4771,6 +4916,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
             Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
             Self::EditWindow(_)
             | Self::Scroller(_)
@@ -4807,6 +4953,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
             Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
                 progress_bar.set_position(position)
             }
@@ -4845,6 +4992,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
             Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
             Self::PercentGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
             Self::BarGauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -4887,6 +5035,9 @@ impl WidgetNode {
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.apply_focus_change(previous, current);
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.apply_focus_change(previous, current);
             }
             Self::EditWindow(_)
             | Self::Scroller(_)
@@ -4934,6 +5085,12 @@ impl From<Dialog> for WidgetNode {
 impl From<FileDialog> for WidgetNode {
     fn from(value: FileDialog) -> Self {
         Self::FileDialog(value)
+    }
+}
+
+impl From<ChDirDialog> for WidgetNode {
+    fn from(value: ChDirDialog) -> Self {
+        Self::ChDirDialog(value)
     }
 }
 
@@ -5284,6 +5441,15 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.file_dialog_selected_path_owned(target))
+    }
+
+    /// Reads the selected directory from a change-directory dialog by widget
+    /// id, including the trailing separator FV returns from `SelectDir`.
+    #[must_use]
+    pub fn ch_dir_dialog_selected_directory_value(&self, target: WidgetId) -> Option<String> {
+        self.children
+            .iter()
+            .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target))
     }
 
     /// Updates an FV-style status text view by id.
@@ -9121,9 +9287,8 @@ impl FileDialog {
 
     #[must_use]
     pub fn selected_path(&self) -> String {
-        self.resolve_input_path(self.file_name.text())
-            .display()
-            .to_string()
+        let resolved = self.resolve_input_path(self.file_name.text());
+        normalize_file_dialog_path(&resolved).display().to_string()
     }
 
     #[must_use]
@@ -9899,6 +10064,33 @@ fn build_file_dialog_buttons(id: WidgetId, options: u16) -> Vec<Button> {
     buttons
 }
 
+fn build_ch_dir_dialog_buttons(id: WidgetId) -> Vec<Button> {
+    let mut buttons = Vec::new();
+    let mut y = 5;
+    for (index, (label, command, role)) in [
+        ("O~k~", CM_OK, ButtonRole::Default),
+        ("~C~hdir", CM_CHANGE_DIR, ButtonRole::Normal),
+        ("~R~evert", CM_REVERT, ButtonRole::Normal),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut button = Button::new(
+            WidgetId::new(id.0 + ChDirDialog::BUTTON_BASE_OFFSET + index as u64),
+            Rect::new(34, y, 10, 2),
+            label,
+            command,
+        )
+        .with_role(role);
+        if role == ButtonRole::Default {
+            button = button.default();
+        }
+        buttons.push(button);
+        y += 3;
+    }
+    buttons
+}
+
 fn shrink_middle(text: &str, width: usize) -> String {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= width {
@@ -10069,6 +10261,33 @@ fn parse_wildcard_spec_from_base(spec: &str, base: &Path) -> (PathBuf, String) {
     (directory, wildcard)
 }
 
+fn normalize_file_dialog_path(path: &Path) -> PathBuf {
+    if path.exists() {
+        return path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    }
+
+    let file_name = path.file_name().map(OsStr::to_os_string);
+    let parent = path.parent().unwrap_or_else(|| Path::new(""));
+    let normalized_parent = if parent.as_os_str().is_empty() {
+        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+    } else if parent.exists() {
+        parent
+            .canonicalize()
+            .unwrap_or_else(|_| parent.to_path_buf())
+    } else if parent.is_absolute() {
+        parent.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(parent)
+    };
+
+    match file_name {
+        Some(file_name) => normalized_parent.join(file_name),
+        None => normalized_parent,
+    }
+}
+
 fn read_directory_entries(directory: &Path, wildcard: &str) -> Vec<FileDialogEntry> {
     let mut entries = Vec::new();
     entries.push(FileDialogEntry {
@@ -10168,6 +10387,1003 @@ fn char_eq(left: char, right: char) -> bool {
     #[cfg(not(unix))]
     {
         left.eq_ignore_ascii_case(&right)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DirListEntry {
+    display_text: String,
+    directory: PathBuf,
+}
+
+fn normalize_directory_path(path: &Path) -> PathBuf {
+    if path.as_os_str().is_empty() {
+        return std::env::current_dir().unwrap_or_else(|_| PathBuf::from(Path::new("/")));
+    }
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(path)
+    }
+}
+
+fn directory_string_without_trailing_separator(path: &Path) -> String {
+    let display = path.display().to_string();
+    if display.len() > 1 && display.ends_with(std::path::MAIN_SEPARATOR) {
+        display.trim_end_matches(std::path::MAIN_SEPARATOR).to_string()
+    } else {
+        display
+    }
+}
+
+fn directory_string_with_trailing_separator(path: &Path) -> String {
+    let display = path.display().to_string();
+    if display.ends_with(std::path::MAIN_SEPARATOR) {
+        display
+    } else {
+        format!("{display}{}", std::path::MAIN_SEPARATOR)
+    }
+}
+
+fn build_directory_tree_entries(directory: &Path) -> (Vec<DirListEntry>, usize) {
+    let directory = normalize_directory_path(directory);
+    let mut entries = Vec::new();
+
+    #[cfg(unix)]
+    {
+        let mut current = PathBuf::from(Path::new("/"));
+        entries.push(DirListEntry {
+            display_text: "/".to_string(),
+            directory: current.clone(),
+        });
+        let mut depth = 0usize;
+        for component in directory.components() {
+            if !matches!(component, std::path::Component::Normal(_)) {
+                continue;
+            }
+            let name = component.as_os_str().to_string_lossy().to_string();
+            current.push(&name);
+            entries.push(DirListEntry {
+                display_text: format!("{}▸{}", "  ".repeat(depth), name),
+                directory: current.clone(),
+            });
+            depth += 1;
+        }
+
+        let current_index = entries.len().saturating_sub(1);
+        let child_indent = "  ".repeat(entries.len().saturating_sub(1));
+        let mut children = Vec::new();
+        if let Ok(read_dir) = fs::read_dir(&directory) {
+            for item in read_dir.flatten() {
+                let Ok(file_type) = item.file_type() else {
+                    continue;
+                };
+                if !file_type.is_dir() {
+                    continue;
+                }
+                let name = item.file_name().to_string_lossy().to_string();
+                if name == "." || name == ".." {
+                    continue;
+                }
+                children.push((name, item.path()));
+            }
+        }
+        children.sort_by(|left, right| compare_file_names(&left.0, &right.0));
+        let last_index = children.len().saturating_sub(1);
+        for (index, (name, path)) in children.into_iter().enumerate() {
+            entries.push(DirListEntry {
+                display_text: format!(
+                    "{}{}{}",
+                    child_indent,
+                    if index == last_index { "└─" } else { "├─" },
+                    name
+                ),
+                directory: path,
+            });
+        }
+
+        return (entries, current_index);
+    }
+
+    #[allow(unreachable_code)]
+    {
+        let directory = normalize_directory_path(&directory);
+        entries.push(DirListEntry {
+            display_text: directory_string_with_trailing_separator(&directory),
+            directory: directory.clone(),
+        });
+        (entries, 0)
+    }
+}
+
+/// FV-style directory tree list used by `TChDirDialog`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirListBox {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    list_box: ListBox,
+    entries: Vec<DirListEntry>,
+    current_directory: PathBuf,
+    last_clicked_item: Option<usize>,
+}
+
+impl DirListBox {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+        let list_box = ListBox::new(id, bounds, std::iter::empty::<&str>())
+            .without_divider()
+            .with_vertical_scrollbar();
+        let current_directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+        let mut dir_list = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            list_box,
+            entries: Vec::new(),
+            current_directory,
+            last_clicked_item: None,
+        };
+        dir_list.set_directory(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")));
+        dir_list
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self.list_box = self.list_box.with_help_ctx(help_ctx);
+        self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+        self.list_box.apply_theme(theme, controls);
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.list_box.is_focusable()
+    }
+
+    fn set_directory(&mut self, directory: impl AsRef<Path>) {
+        let directory = normalize_directory_path(directory.as_ref());
+        let (entries, current_index) = build_directory_tree_entries(&directory);
+        self.current_directory = directory;
+        self.entries = entries;
+        self.list_box.items = self
+            .entries
+            .iter()
+            .map(|entry| entry.display_text.clone())
+            .collect();
+        self.list_box.focused_item = current_index;
+        self.list_box.top_item = current_index.saturating_sub(self.list_box.visible_rows() / 2);
+        self.list_box.horizontal_offset = 0;
+        self.list_box.clamp_state();
+        self.last_clicked_item = None;
+    }
+
+    fn selected_directory(&self) -> Option<PathBuf> {
+        self.list_box
+            .selected()
+            .and_then(|index| self.entries.get(index))
+            .map(|entry| entry.directory.clone())
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter | KeyCode::Char(' '),
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                return EventResult::command(CM_CHANGE_DIR).with_focus(self.id);
+            }
+            _ => {}
+        }
+
+        self.list_box.route_event_to(target, event)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let clicked_item = match mouse {
+            MouseEvent::Down { position, .. } | MouseEvent::Up { position, .. } => {
+                self.list_box.item_at_position(position, absolute_bounds)
+            }
+            MouseEvent::Move { .. }
+            | MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. } => None,
+        };
+
+        let result = self
+            .list_box
+            .route_mouse_event_to(target, mouse, parent_origin, clip);
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                ..
+            } => {
+                if clicked_item.is_none() {
+                    self.last_clicked_item = None;
+                }
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                ..
+            } => {
+                if let Some(item) = clicked_item {
+                    if self.last_clicked_item == Some(item) {
+                        self.last_clicked_item = None;
+                        return EventResult::command(CM_CHANGE_DIR).with_focus(self.id);
+                    }
+                    self.last_clicked_item = Some(item);
+                } else {
+                    self.last_clicked_item = None;
+                }
+            }
+            MouseEvent::Move { .. }
+            | MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => {}
+        }
+        result
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.list_box.hit_test(point, parent_origin, clip)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        self.last_clicked_item = None;
+        self.list_box.cancel_pointer_interaction(target)
+    }
+}
+
+/// FV-style change-directory dialog.
+#[derive(Debug, Clone)]
+pub struct ChDirDialog {
+    window: Window,
+    help_ctx: HelpContext,
+    dir_input: InputLine,
+    input_label: Label,
+    dir_history: History,
+    dir_list: DirListBox,
+    dir_list_label: Label,
+    buttons: Vec<Button>,
+}
+
+impl ChDirDialog {
+    const DIR_INPUT_OFFSET: u64 = 1;
+    const INPUT_LABEL_OFFSET: u64 = 2;
+    const DIR_HISTORY_OFFSET: u64 = 3;
+    const DIR_LIST_OFFSET: u64 = 4;
+    const DIR_LIST_LABEL_OFFSET: u64 = 5;
+    const BUTTON_BASE_OFFSET: u64 = 20;
+
+    #[must_use]
+    pub fn new(id: WidgetId, history_id: u16) -> Self {
+        Self::with_bounds(id, Rect::new(0, 0, 48, 18), history_id)
+    }
+
+    #[must_use]
+    pub fn with_bounds(id: WidgetId, bounds: Rect, history_id: u16) -> Self {
+        let theme = Theme::default();
+        let mut window = Window::new(id, "Change Directory", bounds);
+        window.apply_frame_theme(&theme.dialog);
+        window.show_zoom = false;
+        window.show_grow = false;
+
+        let dir_input_id = WidgetId::new(id.0 + Self::DIR_INPUT_OFFSET);
+        let dir_list_id = WidgetId::new(id.0 + Self::DIR_LIST_OFFSET);
+
+        let mut dialog = Self {
+            window,
+            help_ctx: HC_NO_CONTEXT,
+            dir_input: InputLine::new(dir_input_id, Rect::new(2, 2, 27, 1), 259),
+            input_label: Label::new(
+                WidgetId::new(id.0 + Self::INPUT_LABEL_OFFSET),
+                Rect::new(1, 1, 15, 1),
+                "Directory ~n~ame",
+            )
+            .with_link(dir_input_id),
+            dir_history: History::new(
+                WidgetId::new(id.0 + Self::DIR_HISTORY_OFFSET),
+                Rect::new(29, 2, 3, 1),
+                dir_input_id,
+                history_id,
+            ),
+            dir_list: DirListBox::new(
+                WidgetId::new(id.0 + Self::DIR_LIST_OFFSET),
+                Rect::new(2, 5, 29, 10),
+            ),
+            dir_list_label: Label::new(
+                WidgetId::new(id.0 + Self::DIR_LIST_LABEL_OFFSET),
+                Rect::new(1, 4, 15, 1),
+                "Directory ~t~ree",
+            )
+            .with_link(dir_list_id),
+            buttons: build_ch_dir_dialog_buttons(id),
+        };
+        dialog.apply_theme(&theme);
+        dialog.reload_from_system_directory();
+        dialog.update_button_roles(Some(dialog.dir_input.id()));
+        dialog
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.window.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.window.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self.window = self.window.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_directory(mut self, directory: impl AsRef<Path>) -> Self {
+        self.set_directory(directory.as_ref());
+        self
+    }
+
+    #[must_use]
+    pub fn selected_directory(&self) -> String {
+        let resolved = self.resolve_input_directory();
+        let normalized = resolved.canonicalize().unwrap_or(resolved);
+        directory_string_with_trailing_separator(&normalized)
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.window.apply_frame_theme(&theme.dialog);
+        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        self.dir_input.apply_control_theme(controls);
+        self.input_label.apply_control_theme(controls);
+        self.dir_history.apply_control_theme(controls);
+        self.dir_list.apply_theme(theme, controls);
+        self.dir_list_label.apply_control_theme(controls);
+        for button in &mut self.buttons {
+            button.apply_control_theme(controls);
+        }
+    }
+
+    fn recenter_within(&mut self, desktop_bounds: Rect) {
+        self.window.desktop_bounds = desktop_bounds;
+        let width = self.window.bounds.size.width as i32;
+        let height = self.window.bounds.size.height as i32;
+        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
+        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
+        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
+            centered_x,
+            centered_y,
+            self.window.bounds.size.width,
+            self.window.bounds.size.height,
+        ));
+    }
+
+    fn set_directory(&mut self, directory: &Path) {
+        let directory = normalize_directory_path(directory);
+        self.dir_list.set_directory(&directory);
+        let _ = self
+            .dir_input
+            .set_text_content(directory_string_without_trailing_separator(&directory));
+    }
+
+    fn sync_selected_directory_to_input(&mut self) {
+        if let Some(directory) = self.dir_list.selected_directory() {
+            let _ = self
+                .dir_input
+                .set_text_content(directory_string_without_trailing_separator(&directory));
+        }
+    }
+
+    fn reload_from_system_directory(&mut self) {
+        let current = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
+        self.set_directory(&current);
+    }
+
+    fn resolve_input_directory(&self) -> PathBuf {
+        let text = self.dir_input.text().trim();
+        if text.is_empty() {
+            return self.dir_list.current_directory.clone();
+        }
+        let path = Path::new(text);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.dir_list.current_directory.join(path)
+        }
+    }
+
+    fn handle_internal_command(&mut self, command: CommandId) -> EventResult {
+        match command {
+            CM_CHANGE_DIR => {
+                let Some(directory) = self.dir_list.selected_directory() else {
+                    return EventResult::ignored();
+                };
+                self.set_directory(&directory);
+                EventResult::handled().with_focus(self.dir_list.id())
+            }
+            CM_REVERT => {
+                self.reload_from_system_directory();
+                EventResult::handled().with_focus(self.dir_list.id())
+            }
+            CM_OK | CM_CANCEL => EventResult::command(command)
+                .with_focus(if command == CM_OK {
+                    self.dir_input.id()
+                } else {
+                    self.dir_list.id()
+                }),
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if target == self.id() {
+            return Some(self.help_ctx);
+        }
+        if target == self.dir_input.id() {
+            return Some(self.dir_input.help_ctx());
+        }
+        if target == self.input_label.id() {
+            return Some(self.input_label.help_ctx());
+        }
+        if target == self.dir_history.id() {
+            return Some(self.dir_history.help_ctx());
+        }
+        if target == self.dir_list.id() {
+            return Some(self.dir_list.help_ctx());
+        }
+        if target == self.dir_list_label.id() {
+            return Some(self.dir_list_label.help_ctx());
+        }
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::help_ctx)
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id()
+            || id == self.dir_input.id()
+            || id == self.input_label.id()
+            || id == self.dir_history.id()
+            || id == self.dir_list.id()
+            || id == self.dir_list_label.id()
+            || self.buttons.iter().any(|button| button.id() == id)
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        Some(self.dir_input.id())
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        ids.push(self.dir_input.id());
+        if self.dir_list.is_focusable() {
+            ids.push(self.dir_list.id());
+        }
+        ids.extend(self.buttons.iter().map(Button::id));
+    }
+
+    fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.input_label
+            .matches_mnemonic(key)
+            .or_else(|| self.dir_list_label.matches_mnemonic(key))
+    }
+
+    fn contains_focus(&self, focused: Option<WidgetId>) -> bool {
+        let Some(focused) = focused else {
+            return false;
+        };
+        self.contains_id(focused)
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let window_focused = if self.contains_focus(focused) {
+            Some(self.window.id())
+        } else {
+            focused
+        };
+        self.window
+            .draw(surface, parent_origin, clip, surface_origin, window_focused);
+
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return;
+        };
+
+        self.dir_input
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.input_label
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.dir_history
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.dir_list
+            .list_box
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.dir_list_label
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        for button in &self.buttons {
+            button.draw(
+                surface,
+                content_origin,
+                content_clip,
+                surface_origin,
+                focused,
+            );
+        }
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        if focused != Some(self.dir_input.id()) {
+            return None;
+        }
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.dir_input
+            .text_cursor_position(content_origin, content_clip, focused)
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.role() == role)
+            .map(Button::id)
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::command)
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::role)
+    }
+
+    fn feedback_for(&self, _target: WidgetId) -> Option<Feedback> {
+        None
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.dir_input.first_invalid()
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if target == self.dir_list.id() {
+            return self.dir_list.cancel_pointer_interaction(target);
+        }
+        if target == self.dir_history.id() {
+            self.dir_history.pressed = false;
+            return true;
+        }
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            return button.cancel_pointer_interaction(target);
+        }
+        if target == self.id() {
+            self.window.close_pressed = false;
+            self.window.zoom_pressed = false;
+            self.window.finish_drag();
+            return true;
+        }
+        false
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if point.y == absolute_bounds.top() && absolute_bounds.contains(point) {
+            return Some(self.id());
+        }
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.dir_input
+            .hit_test(point, content_origin, content_clip)
+            .or_else(|| self.input_label.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.dir_history.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.dir_list.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.dir_list_label.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| absolute_bounds.contains(point).then_some(self.id()))
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.dir_input
+            .hit_test(point, content_origin, content_clip)
+            .map(|_| self.dir_input.id())
+            .or_else(|| {
+                self.input_label
+                    .hit_test(point, content_origin, content_clip)
+                    .map(|_| self.dir_input.id())
+            })
+            .or_else(|| {
+                self.dir_history
+                    .focus_target_at(point, content_origin, content_clip)
+            })
+            .or_else(|| self.dir_list.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.dir_list_label
+                    .hit_test(point, content_origin, content_clip)
+                    .map(|_| self.dir_list.id())
+            })
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| self.first_focusable())
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        let _ = clipboard;
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            if button.command() == command {
+                return self.handle_internal_command(command);
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        let _ = command;
+        let _ = clipboard_available;
+        if self.buttons.iter().any(|button| button.id() == target) {
+            return Some(true);
+        }
+        None
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if let Event::Key(key) = event {
+            let drag_result = self.window.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                return drag_result;
+            }
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) if target == self.dir_input.id() => {
+                let directory = self.resolve_input_directory();
+                if directory.is_dir() {
+                    self.set_directory(&directory);
+                    return EventResult::handled().with_focus(self.dir_list.id());
+                }
+                return EventResult::handled().with_focus(self.dir_input.id()).with_feedback(
+                    FeedbackUpdate::Set(
+                        Feedback::error("Invalid directory.").with_source(self.dir_input.id()),
+                    ),
+                );
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) if target == self.dir_list.id() => {
+                return self.handle_internal_command(CM_CHANGE_DIR);
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) => {
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
+                    if let Some(button) = self
+                        .buttons
+                        .iter_mut()
+                        .find(|button| button.id() == default_button)
+                    {
+                        let result = button.route_event_to(default_button, event);
+                        if let Some(command) = result.command_id() {
+                            return self.handle_internal_command(command);
+                        }
+                        return result;
+                    }
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                ..
+            }) => return EventResult::command(CM_CANCEL),
+            _ => {}
+        }
+
+        let previous_selection = if target == self.dir_list.id() {
+            self.dir_list.selected_directory()
+        } else {
+            None
+        };
+
+        let result = if target == self.dir_input.id() {
+            self.dir_input.route_event_to(target, event)
+        } else if target == self.dir_history.id() {
+            self.dir_history.route_event_to(target, event)
+        } else if target == self.dir_list.id() {
+            self.dir_list.route_event_to(target, event)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_event_to(target, event)
+        } else {
+            EventResult::ignored()
+        };
+
+        if target == self.dir_list.id()
+            && self.dir_list.selected_directory() != previous_selection
+        {
+            self.sync_selected_directory_to_input();
+        }
+
+        if let Some(command) = result.command_id() {
+            return self.handle_internal_command(command);
+        }
+        result
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if target == self.id() {
+            let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+            let Some(window_clip) = absolute_bounds.intersect(clip) else {
+                return EventResult::ignored();
+            };
+            let close_activated = matches!(
+                mouse,
+                MouseEvent::Up {
+                    button: MouseButton::Left,
+                    position,
+                } if self
+                    .window
+                    .close_pressed
+                    && self
+                        .window
+                        .close_button_bounds(absolute_bounds)
+                        .and_then(|bounds| bounds.intersect(window_clip))
+                        .is_some_and(|bounds| bounds.contains(position))
+            );
+            let result = self
+                .window
+                .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if close_activated {
+                return EventResult::command(CM_CANCEL);
+            }
+            return result;
+        }
+
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return EventResult::ignored();
+        };
+
+        let previous_selection = if target == self.dir_list.id() {
+            self.dir_list.selected_directory()
+        } else {
+            None
+        };
+
+        let result = if target == self.dir_input.id() {
+            self.dir_input
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.input_label.id() {
+            self.input_label
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.dir_history.id() {
+            self.dir_history
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.dir_list.id() {
+            self.dir_list
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.dir_list_label.id() {
+            self.dir_list_label
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else {
+            EventResult::ignored()
+        };
+
+        if target == self.dir_list.id()
+            && self.dir_list.selected_directory() != previous_selection
+        {
+            self.sync_selected_directory_to_input();
+        }
+
+        if let Some(command) = result.command_id() {
+            return self.handle_internal_command(command);
+        }
+        result
+    }
+
+    fn update_button_roles(&mut self, focused: Option<WidgetId>) {
+        let list_focused = focused == Some(self.dir_list.id());
+        for button in &mut self.buttons {
+            if button.command() == CM_OK {
+                button.role = if list_focused {
+                    ButtonRole::Normal
+                } else {
+                    ButtonRole::Default
+                };
+            } else if button.command() == CM_CHANGE_DIR {
+                button.role = if list_focused {
+                    ButtonRole::Default
+                } else {
+                    ButtonRole::Normal
+                };
+            }
+        }
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        if previous == Some(self.dir_input.id()) {
+            self.dir_input.set_focus_state(false);
+        }
+        if current == Some(self.dir_input.id()) {
+            self.dir_input.set_focus_state(true);
+        }
+        self.update_button_roles(current);
+    }
+}
+
+/// FV-compatible editable change-directory dialog wrapper.
+#[derive(Debug, Clone)]
+pub struct EditChDirDialog {
+    inner: ChDirDialog,
+}
+
+impl EditChDirDialog {
+    #[must_use]
+    pub fn new(id: WidgetId, history_id: u16) -> Self {
+        Self {
+            inner: ChDirDialog::new(id, history_id),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.inner.id()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.inner = self.inner.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_directory(mut self, directory: impl AsRef<Path>) -> Self {
+        self.inner = self.inner.with_directory(directory);
+        self
+    }
+}
+
+impl From<EditChDirDialog> for WidgetNode {
+    fn from(value: EditChDirDialog) -> Self {
+        Self::ChDirDialog(value.inner)
     }
 }
 
@@ -16333,6 +17549,7 @@ impl WidgetNode {
                 .iter()
                 .any(WidgetNode::contains_clock_view),
             Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
             Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -16368,6 +17585,7 @@ impl WidgetNode {
                 .iter()
                 .any(|child| child.contains_id(id)),
             Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -16424,6 +17642,17 @@ mod tests {
         } else {
             ValidationResult::Valid
         }
+    }
+
+    fn normalized_expected_path(path: &Path) -> String {
+        if path.exists() {
+            return path
+                .canonicalize()
+                .unwrap_or_else(|_| path.to_path_buf())
+                .display()
+                .to_string();
+        }
+        path.display().to_string()
     }
 
     fn test_hint(help_ctx: HelpContext) -> Option<Cow<'static, str>> {
@@ -22434,6 +23663,165 @@ mod tests {
 
         assert_eq!(second_up, EventResult::handled().with_focus(file_dialog.file_list.id()));
         assert_eq!(file_dialog.file_name.text(), "*");
+    }
+
+    #[test]
+    fn file_dialog_list_selection_updates_filename_but_selected_path_stays_absolute() {
+        let root = test_temp_directory("file-dialog-selection");
+        let current = root.join("current");
+        fs::create_dir_all(&current).expect("create current");
+        let file_path = current.join("report.txt");
+        fs::write(&file_path, b"demo").expect("create file");
+
+        let mut file_dialog = FileDialog::new(
+            WidgetId::new(1),
+            "*",
+            "Open",
+            "~N~ame",
+            FD_OK_BUTTON,
+            9,
+        );
+        file_dialog.directory = current.clone();
+        file_dialog.read_directory();
+
+        let file_index = file_dialog
+            .file_entries
+            .iter()
+            .position(|entry| !entry.is_dir && entry.name == "report.txt")
+            .expect("file entry present");
+        let previous_text = file_dialog.file_name.text().to_string();
+
+        let result = file_dialog.route_event_to(
+            file_dialog.file_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(file_dialog.file_list.selected(), Some(file_index));
+        assert_ne!(file_dialog.file_name.text(), previous_text);
+        assert_eq!(file_dialog.file_name.text(), "report.txt");
+        assert_eq!(file_dialog.selected_path(), normalized_expected_path(&file_path));
+    }
+
+    fn test_temp_directory(name: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "fvision-{name}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir_all(&path).expect("create temp directory");
+        path
+    }
+
+    #[test]
+    fn dir_list_box_loads_current_directory_and_visible_children() {
+        let root = test_temp_directory("dir-list");
+        let current = root.join("current");
+        fs::create_dir_all(current.join("alpha")).expect("create alpha");
+        fs::create_dir_all(current.join("beta")).expect("create beta");
+
+        let mut dir_list = DirListBox::new(WidgetId::new(1), Rect::new(0, 0, 29, 10));
+        dir_list.set_directory(&current);
+
+        assert_eq!(dir_list.selected_directory(), Some(current.clone()));
+        assert!(dir_list.list_box.items.iter().any(|item| item.contains("alpha")));
+        assert!(dir_list.list_box.items.iter().any(|item| item.contains("beta")));
+    }
+
+    #[test]
+    fn ch_dir_dialog_enter_on_tree_moves_into_selected_directory_and_keeps_list_focus() {
+        let root = test_temp_directory("chdir-dialog");
+        let current = root.join("current");
+        let child = current.join("child");
+        fs::create_dir_all(&child).expect("create child");
+
+        let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+        let child_index = dialog
+            .dir_list
+            .entries
+            .iter()
+            .position(|entry| entry.directory == child)
+            .expect("child entry present");
+        dialog.dir_list.list_box.focus_item(child_index);
+
+        let result = dialog.route_event_to(
+            dialog.dir_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result, EventResult::handled().with_focus(dialog.dir_list.id()));
+        assert_eq!(dialog.dir_list.current_directory, child);
+        assert_eq!(
+            dialog.dir_input.text(),
+            directory_string_without_trailing_separator(&dialog.dir_list.current_directory)
+        );
+    }
+
+    #[test]
+    fn ch_dir_dialog_enter_on_input_moves_focus_to_tree_and_updates_directory() {
+        let root = test_temp_directory("chdir-dialog-input");
+        let current = root.join("current");
+        let child = current.join("child");
+        fs::create_dir_all(&child).expect("create child");
+
+        let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+        let _ = dialog
+            .dir_input
+            .set_text_content(child.to_string_lossy().to_string());
+
+        let result = dialog.route_event_to(
+            dialog.dir_input.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result, EventResult::handled().with_focus(dialog.dir_list.id()));
+        assert_eq!(dialog.dir_list.current_directory, child);
+    }
+
+    #[test]
+    fn ch_dir_dialog_tree_selection_updates_input_text() {
+        let root = test_temp_directory("chdir-dialog-selection");
+        let current = root.join("current");
+        let alpha = current.join("alpha");
+        let beta = current.join("beta");
+        fs::create_dir_all(&alpha).expect("create alpha");
+        fs::create_dir_all(&beta).expect("create beta");
+
+        let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+        let beta_index = dialog
+            .dir_list
+            .entries
+            .iter()
+            .position(|entry| entry.directory == beta)
+            .expect("beta entry present");
+        dialog.dir_list.list_box.focus_item(beta_index.saturating_sub(1));
+
+        let result = dialog.route_event_to(
+            dialog.dir_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(
+            dialog.dir_input.text(),
+            directory_string_without_trailing_separator(&beta)
+        );
     }
 
     #[test]

@@ -16,6 +16,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         227 => Some("Open the standard FV-style InputBox helper.".into()),
         228 => Some("Open the standard FV-style FileDialog helper.".into()),
         229 => Some("Open the standard FV-style Save As helper.".into()),
+        230 => Some("Open the standard FV-style Change Directory helper.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -57,6 +58,7 @@ fn main() -> std::io::Result<()> {
     const CM_DEMO_INPUT_BOX: CommandId = CommandId::new(43);
     const CM_DEMO_FILE_DIALOG: CommandId = CommandId::new(44);
     const CM_DEMO_SAVE_AS: CommandId = CommandId::new(45);
+    const CM_DEMO_CHANGE_DIR: CommandId = CommandId::new(46);
 
     let mut app = Application::new("fvision demo", Rect::new(0, 0, 80, 24));
     // Keep the default color theme active here so palette work can be checked
@@ -75,6 +77,7 @@ fn main() -> std::io::Result<()> {
                         MenuItem::new("~I~nput Box", CM_DEMO_INPUT_BOX, 227),
                         MenuItem::new("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228),
                         MenuItem::new("Save ~A~s", CM_DEMO_SAVE_AS, 229),
+                        MenuItem::new("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230),
                         MenuItem::separator(),
                         MenuItem::submenu(
                             "~C~ascade",
@@ -155,6 +158,17 @@ fn main() -> std::io::Result<()> {
                         },
                         CM_DEMO_FILE_DIALOG,
                     ),
+                    StatusItem::new(
+                        "~D~ir",
+                        KeyEvent {
+                            code: KeyCode::Char('d'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_CHANGE_DIR,
+                    ),
                 ],
             ))
             .with_hint_provider(hint_for_context),
@@ -189,7 +203,7 @@ fn main() -> std::io::Result<()> {
     let dialog = StatusDialog::new(
         WidgetId::new(5),
         "Status/Gauge Demo",
-        Rect::new(18, 3, 44, 16),
+        Rect::new(10, 3, 60, 16),
         WidgetId::new(100),
         SD_ALL_BUTTONS,
     )
@@ -197,7 +211,7 @@ fn main() -> std::io::Result<()> {
     .with_child(
         StatusText::new(
             WidgetId::new(35),
-            Rect::new(3, 2, 26, 1),
+            Rect::new(3, 2, 52, 1),
             CommandId::new(300),
             "Running at 73%",
         )
@@ -421,6 +435,22 @@ fn main() -> std::io::Result<()> {
                     "SaveAs returned {}: {}",
                     saved,
                     if path.is_empty() { "<empty>" } else { &path }
+                ),
+            );
+            continue;
+        }
+        if command == CM_DEMO_CHANGE_DIR {
+            let (changed, directory) = app.select_dir(".", 10)?;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(
+                    "SelectDir returned {}: {}",
+                    changed,
+                    if directory.is_empty() {
+                        "<empty>"
+                    } else {
+                        &directory
+                    }
                 ),
             );
             continue;
