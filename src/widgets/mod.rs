@@ -3405,6 +3405,7 @@ fn clamp_dialog_origin(dialog_bounds: Rect, desktop_bounds: Rect) -> Point {
 pub enum WidgetNode {
     Window(Window),
     Dialog(Dialog),
+    Tab(Tab),
     EditWindow(EditWindow),
     FileDialog(FileDialog),
     ChDirDialog(ChDirDialog),
@@ -3435,6 +3436,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.id(),
             Self::Dialog(dialog) => dialog.id(),
+            Self::Tab(tab) => tab.id(),
             Self::EditWindow(edit_window) => edit_window.id(),
             Self::FileDialog(file_dialog) => file_dialog.id(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
@@ -3465,6 +3467,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.bounds(),
             Self::Dialog(dialog) => dialog.bounds(),
+            Self::Tab(tab) => tab.bounds(),
             Self::EditWindow(edit_window) => edit_window.bounds(),
             Self::FileDialog(file_dialog) => file_dialog.bounds(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
@@ -3494,6 +3497,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
+            Self::Tab(_) => {}
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
@@ -3523,6 +3527,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.set_desktop_bounds(desktop_bounds),
             Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::Tab(_) => {}
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.window.set_desktop_bounds(desktop_bounds),
@@ -3556,6 +3561,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.apply_theme(theme),
             Self::Dialog(dialog) => dialog.apply_theme(theme),
+            Self::Tab(tab) => tab.apply_theme(theme, context),
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
@@ -3607,6 +3613,9 @@ impl WidgetNode {
             }
             Self::Dialog(dialog) => {
                 dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::Tab(tab) => {
+                tab.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::EditWindow(edit_window) => {
                 edit_window.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -3669,6 +3678,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.collect_focusable_ids(ids),
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
+            Self::Tab(tab) => tab.collect_focusable_ids(ids),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
@@ -3714,6 +3724,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_event_to(target, event),
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
+            Self::Tab(tab) => tab.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
@@ -3751,6 +3762,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::Dialog(dialog) => dialog.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::Tab(tab) => tab.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::EditWindow(edit_window) => {
                 edit_window.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -3802,6 +3814,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.hit_test(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
+            Self::Tab(tab) => tab.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
@@ -3831,6 +3844,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.focus_target_at(point, parent_origin, clip),
             Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
+            Self::Tab(tab) => tab.focus_target_at(point, parent_origin, clip),
             Self::EditWindow(edit_window) => {
                 edit_window.focus_target_at(point, parent_origin, clip)
             }
@@ -3868,6 +3882,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
+            Self::Tab(_) => false,
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
@@ -3899,6 +3914,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.first_focusable(),
             Self::Dialog(dialog) => dialog.first_focusable(),
+            Self::Tab(tab) => tab.first_focusable(),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
@@ -3932,6 +3948,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.find_button_by_role(role),
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
+            Self::Tab(_) => None,
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
@@ -3961,6 +3978,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.command_for(target),
             Self::Dialog(dialog) => dialog.command_for(target),
+            Self::Tab(tab) => tab.command_for(target),
             Self::EditWindow(edit_window) => edit_window.command_for(target),
             Self::FileDialog(file_dialog) => file_dialog.command_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
@@ -3990,6 +4008,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.role_for(target),
             Self::Dialog(dialog) => dialog.role_for(target),
+            Self::Tab(_) => None,
             Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::FileDialog(file_dialog) => file_dialog.role_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
@@ -4019,6 +4038,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.first_invalid(),
             Self::Dialog(dialog) => dialog.first_invalid(),
+            Self::Tab(tab) => tab.first_invalid(),
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
             Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
@@ -4048,6 +4068,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.feedback_for(target),
             Self::Dialog(dialog) => dialog.feedback_for(target),
+            Self::Tab(tab) => tab.feedback_for(target),
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
             Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
@@ -4077,6 +4098,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.help_ctx_for(target),
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
+            Self::Tab(tab) => tab.help_ctx_for(target),
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
             Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
@@ -4121,6 +4143,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.text_cursor_position(parent_origin, clip, focused),
             Self::Dialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
+            Self::Tab(tab) => tab.text_cursor_position(parent_origin, clip, focused),
             Self::EditWindow(edit_window) => {
                 edit_window.text_cursor_position(parent_origin, clip, focused)
             }
@@ -4158,6 +4181,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.label_hotkey_target(key),
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
+            Self::Tab(tab) => tab.label_hotkey_target(key),
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
@@ -4192,6 +4216,7 @@ impl WidgetNode {
         match self {
             Self::Window(window) => window.route_command_to(target, command, clipboard),
             Self::Dialog(dialog) => dialog.route_command_to(target, command, clipboard),
+            Self::Tab(tab) => tab.route_command_to(target, command, clipboard),
             Self::EditWindow(edit_window) => {
                 edit_window.route_command_to(target, command, clipboard)
             }
@@ -4236,6 +4261,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => {
                 dialog.command_enabled_for(target, command, clipboard_available)
             }
+            Self::Tab(tab) => tab.command_enabled_for(target, command, clipboard_available),
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
             }
@@ -4311,6 +4337,26 @@ impl WidgetNode {
                 )
                 .intersect(clip)?;
                 dialog.window.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let child_clip = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip)?;
+                tab.active_page_ref()?.children.iter().find_map(|child| {
                     child.history_spec_for_linked_input(linked_input, origin, child_clip)
                 })
             }
@@ -4432,6 +4478,30 @@ impl WidgetNode {
                     child.collect_history_specs(specs, origin, child_clip);
                 }
             }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let Some(child_clip) = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip) else {
+                    return;
+                };
+                if let Some(page) = tab.active_page_ref() {
+                    for child in &page.children {
+                        child.collect_history_specs(specs, origin, child_clip);
+                    }
+                }
+            }
             Self::FileDialog(file_dialog) => {
                 let content_origin = file_dialog
                     .window
@@ -4548,6 +4618,26 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let child_clip = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip)?;
+                tab.active_page_ref()?.children.iter().find_map(|child| {
+                    child.drop_down_popup_data(target, origin, child_clip)
+                })
+            }
             Self::FileDialog(_) => None,
             Self::ChDirDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
@@ -4627,6 +4717,26 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let child_clip = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip)?;
+                tab.active_page_ref()?.children.iter().find_map(|child| {
+                    child.input_line_bounds_for(target, origin, child_clip)
+                })
+            }
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 let content_origin = file_dialog
                     .window
@@ -4697,6 +4807,11 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.input_line_text_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.text().to_string())
             }
@@ -4745,6 +4860,11 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
             Self::FileDialog(file_dialog) if file_dialog.id() == target => {
                 Some(file_dialog.selected_path())
             }
@@ -4784,6 +4904,11 @@ impl WidgetNode {
                 .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
             Self::Dialog(dialog) => dialog
                 .window
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
                 .children
                 .iter()
                 .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
@@ -4827,6 +4952,11 @@ impl WidgetNode {
                 .find_map(|child| child.set_input_line_text(target, text)),
             Self::Dialog(dialog) => dialog
                 .window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::Tab(tab) => tab
+                .active_page_mut()?
                 .children
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
@@ -4878,6 +5008,13 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
+            Self::Tab(tab) => tab
+                .active_page_mut()
+                .is_some_and(|page| {
+                    page.children
+                        .iter_mut()
+                        .any(|child| child.set_drop_down_selected(target, index))
+                }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
@@ -4915,6 +5052,13 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
+            Self::Tab(tab) => tab
+                .active_page_mut()
+                .is_some_and(|page| {
+                    page.children
+                        .iter_mut()
+                        .any(|child| child.set_status_text(target, text))
+                }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
@@ -4952,6 +5096,13 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
+            Self::Tab(tab) => tab
+                .active_page_mut()
+                .is_some_and(|page| {
+                    page.children
+                        .iter_mut()
+                        .any(|child| child.set_progress_bar_position(target, position))
+                }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
@@ -4991,6 +5142,13 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
+            Self::Tab(tab) => tab
+                .active_page_mut()
+                .is_some_and(|page| {
+                    page.children
+                        .iter_mut()
+                        .any(|child| child.set_gauge_current(target, current))
+                }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -5032,6 +5190,9 @@ impl WidgetNode {
                 for child in &mut dialog.window.children {
                     child.apply_focus_change(previous, current);
                 }
+            }
+            Self::Tab(tab) => {
+                tab.apply_focus_change(previous, current);
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.apply_focus_change(previous, current);
@@ -5079,6 +5240,12 @@ impl From<Window> for WidgetNode {
 impl From<Dialog> for WidgetNode {
     fn from(value: Dialog) -> Self {
         Self::Dialog(value)
+    }
+}
+
+impl From<Tab> for WidgetNode {
+    fn from(value: Tab) -> Self {
+        Self::Tab(value)
     }
 }
 
@@ -11387,6 +11554,789 @@ impl From<EditChDirDialog> for WidgetNode {
     }
 }
 
+/// One page definition inside a tabbed container.
+#[derive(Debug, Clone)]
+pub struct TabPage {
+    title: String,
+    shortcut: Option<char>,
+    disabled: bool,
+    default_focus: Option<WidgetId>,
+    children: Vec<WidgetNode>,
+}
+
+impl TabPage {
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        let title = title.into();
+        Self {
+            shortcut: text_mnemonic(&title),
+            title,
+            disabled: false,
+            default_focus: None,
+            children: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_shortcut(mut self, shortcut: char) -> Self {
+        self.shortcut = Some(shortcut.to_ascii_uppercase());
+        self
+    }
+
+    #[must_use]
+    pub const fn with_disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_default_focus(mut self, target: WidgetId) -> Self {
+        self.default_focus = Some(target);
+        self
+    }
+
+    pub fn push_child(&mut self, child: WidgetNode) {
+        self.children.push(child);
+    }
+
+    #[must_use]
+    pub fn with_child(mut self, child: WidgetNode) -> Self {
+        self.push_child(child);
+        self
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        self.children.iter().any(|child| child.contains_id(id))
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        self.default_focus
+            .filter(|target| self.contains_id(*target))
+            .or_else(|| self.children.iter().find_map(WidgetNode::first_focusable))
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        for child in &self.children {
+            child.collect_focusable_ids(ids);
+        }
+    }
+}
+
+/// FV-style tabbed group container.
+#[derive(Debug, Clone)]
+pub struct Tab {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    pages: Vec<TabPage>,
+    active_page: usize,
+    frame_style: Themed<Style>,
+    content_style: Themed<Style>,
+    inactive_tab_style: Themed<Style>,
+    inactive_hotkey_style: Themed<Style>,
+    active_tab_style: Themed<Style>,
+    active_hotkey_style: Themed<Style>,
+    disabled_tab_style: Themed<Style>,
+}
+
+impl Tab {
+    const HEADER_HEIGHT: u16 = 3;
+
+    fn disabled_label_style(controls: crate::core::ControlThemeSet) -> Style {
+        let disabled = controls.cluster.disabled_style;
+        Style {
+            foreground: disabled.foreground,
+            background: controls.static_text_style.background,
+            bold: disabled.bold,
+            underline: disabled.underline,
+            reverse: disabled.reverse,
+        }
+    }
+
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, pages: Vec<TabPage>) -> Self {
+        let theme = Theme::default();
+        let controls = theme.dialog_controls;
+        let mut tab = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            pages,
+            active_page: 0,
+            frame_style: Themed::new(theme.dialog.active_frame_style),
+            content_style: Themed::new(controls.static_text_style),
+            inactive_tab_style: Themed::new(controls.static_text_style),
+            inactive_hotkey_style: Themed::new(controls.label.hotkey_style),
+            active_tab_style: Themed::new(theme.dialog.active_frame_style),
+            active_hotkey_style: Themed::new(theme.dialog.active_frame_style),
+            disabled_tab_style: Themed::new(Self::disabled_label_style(controls)),
+        };
+        tab.ensure_valid_active_page();
+        tab
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub const fn active_page(&self) -> usize {
+        self.active_page
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, context: ControlThemeContext) {
+        let controls = theme.control_themes(context);
+        self.frame_style.apply_theme(match context {
+            ControlThemeContext::Desktop | ControlThemeContext::Window => {
+                theme.window.active_frame_style
+            }
+            ControlThemeContext::Dialog => theme.dialog.active_frame_style,
+        });
+        self.content_style.apply_theme(controls.static_text_style);
+        self.inactive_tab_style
+            .apply_theme(controls.static_text_style);
+        self.inactive_hotkey_style
+            .apply_theme(controls.label.hotkey_style);
+        self.active_tab_style.apply_theme(match context {
+            ControlThemeContext::Desktop | ControlThemeContext::Window => {
+                theme.window.active_frame_style
+            }
+            ControlThemeContext::Dialog => theme.dialog.active_frame_style,
+        });
+        self.active_hotkey_style.apply_theme(match context {
+            ControlThemeContext::Desktop | ControlThemeContext::Window => {
+                theme.window.active_frame_style
+            }
+            ControlThemeContext::Dialog => theme.dialog.active_frame_style,
+        });
+        self.disabled_tab_style
+            .apply_theme(Self::disabled_label_style(*controls));
+
+        for page in &mut self.pages {
+            for child in &mut page.children {
+                child.apply_theme_in_context(theme, context);
+            }
+        }
+    }
+
+    fn active_page_ref(&self) -> Option<&TabPage> {
+        self.pages.get(self.active_page)
+    }
+
+    fn active_page_mut(&mut self) -> Option<&mut TabPage> {
+        self.pages.get_mut(self.active_page)
+    }
+
+    fn ensure_valid_active_page(&mut self) {
+        if self.pages.is_empty() {
+            self.active_page = 0;
+            return;
+        }
+        if self.active_page >= self.pages.len() || self.pages[self.active_page].disabled {
+            self.active_page = self
+                .pages
+                .iter()
+                .position(|page| !page.disabled)
+                .unwrap_or(0);
+        }
+    }
+
+    fn select_tab(&mut self, index: usize) -> Option<WidgetId> {
+        if index >= self.pages.len() || self.pages[index].disabled {
+            return None;
+        }
+        self.active_page = index;
+        self.active_page_ref()
+            .and_then(TabPage::first_focusable)
+            .or(Some(self.id))
+    }
+
+    fn switch_relative(&mut self, delta: i32) -> Option<WidgetId> {
+        if self.pages.is_empty() {
+            return None;
+        }
+        let selectable: Vec<usize> = self
+            .pages
+            .iter()
+            .enumerate()
+            .filter_map(|(index, page)| (!page.disabled).then_some(index))
+            .collect();
+        if selectable.is_empty() {
+            return None;
+        }
+        let current_slot = selectable
+            .iter()
+            .position(|index| *index == self.active_page)
+            .unwrap_or(0) as i32;
+        let next_slot = (current_slot + delta).rem_euclid(selectable.len() as i32) as usize;
+        self.select_tab(selectable[next_slot])
+    }
+
+    fn tab_shortcut_index(&self, key: KeyEvent) -> Option<usize> {
+        if !key.modifiers.alt {
+            return None;
+        }
+        let KeyCode::Char(ch) = key.code else {
+            return None;
+        };
+        let upper = ch.to_ascii_uppercase();
+        self.pages
+            .iter()
+            .enumerate()
+            .find(|(_, page)| !page.disabled && page.shortcut == Some(upper))
+            .map(|(index, _)| index)
+    }
+
+    fn tab_index_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<usize> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let clipped = absolute_bounds.intersect(clip)?;
+        if !clipped.contains(point) {
+            return None;
+        }
+        if point.y < absolute_bounds.top() || point.y > absolute_bounds.top() + 1 {
+            return None;
+        }
+        let local = Point::new(point.x - absolute_bounds.left(), point.y - absolute_bounds.top());
+        let mut x = 1;
+        for (index, page) in self.pages.iter().enumerate() {
+            let width = marked_text_width(&page.title) as i32 + 2;
+            if local.x >= x && local.x < x + width {
+                return Some(index);
+            }
+            x += width + 1;
+        }
+        None
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id || self.pages.iter().any(|page| page.contains_id(id))
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        self.active_page_ref().and_then(TabPage::first_focusable)
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        if let Some(page) = self.active_page_ref() {
+            page.collect_focusable_ids(ids);
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if let Event::Key(key) = event {
+            if let Some(index) = self.tab_shortcut_index(*key) {
+                if index < self.pages.len() && !self.pages[index].disabled {
+                    return self
+                        .select_tab(index)
+                        .map_or_else(EventResult::handled, |focus| {
+                            EventResult::handled().with_focus(focus)
+                        });
+                }
+            }
+            match key.code {
+                KeyCode::PageUp if key.modifiers.control => {
+                    if self
+                        .pages
+                        .iter()
+                        .any(|page| !page.disabled)
+                    {
+                        return self
+                            .switch_relative(-1)
+                            .map_or_else(EventResult::handled, |focus| {
+                                EventResult::handled().with_focus(focus)
+                            });
+                    }
+                }
+                KeyCode::PageDown if key.modifiers.control => {
+                    if self
+                        .pages
+                        .iter()
+                        .any(|page| !page.disabled)
+                    {
+                        return self
+                            .switch_relative(1)
+                            .map_or_else(EventResult::handled, |focus| {
+                                EventResult::handled().with_focus(focus)
+                            });
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if target == self.id {
+            return EventResult::ignored();
+        }
+
+        let Some(page) = self.active_page_mut() else {
+            return EventResult::ignored();
+        };
+        for child in &mut page.children {
+            let result = child.route_event_to(target, event);
+            if result.is_handled() {
+                return result;
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        if !self.contains_id(target) || target == self.id {
+            return EventResult::ignored();
+        }
+        let Some(page) = self.active_page_mut() else {
+            return EventResult::ignored();
+        };
+        for child in &mut page.children {
+            let result = child.route_command_to(target, command, clipboard);
+            if result.is_handled() {
+                return result;
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        if !self.contains_id(target) || target == self.id {
+            return None;
+        }
+        self.active_page_ref()?.children.iter().find_map(|child| {
+            child.command_enabled_for(target, command, clipboard_available)
+        })
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if target == self.id {
+            if let MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } = mouse
+            {
+                if let Some(index) = self.tab_index_at(position, parent_origin, clip) {
+                    if index < self.pages.len() && !self.pages[index].disabled {
+                        return self
+                            .select_tab(index)
+                            .map_or_else(EventResult::handled, |focus| {
+                                EventResult::handled().with_focus(focus)
+                            });
+                    }
+                }
+            }
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
+        let body_bounds = Rect::new(
+            body_origin.x,
+            body_origin.y,
+            self.bounds.size.width.saturating_sub(2),
+            self.bounds
+                .size
+                .height
+                .saturating_sub(Self::HEADER_HEIGHT + 1),
+        );
+        let Some(body_clip) = body_bounds.intersect(clipped_bounds) else {
+            return EventResult::ignored();
+        };
+
+        let Some(page) = self.active_page_mut() else {
+            return EventResult::ignored();
+        };
+        for child in &mut page.children {
+            let result = child.route_mouse_event_to(target, mouse, body_origin, body_clip);
+            if result.is_handled() {
+                return result;
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let clipped = absolute_bounds.intersect(clip)?;
+        if !clipped.contains(point) {
+            return None;
+        }
+
+        if self.tab_index_at(point, parent_origin, clip).is_some() {
+            return Some(self.id);
+        }
+
+        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
+        let body_bounds = Rect::new(
+            body_origin.x,
+            body_origin.y,
+            self.bounds.size.width.saturating_sub(2),
+            self.bounds
+                .size
+                .height
+                .saturating_sub(Self::HEADER_HEIGHT + 1),
+        );
+        let body_clip = body_bounds.intersect(clipped)?;
+        if let Some(page) = self.active_page_ref() {
+            for child in page.children.iter().rev() {
+                if let Some(target) = child.hit_test(point, body_origin, body_clip) {
+                    return Some(target);
+                }
+            }
+        }
+        Some(self.id)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let clipped = absolute_bounds.intersect(clip)?;
+        if !clipped.contains(point) {
+            return None;
+        }
+
+        if self.tab_index_at(point, parent_origin, clip).is_some() {
+            return self
+                .tab_index_at(point, parent_origin, clip)
+                .and_then(|index| self.pages.get(index))
+                .and_then(TabPage::first_focusable);
+        }
+
+        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
+        let body_bounds = Rect::new(
+            body_origin.x,
+            body_origin.y,
+            self.bounds.size.width.saturating_sub(2),
+            self.bounds
+                .size
+                .height
+                .saturating_sub(Self::HEADER_HEIGHT + 1),
+        );
+        let body_clip = body_bounds.intersect(clipped)?;
+        if let Some(page) = self.active_page_ref() {
+            for child in page.children.iter().rev() {
+                if let Some(target) = child.focus_target_at(point, body_origin, body_clip) {
+                    return Some(target);
+                }
+            }
+        }
+        self.first_focusable()
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        let frame_style = self.frame_style.resolve();
+        let content_style = self.content_style.resolve();
+
+        for y in absolute_bounds.top() + Self::HEADER_HEIGHT as i32..absolute_bounds.bottom() {
+            for x in absolute_bounds.left()..absolute_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", content_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        let top_y = absolute_bounds.top() + Self::HEADER_HEIGHT as i32 - 1;
+        for x in absolute_bounds.left() + 1..absolute_bounds.right() - 1 {
+            let _ = surface.write_cell(
+                Point::new(x, top_y),
+                Cell::new("─", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let _ = surface.write_cell(
+            Point::new(absolute_bounds.left(), top_y),
+            Cell::new("┌", frame_style),
+            surface_origin,
+            clipped_bounds,
+        );
+        let _ = surface.write_cell(
+            Point::new(absolute_bounds.right() - 1, top_y),
+            Cell::new("┐", frame_style),
+            surface_origin,
+            clipped_bounds,
+        );
+        for y in top_y + 1..absolute_bounds.bottom() - 1 {
+            let _ = surface.write_cell(
+                Point::new(absolute_bounds.left(), y),
+                Cell::new("│", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(absolute_bounds.right() - 1, y),
+                Cell::new("│", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        for x in absolute_bounds.left() + 1..absolute_bounds.right() - 1 {
+            let _ = surface.write_cell(
+                Point::new(x, absolute_bounds.bottom() - 1),
+                Cell::new("─", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+        let _ = surface.write_cell(
+            Point::new(absolute_bounds.left(), absolute_bounds.bottom() - 1),
+            Cell::new("└", frame_style),
+            surface_origin,
+            clipped_bounds,
+        );
+        let _ = surface.write_cell(
+            Point::new(absolute_bounds.right() - 1, absolute_bounds.bottom() - 1),
+            Cell::new("┘", frame_style),
+            surface_origin,
+            clipped_bounds,
+        );
+
+        let mut header_x = absolute_bounds.left() + 1;
+        for (index, page) in self.pages.iter().enumerate() {
+            let width = marked_text_width(&page.title) as i32 + 2;
+            let (tab_style, hotkey_style) = if page.disabled {
+                (self.disabled_tab_style.resolve(), self.disabled_tab_style.resolve())
+            } else if index == self.active_page {
+                (
+                    self.active_tab_style.resolve(),
+                    self.active_hotkey_style.resolve(),
+                )
+            } else {
+                (
+                    self.inactive_tab_style.resolve(),
+                    self.inactive_hotkey_style.resolve(),
+                )
+            };
+            let left = header_x;
+            let right = (header_x + width - 1).min(absolute_bounds.right() - 2);
+            let top = absolute_bounds.top();
+            let mid = absolute_bounds.top() + 1;
+
+            let _ = surface.write_cell(
+                Point::new(left, top),
+                Cell::new("┌", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+            for x in left + 1..right {
+                let _ = surface.write_cell(
+                    Point::new(x, top),
+                    Cell::new("─", frame_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+            let _ = surface.write_cell(
+                Point::new(right, top),
+                Cell::new("┐", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+            let _ = surface.write_cell(
+                Point::new(left, mid),
+                Cell::new("│", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+            for x in left + 1..right {
+                let _ = surface.write_cell(
+                    Point::new(x, mid),
+                    Cell::new(" ", tab_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+            let _ = surface.write_cell(
+                Point::new(right, mid),
+                Cell::new("│", frame_style),
+                surface_origin,
+                clipped_bounds,
+            );
+            draw_menu_text(
+                surface,
+                Point::new(left + 1, mid),
+                &page.title,
+                tab_style,
+                hotkey_style,
+                surface_origin,
+                clipped_bounds,
+            );
+            if index == self.active_page {
+                let _ = surface.write_cell(
+                    Point::new(left, top_y),
+                    Cell::new("┘", frame_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+                for x in left + 1..right {
+                    let _ = surface.write_cell(
+                        Point::new(x, top_y),
+                        Cell::new(" ", content_style),
+                        surface_origin,
+                        clipped_bounds,
+                    );
+                }
+                let _ = surface.write_cell(
+                    Point::new(right, top_y),
+                    Cell::new("└", frame_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+            header_x += width + 1;
+            if header_x >= absolute_bounds.right() - 2 {
+                break;
+            }
+        }
+
+        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
+        let body_bounds = Rect::new(
+            body_origin.x,
+            body_origin.y,
+            self.bounds.size.width.saturating_sub(2),
+            self.bounds
+                .size
+                .height
+                .saturating_sub(Self::HEADER_HEIGHT + 1),
+        );
+        let Some(body_clip) = body_bounds.intersect(clipped_bounds) else {
+            return;
+        };
+
+        if let Some(page) = self.active_page_ref() {
+            for child in &page.children {
+                child.draw(surface, body_origin, body_clip, surface_origin, focused);
+            }
+        }
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        for page in &mut self.pages {
+            for child in &mut page.children {
+                child.apply_focus_change(previous, current);
+            }
+        }
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.active_page_ref()?
+            .children
+            .iter()
+            .find_map(|child| child.command_for(target))
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.active_page_mut()?
+            .children
+            .iter_mut()
+            .find_map(WidgetNode::first_invalid)
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if target == self.id {
+            return Some(self.help_ctx);
+        }
+        self.active_page_ref()?
+            .children
+            .iter()
+            .find_map(|child| child.help_ctx_for(target))
+            .or(Some(self.help_ctx))
+    }
+
+    fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.active_page_ref()?
+            .children
+            .iter()
+            .find_map(|child| child.label_hotkey_target(key))
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        self.active_page_ref()?
+            .children
+            .iter()
+            .find_map(|child| child.feedback_for(target))
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let clipped_bounds = absolute_bounds.intersect(clip)?;
+        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
+        let body_bounds = Rect::new(
+            body_origin.x,
+            body_origin.y,
+            self.bounds.size.width.saturating_sub(2),
+            self.bounds
+                .size
+                .height
+                .saturating_sub(Self::HEADER_HEIGHT + 1),
+        );
+        let body_clip = body_bounds.intersect(clipped_bounds)?;
+        self.active_page_ref()?.children.iter().find_map(|child| {
+            child.text_cursor_position(body_origin, body_clip, focused)
+        })
+    }
+}
+
 /// An updateable status text view.
 ///
 /// FV's `TStatus` descends from `TParamText` and is meant to be updated by an
@@ -17548,6 +18498,9 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(WidgetNode::contains_clock_view),
+            Self::Tab(tab) => tab
+                .active_page_ref()
+                .is_some_and(|page| page.children.iter().any(WidgetNode::contains_clock_view)),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::EditWindow(_) => false,
@@ -17584,6 +18537,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(|child| child.contains_id(id)),
+            Self::Tab(tab) => tab.contains_id(id),
             Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
@@ -23822,6 +24776,197 @@ mod tests {
             dialog.dir_input.text(),
             directory_string_without_trailing_separator(&beta)
         );
+    }
+
+    #[test]
+    fn tab_ctrl_page_down_switches_to_next_page_and_focus() {
+        let mut tab = Tab::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 30, 8),
+            vec![
+                TabPage::new("~G~eneral")
+                    .with_default_focus(WidgetId::new(11))
+                    .with_child(InputLine::new(WidgetId::new(11), Rect::new(1, 1, 10, 1), 16).into()),
+                TabPage::new("~O~ptions")
+                    .with_default_focus(WidgetId::new(21))
+                    .with_child(
+                        CheckBoxes::new(
+                            WidgetId::new(21),
+                            Rect::new(1, 1, 12, 1),
+                            vec!["~R~ead only"],
+                        )
+                        .into(),
+                    ),
+            ],
+        );
+
+        let result = tab.route_event_to(
+            WidgetId::new(11),
+            &Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+
+        assert_eq!(tab.active_page(), 1);
+        assert_eq!(result, EventResult::handled().with_focus(WidgetId::new(21)));
+    }
+
+    #[test]
+    fn tab_alt_shortcut_switches_pages_but_skips_disabled_tab() {
+        let mut tab = Tab::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 30, 8),
+            vec![
+                TabPage::new("~G~eneral")
+                    .with_default_focus(WidgetId::new(11))
+                    .with_child(InputLine::new(WidgetId::new(11), Rect::new(1, 1, 10, 1), 16).into()),
+                TabPage::new("~O~ptions")
+                    .with_default_focus(WidgetId::new(21))
+                    .with_child(
+                        CheckBoxes::new(
+                            WidgetId::new(21),
+                            Rect::new(1, 1, 12, 1),
+                            vec!["~R~ead only"],
+                        )
+                        .into(),
+                    ),
+                TabPage::new("~A~dvanced").with_disabled(true),
+            ],
+        );
+
+        let result = tab.route_event_to(
+            WidgetId::new(11),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('o'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+
+        assert_eq!(tab.active_page(), 1);
+        assert_eq!(result, EventResult::handled().with_focus(WidgetId::new(21)));
+
+        let ignored = tab.route_event_to(
+            WidgetId::new(21),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+
+        assert_eq!(tab.active_page(), 1);
+        assert_eq!(ignored, EventResult::ignored());
+    }
+
+    #[test]
+    fn active_tab_label_uses_active_style_even_when_focus_is_outside_tab_group() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9))
+                .with_child(InputLine::new(WidgetId::new(2), Rect::new(2, 1, 8, 1), 8).into())
+                .with_child(
+                    Tab::new(
+                        WidgetId::new(10),
+                        Rect::new(2, 3, 24, 5),
+                        vec![
+                            TabPage::new("~G~eneral")
+                                .with_default_focus(WidgetId::new(11))
+                                .with_child(
+                                    InputLine::new(
+                                        WidgetId::new(11),
+                                        Rect::new(1, 1, 8, 1),
+                                        8,
+                                    )
+                                    .into(),
+                                ),
+                            TabPage::new("~O~ptions"),
+                        ],
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        root.set_focus(WidgetId::new(2));
+        let unfocused = root.render();
+        assert_eq!(
+            unfocused.get(7, 6).unwrap().style,
+            Theme::default().dialog.active_frame_style
+        );
+        assert_eq!(
+            unfocused.get(6, 6).unwrap().style,
+            Theme::default().dialog.active_frame_style
+        );
+
+        root.set_focus(WidgetId::new(11));
+        let focused = root.render();
+        assert_eq!(
+            focused.get(7, 6).unwrap().style,
+            Theme::default().dialog.active_frame_style
+        );
+        assert_eq!(
+            focused.get(6, 6).unwrap().style,
+            Theme::default().dialog.active_frame_style
+        );
+    }
+
+    #[test]
+    fn tab_container_is_not_itself_focusable() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9))
+                .with_child(
+                    Tab::new(
+                        WidgetId::new(10),
+                        Rect::new(2, 3, 24, 5),
+                        vec![TabPage::new("~G~eneral").with_child(
+                            InputLine::new(WidgetId::new(11), Rect::new(1, 1, 8, 1), 8).into(),
+                        )],
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        root.set_focus(WidgetId::new(10));
+        assert_ne!(root.focused(), Some(WidgetId::new(10)));
+        assert_eq!(root.focused(), Some(WidgetId::new(11)));
+    }
+
+    #[test]
+    fn disabled_tab_uses_disabled_foreground_on_dialog_background() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9))
+                .with_child(
+                    Tab::new(
+                        WidgetId::new(10),
+                        Rect::new(2, 3, 24, 5),
+                        vec![
+                            TabPage::new("~G~eneral"),
+                            TabPage::new("~A~dvanced").with_disabled(true),
+                        ],
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        let surface = root.render();
+        let disabled_hotkey = surface.get(16, 6).unwrap();
+        let disabled_text = surface.get(17, 6).unwrap();
+        let expected = Tab::disabled_label_style(Theme::default().dialog_controls);
+        assert_eq!(disabled_hotkey.style, expected);
+        assert_eq!(disabled_text.style, expected);
     }
 
     #[test]

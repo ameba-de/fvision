@@ -2247,3 +2247,26 @@ That will turn the current analysis into a concrete, reviewable code structure.
       canonical paths may come back as `/private/var/...` rather than the
       user-facing `/var/...` temp alias; tests were updated to expect the
       stronger normalized contract
+
+2026-04-15: first tab container pass landed
+    - Added public `Tab` / `TabPage` as a real composite widget family rather
+      than a painted demo stub
+    - Current behavior:
+      - active page hosts ordinary child widgets in the retained tree
+      - page switching works by mouse click on the header
+      - `Alt+<shortcut>` switches pages using the tab title mnemonic
+      - `Ctrl+PgUp` / `Ctrl+PgDn` switch to the previous / next enabled page
+      - disabled tabs render and are skipped by keyboard switching
+    - Tabs recurse into the active page for:
+      history/drop-down lookup, input-line bounds/text, status/gauge updates,
+      help contexts, command routing, feedback lookup, and text cursor lookup
+    - `examples/hello_window.rs` now contains a concrete tab demo inside the
+      main dialog so the control can be inspected interactively
+    - Tabs are now routing containers rather than focus holders:
+      - `Ctrl+PgUp` / `Ctrl+PgDn` and tab mnemonics work when focus is inside
+        one of the active page's children
+      - the tab header itself is not part of focus traversal
+      - the active tab label stays in its active colors regardless of focus
+    - Known limitation for later fidelity work:
+      the current header/frame drawing is a first visual pass and not yet a
+      byte-for-byte copy of FV `tabs.pas`

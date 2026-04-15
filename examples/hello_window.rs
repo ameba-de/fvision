@@ -1,10 +1,9 @@
 use fvision::{
-    Application, ArrowGauge, BarGauge, Button, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME,
-    CommandId, FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, Gauge, HelpContext, InputBox,
-    InputLine, InputValidator, KeyCode, KeyEvent, Label, MF_INFORMATION, MF_OK_BUTTON, MenuBar,
-    MenuItem, MessageBox, Modifiers, PercentGauge, ProgressBar, RangeValidator, Rect,
-    SD_ALL_BUTTONS, SpinnerGauge, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine,
-    StatusText, Theme, WidgetId, Window,
+    Application, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME, CheckBoxes, CommandId,
+    FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputLine, KeyCode,
+    KeyEvent, Label, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers,
+    Rect, SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine,
+    StatusText, Tab, TabPage, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -39,6 +38,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         338 => Some("FV TBarGauge: filled bar with centered percentage text.".into()),
         339 => Some("FV TArrowGauge: directional arrow fill.".into()),
         340 => Some("FV TSpinnerGauge: one-cell spinner frame.".into()),
+        341 => Some("FV tabs: switch pages with mouse, Alt+hotkey, or Ctrl+PgUp/PgDn.".into()),
+        342 => Some("A simple tab page with ordinary dialog controls inside it.".into()),
+        343 => Some("Another tab page for checking focus and disabled-tab behavior.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -200,9 +202,61 @@ fn main() -> std::io::Result<()> {
             .into(),
         );
 
+    let tabs = Tab::new(
+        WidgetId::new(50),
+        Rect::new(3, 4, 52, 10),
+        vec![
+            TabPage::new("~G~eneral")
+                .with_default_focus(WidgetId::new(52))
+                .with_child(
+                    StaticText::new(
+                        WidgetId::new(51),
+                        Rect::new(2, 1, 42, 2),
+                        "Try Ctrl+PgUp / Ctrl+PgDn,\nAlt+G, or click another tab.",
+                    )
+                    .with_help_ctx(342)
+                    .into(),
+                )
+                .with_child(
+                    Label::new(WidgetId::new(53), Rect::new(2, 4, 10, 1), "~N~ame")
+                        .with_link(WidgetId::new(52))
+                        .with_help_ctx(342)
+                        .into(),
+                )
+                .with_child(
+                    InputLine::new(WidgetId::new(52), Rect::new(14, 4, 22, 1), 32)
+                        .with_text("Turbo Vision")
+                        .with_help_ctx(342)
+                        .into(),
+                ),
+            TabPage::new("~O~ptions")
+                .with_default_focus(WidgetId::new(54))
+                .with_child(
+                    CheckBoxes::new(
+                        WidgetId::new(54),
+                        Rect::new(2, 2, 28, 3),
+                        vec!["~R~ead only", "~S~how hidden", "~C~onfirm overwrite"],
+                    )
+                    .with_help_ctx(343)
+                    .into(),
+                ),
+            TabPage::new("~A~dvanced")
+                .with_disabled(true)
+                .with_child(
+                    StaticText::new(
+                        WidgetId::new(55),
+                        Rect::new(2, 2, 28, 1),
+                        "Disabled for state comparison.",
+                    )
+                    .into(),
+                ),
+        ],
+    )
+    .with_help_ctx(341);
+
     let dialog = StatusDialog::new(
         WidgetId::new(5),
-        "Status/Gauge Demo",
+        "Tabs Demo",
         Rect::new(10, 3, 60, 16),
         WidgetId::new(100),
         SD_ALL_BUTTONS,
@@ -218,104 +272,12 @@ fn main() -> std::io::Result<()> {
         .with_help_ctx(324)
         .into(),
     )
-    .with_child(
-        Label::new(WidgetId::new(6), Rect::new(3, 4, 8, 1), "~V~alue")
-            .with_link(WidgetId::new(7))
-            .with_help_ctx(321)
-            .into(),
-    )
-    .with_child(
-        InputLine::new(WidgetId::new(7), Rect::new(12, 4, 4, 1), 3)
-            .with_input_validator(InputValidator::Range(
-                RangeValidator::new(0, 100).with_message("Use a value between 0 and 100."),
-            ))
-            .with_text("73")
-            .with_help_ctx(321)
-            .into(),
-    )
-    .with_child(
-        StaticText::new(WidgetId::new(36), Rect::new(3, 6, 7, 1), "Gauge")
-            .with_help_ctx(336)
-            .into(),
-    )
-    .with_child(
-        Gauge::new(WidgetId::new(37), Rect::new(12, 6, 5, 1), 0, 100)
-            .with_current(73)
-            .with_help_ctx(336)
-            .into(),
-    )
-    .with_child(
-        StaticText::new(WidgetId::new(38), Rect::new(20, 6, 8, 1), "Percent")
-            .with_help_ctx(337)
-            .into(),
-    )
-    .with_child(
-        PercentGauge::new(WidgetId::new(39), Rect::new(30, 6, 8, 1), 0, 100)
-            .with_current(73)
-            .with_help_ctx(337)
-            .into(),
-    )
-    .with_child(
-        StaticText::new(WidgetId::new(40), Rect::new(3, 8, 8, 1), "Bar")
-            .with_help_ctx(338)
-            .into(),
-    )
-    .with_child(
-        BarGauge::new(WidgetId::new(41), Rect::new(12, 8, 26, 1), 0, 100)
-            .with_current(73)
-            .with_help_ctx(338)
-            .into(),
-    )
-    .with_child(
-        StaticText::new(WidgetId::new(42), Rect::new(3, 10, 8, 1), "Arrow")
-            .with_help_ctx(339)
-            .into(),
-    )
-    .with_child(
-        ArrowGauge::new(WidgetId::new(43), Rect::new(12, 10, 26, 1), 0, 100, true)
-            .with_current(73)
-            .with_help_ctx(339)
-            .into(),
-    )
-    .with_child(
-        StaticText::new(WidgetId::new(44), Rect::new(3, 12, 8, 1), "Spinner")
-            .with_help_ctx(340)
-            .into(),
-    )
-    .with_child(
-        SpinnerGauge::new(WidgetId::new(45), Rect::new(12, 12, 3, 1))
-            .with_current(3)
-            .with_help_ctx(340)
-            .into(),
-    )
-    .with_child(
-        StaticText::new(WidgetId::new(46), Rect::new(20, 12, 8, 1), "Progress")
-            .with_help_ctx(335)
-            .into(),
-    )
-    .with_child(
-        ProgressBar::new(WidgetId::new(47), Rect::new(30, 12, 8, 1), 0, 100)
-            .with_position(73)
-            .with_label(true)
-            .with_help_ctx(335)
-            .into(),
-    )
-    .with_child(
-        Button::new(
-            WidgetId::new(8),
-            Rect::new(3, 13, 10, 2),
-            "Apply",
-            CM_APPLY_PROGRESS,
-        )
-        .default()
-        .with_help_ctx(322)
-        .into(),
-    );
+    .with_child(tabs.into());
 
     app.root_mut().push_child(first_window.into());
     app.root_mut().push_child(second_window.into());
     app.root_mut().push_child(dialog.into());
-    app.root_mut().set_focus(WidgetId::new(7));
+    app.root_mut().set_focus(WidgetId::new(52));
 
     let mut paused = false;
 

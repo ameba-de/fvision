@@ -62,6 +62,6 @@ pub use widgets::{
     PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root,
     SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollBarOrientation,
     Scroller, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef, StatusDialog,
-    StatusItem, StatusLine, StatusMessageDialog, StatusText, StringLookupValidator,
+    StatusItem, StatusLine, StatusMessageDialog, StatusText, StringLookupValidator, Tab, TabPage,
     ValidationResult, WidgetId, WidgetNode, Window,
 };
