@@ -3411,6 +3411,7 @@ pub enum WidgetNode {
     ChDirDialog(ChDirDialog),
     Scroller(Scroller),
     StaticText(StaticText),
+    FileInfoPane(FileInfoPane),
     StatusText(StatusText),
     ClockView(ClockView),
     Label(Label),
@@ -3443,6 +3444,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
+            Self::FileInfoPane(pane) => pane.id(),
             Self::StatusText(text) => text.id(),
             Self::ClockView(clock) => clock.id(),
             Self::Label(label) => label.id(),
@@ -3475,6 +3477,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
+            Self::FileInfoPane(pane) => pane.bounds(),
             Self::StatusText(text) => text.bounds(),
             Self::ClockView(clock) => clock.bounds(),
             Self::Label(label) => label.bounds(),
@@ -3506,6 +3509,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -3537,6 +3541,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -3572,6 +3577,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
+            Self::FileInfoPane(pane) => pane.apply_theme(theme.control_themes(context)),
             Self::StatusText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::ClockView(clock) => clock.apply_control_theme(theme.control_themes(context)),
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
@@ -3638,6 +3644,9 @@ impl WidgetNode {
             Self::StaticText(text) => {
                 text.draw(surface, parent_origin, clip, surface_origin);
             }
+            Self::FileInfoPane(pane) => {
+                pane.draw(surface, parent_origin, clip, surface_origin);
+            }
             Self::StatusText(text) => {
                 text.draw(surface, parent_origin, clip, surface_origin);
             }
@@ -3692,6 +3701,7 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -3744,6 +3754,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -3790,7 +3801,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::StaticText(_) | Self::StatusText(_) | Self::ClockView(_) => {
+            Self::StaticText(_) | Self::FileInfoPane(_) | Self::StatusText(_) | Self::ClockView(_) => {
                 EventResult::ignored()
             }
             Self::Label(label) => label.route_mouse_event_to(target, mouse, parent_origin, clip),
@@ -3837,7 +3848,7 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
-            Self::StaticText(_) | Self::StatusText(_) | Self::ClockView(_) => None,
+            Self::StaticText(_) | Self::FileInfoPane(_) | Self::StatusText(_) | Self::ClockView(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::History(history) => history.hit_test(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.hit_test(point, parent_origin, clip),
@@ -3875,6 +3886,7 @@ impl WidgetNode {
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -3908,6 +3920,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -3940,6 +3953,7 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
             Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -3976,6 +3990,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4007,6 +4022,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4038,6 +4054,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4069,6 +4086,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4100,6 +4118,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4131,6 +4150,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::FileInfoPane(pane) => (pane.id() == target).then_some(pane.help_ctx()),
             Self::StatusText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::ClockView(clock) => (clock.id() == target).then_some(clock.help_ctx()),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
@@ -4183,6 +4203,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4216,6 +4237,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::ProgressBar(_)
@@ -4258,6 +4280,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4304,6 +4327,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4446,6 +4470,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4589,6 +4614,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4688,6 +4714,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4811,6 +4838,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4865,6 +4893,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4911,6 +4940,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -4956,6 +4986,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -5016,6 +5047,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -5061,6 +5093,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -5106,6 +5139,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -5153,6 +5187,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -5202,6 +5237,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -5247,6 +5283,7 @@ impl WidgetNode {
             Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -5315,6 +5352,12 @@ impl From<EditWindow> for WidgetNode {
 impl From<StaticText> for WidgetNode {
     fn from(value: StaticText) -> Self {
         Self::StaticText(value)
+    }
+}
+
+impl From<FileInfoPane> for WidgetNode {
+    fn from(value: FileInfoPane) -> Self {
+        Self::FileInfoPane(value)
     }
 }
 
@@ -9280,8 +9323,20 @@ impl FileDialogEntry {
     }
 }
 
+/// FV-style file-name input line helper.
+pub type FileInputLine = InputLine;
+
+/// FV-style file-history button helper.
+pub type FileHistory = History;
+
+/// FV-style file list helper.
+pub type FileList = ListBox;
+
+/// FV-style sorted list box helper.
+pub type SortedListBox = ListBox;
+
 #[derive(Debug, Clone)]
-struct FileInfoPane {
+pub struct FileInfoPane {
     id: WidgetId,
     bounds: Rect,
     help_ctx: HelpContext,
@@ -9291,7 +9346,8 @@ struct FileInfoPane {
 }
 
 impl FileInfoPane {
-    fn new(id: WidgetId, bounds: Rect) -> Self {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -9301,6 +9357,43 @@ impl FileInfoPane {
             summary: String::new(),
             style: Themed::new(theme.dialog_controls.editor.selection_style),
         }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_contents(
+        mut self,
+        path: impl Into<String>,
+        summary: impl Into<String>,
+    ) -> Self {
+        self.path = path.into();
+        self.summary = summary.into();
+        self
+    }
+
+    pub fn set_contents(&mut self, path: impl Into<String>, summary: impl Into<String>) {
+        self.path = path.into();
+        self.summary = summary.into();
     }
 
     fn apply_theme(&mut self, controls: &ControlThemeSet) {
@@ -9364,10 +9457,10 @@ impl FileInfoPane {
 pub struct FileDialog {
     window: Window,
     help_ctx: HelpContext,
-    file_name: InputLine,
+    file_name: FileInputLine,
     input_label: Label,
-    file_history: History,
-    file_list: ListBox,
+    file_history: FileHistory,
+    file_list: FileList,
     files_label: Label,
     buttons: Vec<Button>,
     info_pane: FileInfoPane,
@@ -9501,6 +9594,21 @@ impl FileDialog {
     #[must_use]
     pub const fn file_name_id(&self) -> WidgetId {
         self.file_name.id()
+    }
+
+    #[must_use]
+    pub const fn file_history_id(&self) -> WidgetId {
+        self.file_history.id()
+    }
+
+    #[must_use]
+    pub const fn file_list_id(&self) -> WidgetId {
+        self.file_list.id()
+    }
+
+    #[must_use]
+    pub const fn info_pane_id(&self) -> WidgetId {
+        self.info_pane.id()
     }
 
     #[must_use]
@@ -19560,6 +19668,7 @@ impl WidgetNode {
             Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::Label(_)
             | Self::History(_)
@@ -19598,6 +19707,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
@@ -25561,6 +25671,23 @@ mod tests {
         assert_ne!(path_cell.symbol, " ");
         assert_eq!(path_cell.style.background, Color::Rgb(0, 0, 170));
         assert_eq!(path_cell.style.foreground, Color::Rgb(0, 170, 170));
+    }
+
+    #[test]
+    fn file_dialog_exposes_helper_widget_ids() {
+        let file_dialog = FileDialog::new(
+            WidgetId::new(100),
+            "*",
+            "Open",
+            "~N~ame",
+            FD_OPEN_BUTTON,
+            7,
+        );
+
+        assert_eq!(file_dialog.file_name_id(), WidgetId::new(101));
+        assert_eq!(file_dialog.file_history_id(), WidgetId::new(103));
+        assert_eq!(file_dialog.file_list_id(), WidgetId::new(104));
+        assert_eq!(file_dialog.info_pane_id(), WidgetId::new(106));
     }
 
     #[test]

@@ -2122,6 +2122,14 @@ That will turn the current analysis into a concrete, reviewable code structure.
         and the standard file-dialog button column
       - public surface currently includes:
         - `FileDialog`
+        - `FileInputLine` (public alias of the underlying input-line control)
+        - `FileHistory` (public alias of the underlying history button)
+        - `FileList` (public alias of the underlying list-box control)
+        - `SortedListBox` (public alias of the underlying list-box control)
+        - `FileInfoPane` as a real standalone passive widget for FV-style
+          path/summary display
+        - `FileDialog::{file_name_id,file_history_id,file_list_id,info_pane_id}`
+          for reaching the composed helper pieces from application code
         - `FD_OK_BUTTON`
         - `FD_OPEN_BUTTON`
         - `FD_REPLACE_BUTTON`
