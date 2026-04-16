@@ -2267,6 +2267,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
         one of the active page's children
       - the tab header itself is not part of focus traversal
       - the active tab label stays in its active colors regardless of focus
+    - Visual tuning:
+      - `Tab` now supports two header rendering variants:
+        - `TabRenderMode::Wide` is the default and uses one blank cell of
+          padding on both sides of each caption plus a one-column gap between
+          neighboring tabs
+        - `TabRenderMode::Compact` removes the extra caption padding and also
+          removes the inter-tab gap so more tabs fit into tight horizontal
+          space
+      - the first tab starts flush with the tab frame's left edge instead of
+        being inset by one column
     - Known limitation for later fidelity work:
       the current header/frame drawing is a first visual pass and not yet a
       byte-for-byte copy of FV `tabs.pas`

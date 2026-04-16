@@ -3,7 +3,7 @@ use fvision::{
     FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputLine, KeyCode,
     KeyEvent, Label, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers,
     TreeView, TreeViewNode, Rect, SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem,
-    StatusLine, StatusText, Tab, TabPage, Theme, WidgetId, Window,
+    StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -295,6 +295,7 @@ fn main() -> std::io::Result<()> {
                 ),
         ],
     )
+    .with_render_mode(TabRenderMode::Compact)
     .with_help_ctx(341);
 
     let dialog = StatusDialog::new(

@@ -11789,6 +11789,22 @@ impl TabPage {
     }
 }
 
+/// Header rendering variants for a tab control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabRenderMode {
+    Wide,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TabHeaderLayout {
+    left: i32,
+    right: i32,
+    text_x: i32,
+    draw_left_edge: bool,
+    draw_right_edge: bool,
+}
+
 /// FV-style tabbed group container.
 #[derive(Debug, Clone)]
 pub struct Tab {
@@ -11804,6 +11820,7 @@ pub struct Tab {
     active_tab_style: Themed<Style>,
     active_hotkey_style: Themed<Style>,
     disabled_tab_style: Themed<Style>,
+    render_mode: TabRenderMode,
 }
 
 impl Tab {
@@ -11837,6 +11854,7 @@ impl Tab {
             active_tab_style: Themed::new(theme.dialog.active_frame_style),
             active_hotkey_style: Themed::new(theme.dialog.active_frame_style),
             disabled_tab_style: Themed::new(Self::disabled_label_style(controls)),
+            render_mode: TabRenderMode::Wide,
         };
         tab.ensure_valid_active_page();
         tab
@@ -11866,6 +11884,70 @@ impl Tab {
     #[must_use]
     pub const fn active_page(&self) -> usize {
         self.active_page
+    }
+
+    #[must_use]
+    pub const fn with_render_mode(mut self, render_mode: TabRenderMode) -> Self {
+        self.render_mode = render_mode;
+        self
+    }
+
+    fn tab_title_width(page: &TabPage) -> i32 {
+        marked_text_width(&page.title) as i32
+    }
+
+    fn tab_slot_width(&self, index: usize) -> i32 {
+        let title_width = Self::tab_title_width(&self.pages[index]);
+        match self.render_mode {
+            TabRenderMode::Wide => title_width + 4,
+            TabRenderMode::Compact => {
+                if index == self.active_page {
+                    title_width + 2
+                } else {
+                    title_width + 1
+                }
+            }
+        }
+    }
+
+    fn tab_spacing_after(&self, _index: usize) -> i32 {
+        match self.render_mode {
+            TabRenderMode::Wide => 1,
+            TabRenderMode::Compact => 0,
+        }
+    }
+
+    fn tab_layouts(&self, left_edge: i32, right_limit: i32) -> Vec<TabHeaderLayout> {
+        let mut layouts = Vec::with_capacity(self.pages.len());
+        let mut header_x = left_edge;
+        for (index, _page) in self.pages.iter().enumerate() {
+            let width = self.tab_slot_width(index);
+            let right = (header_x + width - 1).min(right_limit);
+            let (draw_left_edge, draw_right_edge, text_x) = match self.render_mode {
+                TabRenderMode::Wide => (true, true, header_x + 2),
+                TabRenderMode::Compact => {
+                    if index < self.active_page {
+                        (true, false, header_x + 1)
+                    } else if index == self.active_page {
+                        (true, true, header_x + 1)
+                    } else {
+                        (false, true, header_x)
+                    }
+                }
+            };
+            layouts.push(TabHeaderLayout {
+                left: header_x,
+                right,
+                text_x,
+                draw_left_edge,
+                draw_right_edge,
+            });
+            header_x = right + 1 + self.tab_spacing_after(index);
+            if header_x > right_limit {
+                break;
+            }
+        }
+        layouts
     }
 
     fn apply_theme(&mut self, theme: &Theme, context: ControlThemeContext) {
@@ -11981,13 +12063,14 @@ impl Tab {
             return None;
         }
         let local = Point::new(point.x - absolute_bounds.left(), point.y - absolute_bounds.top());
-        let mut x = 1;
-        for (index, page) in self.pages.iter().enumerate() {
-            let width = marked_text_width(&page.title) as i32 + 2;
-            if local.x >= x && local.x < x + width {
+        for (index, layout) in self
+            .tab_layouts(0, self.bounds.size.width as i32 - 2)
+            .iter()
+            .enumerate()
+        {
+            if local.x >= layout.left && local.x <= layout.right {
                 return Some(index);
             }
-            x += width + 1;
         }
         None
     }
@@ -12313,9 +12396,11 @@ impl Tab {
             clipped_bounds,
         );
 
-        let mut header_x = absolute_bounds.left() + 1;
+        let layouts = self.tab_layouts(absolute_bounds.left(), absolute_bounds.right() - 2);
         for (index, page) in self.pages.iter().enumerate() {
-            let width = marked_text_width(&page.title) as i32 + 2;
+            let Some(layout) = layouts.get(index) else {
+                break;
+            };
             let (tab_style, hotkey_style) = if page.disabled {
                 (self.disabled_tab_style.resolve(), self.disabled_tab_style.resolve())
             } else if index == self.active_page {
@@ -12329,18 +12414,12 @@ impl Tab {
                     self.inactive_hotkey_style.resolve(),
                 )
             };
-            let left = header_x;
-            let right = (header_x + width - 1).min(absolute_bounds.right() - 2);
+            let left = layout.left;
+            let right = layout.right;
             let top = absolute_bounds.top();
             let mid = absolute_bounds.top() + 1;
 
-            let _ = surface.write_cell(
-                Point::new(left, top),
-                Cell::new("┌", frame_style),
-                surface_origin,
-                clipped_bounds,
-            );
-            for x in left + 1..right {
+            for x in left..=right {
                 let _ = surface.write_cell(
                     Point::new(x, top),
                     Cell::new("─", frame_style),
@@ -12348,19 +12427,24 @@ impl Tab {
                     clipped_bounds,
                 );
             }
-            let _ = surface.write_cell(
-                Point::new(right, top),
-                Cell::new("┐", frame_style),
-                surface_origin,
-                clipped_bounds,
-            );
-            let _ = surface.write_cell(
-                Point::new(left, mid),
-                Cell::new("│", frame_style),
-                surface_origin,
-                clipped_bounds,
-            );
-            for x in left + 1..right {
+            if layout.draw_left_edge {
+                let _ = surface.write_cell(
+                    Point::new(left, top),
+                    Cell::new("┌", frame_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+            if layout.draw_right_edge {
+                let _ = surface.write_cell(
+                    Point::new(right, top),
+                    Cell::new("┐", frame_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+
+            for x in left..=right {
                 let _ = surface.write_cell(
                     Point::new(x, mid),
                     Cell::new(" ", tab_style),
@@ -12368,15 +12452,25 @@ impl Tab {
                     clipped_bounds,
                 );
             }
-            let _ = surface.write_cell(
-                Point::new(right, mid),
-                Cell::new("│", frame_style),
-                surface_origin,
-                clipped_bounds,
-            );
+            if layout.draw_left_edge {
+                let _ = surface.write_cell(
+                    Point::new(left, mid),
+                    Cell::new("│", frame_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+            if layout.draw_right_edge {
+                let _ = surface.write_cell(
+                    Point::new(right, mid),
+                    Cell::new("│", frame_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
             draw_menu_text(
                 surface,
-                Point::new(left + 1, mid),
+                Point::new(layout.text_x, mid),
                 &page.title,
                 tab_style,
                 hotkey_style,
@@ -12384,9 +12478,14 @@ impl Tab {
                 clipped_bounds,
             );
             if index == self.active_page {
+                let left_gap_glyph = if left == absolute_bounds.left() {
+                    "│"
+                } else {
+                    "┘"
+                };
                 let _ = surface.write_cell(
                     Point::new(left, top_y),
-                    Cell::new("┘", frame_style),
+                    Cell::new(left_gap_glyph, frame_style),
                     surface_origin,
                     clipped_bounds,
                 );
@@ -12404,10 +12503,6 @@ impl Tab {
                     surface_origin,
                     clipped_bounds,
                 );
-            }
-            header_x += width + 1;
-            if header_x >= absolute_bounds.right() - 2 {
-                break;
             }
         }
 
@@ -25965,11 +26060,80 @@ mod tests {
         );
 
         let surface = root.render();
-        let disabled_hotkey = surface.get(16, 6).unwrap();
-        let disabled_text = surface.get(17, 6).unwrap();
         let expected = Tab::disabled_label_style(Theme::default().dialog_controls);
+        let header_row = surface.rows().nth(6).unwrap();
+        let disabled_hotkey = header_row
+            .iter()
+            .find(|cell| cell.symbol == "A")
+            .expect("disabled tab hotkey present");
+        let disabled_text = header_row
+            .iter()
+            .find(|cell| cell.symbol == "d")
+            .expect("disabled tab text present");
         assert_eq!(disabled_hotkey.style, expected);
         assert_eq!(disabled_text.style, expected);
+    }
+
+    #[test]
+    fn first_tab_header_starts_flush_with_tab_bounds_left_edge() {
+        let tab = Tab::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 24, 5),
+            vec![TabPage::new("~G~eneral"), TabPage::new("~O~ptions")],
+        );
+
+        assert_eq!(
+            tab.tab_index_at(Point::new(0, 0), Point::new(0, 0), Rect::new(0, 0, 24, 5)),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn active_first_tab_uses_vertical_join_at_left_frame_edge() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9))
+                .with_child(
+                    Tab::new(
+                        WidgetId::new(10),
+                        Rect::new(2, 3, 24, 5),
+                        vec![TabPage::new("~G~eneral"), TabPage::new("~O~ptions")],
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+
+        let surface = root.render();
+        assert_eq!(surface.get(4, 6).unwrap().symbol, "│");
+    }
+
+    #[test]
+    fn compact_tab_mode_removes_inter_tab_gap_and_uses_shared_boundaries() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9))
+                .with_child(
+                    Tab::new(
+                        WidgetId::new(10),
+                        Rect::new(2, 3, 24, 5),
+                        vec![
+                            TabPage::new("~G~en"),
+                            TabPage::new("~O~pt"),
+                            TabPage::new("~T~ree"),
+                        ],
+                    )
+                    .with_render_mode(TabRenderMode::Compact)
+                    .into(),
+                )
+                .into(),
+        );
+
+        let surface = root.render();
+        let header_row = surface.rows().nth(6).unwrap();
+        let header: String = header_row.iter().skip(4).take(14).map(|cell| cell.symbol.as_str()).collect();
+        assert!(header.contains("│Gen│Opt│"));
+        assert!(!header.contains("│ │"));
     }
 
     #[test]
