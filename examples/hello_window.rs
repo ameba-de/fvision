@@ -2,8 +2,8 @@ use fvision::{
     Application, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME, CheckBoxes, CommandId,
     FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputLine, KeyCode,
     KeyEvent, Label, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers,
-    Rect, SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine,
-    StatusText, Tab, TabPage, Theme, WidgetId, Window,
+    TreeView, TreeViewNode, Rect, SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem,
+    StatusLine, StatusText, Tab, TabPage, Theme, WidgetId, Window,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -41,6 +41,8 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         341 => Some("FV tabs: switch pages with mouse, Alt+hotkey, or Ctrl+PgUp/PgDn.".into()),
         342 => Some("A simple tab page with ordinary dialog controls inside it.".into()),
         343 => Some("Another tab page for checking focus and disabled-tab behavior.".into()),
+        344 => Some("FV outline first pass: tree navigation, expand/collapse, and scrollbars.".into()),
+        345 => Some("Use +, -, *, arrows, or the mouse in the outline tree.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -202,9 +204,32 @@ fn main() -> std::io::Result<()> {
             .into(),
         );
 
+    let outline_root = TreeViewNode::new("Workspace")
+        .with_expanded(true)
+        .with_child(
+            TreeViewNode::new("src")
+                .with_expanded(true)
+                .with_child(TreeViewNode::new("app.rs"))
+                .with_child(TreeViewNode::new("backend"))
+                .with_child(
+                    TreeViewNode::new("widgets")
+                        .with_expanded(true)
+                        .with_child(TreeViewNode::new("dialogs.rs"))
+                        .with_child(TreeViewNode::new("menus.rs"))
+                        .with_child(TreeViewNode::new("outline_demo_with_a_long_name.rs")),
+                ),
+        )
+        .with_child(
+            TreeViewNode::new("examples")
+                .with_expanded(true)
+                .with_child(TreeViewNode::new("hello_window.rs"))
+                .with_child(TreeViewNode::new("memory_driver.rs")),
+        )
+        .with_child(TreeViewNode::new("PORT_CONTEXT.md"));
+
     let tabs = Tab::new(
         WidgetId::new(50),
-        Rect::new(3, 4, 52, 10),
+        Rect::new(3, 4, 52, 13),
         vec![
             TabPage::new("~G~eneral")
                 .with_default_focus(WidgetId::new(52))
@@ -240,6 +265,24 @@ fn main() -> std::io::Result<()> {
                     .with_help_ctx(343)
                     .into(),
                 ),
+            TabPage::new("~T~ree")
+                .with_default_focus(WidgetId::new(56))
+                .with_child(
+                    StaticText::new(
+                        WidgetId::new(57),
+                        Rect::new(2, 1, 42, 1),
+                        "First-pass outline viewer for FV comparison.",
+                    )
+                    .with_help_ctx(344)
+                    .into(),
+                )
+                .with_child(
+                    TreeView::new(WidgetId::new(56), Rect::new(2, 2, 40, 7), outline_root)
+                        .with_vertical_scrollbar()
+                        .with_horizontal_scrollbar()
+                        .with_help_ctx(345)
+                        .into(),
+                ),
             TabPage::new("~A~dvanced")
                 .with_disabled(true)
                 .with_child(
@@ -257,7 +300,7 @@ fn main() -> std::io::Result<()> {
     let dialog = StatusDialog::new(
         WidgetId::new(5),
         "Tabs Demo",
-        Rect::new(10, 3, 60, 16),
+        Rect::new(10, 3, 60, 19),
         WidgetId::new(100),
         SD_ALL_BUTTONS,
     )

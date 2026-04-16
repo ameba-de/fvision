@@ -59,7 +59,7 @@ pub use widgets::{
     HistoryWindow, InputBox, InputLine, InputValidator, Label, ListBox, MF_CANCEL_BUTTON,
     MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL,
     MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, MenuBar, MenuItem, MessageBox, MultiCheckBoxes,
-    PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root,
+    TreeView, TreeViewNode, PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root,
     SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollBarOrientation,
     Scroller, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef, StatusDialog,
     StatusItem, StatusLine, StatusMessageDialog, StatusText, StringLookupValidator, Tab, TabPage,

@@ -3424,6 +3424,7 @@ pub enum WidgetNode {
     SpinnerGauge(SpinnerGauge),
     InputLine(InputLine),
     ListBox(ListBox),
+    TreeView(TreeView),
     RadioButtons(RadioButtons),
     CheckBoxes(CheckBoxes),
     MultiCheckBoxes(MultiCheckBoxes),
@@ -3455,6 +3456,7 @@ impl WidgetNode {
             Self::SpinnerGauge(gauge) => gauge.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
+            Self::TreeView(outline) => outline.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
             Self::CheckBoxes(check_boxes) => check_boxes.id(),
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.id(),
@@ -3486,6 +3488,7 @@ impl WidgetNode {
             Self::SpinnerGauge(gauge) => gauge.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
+            Self::TreeView(outline) => outline.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
             Self::CheckBoxes(check_boxes) => check_boxes.bounds(),
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.bounds(),
@@ -3516,6 +3519,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3546,6 +3550,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3586,6 +3591,7 @@ impl WidgetNode {
                 input_line.apply_control_theme(theme.control_themes(context))
             }
             Self::ListBox(list_box) => list_box.apply_theme(theme, theme.control_themes(context)),
+            Self::TreeView(outline) => outline.apply_theme(theme, theme.control_themes(context)),
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.apply_control_theme(theme.control_themes(context))
             }
@@ -3659,6 +3665,9 @@ impl WidgetNode {
             Self::ListBox(list_box) => {
                 list_box.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::TreeView(outline) => {
+                outline.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -3699,6 +3708,11 @@ impl WidgetNode {
             Self::ListBox(list_box) => {
                 if list_box.is_focusable() {
                     ids.push(list_box.id());
+                }
+            }
+            Self::TreeView(outline) => {
+                if outline.is_focusable() {
+                    ids.push(outline.id());
                 }
             }
             Self::RadioButtons(radio_buttons) => {
@@ -3743,6 +3757,7 @@ impl WidgetNode {
             Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::ListBox(list_box) => list_box.route_event_to(target, event),
+            Self::TreeView(outline) => outline.route_event_to(target, event),
             Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
             Self::CheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -3797,6 +3812,9 @@ impl WidgetNode {
             Self::ListBox(list_box) => {
                 list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::TreeView(outline) => {
+                outline.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -3831,6 +3849,7 @@ impl WidgetNode {
             Self::SpinnerGauge(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
+            Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -3869,6 +3888,7 @@ impl WidgetNode {
             Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
+            Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -3901,6 +3921,7 @@ impl WidgetNode {
             Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
             Self::InputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
+            Self::TreeView(outline) => outline.cancel_pointer_interaction(target),
             Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
             Self::CheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -3933,6 +3954,7 @@ impl WidgetNode {
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
             Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
+            Self::TreeView(outline) => outline.is_focusable().then_some(outline.id()),
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.is_focusable().then_some(radio_buttons.id())
             }
@@ -3967,6 +3989,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -3997,6 +4020,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -4027,6 +4051,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -4057,6 +4082,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::RadioButtons(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
@@ -4091,6 +4117,7 @@ impl WidgetNode {
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
             Self::ListBox(_) => None,
+            Self::TreeView(_) => None,
         }
     }
 
@@ -4121,6 +4148,7 @@ impl WidgetNode {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
             Self::ListBox(list_box) => (list_box.id() == target).then_some(list_box.help_ctx()),
+            Self::TreeView(outline) => (outline.id() == target).then_some(outline.help_ctx()),
             Self::RadioButtons(radio_buttons) => {
                 (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
             }
@@ -4167,6 +4195,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4200,6 +4229,7 @@ impl WidgetNode {
             Self::DropDown(_) => None,
             Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4241,6 +4271,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => EventResult::ignored(),
@@ -4286,6 +4317,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -4426,6 +4458,7 @@ impl WidgetNode {
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4568,6 +4601,7 @@ impl WidgetNode {
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4666,6 +4700,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4788,6 +4823,7 @@ impl WidgetNode {
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4840,6 +4876,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4887,6 +4924,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4931,6 +4969,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4988,6 +5027,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -5033,6 +5073,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -5078,6 +5119,7 @@ impl WidgetNode {
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -5118,6 +5160,7 @@ impl WidgetNode {
             | Self::DropDown(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -5172,6 +5215,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -5214,6 +5258,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_) => {}
+            Self::TreeView(_) => {}
             Self::InputLine(input_line) => {
                 if previous == Some(input_line.id()) {
                     input_line.set_focus_state(false);
@@ -5354,6 +5399,12 @@ impl From<InputLine> for WidgetNode {
 impl From<ListBox> for WidgetNode {
     fn from(value: ListBox) -> Self {
         Self::ListBox(value)
+    }
+}
+
+impl From<TreeView> for WidgetNode {
+    fn from(value: TreeView) -> Self {
+        Self::TreeView(value)
     }
 }
 
@@ -10559,7 +10610,7 @@ fn char_eq(left: char, right: char) -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DirListEntry {
-    display_text: String,
+    outline_path: Vec<usize>,
     directory: PathBuf,
 }
 
@@ -10594,33 +10645,49 @@ fn directory_string_with_trailing_separator(path: &Path) -> String {
     }
 }
 
-fn build_directory_tree_entries(directory: &Path) -> (Vec<DirListEntry>, usize) {
+fn outline_node_at_path_mut<'a>(
+    node: &'a mut TreeViewNode,
+    path: &[usize],
+) -> Option<&'a mut TreeViewNode> {
+    let mut current = node;
+    for index in path {
+        current = current.children.get_mut(*index)?;
+    }
+    Some(current)
+}
+
+fn build_directory_tree_outline(directory: &Path) -> (TreeViewNode, Vec<DirListEntry>, Vec<usize>) {
     let directory = normalize_directory_path(directory);
+    let mut root = TreeViewNode::new(directory_string_with_trailing_separator(Path::new("/")))
+        .with_expanded(true);
     let mut entries = Vec::new();
 
     #[cfg(unix)]
     {
         let mut current = PathBuf::from(Path::new("/"));
+        let mut current_path = Vec::new();
         entries.push(DirListEntry {
-            display_text: "/".to_string(),
+            outline_path: current_path.clone(),
             directory: current.clone(),
         });
-        let mut depth = 0usize;
+
         for component in directory.components() {
             if !matches!(component, std::path::Component::Normal(_)) {
                 continue;
             }
             let name = component.as_os_str().to_string_lossy().to_string();
             current.push(&name);
+            let parent =
+                outline_node_at_path_mut(&mut root, &current_path).expect("parent outline path");
+            let child_index = parent.children.len();
+            parent.push_child(TreeViewNode::new(name).with_expanded(true));
+            current_path.push(child_index);
             entries.push(DirListEntry {
-                display_text: format!("{}▸{}", "  ".repeat(depth), name),
+                outline_path: current_path.clone(),
                 directory: current.clone(),
             });
-            depth += 1;
         }
 
-        let current_index = entries.len().saturating_sub(1);
-        let child_indent = "  ".repeat(entries.len().saturating_sub(1));
         let mut children = Vec::new();
         if let Ok(read_dir) = fs::read_dir(&directory) {
             for item in read_dir.flatten() {
@@ -10638,30 +10705,42 @@ fn build_directory_tree_entries(directory: &Path) -> (Vec<DirListEntry>, usize) 
             }
         }
         children.sort_by(|left, right| compare_file_names(&left.0, &right.0));
-        let last_index = children.len().saturating_sub(1);
-        for (index, (name, path)) in children.into_iter().enumerate() {
+        for (name, path) in children {
+            let has_subdirs = fs::read_dir(&path)
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|item| item.file_type().ok())
+                .any(|file_type| file_type.is_dir());
+            let parent =
+                outline_node_at_path_mut(&mut root, &current_path).expect("current outline path");
+            let child_index = parent.children.len();
+            parent.push_child(
+                TreeViewNode::new(name)
+                    .with_expanded(false)
+                    .with_has_children_hint(has_subdirs),
+            );
+            let mut child_path = current_path.clone();
+            child_path.push(child_index);
             entries.push(DirListEntry {
-                display_text: format!(
-                    "{}{}{}",
-                    child_indent,
-                    if index == last_index { "└─" } else { "├─" },
-                    name
-                ),
+                outline_path: child_path,
                 directory: path,
             });
         }
 
-        return (entries, current_index);
+        return (root, entries, current_path);
     }
 
     #[allow(unreachable_code)]
     {
-        let directory = normalize_directory_path(&directory);
+        let label = directory_string_with_trailing_separator(&directory);
+        root = TreeViewNode::new(label).with_expanded(true);
         entries.push(DirListEntry {
-            display_text: directory_string_with_trailing_separator(&directory),
+            outline_path: Vec::new(),
             directory: directory.clone(),
         });
-        (entries, 0)
+        (root, entries, Vec::new())
     }
 }
 
@@ -10671,7 +10750,7 @@ pub struct DirListBox {
     id: WidgetId,
     bounds: Rect,
     help_ctx: HelpContext,
-    list_box: ListBox,
+    outline: TreeView,
     entries: Vec<DirListEntry>,
     current_directory: PathBuf,
     last_clicked_item: Option<usize>,
@@ -10680,15 +10759,13 @@ pub struct DirListBox {
 impl DirListBox {
     #[must_use]
     pub fn new(id: WidgetId, bounds: Rect) -> Self {
-        let list_box = ListBox::new(id, bounds, std::iter::empty::<&str>())
-            .without_divider()
-            .with_vertical_scrollbar();
         let current_directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
         let mut dir_list = Self {
             id,
             bounds,
             help_ctx: HC_NO_CONTEXT,
-            list_box,
+            outline: TreeView::new(id, bounds, TreeViewNode::new("/"))
+                .with_vertical_scrollbar(),
             entries: Vec::new(),
             current_directory,
             last_clicked_item: None,
@@ -10715,40 +10792,108 @@ impl DirListBox {
     #[must_use]
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
-        self.list_box = self.list_box.with_help_ctx(help_ctx);
+        self.outline = self.outline.with_help_ctx(help_ctx);
         self
     }
 
     fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
-        self.list_box.apply_theme(theme, controls);
+        self.outline.apply_theme(theme, controls);
     }
 
     fn is_focusable(&self) -> bool {
-        self.list_box.is_focusable()
+        self.outline.is_focusable()
     }
 
     fn set_directory(&mut self, directory: impl AsRef<Path>) {
         let directory = normalize_directory_path(directory.as_ref());
-        let (entries, current_index) = build_directory_tree_entries(&directory);
+        let (root, entries, current_path) = build_directory_tree_outline(&directory);
         self.current_directory = directory;
         self.entries = entries;
-        self.list_box.items = self
-            .entries
+        self.outline.root = root;
+        let current_index = self
+            .outline
+            .visible_entries()
             .iter()
-            .map(|entry| entry.display_text.clone())
-            .collect();
-        self.list_box.focused_item = current_index;
-        self.list_box.top_item = current_index.saturating_sub(self.list_box.visible_rows() / 2);
-        self.list_box.horizontal_offset = 0;
-        self.list_box.clamp_state();
+            .position(|entry| entry.path == current_path)
+            .unwrap_or(0);
+        self.outline.focused_item = current_index;
+        self.outline.top_item = current_index.saturating_sub(self.outline.visible_rows() / 2);
+        self.outline.horizontal_offset = 0;
+        self.outline.clamp_state();
         self.last_clicked_item = None;
     }
 
     fn selected_directory(&self) -> Option<PathBuf> {
-        self.list_box
-            .selected()
-            .and_then(|index| self.entries.get(index))
+        let path = self.outline.current_path()?;
+        self.entries
+            .iter()
+            .find(|entry| entry.outline_path == path)
             .map(|entry| entry.directory.clone())
+    }
+
+    #[cfg(test)]
+    fn focus_directory(&mut self, directory: &Path) -> bool {
+        let target = normalize_directory_path(directory);
+        let Some(entry) = self.entries.iter().find(|entry| entry.directory == target) else {
+            return false;
+        };
+        let Some(index) = self
+            .outline
+            .visible_entries()
+            .iter()
+            .position(|visible| visible.path == entry.outline_path)
+        else {
+            return false;
+        };
+        self.outline.focus_item(index)
+    }
+
+    fn selected_directory_has_subdirectories(&self) -> bool {
+        let Some(directory) = self.selected_directory() else {
+            return false;
+        };
+        fs::read_dir(&directory)
+            .ok()
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|item| item.file_type().ok())
+            .any(|file_type| file_type.is_dir())
+    }
+
+    fn enter_selected_directory(&mut self) -> bool {
+        let Some(directory) = self.selected_directory() else {
+            return false;
+        };
+        if directory == self.current_directory {
+            return false;
+        }
+        self.set_directory(directory);
+        true
+    }
+
+    fn collapse_selected_directory(&mut self) -> bool {
+        let Some(directory) = self.selected_directory() else {
+            return false;
+        };
+
+        let target = if directory == self.current_directory {
+            self.current_directory.parent().map(Path::to_path_buf)
+        } else if self.current_directory.starts_with(&directory) {
+            Some(directory)
+        } else {
+            None
+        };
+
+        let Some(target) = target else {
+            return false;
+        };
+        let target = normalize_directory_path(&target);
+        if target == self.current_directory {
+            return false;
+        }
+        self.set_directory(target);
+        true
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
@@ -10763,10 +10908,32 @@ impl DirListBox {
             }) if *modifiers == Modifiers::default() => {
                 return EventResult::command(CM_CHANGE_DIR).with_focus(self.id);
             }
+            Event::Key(KeyEvent {
+                code: KeyCode::Right | KeyCode::Char('+'),
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                if self.enter_selected_directory() {
+                    return EventResult::handled().with_focus(self.id);
+                }
+                if self.selected_directory_has_subdirectories() {
+                    return EventResult::handled().with_focus(self.id);
+                }
+                return EventResult::ignored();
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Left | KeyCode::Char('-'),
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                return if self.collapse_selected_directory() {
+                    EventResult::handled().with_focus(self.id)
+                } else {
+                    EventResult::ignored()
+                };
+            }
             _ => {}
         }
 
-        self.list_box.route_event_to(target, event)
+        self.outline.route_event_to(target, event)
     }
 
     fn route_mouse_event_to(
@@ -10783,7 +10950,7 @@ impl DirListBox {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let clicked_item = match mouse {
             MouseEvent::Down { position, .. } | MouseEvent::Up { position, .. } => {
-                self.list_box.item_at_position(position, absolute_bounds)
+                self.outline.item_at_position(position, absolute_bounds)
             }
             MouseEvent::Move { .. }
             | MouseEvent::ScrollUp { .. }
@@ -10791,7 +10958,7 @@ impl DirListBox {
         };
 
         let result = self
-            .list_box
+            .outline
             .route_mouse_event_to(target, mouse, parent_origin, clip);
         match mouse {
             MouseEvent::Down {
@@ -10826,12 +10993,12 @@ impl DirListBox {
     }
 
     fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
-        self.list_box.hit_test(point, parent_origin, clip)
+        self.outline.hit_test(point, parent_origin, clip)
     }
 
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
         self.last_clicked_item = None;
-        self.list_box.cancel_pointer_interaction(target)
+        self.outline.cancel_pointer_interaction(target)
     }
 }
 
@@ -11123,7 +11290,7 @@ impl ChDirDialog {
         self.dir_history
             .draw(surface, content_origin, content_clip, surface_origin, focused);
         self.dir_list
-            .list_box
+            .outline
             .draw(surface, content_origin, content_clip, surface_origin, focused);
         self.dir_list_label
             .draw(surface, content_origin, content_clip, surface_origin, focused);
@@ -15043,6 +15210,798 @@ impl ListBox {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeViewNode {
+    text: String,
+    expanded: bool,
+    has_children_hint: bool,
+    children: Vec<TreeViewNode>,
+}
+
+impl TreeViewNode {
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            expanded: true,
+            has_children_hint: false,
+            children: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn with_expanded(mut self, expanded: bool) -> Self {
+        self.expanded = expanded;
+        self
+    }
+
+    pub fn push_child(&mut self, child: TreeViewNode) {
+        self.children.push(child);
+    }
+
+    #[must_use]
+    pub fn with_child(mut self, child: TreeViewNode) -> Self {
+        self.push_child(child);
+        self
+    }
+
+    #[must_use]
+    pub fn with_children(
+        mut self,
+        children: impl IntoIterator<Item = TreeViewNode>,
+    ) -> Self {
+        self.children.extend(children);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_has_children_hint(mut self, has_children_hint: bool) -> Self {
+        self.has_children_hint = has_children_hint;
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OutlineVisibleEntry {
+    path: Vec<usize>,
+    text: String,
+    graph: String,
+    graph_width: usize,
+    visually_expanded: bool,
+}
+
+/// FV-style tree viewer modeled after `TOutline`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeView {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    root: TreeViewNode,
+    focused_item: usize,
+    top_item: usize,
+    horizontal_offset: usize,
+    pressed_item: Option<usize>,
+    graph_pressed_item: Option<usize>,
+    normal_style: Themed<Style>,
+    expanded_style: Themed<Style>,
+    focused_style: Themed<Style>,
+    selected_style: Themed<Style>,
+    vertical_scrollbar: Option<StandardScrollBar>,
+    horizontal_scrollbar: Option<StandardScrollBar>,
+}
+
+impl TreeView {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, root: TreeViewNode) -> Self {
+        let theme = Theme::default();
+        let controls = theme.desktop_controls;
+        let mut outline = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            root,
+            focused_item: 0,
+            top_item: 0,
+            horizontal_offset: 0,
+            pressed_item: None,
+            graph_pressed_item: None,
+            normal_style: Themed::new(controls.outline.normal_style),
+            expanded_style: Themed::new(controls.outline.expanded_style),
+            focused_style: Themed::new(controls.outline.focused_style),
+            selected_style: Themed::new(controls.outline.selected_style),
+            vertical_scrollbar: None,
+            horizontal_scrollbar: None,
+        };
+        outline.clamp_state();
+        outline
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_vertical_scrollbar(mut self) -> Self {
+        self.vertical_scrollbar = Some(StandardScrollBar::new(
+            StandardScrollBarOptions::vertical(),
+            &Theme::default(),
+        ));
+        self.sync_vertical_scrollbar();
+        self
+    }
+
+    #[must_use]
+    pub fn with_horizontal_scrollbar(mut self) -> Self {
+        self.horizontal_scrollbar = Some(StandardScrollBar::new(
+            StandardScrollBarOptions::horizontal(),
+            &Theme::default(),
+        ));
+        self.sync_horizontal_scrollbar();
+        self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+        self.normal_style.apply_theme(controls.outline.normal_style);
+        self.expanded_style
+            .apply_theme(controls.outline.expanded_style);
+        self.focused_style.apply_theme(controls.outline.focused_style);
+        self.selected_style
+            .apply_theme(controls.outline.selected_style);
+        if let Some(scrollbar) = &mut self.vertical_scrollbar {
+            scrollbar.apply_theme(theme);
+        }
+        if let Some(scrollbar) = &mut self.horizontal_scrollbar {
+            scrollbar.apply_theme(theme);
+        }
+    }
+
+    fn is_focusable(&self) -> bool {
+        !self.bounds.size.is_empty() && !self.visible_entries().is_empty()
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        if self.bounds.size.is_empty() {
+            return;
+        }
+
+        let entries = self.visible_entries();
+        let rows = self.visible_rows();
+        let has_focus = focused == Some(self.id);
+
+        for row in 0..rows {
+            let row_index = self.top_item + row;
+            let row_y = absolute_bounds.top() + row as i32;
+            let row_style = if row_index == self.focused_item && row_index < entries.len() {
+                if has_focus {
+                    self.focused_style.resolve()
+                } else {
+                    self.selected_style.resolve()
+                }
+            } else if entries
+                .get(row_index)
+                .is_some_and(|entry| entry.visually_expanded)
+            {
+                self.expanded_style.resolve()
+            } else {
+                self.normal_style.resolve()
+            };
+
+            for x in absolute_bounds.left()..absolute_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, row_y),
+                    Cell::new(" ", row_style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+
+            if let Some(entry) = entries.get(row_index) {
+                let visible_text: String = format!("{}{}", entry.graph, entry.text)
+                    .chars()
+                    .skip(self.horizontal_offset)
+                    .take(self.bounds.size.width as usize)
+                    .collect();
+                surface.write_text(
+                    Point::new(absolute_bounds.left(), row_y),
+                    &visible_text,
+                    row_style,
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+        }
+
+        if let Some(scrollbar) = &self.vertical_scrollbar {
+            scrollbar.draw(
+                surface,
+                self.vertical_scrollbar_bounds(absolute_bounds),
+                clip,
+                surface_origin,
+            );
+        }
+
+        if self.has_active_horizontal_scrollbar() {
+            if let Some(scrollbar) = &self.horizontal_scrollbar {
+                scrollbar.draw(
+                    surface,
+                    self.horizontal_scrollbar_bounds(absolute_bounds),
+                    clip,
+                    surface_origin,
+                );
+            }
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let handled = match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.focus_item_relative(-1),
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.focus_item_relative(1),
+            Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.set_current_expanded(false),
+            Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.set_current_expanded(true),
+            Event::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.focus_item_relative(-(self.visible_rows() as i32))
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.focus_item_relative(self.visible_rows() as i32)
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers,
+            }) if modifiers.control => self.focus_item(0),
+            Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers,
+            }) if modifiers.control => {
+                self.focus_item(self.visible_entries().len().saturating_sub(1))
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Home,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.focus_item(self.top_item),
+            Event::Key(KeyEvent {
+                code: KeyCode::End,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                self.focus_item(
+                    (self.top_item + self.visible_rows().saturating_sub(1))
+                        .min(self.visible_entries().len().saturating_sub(1)),
+                )
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers,
+            }) if modifiers.control => self.scroll_horizontal(-1),
+            Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers,
+            }) if modifiers.control => self.scroll_horizontal(1),
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('+'),
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.set_current_expanded(true),
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('-'),
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.set_current_expanded(false),
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('*'),
+                modifiers,
+            }) if *modifiers == Modifiers::default() => self.expand_all_from_current(),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            })
+            | Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                ..
+            }) => true,
+            _ => false,
+        };
+
+        if handled {
+            EventResult::handled()
+        } else {
+            EventResult::ignored()
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(hit_bounds) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let horizontal_scrollbar_hit_bounds = self
+            .horizontal_scrollbar
+            .as_ref()
+            .filter(|_| self.has_active_horizontal_scrollbar())
+            .map(|_| self.horizontal_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip));
+        let vertical_scrollbar_hit_bounds = self
+            .vertical_scrollbar
+            .as_ref()
+            .map(|_| self.vertical_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip));
+
+        let horizontal_scrollbar_value = if let (Some(scrollbar), Some(bounds)) = (
+            &mut self.horizontal_scrollbar,
+            horizontal_scrollbar_hit_bounds,
+        ) {
+            if scrollbar.handle_mouse(mouse, bounds) {
+                Some(scrollbar.value.max(0) as usize)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(value) = horizontal_scrollbar_value {
+            self.horizontal_offset = value.min(self.max_horizontal_offset());
+            return EventResult::handled().with_focus(self.id);
+        }
+
+        let scrollbar_value = if let (Some(scrollbar), Some(bounds)) =
+            (&mut self.vertical_scrollbar, vertical_scrollbar_hit_bounds)
+        {
+            if scrollbar.handle_mouse(mouse, bounds) {
+                Some(scrollbar.value.max(0) as usize)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(value) = scrollbar_value {
+            let _ = self.focus_item(value);
+            return EventResult::handled().with_focus(self.id);
+        }
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if hit_bounds.contains(position) => {
+                if let Some(item) = self.item_at_position(position, absolute_bounds) {
+                    let _ = self.focus_item(item);
+                    self.pressed_item = Some(item);
+                    self.graph_pressed_item = self
+                        .local_point(position, absolute_bounds)
+                        .and_then(|local| {
+                            self.visible_entries()
+                                .get(item)
+                                .filter(|entry| local.x < entry.graph_width as i32)
+                                .map(|_| item)
+                        });
+                }
+                EventResult::handled().with_focus(self.id)
+            }
+            MouseEvent::Move { position } => {
+                if self.pressed_item.is_some() && hit_bounds.contains(position) {
+                    if let Some(item) = self.item_at_position(position, absolute_bounds) {
+                        let _ = self.focus_item(item);
+                    }
+                    return EventResult::handled().with_focus(self.id);
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            } => {
+                let was_pressed = self.pressed_item.take();
+                let graph_pressed = self.graph_pressed_item.take();
+                if hit_bounds.contains(position) {
+                    if let Some(item) = self.item_at_position(position, absolute_bounds) {
+                        let _ = self.focus_item(item);
+                        if graph_pressed == Some(item) && was_pressed == Some(item) {
+                            let _ = self.toggle_item_expanded(item);
+                        }
+                        if was_pressed.is_some() {
+                            return EventResult::handled().with_focus(self.id);
+                        }
+                    }
+                }
+                EventResult::ignored()
+            }
+            MouseEvent::ScrollUp { position }
+                if hit_bounds.contains(position)
+                    || vertical_scrollbar_hit_bounds
+                        .is_some_and(|bounds| bounds.contains(position)) =>
+            {
+                let _ = self.focus_item_relative(-1);
+                EventResult::handled().with_focus(self.id)
+            }
+            MouseEvent::ScrollDown { position }
+                if hit_bounds.contains(position)
+                    || vertical_scrollbar_hit_bounds
+                        .is_some_and(|bounds| bounds.contains(position)) =>
+            {
+                let _ = self.focus_item_relative(1);
+                EventResult::handled().with_focus(self.id)
+            }
+            MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. }
+            | MouseEvent::Down { .. }
+            | MouseEvent::Up { .. } => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let content_hit = absolute_bounds
+            .intersect(clip)
+            .is_some_and(|bounds| bounds.contains(point));
+        let scrollbar_hit = self
+            .vertical_scrollbar
+            .as_ref()
+            .map(|_| self.vertical_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip))
+            .is_some_and(|bounds| bounds.contains(point));
+        let horizontal_scrollbar_hit = self
+            .horizontal_scrollbar
+            .as_ref()
+            .filter(|_| self.has_active_horizontal_scrollbar())
+            .map(|_| self.horizontal_scrollbar_bounds(absolute_bounds))
+            .and_then(|bounds| bounds.intersect(clip))
+            .is_some_and(|bounds| bounds.contains(point));
+
+        (content_hit || scrollbar_hit || horizontal_scrollbar_hit).then_some(self.id)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.id != target {
+            return false;
+        }
+
+        self.pressed_item = None;
+        self.graph_pressed_item = None;
+        true
+    }
+
+    fn visible_rows(&self) -> usize {
+        self.bounds.size.height as usize
+    }
+
+    fn visible_entries(&self) -> Vec<OutlineVisibleEntry> {
+        fn recurse(
+            node: &TreeViewNode,
+            path: &mut Vec<usize>,
+            level: usize,
+            lines: u64,
+            last: bool,
+            entries: &mut Vec<OutlineVisibleEntry>,
+        ) {
+            let has_children = node.has_children_hint || !node.children.is_empty();
+            entries.push(OutlineVisibleEntry {
+                path: path.clone(),
+                text: node.text.clone(),
+                graph: TreeView::graph_string(level, lines, has_children, node.expanded, last),
+                graph_width: (level * 3) + 3,
+                visually_expanded: !has_children || node.expanded,
+            });
+
+            if has_children && node.expanded {
+                let child_lines = if last {
+                    lines
+                } else {
+                    lines | (1_u64 << level)
+                };
+                let last_index = node.children.len().saturating_sub(1);
+                for (index, child) in node.children.iter().enumerate() {
+                    path.push(index);
+                    recurse(
+                        child,
+                        path,
+                        level + 1,
+                        child_lines,
+                        index == last_index,
+                        entries,
+                    );
+                    let _ = path.pop();
+                }
+            }
+        }
+
+        let mut entries = Vec::new();
+        recurse(&self.root, &mut Vec::new(), 0, 0, true, &mut entries);
+        entries
+    }
+
+    fn graph_string(
+        level: usize,
+        lines: u64,
+        has_children: bool,
+        expanded: bool,
+        last: bool,
+    ) -> String {
+        let mut graph = String::new();
+        for ancestor in 0..level {
+            if (lines & (1_u64 << ancestor)) != 0 {
+                graph.push_str("│  ");
+            } else {
+                graph.push_str("   ");
+            }
+        }
+
+        graph.push(if last { '└' } else { '├' });
+        if has_children {
+            graph.push('─');
+            graph.push(if expanded { '▾' } else { '▸' });
+        } else {
+            graph.push('─');
+            graph.push('─');
+        }
+        graph
+    }
+
+    fn visible_index_path(&self, index: usize) -> Option<Vec<usize>> {
+        self.visible_entries().get(index).map(|entry| entry.path.clone())
+    }
+
+    fn current_path(&self) -> Option<Vec<usize>> {
+        self.visible_index_path(self.focused_item)
+    }
+
+    fn node_at_path_mut(&mut self, path: &[usize]) -> Option<&mut TreeViewNode> {
+        let mut node = &mut self.root;
+        for index in path {
+            node = node.children.get_mut(*index)?;
+        }
+        Some(node)
+    }
+
+    fn toggle_item_expanded(&mut self, item: usize) -> bool {
+        let Some(path) = self.visible_index_path(item) else {
+            return false;
+        };
+        let Some(node) = self.node_at_path_mut(&path) else {
+            return false;
+        };
+        if node.children.is_empty() && !node.has_children_hint {
+            return false;
+        }
+        node.expanded = !node.expanded;
+        self.clamp_state();
+        true
+    }
+
+    fn set_current_expanded(&mut self, expanded: bool) -> bool {
+        let Some(path) = self.current_path() else {
+            return false;
+        };
+        let Some(node) = self.node_at_path_mut(&path) else {
+            return false;
+        };
+        if node.children.is_empty() && !node.has_children_hint {
+            return false;
+        }
+        let changed = node.expanded != expanded;
+        node.expanded = expanded;
+        self.clamp_state();
+        changed
+    }
+
+    fn expand_all_from_current(&mut self) -> bool {
+        fn recurse(node: &mut TreeViewNode) {
+            if node.children.is_empty() {
+                return;
+            }
+            node.expanded = true;
+            for child in &mut node.children {
+                recurse(child);
+            }
+        }
+
+        let Some(path) = self.current_path() else {
+            return false;
+        };
+        let Some(node) = self.node_at_path_mut(&path) else {
+            return false;
+        };
+        recurse(node);
+        self.clamp_state();
+        true
+    }
+
+    fn item_at_position(&self, position: Point, absolute_bounds: Rect) -> Option<usize> {
+        if !absolute_bounds.contains(position) {
+            return None;
+        }
+
+        let local_y = (position.y - absolute_bounds.top()) as usize;
+        let item = self.top_item + local_y;
+        (item < self.visible_entries().len()).then_some(item)
+    }
+
+    fn local_point(&self, position: Point, absolute_bounds: Rect) -> Option<Point> {
+        absolute_bounds.contains(position).then_some(position.offset(
+            -absolute_bounds.left(),
+            -absolute_bounds.top(),
+        ))
+    }
+
+    fn max_horizontal_offset(&self) -> usize {
+        self.visible_entries()
+            .iter()
+            .map(|entry| entry.graph.chars().count() + entry.text.chars().count())
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(self.bounds.size.width as usize)
+    }
+
+    fn has_active_horizontal_scrollbar(&self) -> bool {
+        self.horizontal_scrollbar.is_some() && self.max_horizontal_offset() > 0
+    }
+
+    fn max_top_item(&self) -> usize {
+        self.visible_entries()
+            .len()
+            .saturating_sub(self.visible_rows())
+    }
+
+    fn clamp_state(&mut self) {
+        let count = self.visible_entries().len();
+        if count == 0 {
+            self.focused_item = 0;
+            self.top_item = 0;
+            self.horizontal_offset = 0;
+            return;
+        }
+
+        self.focused_item = self.focused_item.min(count - 1);
+        self.top_item = self.top_item.min(self.max_top_item());
+        self.horizontal_offset = self.horizontal_offset.min(self.max_horizontal_offset());
+        self.sync_vertical_scrollbar();
+        self.sync_horizontal_scrollbar();
+    }
+
+    fn focus_item_relative(&mut self, delta: i32) -> bool {
+        let count = self.visible_entries().len();
+        if count == 0 {
+            self.focused_item = 0;
+            self.top_item = 0;
+            return false;
+        }
+
+        let next = (self.focused_item as i32 + delta).clamp(0, count as i32 - 1);
+        self.focus_item(next as usize)
+    }
+
+    fn focus_item(&mut self, item: usize) -> bool {
+        let count = self.visible_entries().len();
+        if count == 0 {
+            self.focused_item = 0;
+            self.top_item = 0;
+            return false;
+        }
+
+        let item = item.min(count - 1);
+        let changed = self.focused_item != item;
+        self.focused_item = item;
+        if item < self.top_item {
+            self.top_item = item;
+        } else {
+            let visible_rows = self.visible_rows();
+            if visible_rows > 0 && item >= self.top_item + visible_rows {
+                self.top_item = item + 1 - visible_rows;
+            }
+        }
+        self.top_item = self.top_item.min(self.max_top_item());
+        self.sync_vertical_scrollbar();
+        changed
+    }
+
+    fn scroll_horizontal(&mut self, delta: i32) -> bool {
+        if !self.has_active_horizontal_scrollbar() {
+            return false;
+        }
+
+        let max = self.max_horizontal_offset();
+        let new_offset = (self.horizontal_offset as i32 + delta).clamp(0, max as i32) as usize;
+        let changed = self.horizontal_offset != new_offset;
+        self.horizontal_offset = new_offset;
+        self.sync_horizontal_scrollbar();
+        changed
+    }
+
+    fn vertical_scrollbar_bounds(&self, absolute_bounds: Rect) -> Rect {
+        Rect::new(
+            absolute_bounds.right(),
+            absolute_bounds.top(),
+            1,
+            absolute_bounds.size.height,
+        )
+    }
+
+    fn horizontal_scrollbar_bounds(&self, absolute_bounds: Rect) -> Rect {
+        Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.bottom(),
+            absolute_bounds.size.width,
+            1,
+        )
+    }
+
+    fn sync_vertical_scrollbar(&mut self) {
+        let max = self.visible_entries().len().saturating_sub(1) as i32;
+        let page_step = self.visible_rows().saturating_sub(1).max(1) as i32;
+        let value = self.focused_item as i32;
+        let Some(scrollbar) = &mut self.vertical_scrollbar else {
+            return;
+        };
+        scrollbar.set_params(value, 0, max, page_step, 1);
+    }
+
+    fn sync_horizontal_scrollbar(&mut self) {
+        let max = self.max_horizontal_offset() as i32;
+        let page_step = self.bounds.size.width.saturating_sub(1).max(1) as i32;
+        let value = self.horizontal_offset as i32;
+        let Some(scrollbar) = &mut self.horizontal_scrollbar else {
+            return;
+        };
+        scrollbar.set_params(value, 0, max, page_step, 1);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ClusterItem {
     text: String,
     enabled: bool,
@@ -18518,6 +19477,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -18556,6 +19516,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
             | Self::ListBox(_)
+            | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -24685,8 +25646,14 @@ mod tests {
         dir_list.set_directory(&current);
 
         assert_eq!(dir_list.selected_directory(), Some(current.clone()));
-        assert!(dir_list.list_box.items.iter().any(|item| item.contains("alpha")));
-        assert!(dir_list.list_box.items.iter().any(|item| item.contains("beta")));
+        let visible: Vec<String> = dir_list
+            .outline
+            .visible_entries()
+            .into_iter()
+            .map(|entry| entry.text)
+            .collect();
+        assert!(visible.iter().any(|item| item.contains("alpha")));
+        assert!(visible.iter().any(|item| item.contains("beta")));
     }
 
     #[test]
@@ -24697,13 +25664,7 @@ mod tests {
         fs::create_dir_all(&child).expect("create child");
 
         let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
-        let child_index = dialog
-            .dir_list
-            .entries
-            .iter()
-            .position(|entry| entry.directory == child)
-            .expect("child entry present");
-        dialog.dir_list.list_box.focus_item(child_index);
+        assert!(dialog.dir_list.focus_directory(&child));
 
         let result = dialog.route_event_to(
             dialog.dir_list.id(),
@@ -24719,6 +25680,45 @@ mod tests {
             dialog.dir_input.text(),
             directory_string_without_trailing_separator(&dialog.dir_list.current_directory)
         );
+    }
+
+    #[test]
+    fn ch_dir_dialog_tree_right_enters_child_and_left_returns_to_parent() {
+        let root = test_temp_directory("chdir-dialog-arrows");
+        let current = root.join("current");
+        let child = current.join("child");
+        fs::create_dir_all(&child).expect("create child");
+
+        let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+        assert!(dialog.dir_list.focus_directory(&child));
+
+        let enter_child = dialog.route_event_to(
+            dialog.dir_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(
+            enter_child,
+            EventResult::handled().with_focus(dialog.dir_list.id())
+        );
+        assert_eq!(dialog.dir_list.current_directory, child);
+
+        let go_parent = dialog.route_event_to(
+            dialog.dir_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(
+            go_parent,
+            EventResult::handled().with_focus(dialog.dir_list.id())
+        );
+        assert_eq!(dialog.dir_list.current_directory, current);
     }
 
     #[test]
@@ -24761,7 +25761,10 @@ mod tests {
             .iter()
             .position(|entry| entry.directory == beta)
             .expect("beta entry present");
-        dialog.dir_list.list_box.focus_item(beta_index.saturating_sub(1));
+        dialog
+            .dir_list
+            .outline
+            .focus_item(beta_index.saturating_sub(1));
 
         let result = dialog.route_event_to(
             dialog.dir_list.id(),
@@ -24967,6 +25970,104 @@ mod tests {
         let expected = Tab::disabled_label_style(Theme::default().dialog_controls);
         assert_eq!(disabled_hotkey.style, expected);
         assert_eq!(disabled_text.style, expected);
+    }
+
+    #[test]
+    fn outline_plus_key_expands_current_node_and_reveals_children() {
+        let mut outline = TreeView::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 20, 5),
+            TreeViewNode::new("Root").with_child(
+                TreeViewNode::new("Branch")
+                    .with_expanded(false)
+                    .with_child(TreeViewNode::new("Leaf A"))
+                    .with_child(TreeViewNode::new("Leaf B")),
+            ),
+        );
+
+        assert_eq!(outline.visible_entries().len(), 2);
+        assert!(outline.focus_item(1));
+
+        let result = outline.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('+'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        let entries = outline.visible_entries();
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[2].text, "Leaf A");
+        assert_eq!(entries[3].text, "Leaf B");
+    }
+
+    #[test]
+    fn outline_right_expands_and_left_collapses_current_node() {
+        let mut outline = TreeView::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 20, 5),
+            TreeViewNode::new("Root").with_child(
+                TreeViewNode::new("Branch")
+                    .with_expanded(false)
+                    .with_child(TreeViewNode::new("Leaf A")),
+            ),
+        );
+
+        assert!(outline.focus_item(1));
+
+        let expand = outline.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert!(expand.is_handled());
+        assert_eq!(outline.visible_entries().len(), 3);
+
+        let collapse = outline.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert!(collapse.is_handled());
+        assert_eq!(outline.visible_entries().len(), 2);
+    }
+
+    #[test]
+    fn outline_ctrl_page_down_moves_to_last_visible_item() {
+        let mut outline = TreeView::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 20, 5),
+            TreeViewNode::new("Root")
+                .with_expanded(true)
+                .with_child(
+                    TreeViewNode::new("src")
+                        .with_expanded(true)
+                        .with_child(TreeViewNode::new("main.rs")),
+                )
+                .with_child(TreeViewNode::new("tests")),
+        );
+
+        let result = outline.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+
+        assert!(result.is_handled());
+        let entries = outline.visible_entries();
+        assert_eq!(outline.focused_item, entries.len().saturating_sub(1));
+        assert_eq!(entries[outline.focused_item].text, "tests");
     }
 
     #[test]

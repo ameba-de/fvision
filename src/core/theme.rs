@@ -311,6 +311,14 @@ pub struct ListViewerTheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct OutlineTheme {
+    pub normal_style: Style,
+    pub expanded_style: Style,
+    pub focused_style: Style,
+    pub selected_style: Style,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ButtonTheme {
     pub normal_style: Style,
     pub default_style: Style,
@@ -364,6 +372,7 @@ pub struct ControlThemeSet {
     pub gauge: GaugeTheme,
     pub editor: EditorTheme,
     pub list_viewer: ListViewerTheme,
+    pub outline: OutlineTheme,
     pub cluster: ClusterTheme,
     pub button: ButtonTheme,
 }
@@ -502,6 +511,12 @@ impl Theme {
                     selected_style: Style::new(Color::Default, Color::Default),
                     divider_style: Style::new(Color::Default, Color::Default),
                 },
+                outline: OutlineTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    expanded_style: Style::new(Color::Default, Color::Default),
+                    focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
+                    selected_style: Style::new(Color::Default, Color::Default),
+                },
                 cluster: ClusterTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     normal_hotkey_style: Style::new(Color::Default, Color::Default).with_bold(true),
@@ -581,6 +596,16 @@ impl Theme {
                     focused_style: dos_style(0x1F),
                     selected_style: dos_style(0x17),
                     divider_style: dos_style(0x17),
+                },
+                outline: OutlineTheme {
+                    // For consistency with the FV-style directory tree in the
+                    // change-directory dialog, the concrete Rust `Outline`
+                    // uses the same row palette contract as the owner list
+                    // viewer family.
+                    expanded_style: dos_style(0x17),
+                    focused_style: dos_style(0x1F),
+                    selected_style: dos_style(0x17),
+                    normal_style: dos_style(0x17),
                 },
                 cluster: ClusterTheme {
                     normal_style: dos_style(0x17),
@@ -686,6 +711,13 @@ impl Theme {
                     focused_style: dos_style(0x2F),
                     selected_style: dos_style(0x3E),
                     divider_style: dos_style(0x31),
+                },
+                outline: OutlineTheme {
+                    // Match the change-directory tree visual contract.
+                    expanded_style: dos_style(0x30),
+                    focused_style: dos_style(0x2F),
+                    selected_style: dos_style(0x3E),
+                    normal_style: dos_style(0x30),
                 },
                 cluster: ClusterTheme {
                     // FV resolves dialog clusters via:
@@ -859,6 +891,14 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.list_viewer.divider_style =
             Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.outline.expanded_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.outline.focused_style =
+            Style::new(palette_color(0), palette_color(7));
+        theme.desktop_controls.outline.selected_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.outline.normal_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.cluster.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.cluster.normal_hotkey_style =
@@ -917,6 +957,12 @@ impl Theme {
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
         theme.dialog_controls.list_viewer.divider_style = dos_style(0x07);
+        theme.dialog_controls.outline.expanded_style = dos_style(0x70);
+        theme.dialog_controls.outline.focused_style = dos_style(0x70);
+        theme.dialog_controls.outline.selected_style =
+            Style::new(palette_color(15), palette_color(7));
+        theme.dialog_controls.outline.normal_style =
+            Style::new(palette_color(15), palette_color(7));
         theme.dialog_controls.cluster.normal_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
         theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
@@ -1121,6 +1167,14 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.list_viewer.divider_style =
             Style::new(palette_color(8), palette_color(0));
+        theme.desktop_controls.outline.expanded_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.outline.focused_style =
+            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+        theme.desktop_controls.outline.selected_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.outline.normal_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.cluster.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.cluster.normal_hotkey_style =
@@ -1195,6 +1249,14 @@ impl Theme {
             Style::new(palette_color(15), palette_color(6));
         theme.dialog_controls.list_viewer.divider_style =
             Style::new(palette_color(8), palette_color(0));
+        theme.dialog_controls.outline.expanded_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.outline.focused_style =
+            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+        theme.dialog_controls.outline.selected_style =
+            Style::new(palette_color(15), palette_color(6));
+        theme.dialog_controls.outline.normal_style =
+            Style::new(palette_color(15), palette_color(6));
         theme.dialog_controls.cluster.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.cluster.normal_hotkey_style =

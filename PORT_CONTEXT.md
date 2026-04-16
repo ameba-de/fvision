@@ -2270,3 +2270,49 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Known limitation for later fidelity work:
       the current header/frame drawing is a first visual pass and not yet a
       byte-for-byte copy of FV `tabs.pas`
+
+2026-04-16: first outline/tree viewer pass landed
+    - Added public `TreeView` / `TreeViewNode` as a concrete FV-style tree view
+      built on the existing retained widget model
+    - Current behavior:
+      - visible nodes are flattened recursively from a tree of `TreeViewNode`
+      - keyboard support includes:
+        - `Up` / `Down` for row navigation
+        - `Left` / `Right` for previous / next visible row
+        - `PgUp` / `PgDn`, `Ctrl+PgUp` / `Ctrl+PgDn`, `Home` / `End`
+        - `+` to expand current node
+        - `-` to collapse current node
+        - `*` to expand the full subtree from the current node
+      - mouse support includes:
+        - row focus by click
+        - expand/collapse by clicking the graph area
+        - vertical wheel scrolling
+      - optional attached vertical and horizontal scrollbars are supported
+    - `examples/hello_window.rs` now includes a dedicated `Tree` tab page so
+      the outline can be inspected interactively alongside the other tab pages
+    - Current known limitations for later fidelity work:
+      - this is a concrete tree widget, not yet a Pascal-shaped abstract
+        `TOutlineViewer` callback model
+      - graph glyphs are a practical UTF-8 first pass and may still need a
+        closer FV-specific visual pass later
+    - FV behavior note:
+      keyboard open/close is intentionally on `+`, `-`, and `*`; arrow keys
+      only move the focused row
+    - Palette note:
+      outline colors do not come from `TListViewer`; they resolve through
+      `COutlineViewer = CScroller + #8 + #8`, so the dialog tree uses the
+      scroller-derived gray/white slots rather than the dialog list-viewer
+      cyan/green set
+
+2026-04-16: tree-key behavior aligned across outline and change-dir tree
+    - Added `Right` / `Left` behavior for tree-like controls:
+      - `TreeView`: `Right` expands current node, `Left` collapses it
+      - `DirListBox` inside `ChDirDialog`: `Right` / `+` enters the selected
+        child directory, `Left` / `-` collapses back toward the parent
+    - `+` / `-` behavior is now available on both tree surfaces
+    - `DirListBox` still keeps its directory-browser API, but it now renders
+      and routes through `TreeView` internally instead of a separate `ListBox`
+      tree implementation
+    - `TreeViewNode` now also supports a logical-children hint so directory
+      rows in `DirListBox` can render as directory-like expandable nodes even
+      when the wrapper has not materialized a full subtree under them yet
