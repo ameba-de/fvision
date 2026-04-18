@@ -2,10 +2,11 @@ use std::fs;
 
 use fvision::{
     AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_SAVE, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, CommandId, EditWindow, Editor, FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog,
-    HelpContext, InputBox, KeyCode, KeyEvent, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem,
-    MessageBox, Modifiers, Rect, SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem,
-    StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme, WidgetId,
+    CM_STATUS_RESUME, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
+    FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
+    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect,
+    SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab,
+    TabPage, TabRenderMode, Theme, WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -44,11 +45,12 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         340 => Some("FV TSpinnerGauge: one-cell spinner frame.".into()),
         341 => Some("FV tabs: switch pages with mouse, Alt+hotkey, or Ctrl+PgUp/PgDn.".into()),
         342 => Some("Standalone Editor test bed inside an ordinary dialog tab page.".into()),
-        343 => Some("Reference notes for the current editor-family inspection screen.".into()),
+        343 => Some("Editable list-box playground: press Alt+E to edit the focused row.".into()),
         344 => Some("A file-backed editor window lives in the separate right-hand window.".into()),
         345 => Some("Use F2 on the file-backed editor, then inspect the saved text.".into()),
         346 => Some("This top-level EditWindow shows the integrated bottom indicator strip.".into()),
         347 => Some("This file-backed EditWindow should mirror the same shell chrome as the scratch editor.".into()),
+        348 => Some("FV-style EditListBox: Alt+E edits the current row inline.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -228,7 +230,7 @@ fn main() -> std::io::Result<()> {
         WidgetId::new(50),
         Rect::new(3, 4, 52, 13),
         vec![
-            TabPage::new("~E~ditor")
+            TabPage::new("Editor")
                 .with_default_focus(WidgetId::new(52))
                 .with_child(
                     StaticText::new(
@@ -251,14 +253,25 @@ fn main() -> std::io::Result<()> {
                         .into(),
                 ),
             TabPage::new("~N~otes")
-                .with_default_focus(WidgetId::new(54))
+                .with_default_focus(WidgetId::new(58))
                 .with_child(
-                    StaticText::new(
-                        WidgetId::new(54),
-                        Rect::new(2, 2, 40, 7),
-                        "Manual editor test plan:\n1. Edit in the left EditWindow.\n2. Edit in the standalone Editor tab.\n3. Focus the right FileEditor and press F2.\n4. Use File -> Inspect Saved Text.",
+                    EditListBox::new(
+                        WidgetId::new(58),
+                        Rect::new(2, 1, 42, 7),
+                        [
+                            "Alpha item",
+                            "Beta item",
+                            "Gamma item",
+                            "Delta item",
+                            "Epsilon item",
+                            "Zeta item",
+                        ],
                     )
-                    .with_help_ctx(343)
+                    .with_vertical_scrollbar()
+                    .with_input_validator(InputValidator::filter(
+                        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_",
+                    ))
+                    .with_help_ctx(348)
                     .into(),
                 ),
             TabPage::new("~F~ile")
@@ -299,7 +312,7 @@ fn main() -> std::io::Result<()> {
     let dialog = StatusDialog::new(
         WidgetId::new(5),
         "Editor Family Demo",
-        Rect::new(10, 3, 60, 19),
+        Rect::new(10, 3, 60, 21),
         WidgetId::new(100),
         SD_ALL_BUTTONS,
     )

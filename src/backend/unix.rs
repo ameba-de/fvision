@@ -526,8 +526,12 @@ impl AnsiOutputSession {
         self.cursor_shape.take();
     }
 
+    fn should_clear_on_finish(&self) -> bool {
+        self.nesting == 1
+    }
+
     pub(super) fn finish_session(&mut self) -> io::Result<()> {
-        if self.nesting != 0 {
+        if !self.should_clear_on_finish() {
             return Ok(());
         }
         clear_terminal_screen()
@@ -802,5 +806,31 @@ impl OutputDriver for AnsiOutputDriver {
         let mut handle = stdout.lock();
         self.backend
             .render_to(&mut handle, surface, cursor_position)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AnsiOutputSession;
+
+    #[test]
+    fn output_session_only_clears_on_outermost_finish() {
+        let session = AnsiOutputSession {
+            nesting: 0,
+            ..AnsiOutputSession::default()
+        };
+        assert!(!session.should_clear_on_finish());
+
+        let session = AnsiOutputSession {
+            nesting: 1,
+            ..AnsiOutputSession::default()
+        };
+        assert!(session.should_clear_on_finish());
+
+        let session = AnsiOutputSession {
+            nesting: 2,
+            ..AnsiOutputSession::default()
+        };
+        assert!(!session.should_clear_on_finish());
     }
 }

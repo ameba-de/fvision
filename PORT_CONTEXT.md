@@ -2438,3 +2438,41 @@ That will turn the current analysis into a concrete, reviewable code structure.
       persistent command loop with caller-owned drivers
     - `hello_window` was switched to that persistent loop and now uses the
       `*_with_drivers` helper variants inside the command handler
+
+2026-04-19: terminal cleanup restored for the outermost ANSI session
+    - a later regression left the terminal uncleared on app exit even though
+      `finish_session()` was still being called
+    - the bug was in the Unix output-session nesting logic: the outermost
+      `finish_session()` runs before `output.exit()`, so the live session has
+      nesting `1`, not `0`
+    - `AnsiOutputSession::finish_session()` now clears on the outermost live
+      session (`nesting == 1`) and still skips nested modal helper sessions
+
+2026-04-19: `ModalInputLine` added as a real helper-family control
+    - added public `ModalInputLine` as a thin wrapper over `InputLine`
+    - behavior follows FV `TModalInputLine`:
+      - `Enter` returns `CM_OK` only when the current value validates
+      - `Up` / `Down` return `CM_CANCEL`
+      - mouse events outside the field cancel the modal edit
+      - focus does not select-all; it preserves the cursor and clears the
+        selection so the field behaves like FV's inline list-field editor
+    - the widget tree now treats `ModalInputLine` as a first-class control for
+      focus, text extraction/update, help contexts, and cursor placement
+
+2026-04-19: `EditListBox` added as the first public editable-list helper
+    - added public `EditListBox` as a concrete one-column Rust equivalent for
+      FV `TEditListBox`
+    - it reuses `ListBox` for scrolling/focus and overlays a `ModalInputLine`
+      for the transient field edit instead of inventing a second list model
+    - current behavior:
+      - `Alt+E` opens the inline editor on the focused item
+      - `CM_EDIT` also opens the editor when routed as a command
+      - `Enter` commits the edited string back into the focused row
+      - `Up` / `Down` cancel the edit without applying changes
+      - optional validators are supported through
+        `.with_validator(...)` / `.with_input_validator(...)`
+    - this first pass is intentionally one-column only; FV's older
+      `CurrentField` / `FieldWidth` / `StartColumn` multi-field seam is still
+      deferred rather than being guessed at prematurely
+    - `hello_window` now includes an `EditListBox` playground on the `Notes`
+      tab for manual comparison of the inline edit flow

@@ -10,7 +10,7 @@ use std::{
 };
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_FILE_CLEAR,
+    ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_EDIT, CM_FILE_CLEAR,
     CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE,
     CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE,
     CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell, CommandId, ControlThemeContext,
@@ -3426,7 +3426,9 @@ pub enum WidgetNode {
     ArrowGauge(ArrowGauge),
     SpinnerGauge(SpinnerGauge),
     InputLine(InputLine),
+    ModalInputLine(ModalInputLine),
     ListBox(ListBox),
+    EditListBox(EditListBox),
     TreeView(TreeView),
     RadioButtons(RadioButtons),
     CheckBoxes(CheckBoxes),
@@ -3461,7 +3463,9 @@ impl WidgetNode {
             Self::ArrowGauge(gauge) => gauge.id(),
             Self::SpinnerGauge(gauge) => gauge.id(),
             Self::InputLine(input_line) => input_line.id(),
+            Self::ModalInputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
+            Self::EditListBox(edit_list_box) => edit_list_box.id(),
             Self::TreeView(outline) => outline.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
             Self::CheckBoxes(check_boxes) => check_boxes.id(),
@@ -3496,7 +3500,9 @@ impl WidgetNode {
             Self::ArrowGauge(gauge) => gauge.bounds(),
             Self::SpinnerGauge(gauge) => gauge.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
+            Self::ModalInputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
+            Self::EditListBox(edit_list_box) => edit_list_box.bounds(),
             Self::TreeView(outline) => outline.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
             Self::CheckBoxes(check_boxes) => check_boxes.bounds(),
@@ -3528,7 +3534,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -3560,7 +3568,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -3606,7 +3616,13 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
             }
+            Self::ModalInputLine(input_line) => {
+                input_line.apply_control_theme(theme.control_themes(context))
+            }
             Self::ListBox(list_box) => list_box.apply_theme(theme, theme.control_themes(context)),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.apply_theme(theme, theme.control_themes(context))
+            }
             Self::TreeView(outline) => outline.apply_theme(theme, theme.control_themes(context)),
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.apply_control_theme(theme.control_themes(context))
@@ -3687,8 +3703,14 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::ModalInputLine(input_line) => {
+                input_line.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::ListBox(list_box) => {
                 list_box.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::TreeView(outline) => {
                 outline.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -3733,9 +3755,15 @@ impl WidgetNode {
             Self::DropDown(drop_down) => ids.push(drop_down.id()),
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
+            Self::ModalInputLine(input_line) => ids.push(input_line.id()),
             Self::ListBox(list_box) => {
                 if list_box.is_focusable() {
                     ids.push(list_box.id());
+                }
+            }
+            Self::EditListBox(edit_list_box) => {
+                if edit_list_box.is_focusable() {
+                    ids.push(edit_list_box.id());
                 }
             }
             Self::TreeView(outline) => {
@@ -3787,7 +3815,9 @@ impl WidgetNode {
             Self::History(history) => history.route_event_to(target, event),
             Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
+            Self::ModalInputLine(input_line) => input_line.route_event_to(target, event),
             Self::ListBox(list_box) => list_box.route_event_to(target, event),
+            Self::EditListBox(edit_list_box) => edit_list_box.route_event_to(target, event),
             Self::TreeView(outline) => outline.route_event_to(target, event),
             Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
             Self::CheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
@@ -3844,8 +3874,14 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::ModalInputLine(input_line) => {
+                input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::ListBox(list_box) => {
                 list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::TreeView(outline) => {
                 outline.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -3885,7 +3921,9 @@ impl WidgetNode {
             Self::ArrowGauge(_) => None,
             Self::SpinnerGauge(_) => None,
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::ModalInputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
+            Self::EditListBox(edit_list_box) => edit_list_box.hit_test(point, parent_origin, clip),
             Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
@@ -3927,7 +3965,13 @@ impl WidgetNode {
             Self::History(history) => history.focus_target_at(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::ModalInputLine(input_line) => {
+                input_line.focus_target_at(point, parent_origin, clip)
+            }
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.focus_target_at(point, parent_origin, clip)
+            }
             Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
@@ -3961,7 +4005,9 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => false,
             Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
             Self::InputLine(_) => false,
+            Self::ModalInputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
+            Self::EditListBox(edit_list_box) => edit_list_box.cancel_pointer_interaction(target),
             Self::TreeView(outline) => outline.cancel_pointer_interaction(target),
             Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
             Self::CheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
@@ -3997,7 +4043,11 @@ impl WidgetNode {
             Self::DropDown(drop_down) => Some(drop_down.id()),
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
+            Self::ModalInputLine(input_line) => Some(input_line.id()),
             Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.is_focusable().then_some(edit_list_box.id())
+            }
             Self::TreeView(outline) => outline.is_focusable().then_some(outline.id()),
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.is_focusable().then_some(radio_buttons.id())
@@ -4033,7 +4083,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4067,7 +4119,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4099,7 +4153,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4134,11 +4190,13 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::RadioButtons(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.first_invalid(),
+            Self::ModalInputLine(input_line) => input_line.first_invalid(),
         }
     }
 
@@ -4171,7 +4229,9 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
+            Self::ModalInputLine(input_line) => input_line.feedback_for(target),
             Self::ListBox(_) => None,
+            Self::EditListBox(edit_list_box) => edit_list_box.feedback_for(target),
             Self::TreeView(_) => None,
         }
     }
@@ -4207,7 +4267,13 @@ impl WidgetNode {
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
+            Self::ModalInputLine(input_line) => {
+                (input_line.id() == target).then_some(input_line.help_ctx())
+            }
             Self::ListBox(list_box) => (list_box.id() == target).then_some(list_box.help_ctx()),
+            Self::EditListBox(edit_list_box) => {
+                (edit_list_box.id() == target).then_some(edit_list_box.help_ctx())
+            }
             Self::TreeView(outline) => (outline.id() == target).then_some(outline.help_ctx()),
             Self::RadioButtons(radio_buttons) => {
                 (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
@@ -4265,7 +4331,13 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::InputLine(input_line) => {
+                input_line.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::ModalInputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
             }
         }
@@ -4295,7 +4367,9 @@ impl WidgetNode {
             Self::History(_) => None,
             Self::DropDown(_) => None,
             Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4352,11 +4426,15 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => EventResult::ignored(),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.route_command_to(target, command, clipboard)
+            }
             Self::Button(_) => EventResult::ignored(),
         }
     }
@@ -4406,11 +4484,15 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.command_enabled_for(target, command, clipboard_available)
+            }
             Self::Button(_) => None,
         }
     }
@@ -4550,7 +4632,9 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4696,7 +4780,9 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4798,7 +4884,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4903,6 +4991,14 @@ impl WidgetNode {
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
                 .intersect(clip),
+            Self::ModalInputLine(input_line) if input_line.id() == target => input_line
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::EditListBox(edit_list_box) if edit_list_box.id() == target => edit_list_box
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -4924,7 +5020,9 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4961,6 +5059,12 @@ impl WidgetNode {
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
+            Self::ModalInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.text().to_string())
+            }
+            Self::EditListBox(edit_list_box) if edit_list_box.id() == target => {
+                edit_list_box.selected_text().map(str::to_string)
+            }
             Self::DropDown(drop_down) if drop_down.id() == target => {
                 Some(drop_down.selected_text().unwrap_or_default().to_string())
             }
@@ -4988,8 +5092,10 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
+            Self::EditListBox(_) => None,
             Self::DropDown(_) => None,
             Self::InputLine(_) => None,
+            Self::ModalInputLine(_) => None,
         }
     }
 
@@ -5033,7 +5139,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5081,7 +5189,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5123,6 +5233,10 @@ impl WidgetNode {
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
+            Self::ModalInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.set_text_content(text))
+            }
+            Self::EditListBox(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => {
                 Some(Some(drop_down.set_text_selection(text)))
             }
@@ -5158,6 +5272,7 @@ impl WidgetNode {
             | Self::Button(_) => None,
             Self::DropDown(_) => None,
             Self::InputLine(_) => None,
+            Self::ModalInputLine(_) => None,
         }
     }
 
@@ -5199,7 +5314,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5248,7 +5365,9 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5292,7 +5411,9 @@ impl WidgetNode {
             | Self::History(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5350,7 +5471,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5406,7 +5529,18 @@ impl WidgetNode {
                     input_line.set_focus_state(true);
                 }
             }
+            Self::ModalInputLine(input_line) => {
+                if previous == Some(input_line.id()) {
+                    input_line.set_focus_state(false);
+                }
+                if current == Some(input_line.id()) {
+                    input_line.set_focus_state(true);
+                }
+            }
             Self::ListBox(_) => {}
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.apply_focus_change(previous, current);
+            }
             Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -5553,9 +5687,21 @@ impl From<InputLine> for WidgetNode {
     }
 }
 
+impl From<ModalInputLine> for WidgetNode {
+    fn from(value: ModalInputLine) -> Self {
+        Self::ModalInputLine(value)
+    }
+}
+
 impl From<ListBox> for WidgetNode {
     fn from(value: ListBox) -> Self {
         Self::ListBox(value)
+    }
+}
+
+impl From<EditListBox> for WidgetNode {
+    fn from(value: EditListBox) -> Self {
+        Self::EditListBox(value)
     }
 }
 
@@ -15467,6 +15613,12 @@ impl InputLine {
         }
     }
 
+    fn set_modal_focus_state(&mut self, focused: bool) {
+        if focused {
+            self.selection_anchor = None;
+        }
+    }
+
     fn select_all(&mut self, enable: bool) {
         self.cursor = 0;
         self.selection_anchor = if enable {
@@ -15674,6 +15826,186 @@ impl InputLine {
         clipped_bounds
             .contains(cursor_point)
             .then_some(cursor_point)
+    }
+}
+
+/// FV-style inline modal field editor used by helper controls like
+/// `TEditListBox`.
+#[derive(Debug, Clone)]
+pub struct ModalInputLine {
+    input_line: InputLine,
+}
+
+impl ModalInputLine {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
+        Self {
+            input_line: InputLine::new(id, bounds, max_len),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.input_line.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.input_line.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.input_line.help_ctx()
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.input_line.text()
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        let _ = self.input_line.set_text_content(text);
+        self.input_line.selection_anchor = None;
+        self
+    }
+
+    #[must_use]
+    pub fn with_validator(mut self, validator: fn(&str) -> ValidationResult) -> Self {
+        self.input_line = self.input_line.with_validator(validator);
+        self
+    }
+
+    #[must_use]
+    pub fn with_input_validator(mut self, validator: InputValidator) -> Self {
+        self.input_line = self.input_line.with_input_validator(validator);
+        self
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.input_line = self.input_line.with_help_ctx(help_ctx);
+        self
+    }
+
+    fn set_text_content(&mut self, text: impl Into<String>) -> Option<FeedbackUpdate> {
+        let feedback = self.input_line.set_text_content(text);
+        self.input_line.selection_anchor = None;
+        feedback
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.input_line.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.input_line
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Up | KeyCode::Down,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                return EventResult::command(CM_CANCEL).with_focus(self.id());
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers,
+            }) if *modifiers == Modifiers::default() => {
+                if self.input_line.revalidate() {
+                    return EventResult::command(CM_OK).with_focus(self.id());
+                }
+                let mut result = EventResult::handled().with_focus(self.id());
+                if let Some(feedback) = self.input_line.feedback_for(self.id()) {
+                    result = result.with_feedback(FeedbackUpdate::Set(feedback));
+                }
+                return result;
+            }
+            _ => {}
+        }
+
+        self.input_line.route_event_to(target, event)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let Some(hit_region) = clip.intersect(Rect::new(
+            clip.left(),
+            clip.top(),
+            clip.size.width,
+            clip.size.height,
+        )) else {
+            return EventResult::ignored();
+        };
+        let position = match mouse {
+            MouseEvent::Down { position, .. }
+            | MouseEvent::Up { position, .. }
+            | MouseEvent::Move { position }
+            | MouseEvent::ScrollUp { position }
+            | MouseEvent::ScrollDown { position } => position,
+        };
+
+        if !absolute_bounds.contains(position) && hit_region.contains(position) {
+            return EventResult::command(CM_CANCEL).with_focus(self.id());
+        }
+
+        self.input_line
+            .route_mouse_event_to(target, mouse, parent_origin, clip)
+    }
+
+    fn hit_test(&self, point: Point, _parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        clip.contains(point).then_some(self.id())
+    }
+
+    fn focus_target_at(&self, point: Point, _parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        clip.contains(point).then_some(self.id())
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.input_line.first_invalid()
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        self.input_line.feedback_for(target)
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        self.input_line
+            .text_cursor_position(parent_origin, clip, focused)
+    }
+
+    fn set_focus_state(&mut self, focused: bool) {
+        self.input_line.set_modal_focus_state(focused);
     }
 }
 
@@ -16255,6 +16587,381 @@ impl ListBox {
             return;
         };
         scrollbar.set_params(value, 0, max, page_step, 1);
+    }
+}
+
+/// FV-style list box with inline modal field editing.
+///
+/// The original `TEditListBox` opens a `TModalInputLine` over the focused row
+/// when `Alt+E` is pressed. Rust keeps the first public version intentionally
+/// concrete: a one-column editable list that reuses `ListBox` for scrolling
+/// and `ModalInputLine` for the transient edit session.
+#[derive(Debug, Clone)]
+pub struct EditListBox {
+    list_box: ListBox,
+    validator: Option<InputValidator>,
+    editor: Option<ModalInputLine>,
+}
+
+impl EditListBox {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        items: impl IntoIterator<Item = impl Into<String>>,
+    ) -> Self {
+        Self {
+            list_box: ListBox::new(id, bounds, items),
+            validator: None,
+            editor: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.list_box.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.list_box.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.list_box.help_ctx()
+    }
+
+    #[must_use]
+    pub fn items(&self) -> &[String] {
+        &self.list_box.items
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.list_box.selected()
+    }
+
+    #[must_use]
+    pub fn selected_text(&self) -> Option<&str> {
+        self.selected()
+            .and_then(|index| self.list_box.items.get(index).map(String::as_str))
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.list_box = self.list_box.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.list_box = self.list_box.with_selected(selected);
+        self
+    }
+
+    #[must_use]
+    pub fn without_divider(mut self) -> Self {
+        self.list_box = self.list_box.without_divider();
+        self
+    }
+
+    #[must_use]
+    pub fn with_horizontal_scrollbar(mut self) -> Self {
+        self.list_box = self.list_box.with_horizontal_scrollbar();
+        self
+    }
+
+    #[must_use]
+    pub fn with_vertical_scrollbar(mut self) -> Self {
+        self.list_box = self.list_box.with_vertical_scrollbar();
+        self
+    }
+
+    #[must_use]
+    pub fn with_validator(mut self, validator: fn(&str) -> ValidationResult) -> Self {
+        self.validator = Some(InputValidator::custom(validator));
+        self
+    }
+
+    #[must_use]
+    pub fn with_input_validator(mut self, validator: InputValidator) -> Self {
+        self.validator = Some(validator);
+        self
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.list_box.is_focusable()
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+        self.list_box.apply_theme(theme, controls);
+        if let Some(editor) = &mut self.editor {
+            editor.apply_control_theme(controls);
+        }
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.list_box
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+        if let Some(editor) = &self.editor {
+            let editor_focus = (focused == Some(self.id())).then_some(editor.id());
+            editor.draw(surface, parent_origin, clip, surface_origin, editor_focus);
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        if self.editor.is_some() {
+            return self.route_event_to_editor(event);
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Char('e') | KeyCode::Char('E'),
+                modifiers,
+            }) if modifiers.alt && !modifiers.control => {
+                return if self.start_editing() {
+                    EventResult::handled().with_focus(self.id())
+                } else {
+                    EventResult::ignored()
+                };
+            }
+            _ => {}
+        }
+
+        self.list_box.route_event_to(target, event)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        if self.editor.is_some() {
+            return self.route_mouse_event_to_editor(mouse, parent_origin, clip);
+        }
+
+        self.list_box
+            .route_mouse_event_to(target, mouse, parent_origin, clip)
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        if self.editor.is_some() {
+            return clip.contains(point).then_some(self.id());
+        }
+        self.list_box.hit_test(point, parent_origin, clip)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        if self.editor.is_some() {
+            return clip.contains(point).then_some(self.id());
+        }
+        self.list_box.hit_test(point, parent_origin, clip)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if self.editor.is_some() {
+            return self.id() == target;
+        }
+        self.list_box.cancel_pointer_interaction(target)
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        _clipboard: &mut Option<String>,
+    ) -> EventResult {
+        if self.id() == target && command == CM_EDIT && self.start_editing() {
+            return EventResult::handled().with_focus(self.id());
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        _clipboard_available: bool,
+    ) -> Option<bool> {
+        (self.id() == target && command == CM_EDIT).then_some(self.selected().is_some())
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        self.editor.as_ref()?.feedback_for(target)
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        let editor = self.editor.as_ref()?;
+        if focused != Some(self.id()) {
+            return None;
+        }
+        editor.text_cursor_position(parent_origin, clip, Some(editor.id()))
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        let id = self.id();
+        let Some(editor) = &mut self.editor else {
+            return;
+        };
+        if previous == Some(id) {
+            editor.set_focus_state(false);
+        }
+        if current == Some(id) {
+            editor.set_focus_state(true);
+        }
+    }
+
+    fn editor_widget_id(&self) -> WidgetId {
+        WidgetId::new(self.id().0 ^ (1_u64 << 63))
+    }
+
+    fn editor_bounds(&self) -> Option<Rect> {
+        let selected = self.selected()?;
+        if selected < self.list_box.top_item
+            || selected >= self.list_box.top_item + self.list_box.visible_rows()
+        {
+            return None;
+        }
+        let row = (selected - self.list_box.top_item) as i32;
+        Some(Rect::new(
+            self.list_box.bounds.origin.x,
+            self.list_box.bounds.origin.y + row,
+            self.list_box.bounds.size.width,
+            1,
+        ))
+    }
+
+    fn start_editing(&mut self) -> bool {
+        let Some(index) = self.selected() else {
+            return false;
+        };
+        let Some(bounds) = self.editor_bounds() else {
+            return false;
+        };
+        let mut editor = ModalInputLine::new(
+            self.editor_widget_id(),
+            bounds,
+            self.list_box.bounds.size.width.saturating_sub(2) as usize,
+        )
+        .with_help_ctx(self.help_ctx())
+        .with_text(self.list_box.items[index].clone());
+        if let Some(validator) = &self.validator {
+            editor = editor.with_input_validator(validator.clone());
+        }
+        editor.input_line.cursor = editor.text().chars().count();
+        editor.set_focus_state(true);
+        self.editor = Some(editor);
+        true
+    }
+
+    fn route_event_to_editor(&mut self, event: &Event) -> EventResult {
+        let Some(editor_id) = self.editor.as_ref().map(ModalInputLine::id) else {
+            return EventResult::ignored();
+        };
+        let result = self
+            .editor
+            .as_mut()
+            .map(|editor| editor.route_event_to(editor_id, event))
+            .unwrap_or_else(EventResult::ignored);
+        self.finish_editor_result(result)
+    }
+
+    fn route_mouse_event_to_editor(
+        &mut self,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        let Some(editor_id) = self.editor.as_ref().map(ModalInputLine::id) else {
+            return EventResult::ignored();
+        };
+        let result = self
+            .editor
+            .as_mut()
+            .map(|editor| editor.route_mouse_event_to(editor_id, mouse, parent_origin, clip))
+            .unwrap_or_else(EventResult::ignored);
+        self.finish_editor_result(result)
+    }
+
+    fn finish_editor_result(&mut self, result: EventResult) -> EventResult {
+        match result {
+            EventResult::Command {
+                command: CM_OK, ..
+            } => {
+                let feedback_source = self.editor.as_ref().map(ModalInputLine::id);
+                self.commit_edit();
+                let mut handled = EventResult::handled().with_focus(self.id());
+                if let Some(source) = feedback_source {
+                    handled = handled.with_feedback(FeedbackUpdate::ClearFrom(source));
+                }
+                handled
+            }
+            EventResult::Command {
+                command: CM_CANCEL,
+                ..
+            } => {
+                let feedback_source = self.editor.as_ref().map(ModalInputLine::id);
+                self.editor = None;
+                let mut handled = EventResult::handled().with_focus(self.id());
+                if let Some(source) = feedback_source {
+                    handled = handled.with_feedback(FeedbackUpdate::ClearFrom(source));
+                }
+                handled
+            }
+            EventResult::Handled { feedback, .. } => {
+                let mut handled = EventResult::handled().with_focus(self.id());
+                if let Some(feedback) = feedback {
+                    handled = handled.with_feedback(feedback);
+                }
+                handled
+            }
+            EventResult::Ignored => EventResult::ignored(),
+            EventResult::Command {
+                command, feedback, ..
+            } => {
+                let mut command_result = EventResult::command(command).with_focus(self.id());
+                if let Some(feedback) = feedback {
+                    command_result = command_result.with_feedback(feedback);
+                }
+                command_result
+            }
+        }
+    }
+
+    fn commit_edit(&mut self) {
+        let Some(editor) = self.editor.take() else {
+            return;
+        };
+        let Some(index) = self.selected() else {
+            return;
+        };
+        if let Some(item) = self.list_box.items.get_mut(index) {
+            *item = editor.text().to_string();
+        }
+        self.list_box.clamp_state();
     }
 }
 
@@ -20526,7 +21233,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -20567,7 +21276,9 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::ModalInputLine(_)
             | Self::ListBox(_)
+            | Self::EditListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -20986,6 +21697,228 @@ mod tests {
         );
 
         assert_eq!(input.text(), "abX");
+    }
+
+    #[test]
+    fn modal_input_line_enter_returns_ok_when_valid() {
+        let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+            .with_text("abc")
+            .with_validator(require_non_empty);
+
+        let result = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result, EventResult::command(CM_OK).with_focus(WidgetId::new(1)));
+    }
+
+    #[test]
+    fn modal_input_line_enter_stays_open_when_invalid() {
+        let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+            .with_validator(require_non_empty);
+
+        let result = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(result.command_id(), None);
+        assert_eq!(result.focus(), Some(WidgetId::new(1)));
+        assert!(result.feedback().is_some());
+    }
+
+    #[test]
+    fn modal_input_line_up_and_down_cancel() {
+        let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8);
+
+        let up = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert_eq!(up, EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1)));
+
+        let down = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+        assert_eq!(down, EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1)));
+    }
+
+    #[test]
+    fn modal_input_line_clicking_outside_cancels() {
+        let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(5, 5, 8, 1), 8);
+
+        let result = input.route_mouse_event_to(
+            WidgetId::new(1),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(1, 1),
+            },
+            Point::new(0, 0),
+            Rect::new(0, 0, 40, 20),
+        );
+
+        assert_eq!(result, EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1)));
+    }
+
+    #[test]
+    fn modal_input_line_focus_keeps_cursor_without_select_all() {
+        let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+            .with_text("abcd");
+        input.input_line.cursor = 3;
+        input.input_line.selection_anchor = Some(0);
+
+        input.set_focus_state(true);
+
+        assert_eq!(input.input_line.cursor, 3);
+        assert_eq!(input.input_line.selection_anchor, None);
+    }
+
+    #[test]
+    fn edit_list_box_alt_e_opens_and_enter_commits() {
+        let mut list = EditListBox::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 12, 3),
+            ["Alpha", "Beta"],
+        )
+        .with_selected(0);
+
+        let open = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('e'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+        assert_eq!(open, EventResult::handled().with_focus(WidgetId::new(1)));
+        assert!(list.editor.is_some());
+
+        let _ = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('!'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        let commit = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(commit.is_handled());
+        assert_eq!(commit.command_id(), None);
+        assert_eq!(commit.focus(), Some(WidgetId::new(1)));
+        assert_eq!(list.selected_text(), Some("Alpha!"));
+        assert!(list.editor.is_none());
+    }
+
+    #[test]
+    fn edit_list_box_invalid_enter_keeps_editor_open() {
+        let mut list = EditListBox::new(WidgetId::new(1), Rect::new(0, 0, 12, 3), [""])
+            .with_validator(require_non_empty);
+
+        let _ = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('e'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+
+        let commit = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(commit.is_handled());
+        assert_eq!(commit.command_id(), None);
+        assert_eq!(commit.focus(), Some(WidgetId::new(1)));
+        assert!(commit.feedback().is_some());
+        assert!(list.editor.is_some());
+        assert_eq!(list.selected_text(), Some(""));
+    }
+
+    #[test]
+    fn edit_list_box_down_cancels_modal_edit_without_applying() {
+        let mut list = EditListBox::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 12, 3),
+            ["Alpha", "Beta"],
+        )
+        .with_selected(0);
+
+        let _ = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('e'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+        let _ = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('!'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        let cancel = list.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(cancel.is_handled());
+        assert_eq!(cancel.command_id(), None);
+        assert_eq!(cancel.focus(), Some(WidgetId::new(1)));
+        assert_eq!(list.selected_text(), Some("Alpha"));
+        assert!(list.editor.is_none());
+    }
+
+    #[test]
+    fn edit_list_box_editor_uses_list_box_origin() {
+        let mut list = EditListBox::new(
+            WidgetId::new(1),
+            Rect::new(4, 7, 12, 3),
+            ["Alpha", "Beta", "Gamma"],
+        )
+        .with_selected(1);
+
+        assert!(list.start_editing());
+        let editor = list.editor.as_ref().expect("modal editor");
+        assert_eq!(editor.bounds(), Rect::new(4, 8, 12, 1));
     }
 
     #[test]
