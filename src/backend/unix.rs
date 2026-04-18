@@ -20,12 +20,14 @@ pub(super) struct AnsiInputSession {
     mouse_reporting: Option<MouseReportingGuard>,
     focus_reporting: Option<FocusReportingGuard>,
     resize_signal: Option<ResizeSignalGuard>,
+    nesting: usize,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct AnsiOutputSession {
     cursor_visibility: Option<CursorVisibilityGuard>,
     cursor_shape: Option<CursorShapeGuard>,
+    nesting: usize,
 }
 
 pub(super) enum ByteRead {
@@ -463,6 +465,10 @@ pub(super) fn read_stdin_byte_blocking() -> io::Result<ByteRead> {
 
 impl AnsiInputSession {
     pub(super) fn enter(&mut self) -> io::Result<()> {
+        if self.nesting > 0 {
+            self.nesting += 1;
+            return Ok(());
+        }
         ensure_tty_fd(libc::STDIN_FILENO, "stdin")?;
         if self.raw_mode.is_none() {
             self.raw_mode = Some(RawModeGuard::new()?);
@@ -476,10 +482,16 @@ impl AnsiInputSession {
         if self.resize_signal.is_none() {
             self.resize_signal = Some(ResizeSignalGuard::new()?);
         }
+        self.nesting = 1;
         Ok(())
     }
 
     pub(super) fn exit(&mut self) {
+        if self.nesting > 1 {
+            self.nesting -= 1;
+            return;
+        }
+        self.nesting = 0;
         self.resize_signal.take();
         self.focus_reporting.take();
         self.mouse_reporting.take();
@@ -489,6 +501,10 @@ impl AnsiInputSession {
 
 impl AnsiOutputSession {
     pub(super) fn enter(&mut self) -> io::Result<()> {
+        if self.nesting > 0 {
+            self.nesting += 1;
+            return Ok(());
+        }
         ensure_tty_fd(libc::STDOUT_FILENO, "stdout")?;
         if self.cursor_shape.is_none() {
             self.cursor_shape = Some(CursorShapeGuard::new()?);
@@ -496,15 +512,24 @@ impl AnsiOutputSession {
         if self.cursor_visibility.is_none() {
             self.cursor_visibility = Some(CursorVisibilityGuard::new()?);
         }
+        self.nesting = 1;
         Ok(())
     }
 
     pub(super) fn exit(&mut self) {
+        if self.nesting > 1 {
+            self.nesting -= 1;
+            return;
+        }
+        self.nesting = 0;
         self.cursor_visibility.take();
         self.cursor_shape.take();
     }
 
     pub(super) fn finish_session(&mut self) -> io::Result<()> {
+        if self.nesting != 0 {
+            return Ok(());
+        }
         clear_terminal_screen()
     }
 }

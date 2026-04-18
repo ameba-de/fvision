@@ -53,13 +53,13 @@ pub use driver::{
 };
 pub use widgets::{
     AppStatusText, ArrowGauge, BarGauge, Button, ButtonRole, ChDirDialog, CheckBoxes, ClockView,
-    Dialog, DirListBox, DropDown, EditChDirDialog, EditWindow, FD_CLEAR_BUTTON, FD_HELP_BUTTON,
+    Dialog, DirListBox, DropDown, EditChDirDialog, EditWindow, Editor, FD_CLEAR_BUTTON, FD_HELP_BUTTON,
     FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON, FD_REPLACE_BUTTON, Feedback, FeedbackLevel,
-    FileDialog, FileHistory, FileInfoPane, FileInputLine, FileList, FilterValidator, Gauge,
+    FileDialog, FileEditor, FileHistory, FileInfoPane, FileInputLine, FileList, FilterValidator, Gauge,
     HC_NO_CONTEXT, HelpContext, History, HistoryViewer, HistoryWindow, InputBox, InputLine,
-    InputValidator, Label, ListBox, MF_CANCEL_BUTTON,
+    Indicator, InputValidator, Label, ListBox, MF_CANCEL_BUTTON,
     MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL,
-    MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, MenuBar, MenuItem, MessageBox, MultiCheckBoxes,
+    MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, Memo, MenuBar, MenuItem, MessageBox, MultiCheckBoxes,
     TreeView, TreeViewNode, PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root,
     SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollBarOrientation,
     Scroller, SortedListBox, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef,

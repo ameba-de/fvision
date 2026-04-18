@@ -1509,7 +1509,7 @@ That will turn the current analysis into a concrete, reviewable code structure.
 
 - command dispatch is now fully wired for edit windows:
   - `Ctrl+X`, `Ctrl+C`, `Ctrl+V`, `Ctrl+Z`, and `Ctrl+Y` are emitted as command
-    IDs from `EditorView` and applied immediately by `EditWindow`/`EditorView`.
+    IDs from `Editor` and applied immediately by `EditWindow`/`Editor`.
   - those commands no longer bubble back out of the root command handler for the
     focused editor.
 - the root/runtime now also owns a shared internal clipboard plus command
@@ -1529,7 +1529,7 @@ That will turn the current analysis into a concrete, reviewable code structure.
     control character
   - this matters because real terminals often do not send printable `'x'`
     plus a control modifier for these shortcuts
-- `EditorView` now has internal command execution for:
+- `Editor` now has internal command execution for:
   - `CM_CUT` (selection to clipboard + delete),
   - `CM_COPY` (selection to clipboard),
   - `CM_PASTE` (clipboard insertion),
@@ -1554,6 +1554,22 @@ That will turn the current analysis into a concrete, reviewable code structure.
     and does not mutate the editor
   - status-line command hits are still allowed to land on disabled items so the
     pressed-disabled visual state can be shown consistently
+- public editor-family progress:
+  - the internal editor core is now exposed as public `Editor`
+  - `Memo` currently exists as a public alias to `Editor`
+  - the retained widget tree now has a first-class `WidgetNode::Editor`
+    variant, so standalone editors can live directly in ordinary dialogs or
+    windows instead of only through `EditWindow`
+  - `Indicator` is now a public editor-family helper that carries cursor /
+    modified / auto-indent / word-wrap state for the bottom strip used by
+    `EditWindow`
+  - `FileEditor` now exists as a public file-backed editor component with:
+    - `from_path(...)` loading,
+    - `save()` / `save_as(...)`,
+    - tracked normalized file name,
+    - and a first-class `WidgetNode::FileEditor` variant
+  - `EditWindow` still owns the integrated window + indicator shell on top of
+    the editor core, and now exposes `indicator()`
 - visual fidelity note for menu/status chrome:
   - Pascal `menus.pas` uses the same six-slot palette family for `TMenuBar`,
     `TMenuBox`, and `TStatusLine`
@@ -2285,6 +2301,15 @@ That will turn the current analysis into a concrete, reviewable code structure.
           space
       - the first tab starts flush with the tab frame's left edge instead of
         being inset by one column
+    - Focus fallback tuning:
+      - `TabPage::with_default_focus(...)` now only honors targets that are
+        actually focusable, not merely present on the page
+      - switching to a passive tab page should keep focus within the same
+        top-level dialog/window on the next event instead of jumping to an
+        unrelated top-level view
+      - when the active page has no focusable children at all, `Tab` now acts
+        as a temporary focus anchor so `Ctrl+PgUp` / `Ctrl+PgDn` and tab
+        mnemonics still work on passive pages
     - Known limitation for later fidelity work:
       the current header/frame drawing is a first visual pass and not yet a
       byte-for-byte copy of FV `tabs.pas`
@@ -2334,3 +2359,82 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - `TreeViewNode` now also supports a logical-children hint so directory
       rows in `DirListBox` can render as directory-like expandable nodes even
       when the wrapper has not materialized a full subtree under them yet
+
+2026-04-17: hello_window repurposed into editor-family manual test bed
+    - `examples/hello_window.rs` now focuses on the editor family instead of
+      the earlier gauge/tree comparison layout
+    - the example now includes:
+      - a top-level `EditWindow` for testing the integrated indicator strip
+      - a hosted `FileEditor` in a plain `Window`
+      - a standalone `Editor` inside the compact-tab dialog
+    - the demo writes a temporary sample file, loads it into the hosted
+      `FileEditor`, exposes `CM_SAVE` on `F2`, and adds an `Inspect Saved Text`
+      helper command so manual save behavior can be checked without leaving the
+      app
+
+2026-04-18: editor palette chain clarified against FV
+    - FV really distinguishes `TEditor` and `TMemo` visually:
+      - `TEditor` resolves via `CEditor = #6#7`
+      - `TMemo` resolves via `CMemo = #26#27`
+    - These entries are owner-relative palette references, not direct app
+      palette indices, so the real resolved color-mode styles are:
+      - window-hosted editor family (`TEditor`) via `CBlueWindow`:
+        `$1E` normal and `$71` selection
+      - dialog-hosted memo family (`TMemo`) via `CGrayDialog`:
+        `$30` normal and `$2F` selection
+    - The Rust theme now follows that split in the built-in color, black/white,
+      and monochrome presets instead of treating all editors as one palette
+      family
+    - The earlier direct-index reading was wrong and was corrected after manual
+      comparison against the editor windows in `hello_window`
+
+2026-04-18: EditWindow bottom strip aligned more closely with FV
+    - `EditWindow` no longer relies on the generic `Window` frame-edge
+      scrollbar layout
+    - it now owns its own editor chrome like FV does:
+      - persistent indicator strip on the bottom row
+      - horizontal scrollbar starting to the right of the indicator
+      - vertical scrollbar on the right edge
+    - the indicator is no longer shown only for the active window; it stays
+      visible for inactive editor windows too
+    - the `hello_window` right-hand file-backed editor demo now uses
+      `EditWindow::from_path(...)` so the plain scratch editor and the
+      file-backed editor are compared through the same shell/widget family
+    - the embedded editor body now reserves the bottom indicator row and the
+      right scrollbar column instead of painting into the full inner window
+      area; this prevents editor text/background cells from leaking into the
+      bottom strip and keeps both inactive and active edit windows on the same
+      geometry
+
+2026-04-18: inline editor demo height corrected inside the tab page
+    - the standalone `Editor` shown inside the dialog tab in `hello_window`
+      was accidentally taller than the tab body area
+    - that made the visible clip and the editor's own scroll-height math
+      disagree, which looked like the last document line was unreachable
+    - the demo editor height was reduced to fit the actual tab body, and the
+      scrolling behavior now lines up with what the widget thinks is visible
+
+2026-04-18: standalone Editor/FileEditor gained optional embedded scrollbars
+    - `Editor` now supports `.with_horizontal_scrollbar()` and
+      `.with_vertical_scrollbar()` independently
+    - both options default to off
+    - these are embedded control-local scrollbars, not the `EditWindow`
+      bottom-strip shell
+    - `FileEditor` forwards the same two builder methods to the wrapped
+      `Editor`
+    - `hello_window` now enables both scrollbars on the standalone editor tab
+      so the inline-editor path can be inspected manually
+
+2026-04-19: modal-dialog flash traced to driver/session churn, not cell diffing
+    - the ANSI renderer itself already keeps the previous `Surface` and only
+      repaints changed cells
+    - the visible "screen goes dark" flash came from tearing down and
+      recreating terminal driver sessions around every `run_until_command()`
+      turn and nested helper dialog
+    - `AnsiInputSession` / `AnsiOutputSession` now keep a nesting count so
+      nested modal helpers using the same drivers do not fully restore/clear
+      the terminal on intermediate returns
+    - `Application` now has `run_command_loop_with_drivers(...)` for one
+      persistent command loop with caller-owned drivers
+    - `hello_window` was switched to that persistent loop and now uses the
+      `*_with_drivers` helper variants inside the command handler

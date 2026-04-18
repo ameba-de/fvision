@@ -300,6 +300,8 @@ pub struct EditorTheme {
     pub normal_style: Style,
     pub focused_style: Style,
     pub selection_style: Style,
+    pub indicator_style: Style,
+    pub indicator_drag_style: Style,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -364,6 +366,7 @@ pub struct ScrollBarTheme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ControlThemeSet {
     pub static_text_style: Style,
+    pub file_info_pane_style: Style,
     pub label: LabelTheme,
     pub input_line: InputLineTheme,
     pub history: HistoryTheme,
@@ -464,6 +467,7 @@ impl Theme {
             background_pattern: '░',
             desktop_controls: ControlThemeSet {
                 static_text_style: Style::new(Color::Default, Color::Default),
+                file_info_pane_style: Style::new(Color::Default, Color::Default),
                 label: LabelTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     light_style: Style::new(Color::Default, Color::Default).with_bold(true),
@@ -504,6 +508,8 @@ impl Theme {
                     normal_style: Style::new(palette_color(0), palette_color(7)),
                     focused_style: Style::new(palette_color(0), palette_color(7)),
                     selection_style: Style::new(palette_color(15), palette_color(4)),
+                    indicator_style: Style::new(Color::Default, Color::Default),
+                    indicator_drag_style: Style::new(Color::Default, Color::Default),
                 },
                 list_viewer: ListViewerTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
@@ -551,6 +557,7 @@ impl Theme {
             },
             window_controls: ControlThemeSet {
                 static_text_style: dos_style(0x1E),
+                file_info_pane_style: dos_style(0x1E),
                 label: LabelTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     light_style: Style::new(Color::Default, Color::Default).with_bold(true),
@@ -587,9 +594,15 @@ impl Theme {
                     filled_style: dos_style(0x2F),
                 },
                 editor: EditorTheme {
+                    // FV resolves TEditor via:
+                    // CEditor -> CBlueWindow -> CAppColor
+                    //   normal text   (entry 6) -> $1E
+                    //   selected text (entry 7) -> $71
                     normal_style: dos_style(0x1E),
                     focused_style: dos_style(0x1E),
                     selection_style: dos_style(0x71),
+                    indicator_style: dos_style(0x1F),
+                    indicator_drag_style: dos_style(0x1A),
                 },
                 list_viewer: ListViewerTheme {
                     normal_style: dos_style(0x17),
@@ -640,6 +653,7 @@ impl Theme {
             },
             dialog_controls: ControlThemeSet {
                 static_text_style: dos_style(0x70),
+                file_info_pane_style: dos_style(0x13),
                 label: LabelTheme {
                     normal_style: dos_style(0x70),
                     light_style: dos_style(0x7F),
@@ -696,9 +710,15 @@ impl Theme {
                     filled_style: dos_style(0x2F),
                 },
                 editor: EditorTheme {
-                    normal_style: dos_style(0x7A),
-                    focused_style: dos_style(0x7A),
-                    selection_style: dos_style(0x13),
+                    // FV resolves TMemo via:
+                    // CMemo -> CGrayDialog -> CAppColor
+                    //   normal text   (entry 26) -> $30
+                    //   selected text (entry 27) -> $2F
+                    normal_style: dos_style(0x30),
+                    focused_style: dos_style(0x30),
+                    selection_style: dos_style(0x2F),
+                    indicator_style: dos_style(0x1F),
+                    indicator_drag_style: dos_style(0x1A),
                 },
                 list_viewer: ListViewerTheme {
                     // FV resolves dialog list viewers via:
@@ -857,6 +877,7 @@ impl Theme {
         let mut theme = Self::color();
         theme.mode = ThemeMode::BlackWhite;
         theme.background_style = Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.static_text_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.light_style =
@@ -926,8 +947,15 @@ impl Theme {
         theme.desktop_controls.button.hotkey_style = dos_style(0x70);
         theme.desktop_controls.button.shadows_enabled = true;
         theme.window_controls = theme.desktop_controls;
+        theme.window_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
+        theme.window_controls.editor.normal_style = dos_style(0x07);
+        theme.window_controls.editor.focused_style = dos_style(0x07);
+        theme.window_controls.editor.selection_style = dos_style(0x70);
+        theme.window_controls.editor.indicator_style = dos_style(0x0F);
+        theme.window_controls.editor.indicator_drag_style = dos_style(0x07);
         theme.dialog_controls.label.normal_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.static_text_style = Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.file_info_pane_style = dos_style(0x07);
         theme.dialog_controls.label.light_style =
             Style::new(palette_color(15), palette_color(7)).with_bold(true);
         theme.dialog_controls.label.hotkey_style =
@@ -949,10 +977,11 @@ impl Theme {
         theme.dialog_controls.gauge.highlight_style = dos_style(0x0F);
         theme.dialog_controls.gauge.empty_style = dos_style(0x07);
         theme.dialog_controls.gauge.filled_style = dos_style(0x70);
-        theme.dialog_controls.editor.normal_style = Style::new(palette_color(0), palette_color(7));
-        theme.dialog_controls.editor.focused_style = Style::new(palette_color(0), palette_color(7));
-        theme.dialog_controls.editor.selection_style =
-            Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.editor.normal_style = dos_style(0x07);
+        theme.dialog_controls.editor.focused_style = dos_style(0x07);
+        theme.dialog_controls.editor.selection_style = dos_style(0x70);
+        theme.dialog_controls.editor.indicator_style = dos_style(0x0F);
+        theme.dialog_controls.editor.indicator_drag_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
@@ -1033,6 +1062,16 @@ impl Theme {
         theme.dialog_controls.gauge.highlight_style = dos_style(0x0F);
         theme.dialog_controls.gauge.empty_style = dos_style(0x07);
         theme.dialog_controls.gauge.filled_style = dos_style(0x70);
+        theme.window_controls.editor.normal_style = dos_style(0x07);
+        theme.window_controls.editor.focused_style = dos_style(0x07);
+        theme.window_controls.editor.selection_style = dos_style(0x70);
+        theme.window_controls.editor.indicator_style = dos_style(0x0F);
+        theme.window_controls.editor.indicator_drag_style = dos_style(0x07);
+        theme.dialog_controls.editor.normal_style = dos_style(0x07);
+        theme.dialog_controls.editor.focused_style = dos_style(0x07);
+        theme.dialog_controls.editor.selection_style = dos_style(0x70);
+        theme.dialog_controls.editor.indicator_style = dos_style(0x0F);
+        theme.dialog_controls.editor.indicator_drag_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
@@ -1134,6 +1173,7 @@ impl Theme {
         let mut theme = Self::color();
         theme.mode = ThemeMode::Dark;
         theme.background_style = Style::new(palette_color(8), palette_color(0));
+        theme.desktop_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.light_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
@@ -1203,7 +1243,9 @@ impl Theme {
         theme.scrollbar.thumb_style = Style::new(palette_color(15), palette_color(0));
         theme.scrollbar.disabled_track_style = Style::new(palette_color(8), palette_color(0));
         theme.window_controls = theme.desktop_controls;
+        theme.window_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(4));
         theme.dialog_controls.label.light_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.dialog_controls.label.hotkey_style =
@@ -1414,6 +1456,13 @@ mod tests {
             theme.dialog_controls.list_viewer.divider_style,
             dos_style(0x31)
         );
+
+        assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x1E));
+        assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x1E));
+        assert_eq!(theme.window_controls.editor.selection_style, dos_style(0x71));
+        assert_eq!(theme.dialog_controls.editor.normal_style, dos_style(0x30));
+        assert_eq!(theme.dialog_controls.editor.focused_style, dos_style(0x30));
+        assert_eq!(theme.dialog_controls.editor.selection_style, dos_style(0x2F));
     }
 
     #[test]
@@ -1469,6 +1518,13 @@ mod tests {
             theme.dialog_controls.list_viewer.divider_style,
             dos_style(0x07)
         );
+
+        assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x07));
+        assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x07));
+        assert_eq!(theme.window_controls.editor.selection_style, dos_style(0x70));
+        assert_eq!(theme.dialog_controls.editor.normal_style, dos_style(0x07));
+        assert_eq!(theme.dialog_controls.editor.focused_style, dos_style(0x07));
+        assert_eq!(theme.dialog_controls.editor.selection_style, dos_style(0x70));
     }
 
     #[test]
@@ -1524,5 +1580,12 @@ mod tests {
             theme.dialog_controls.list_viewer.divider_style,
             dos_style(0x07)
         );
+
+        assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x07));
+        assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x07));
+        assert_eq!(theme.window_controls.editor.selection_style, dos_style(0x70));
+        assert_eq!(theme.dialog_controls.editor.normal_style, dos_style(0x07));
+        assert_eq!(theme.dialog_controls.editor.focused_style, dos_style(0x07));
+        assert_eq!(theme.dialog_controls.editor.selection_style, dos_style(0x70));
     }
 }

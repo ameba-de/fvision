@@ -129,6 +129,38 @@ impl Application {
         self.run_with_loop(input, output, |_| true)
     }
 
+    /// Runs one persistent command loop with caller-supplied drivers.
+    ///
+    /// Unlike repeatedly calling `run_until_command_with_drivers`, this keeps
+    /// the driver session open across commands, which avoids unnecessary
+    /// terminal teardown/re-entry and is therefore a better fit for nested
+    /// modal helpers and slower connections.
+    pub fn run_command_loop_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+        F: FnMut(&mut Self, CommandId, &mut I, &mut O) -> io::Result<bool>,
+    >(
+        &mut self,
+        input: &mut I,
+        output: &mut O,
+        mut on_command: F,
+    ) -> io::Result<()> {
+        with_output_driver(output, |output| {
+            let result = with_input_driver(input, |input| {
+                self.set_display_size(output.size()?);
+                loop {
+                    let Some(command) = self.run_with_active_drivers(input, output, |_| true)? else {
+                        return Ok(());
+                    };
+                    if !on_command(self, command, input, output)? {
+                        return Ok(());
+                    }
+                }
+            });
+            finish_with_cleanup(result, output.finish_session())
+        })
+    }
+
     /// Runs the application with the built-in ANSI terminal drivers.
     pub fn run(&mut self) -> io::Result<()> {
         let mut input = AnsiInputDriver::new();
@@ -441,40 +473,48 @@ impl Application {
         with_output_driver(output, |output| {
             let result = with_input_driver(input, |input| {
                 self.set_display_size(output.size()?);
-
-                loop {
-                    self.render_with_output(output)?;
-
-                    let event = if let Some(timeout) = periodic_redraw_timeout(&self.root) {
-                        match input.read_event_timeout(timeout)? {
-                            Some(event) => event,
-                            None => continue,
-                        }
-                    } else {
-                        input.read_event()?
-                    };
-                    if let Event::Resize(size) = event {
-                        self.set_display_size(size);
-                        continue;
-                    }
-
-                    match self.root.dispatch_event(&event) {
-                        EventDispatch::Consumed(Some(command)) => {
-                            if stop_on_command(command) {
-                                return Ok(Some(command));
-                            }
-                        }
-                        EventDispatch::Consumed(None) => continue,
-                        EventDispatch::Continue => {
-                            if should_exit(&event) {
-                                return Ok(None);
-                            }
-                        }
-                    }
-                }
+                self.run_with_active_drivers(input, output, stop_on_command)
             });
             finish_with_cleanup(result, output.finish_session())
         })
+    }
+
+    fn run_with_active_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        input: &mut I,
+        output: &mut O,
+        stop_on_command: impl Fn(CommandId) -> bool,
+    ) -> io::Result<Option<CommandId>> {
+        loop {
+            self.render_with_output(output)?;
+
+            let event = if let Some(timeout) = periodic_redraw_timeout(&self.root) {
+                match input.read_event_timeout(timeout)? {
+                    Some(event) => event,
+                    None => continue,
+                }
+            } else {
+                input.read_event()?
+            };
+            if let Event::Resize(size) = event {
+                self.set_display_size(size);
+                continue;
+            }
+
+            match self.root.dispatch_event(&event) {
+                EventDispatch::Consumed(Some(command)) => {
+                    if stop_on_command(command) {
+                        return Ok(Some(command));
+                    }
+                }
+                EventDispatch::Consumed(None) => continue,
+                EventDispatch::Continue => {
+                    if should_exit(&event) {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
     }
 }
 
