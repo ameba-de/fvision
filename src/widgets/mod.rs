@@ -3418,6 +3418,8 @@ pub enum WidgetNode {
     ClockView(ClockView),
     Label(Label),
     History(History),
+    BrowseInputLine(BrowseInputLine),
+    BrowseButton(BrowseButton),
     DropDown(DropDown),
     ProgressBar(ProgressBar),
     Gauge(Gauge),
@@ -3430,6 +3432,9 @@ pub enum WidgetNode {
     ListBox(ListBox),
     EditListBox(EditListBox),
     TreeView(TreeView),
+    CommandRadioButtons(CommandRadioButtons),
+    CommandCheckBoxes(CommandCheckBoxes),
+    CommandIcon(CommandIcon),
     RadioButtons(RadioButtons),
     CheckBoxes(CheckBoxes),
     MultiCheckBoxes(MultiCheckBoxes),
@@ -3455,6 +3460,8 @@ impl WidgetNode {
             Self::ClockView(clock) => clock.id(),
             Self::Label(label) => label.id(),
             Self::History(history) => history.id(),
+            Self::BrowseInputLine(input_line) => input_line.id(),
+            Self::BrowseButton(button) => button.id(),
             Self::DropDown(drop_down) => drop_down.id(),
             Self::ProgressBar(progress_bar) => progress_bar.id(),
             Self::Gauge(gauge) => gauge.id(),
@@ -3467,6 +3474,9 @@ impl WidgetNode {
             Self::ListBox(list_box) => list_box.id(),
             Self::EditListBox(edit_list_box) => edit_list_box.id(),
             Self::TreeView(outline) => outline.id(),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.id(),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.id(),
+            Self::CommandIcon(icon) => icon.id(),
             Self::RadioButtons(radio_buttons) => radio_buttons.id(),
             Self::CheckBoxes(check_boxes) => check_boxes.id(),
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.id(),
@@ -3492,6 +3502,8 @@ impl WidgetNode {
             Self::ClockView(clock) => clock.bounds(),
             Self::Label(label) => label.bounds(),
             Self::History(history) => history.bounds(),
+            Self::BrowseInputLine(input_line) => input_line.bounds(),
+            Self::BrowseButton(button) => button.bounds(),
             Self::DropDown(drop_down) => drop_down.bounds(),
             Self::ProgressBar(progress_bar) => progress_bar.bounds(),
             Self::Gauge(gauge) => gauge.bounds(),
@@ -3504,6 +3516,9 @@ impl WidgetNode {
             Self::ListBox(list_box) => list_box.bounds(),
             Self::EditListBox(edit_list_box) => edit_list_box.bounds(),
             Self::TreeView(outline) => outline.bounds(),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.bounds(),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.bounds(),
+            Self::CommandIcon(icon) => icon.bounds(),
             Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
             Self::CheckBoxes(check_boxes) => check_boxes.bounds(),
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.bounds(),
@@ -3526,6 +3541,8 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -3538,6 +3555,9 @@ impl WidgetNode {
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3552,7 +3572,9 @@ impl WidgetNode {
             Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.window.set_desktop_bounds(desktop_bounds)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::FileInfoPane(_)
@@ -3560,6 +3582,8 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -3572,6 +3596,9 @@ impl WidgetNode {
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3602,6 +3629,10 @@ impl WidgetNode {
             Self::ClockView(clock) => clock.apply_control_theme(theme.control_themes(context)),
             Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
             Self::History(history) => history.apply_control_theme(theme.control_themes(context)),
+            Self::BrowseInputLine(input_line) => {
+                input_line.apply_control_theme(theme.control_themes(context))
+            }
+            Self::BrowseButton(button) => button.apply_control_theme(theme.control_themes(context)),
             Self::DropDown(drop_down) => {
                 drop_down.apply_control_theme(theme.control_themes(context))
             }
@@ -3624,6 +3655,13 @@ impl WidgetNode {
                 edit_list_box.apply_theme(theme, theme.control_themes(context))
             }
             Self::TreeView(outline) => outline.apply_theme(theme, theme.control_themes(context)),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.apply_control_theme(theme.control_themes(context))
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.apply_control_theme(theme.control_themes(context))
+            }
+            Self::CommandIcon(icon) => icon.apply_control_theme(theme.control_themes(context)),
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.apply_control_theme(theme.control_themes(context))
             }
@@ -3689,6 +3727,12 @@ impl WidgetNode {
             Self::History(history) => {
                 history.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::BrowseInputLine(input_line) => {
+                input_line.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::BrowseButton(button) => {
+                button.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::DropDown(drop_down) => {
                 drop_down.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -3714,6 +3758,15 @@ impl WidgetNode {
             }
             Self::TreeView(outline) => {
                 outline.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CommandIcon(icon) => {
+                icon.draw(surface, parent_origin, clip, surface_origin);
             }
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -3755,6 +3808,7 @@ impl WidgetNode {
             Self::DropDown(drop_down) => ids.push(drop_down.id()),
             Self::Scroller(scroller) => ids.push(scroller.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
+            Self::BrowseInputLine(input_line) => ids.push(input_line.id()),
             Self::ModalInputLine(input_line) => ids.push(input_line.id()),
             Self::ListBox(list_box) => {
                 if list_box.is_focusable() {
@@ -3771,6 +3825,17 @@ impl WidgetNode {
                     ids.push(outline.id());
                 }
             }
+            Self::CommandRadioButtons(radio_buttons) => {
+                if radio_buttons.is_focusable() {
+                    ids.push(radio_buttons.id());
+                }
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                if check_boxes.is_focusable() {
+                    ids.push(check_boxes.id());
+                }
+            }
+            Self::CommandIcon(_) => {}
             Self::RadioButtons(radio_buttons) => {
                 if radio_buttons.is_focusable() {
                     ids.push(radio_buttons.id());
@@ -3786,6 +3851,7 @@ impl WidgetNode {
                     ids.push(multi_check_boxes.id());
                 }
             }
+            Self::BrowseButton(button) => ids.push(button.id()),
             Self::Button(button) => ids.push(button.id()),
         }
     }
@@ -3813,12 +3879,17 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_) => EventResult::ignored(),
             Self::History(history) => history.route_event_to(target, event),
+            Self::BrowseInputLine(input_line) => input_line.route_event_to(target, event),
+            Self::BrowseButton(button) => button.route_event_to(target, event),
             Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::ModalInputLine(input_line) => input_line.route_event_to(target, event),
             Self::ListBox(list_box) => list_box.route_event_to(target, event),
             Self::EditListBox(edit_list_box) => edit_list_box.route_event_to(target, event),
             Self::TreeView(outline) => outline.route_event_to(target, event),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
+            Self::CommandIcon(icon) => icon.route_event_to(target, event),
             Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
             Self::CheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -3855,12 +3926,19 @@ impl WidgetNode {
             Self::Scroller(scroller) => {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::StaticText(_) | Self::FileInfoPane(_) | Self::StatusText(_) | Self::ClockView(_) => {
-                EventResult::ignored()
-            }
+            Self::StaticText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_) => EventResult::ignored(),
             Self::Label(label) => label.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::History(history) => {
                 history.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::BrowseInputLine(input_line) => {
+                input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::BrowseButton(button) => {
+                button.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::DropDown(drop_down) => {
                 drop_down.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -3886,6 +3964,15 @@ impl WidgetNode {
             Self::TreeView(outline) => {
                 outline.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::CommandIcon(icon) => {
+                icon.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -3910,9 +3997,14 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
-            Self::StaticText(_) | Self::FileInfoPane(_) | Self::StatusText(_) | Self::ClockView(_) => None,
+            Self::StaticText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_) => None,
             Self::Label(label) => label.hit_test(point, parent_origin, clip),
             Self::History(history) => history.hit_test(point, parent_origin, clip),
+            Self::BrowseInputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::BrowseButton(button) => button.hit_test(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.hit_test(point, parent_origin, clip),
             Self::ProgressBar(progress_bar) => progress_bar.hit_test(point, parent_origin, clip),
             Self::Gauge(_) => None,
@@ -3925,6 +4017,13 @@ impl WidgetNode {
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
             Self::EditListBox(edit_list_box) => edit_list_box.hit_test(point, parent_origin, clip),
             Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.hit_test(point, parent_origin, clip)
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.hit_test(point, parent_origin, clip)
+            }
+            Self::CommandIcon(icon) => icon.hit_test(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
             Self::MultiCheckBoxes(multi_check_boxes) => {
@@ -3965,6 +4064,9 @@ impl WidgetNode {
             Self::History(history) => history.focus_target_at(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::BrowseInputLine(input_line) => {
+                input_line.focus_target_at(point, parent_origin, clip)
+            }
             Self::ModalInputLine(input_line) => {
                 input_line.focus_target_at(point, parent_origin, clip)
             }
@@ -3973,11 +4075,19 @@ impl WidgetNode {
                 edit_list_box.focus_target_at(point, parent_origin, clip)
             }
             Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.focus_target_at(point, parent_origin, clip)
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.focus_target_at(point, parent_origin, clip)
+            }
+            Self::CommandIcon(icon) => icon.focus_target_at(point, parent_origin, clip),
             Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
             Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
             Self::MultiCheckBoxes(multi_check_boxes) => {
                 multi_check_boxes.hit_test(point, parent_origin, clip)
             }
+            Self::BrowseButton(button) => button.hit_test(point, parent_origin, clip),
             Self::Button(button) => button.hit_test(point, parent_origin, clip),
         }
     }
@@ -4005,15 +4115,22 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => false,
             Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
             Self::InputLine(_) => false,
+            Self::BrowseInputLine(_) => false,
             Self::ModalInputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
             Self::EditListBox(edit_list_box) => edit_list_box.cancel_pointer_interaction(target),
             Self::TreeView(outline) => outline.cancel_pointer_interaction(target),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.cancel_pointer_interaction(target)
+            }
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
+            Self::CommandIcon(icon) => icon.cancel_pointer_interaction(target),
             Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
             Self::CheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
             Self::MultiCheckBoxes(multi_check_boxes) => {
                 multi_check_boxes.cancel_pointer_interaction(target)
             }
+            Self::BrowseButton(button) => button.cancel_pointer_interaction(target),
             Self::Button(button) => button.cancel_pointer_interaction(target),
         }
     }
@@ -4043,12 +4160,20 @@ impl WidgetNode {
             Self::DropDown(drop_down) => Some(drop_down.id()),
             Self::Scroller(scroller) => Some(scroller.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
+            Self::BrowseInputLine(input_line) => Some(input_line.id()),
             Self::ModalInputLine(input_line) => Some(input_line.id()),
             Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
             Self::EditListBox(edit_list_box) => {
                 edit_list_box.is_focusable().then_some(edit_list_box.id())
             }
             Self::TreeView(outline) => outline.is_focusable().then_some(outline.id()),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.is_focusable().then_some(radio_buttons.id())
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.is_focusable().then_some(check_boxes.id())
+            }
+            Self::CommandIcon(_) => None,
             Self::RadioButtons(radio_buttons) => {
                 radio_buttons.is_focusable().then_some(radio_buttons.id())
             }
@@ -4056,6 +4181,7 @@ impl WidgetNode {
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes
                 .is_focusable()
                 .then_some(multi_check_boxes.id()),
+            Self::BrowseButton(button) => Some(button.id()),
             Self::Button(button) => Some(button.id()),
         }
     }
@@ -4075,6 +4201,8 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -4087,6 +4215,9 @@ impl WidgetNode {
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -4111,6 +4242,7 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -4123,9 +4255,13 @@ impl WidgetNode {
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
+            Self::CommandIcon(icon) => (icon.id() == target).then_some(icon.command()),
+            Self::BrowseButton(button) => (button.id() == target).then_some(button.command()),
             Self::Button(button) => (button.id() == target).then_some(button.command()),
         }
     }
@@ -4145,6 +4281,8 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -4157,6 +4295,9 @@ impl WidgetNode {
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -4194,8 +4335,13 @@ impl WidgetNode {
             | Self::TreeView(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.first_invalid(),
+            Self::BrowseInputLine(input_line) => input_line.first_invalid(),
             Self::ModalInputLine(input_line) => input_line.first_invalid(),
         }
     }
@@ -4224,11 +4370,16 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => None,
             Self::InputLine(input_line) => input_line.feedback_for(target),
+            Self::BrowseInputLine(input_line) => input_line.feedback_for(target),
             Self::ModalInputLine(input_line) => input_line.feedback_for(target),
             Self::ListBox(_) => None,
             Self::EditListBox(edit_list_box) => edit_list_box.feedback_for(target),
@@ -4255,6 +4406,10 @@ impl WidgetNode {
             Self::ClockView(clock) => (clock.id() == target).then_some(clock.help_ctx()),
             Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
             Self::History(history) => (history.id() == target).then_some(history.help_ctx()),
+            Self::BrowseInputLine(input_line) => {
+                (input_line.id() == target).then_some(input_line.help_ctx())
+            }
+            Self::BrowseButton(button) => (button.id() == target).then_some(button.help_ctx()),
             Self::DropDown(drop_down) => (drop_down.id() == target).then_some(drop_down.help_ctx()),
             Self::ProgressBar(progress_bar) => {
                 (progress_bar.id() == target).then_some(progress_bar.help_ctx())
@@ -4275,6 +4430,13 @@ impl WidgetNode {
                 (edit_list_box.id() == target).then_some(edit_list_box.help_ctx())
             }
             Self::TreeView(outline) => (outline.id() == target).then_some(outline.help_ctx()),
+            Self::CommandRadioButtons(radio_buttons) => {
+                (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                (check_boxes.id() == target).then_some(check_boxes.help_ctx())
+            }
+            Self::CommandIcon(icon) => (icon.id() == target).then_some(icon.help_ctx()),
             Self::RadioButtons(radio_buttons) => {
                 (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
             }
@@ -4318,6 +4480,7 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseButton(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -4327,6 +4490,9 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::ListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4335,6 +4501,9 @@ impl WidgetNode {
                 edit_list_box.text_cursor_position(parent_origin, clip, focused)
             }
             Self::InputLine(input_line) => {
+                input_line.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::BrowseInputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
             }
             Self::ModalInputLine(input_line) => {
@@ -4365,12 +4534,17 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::History(_) => None,
+            Self::BrowseInputLine(_) => None,
+            Self::BrowseButton(_) => None,
             Self::DropDown(_) => None,
             Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4418,6 +4592,8 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -4429,6 +4605,9 @@ impl WidgetNode {
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => EventResult::ignored(),
@@ -4453,13 +4632,10 @@ impl WidgetNode {
                 dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::Tab(tab) => tab.command_enabled_for(target, command, clipboard_available),
-            Self::Editor(editor) => {
-                (editor.id() == target).then_some(editor.command_enabled_for(command, clipboard_available))
-            }
-            Self::FileEditor(file_editor) => {
-                (file_editor.id() == target)
-                    .then_some(file_editor.command_enabled_for(command, clipboard_available))
-            }
+            Self::Editor(editor) => (editor.id() == target)
+                .then_some(editor.command_enabled_for(command, clipboard_available)),
+            Self::FileEditor(file_editor) => (file_editor.id() == target)
+                .then_some(file_editor.command_enabled_for(command, clipboard_available)),
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
             }
@@ -4476,6 +4652,8 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
             | Self::DropDown(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -4487,6 +4665,9 @@ impl WidgetNode {
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
@@ -4632,13 +4813,18 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::History(_) => None,
         }
@@ -4763,6 +4949,19 @@ impl WidgetNode {
                     });
                 }
             }
+            Self::BrowseInputLine(input_line) => {
+                let absolute_bounds = input_line
+                    .bounds()
+                    .translate(parent_origin.x, parent_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: input_line.id(),
+                        linked_input: input_line.id(),
+                        history_id: input_line.history_id(),
+                        help_ctx: input_line.help_ctx(),
+                    });
+                }
+            }
             Self::Editor(_)
             | Self::FileEditor(_)
             | Self::EditWindow(_)
@@ -4784,9 +4983,13 @@ impl WidgetNode {
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => {}
         }
     }
@@ -4850,9 +5053,10 @@ impl WidgetNode {
                         .saturating_sub(Tab::HEADER_HEIGHT + 1),
                 )
                 .intersect(clip)?;
-                tab.active_page_ref()?.children.iter().find_map(|child| {
-                    child.drop_down_popup_data(target, origin, child_clip)
-                })
+                tab.active_page_ref()?
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
             Self::FileDialog(_) => None,
             Self::ChDirDialog(_) => None,
@@ -4877,6 +5081,8 @@ impl WidgetNode {
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
             | Self::PercentGauge(_)
@@ -4888,6 +5094,9 @@ impl WidgetNode {
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -4955,9 +5164,10 @@ impl WidgetNode {
                         .saturating_sub(Tab::HEADER_HEIGHT + 1),
                 )
                 .intersect(clip)?;
-                tab.active_page_ref()?.children.iter().find_map(|child| {
-                    child.input_line_bounds_for(target, origin, child_clip)
-                })
+                tab.active_page_ref()?
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 let content_origin = file_dialog
@@ -4991,6 +5201,10 @@ impl WidgetNode {
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
                 .intersect(clip),
+            Self::BrowseInputLine(input_line) if input_line.id() == target => input_line
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
             Self::ModalInputLine(input_line) if input_line.id() == target => input_line
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -5020,13 +5234,18 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::History(_) => None,
         }
@@ -5059,6 +5278,9 @@ impl WidgetNode {
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
+            Self::BrowseInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.text().to_string())
+            }
             Self::ModalInputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
@@ -5088,14 +5310,133 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::ListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => None,
             Self::EditListBox(_) => None,
             Self::DropDown(_) => None,
             Self::InputLine(_) => None,
+            Self::BrowseInputLine(_) => None,
             Self::ModalInputLine(_) => None,
+        }
+    }
+
+    fn radio_buttons_selected_owned(&self, target: WidgetId) -> Option<usize> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::CommandRadioButtons(radio_buttons) if radio_buttons.id() == target => {
+                radio_buttons.selected()
+            }
+            Self::RadioButtons(radio_buttons) if radio_buttons.id() == target => {
+                radio_buttons.selected()
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
+            Self::CommandRadioButtons(_) | Self::RadioButtons(_) => None,
+        }
+    }
+
+    fn check_boxes_checked_mask_owned(&self, target: WidgetId) -> Option<u32> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::CommandCheckBoxes(check_boxes) if check_boxes.id() == target => {
+                Some(check_boxes.checked_mask())
+            }
+            Self::CheckBoxes(check_boxes) if check_boxes.id() == target => {
+                Some(check_boxes.checked_mask())
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::RadioButtons(_)
+            | Self::CommandRadioButtons(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::CommandIcon(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
+            Self::CommandCheckBoxes(_) | Self::CheckBoxes(_) => None,
         }
     }
 
@@ -5139,13 +5480,18 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::FileDialog(_)
             | Self::ChDirDialog(_) => None,
@@ -5189,13 +5535,18 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::FileDialog(_)
             | Self::ChDirDialog(_) => None,
@@ -5233,6 +5584,9 @@ impl WidgetNode {
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
+            Self::BrowseInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.set_text_content(text))
+            }
             Self::ModalInputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
@@ -5266,12 +5620,17 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::ListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => None,
             Self::DropDown(_) => None,
             Self::InputLine(_) => None,
+            Self::BrowseInputLine(_) => None,
             Self::ModalInputLine(_) => None,
         }
     }
@@ -5287,13 +5646,11 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
-            Self::Tab(tab) => tab
-                .active_page_mut()
-                .is_some_and(|page| {
-                    page.children
-                        .iter_mut()
-                        .any(|child| child.set_drop_down_selected(target, index))
-                }),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_drop_down_selected(target, index))
+            }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
@@ -5314,6 +5671,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
@@ -5321,8 +5679,10 @@ impl WidgetNode {
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::DropDown(_) => false,
+            _ => false,
         }
     }
 
@@ -5337,13 +5697,11 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
-            Self::Tab(tab) => tab
-                .active_page_mut()
-                .is_some_and(|page| {
-                    page.children
-                        .iter_mut()
-                        .any(|child| child.set_status_text(target, text))
-                }),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_status_text(target, text))
+            }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
@@ -5365,13 +5723,18 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => false,
         }
     }
@@ -5387,13 +5750,11 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
-            Self::Tab(tab) => tab
-                .active_page_mut()
-                .is_some_and(|page| {
-                    page.children
-                        .iter_mut()
-                        .any(|child| child.set_progress_bar_position(target, position))
-                }),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_progress_bar_position(target, position))
+            }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
@@ -5411,6 +5772,7 @@ impl WidgetNode {
             | Self::History(_)
             | Self::DropDown(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
@@ -5418,6 +5780,7 @@ impl WidgetNode {
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::ProgressBar(_)
             | Self::Gauge(_)
@@ -5425,6 +5788,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_) => false,
+            _ => false,
         }
     }
 
@@ -5439,13 +5803,11 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
-            Self::Tab(tab) => tab
-                .active_page_mut()
-                .is_some_and(|page| {
-                    page.children
-                        .iter_mut()
-                        .any(|child| child.set_gauge_current(target, current))
-                }),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_gauge_current(target, current))
+            }),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -5471,13 +5833,18 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => false,
         }
     }
@@ -5521,7 +5888,16 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::DropDown(_) => {}
             Self::TreeView(_) => {}
+            Self::CommandRadioButtons(_) | Self::CommandCheckBoxes(_) | Self::CommandIcon(_) => {}
             Self::InputLine(input_line) => {
+                if previous == Some(input_line.id()) {
+                    input_line.set_focus_state(false);
+                }
+                if current == Some(input_line.id()) {
+                    input_line.set_focus_state(true);
+                }
+            }
+            Self::BrowseInputLine(input_line) => {
                 if previous == Some(input_line.id()) {
                     input_line.set_focus_state(false);
                 }
@@ -5544,6 +5920,7 @@ impl WidgetNode {
             Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => {}
         }
     }
@@ -5639,6 +6016,18 @@ impl From<History> for WidgetNode {
     }
 }
 
+impl From<BrowseInputLine> for WidgetNode {
+    fn from(value: BrowseInputLine) -> Self {
+        Self::BrowseInputLine(value)
+    }
+}
+
+impl From<BrowseButton> for WidgetNode {
+    fn from(value: BrowseButton) -> Self {
+        Self::BrowseButton(value)
+    }
+}
+
 impl From<DropDown> for WidgetNode {
     fn from(value: DropDown) -> Self {
         Self::DropDown(value)
@@ -5708,6 +6097,24 @@ impl From<EditListBox> for WidgetNode {
 impl From<TreeView> for WidgetNode {
     fn from(value: TreeView) -> Self {
         Self::TreeView(value)
+    }
+}
+
+impl From<CommandRadioButtons> for WidgetNode {
+    fn from(value: CommandRadioButtons) -> Self {
+        Self::CommandRadioButtons(value)
+    }
+}
+
+impl From<CommandCheckBoxes> for WidgetNode {
+    fn from(value: CommandCheckBoxes) -> Self {
+        Self::CommandCheckBoxes(value)
+    }
+}
+
+impl From<CommandIcon> for WidgetNode {
+    fn from(value: CommandIcon) -> Self {
+        Self::CommandIcon(value)
     }
 }
 
@@ -5962,6 +6369,18 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.file_dialog_selected_path_owned(target))
+    }
+
+    /// Reads the selected item index from a radio-button style cluster by id.
+    #[must_use]
+    pub fn radio_buttons_selected_value(&self, target: WidgetId) -> Option<usize> {
+        self.radio_buttons_selected(target)
+    }
+
+    /// Reads the current bit mask from a checkbox-style cluster by id.
+    #[must_use]
+    pub fn check_boxes_checked_mask_value(&self, target: WidgetId) -> Option<u32> {
+        self.check_boxes_checked_mask(target)
     }
 
     /// Reads the selected directory from a change-directory dialog by widget
@@ -6939,6 +7358,18 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.input_line_text_owned(target))
+    }
+
+    fn radio_buttons_selected(&self, target: WidgetId) -> Option<usize> {
+        self.children
+            .iter()
+            .find_map(|child| child.radio_buttons_selected_owned(target))
+    }
+
+    fn check_boxes_checked_mask(&self, target: WidgetId) -> Option<u32> {
+        self.children
+            .iter()
+            .find_map(|child| child.check_boxes_checked_mask_owned(target))
     }
 
     fn apply_input_line_text(&mut self, target: WidgetId, text: &str) {
@@ -9145,7 +9576,9 @@ impl FileEditor {
         match command {
             CM_SAVE => self.file_name.is_some(),
             CM_SAVE_AS => false,
-            _ => self.editor.command_enabled_for(command, clipboard_available),
+            _ => self
+                .editor
+                .command_enabled_for(command, clipboard_available),
         }
     }
 }
@@ -9216,7 +9649,9 @@ impl EditWindowBody {
         focused: Option<WidgetId>,
     ) {
         match self {
-            Self::Editor(editor) => editor.draw(surface, parent_origin, clip, surface_origin, focused),
+            Self::Editor(editor) => {
+                editor.draw(surface, parent_origin, clip, surface_origin, focused)
+            }
             Self::FileEditor(file_editor) => {
                 file_editor.draw(surface, parent_origin, clip, surface_origin, focused)
             }
@@ -9556,10 +9991,8 @@ impl EditWindow {
             }
             if let Some(bounds) = vertical_bounds {
                 if self.vertical_scrollbar.handle_mouse(mouse, bounds) {
-                    self.body.apply_standard_scrollbar_values(
-                        None,
-                        Some(self.vertical_scrollbar.value),
-                    );
+                    self.body
+                        .apply_standard_scrollbar_values(None, Some(self.vertical_scrollbar.value));
                     self.sync_editor_scrollbars();
                     return EventResult::handled();
                 }
@@ -9584,9 +10017,9 @@ impl EditWindow {
             let Some(content_clip) = content_bounds.intersect(window_clip) else {
                 return EventResult::ignored();
             };
-            let result = self
-                .body
-                .route_mouse_event_to(target, mouse, content_origin, content_clip);
+            let result =
+                self.body
+                    .route_mouse_event_to(target, mouse, content_origin, content_clip);
             if result.is_handled() {
                 self.sync_editor_scrollbars();
             }
@@ -9617,8 +10050,12 @@ impl EditWindow {
             return Some(self.body.id());
         }
 
-        if self.horizontal_scrollbar_bounds(absolute_bounds).contains(point)
-            || self.vertical_scrollbar_bounds(absolute_bounds).contains(point)
+        if self
+            .horizontal_scrollbar_bounds(absolute_bounds)
+            .contains(point)
+            || self
+                .vertical_scrollbar_bounds(absolute_bounds)
+                .contains(point)
         {
             return Some(self.id());
         }
@@ -10361,11 +10798,7 @@ impl FileInfoPane {
     }
 
     #[must_use]
-    pub fn with_contents(
-        mut self,
-        path: impl Into<String>,
-        summary: impl Into<String>,
-    ) -> Self {
+    pub fn with_contents(mut self, path: impl Into<String>, summary: impl Into<String>) -> Self {
         self.path = path.into();
         self.summary = summary.into();
         self
@@ -11237,9 +11670,14 @@ impl FileDialog {
             return EventResult::ignored();
         };
         let clicked_item = match mouse {
-            MouseEvent::Down { position, .. } | MouseEvent::Up { position, .. } => self
-                .file_list
-                .item_at_position(position, self.file_list.bounds.translate(content_origin.x, content_origin.y)),
+            MouseEvent::Down { position, .. } | MouseEvent::Up { position, .. } => {
+                self.file_list.item_at_position(
+                    position,
+                    self.file_list
+                        .bounds
+                        .translate(content_origin.x, content_origin.y),
+                )
+            }
             MouseEvent::Move { .. }
             | MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. } => None,
@@ -11259,9 +11697,9 @@ impl FileDialog {
             self.file_history
                 .route_mouse_event_to(target, mouse, content_origin, content_clip)
         } else if target == self.file_list.id() {
-            let result = self
-                .file_list
-                .route_mouse_event_to(target, mouse, content_origin, content_clip);
+            let result =
+                self.file_list
+                    .route_mouse_event_to(target, mouse, content_origin, content_clip);
             match mouse {
                 MouseEvent::Down {
                     button: MouseButton::Left,
@@ -11426,15 +11864,10 @@ fn file_entry_summary(entry: &FileDialogEntry) -> String {
         return String::new();
     }
 
-    let (month, day, year, hour, minute, suffix) =
-        entry.modified.and_then(format_file_timestamp_parts).unwrap_or((
-            "---".to_string(),
-            0,
-            0,
-            0,
-            0,
-            'a',
-        ));
+    let (month, day, year, hour, minute, suffix) = entry
+        .modified
+        .and_then(format_file_timestamp_parts)
+        .unwrap_or(("---".to_string(), 0, 0, 0, 0, 'a'));
 
     if entry.is_dir {
         format!(
@@ -11464,9 +11897,7 @@ fn file_entry_summary(entry: &FileDialogEntry) -> String {
 }
 
 #[cfg(unix)]
-fn format_file_timestamp_parts(
-    modified: SystemTime,
-) -> Option<(String, u32, i32, u32, u32, char)> {
+fn format_file_timestamp_parts(modified: SystemTime) -> Option<(String, u32, i32, u32, u32, char)> {
     use std::mem::MaybeUninit;
 
     let duration = modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
@@ -11716,7 +12147,9 @@ fn normalize_directory_path(path: &Path) -> PathBuf {
 fn directory_string_without_trailing_separator(path: &Path) -> String {
     let display = path.display().to_string();
     if display.len() > 1 && display.ends_with(std::path::MAIN_SEPARATOR) {
-        display.trim_end_matches(std::path::MAIN_SEPARATOR).to_string()
+        display
+            .trim_end_matches(std::path::MAIN_SEPARATOR)
+            .to_string()
     } else {
         display
     }
@@ -11850,8 +12283,7 @@ impl DirListBox {
             id,
             bounds,
             help_ctx: HC_NO_CONTEXT,
-            outline: TreeView::new(id, bounds, TreeViewNode::new("/"))
-                .with_vertical_scrollbar(),
+            outline: TreeView::new(id, bounds, TreeViewNode::new("/")).with_vertical_scrollbar(),
             entries: Vec::new(),
             current_directory,
             last_clicked_item: None,
@@ -12268,12 +12700,11 @@ impl ChDirDialog {
                 self.reload_from_system_directory();
                 EventResult::handled().with_focus(self.dir_list.id())
             }
-            CM_OK | CM_CANCEL => EventResult::command(command)
-                .with_focus(if command == CM_OK {
-                    self.dir_input.id()
-                } else {
-                    self.dir_list.id()
-                }),
+            CM_OK | CM_CANCEL => EventResult::command(command).with_focus(if command == CM_OK {
+                self.dir_input.id()
+            } else {
+                self.dir_list.id()
+            }),
             _ => EventResult::ignored(),
         }
     }
@@ -12354,7 +12785,10 @@ impl ChDirDialog {
         self.window
             .draw(surface, parent_origin, clip, surface_origin, window_focused);
 
-        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
         let Some(window_clip) = absolute_bounds.intersect(clip) else {
             return;
         };
@@ -12369,17 +12803,41 @@ impl ChDirDialog {
             return;
         };
 
-        self.dir_input
-            .draw(surface, content_origin, content_clip, surface_origin, focused);
-        self.input_label
-            .draw(surface, content_origin, content_clip, surface_origin, focused);
-        self.dir_history
-            .draw(surface, content_origin, content_clip, surface_origin, focused);
-        self.dir_list
-            .outline
-            .draw(surface, content_origin, content_clip, surface_origin, focused);
-        self.dir_list_label
-            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.dir_input.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.input_label.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.dir_history.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.dir_list.outline.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.dir_list_label.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
         for button in &self.buttons {
             button.draw(
                 surface,
@@ -12400,7 +12858,10 @@ impl ChDirDialog {
         if focused != Some(self.dir_input.id()) {
             return None;
         }
-        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
         let window_clip = absolute_bounds.intersect(clip)?;
         let content_origin = absolute_bounds.origin.offset(1, 1);
         let content_bounds = Rect::new(
@@ -12464,7 +12925,10 @@ impl ChDirDialog {
     }
 
     fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
-        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
         let window_clip = absolute_bounds.intersect(clip)?;
         if point.y == absolute_bounds.top() && absolute_bounds.contains(point) {
             return Some(self.id());
@@ -12479,10 +12943,19 @@ impl ChDirDialog {
         let content_clip = content_bounds.intersect(window_clip)?;
         self.dir_input
             .hit_test(point, content_origin, content_clip)
-            .or_else(|| self.input_label.hit_test(point, content_origin, content_clip))
-            .or_else(|| self.dir_history.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.input_label
+                    .hit_test(point, content_origin, content_clip)
+            })
+            .or_else(|| {
+                self.dir_history
+                    .hit_test(point, content_origin, content_clip)
+            })
             .or_else(|| self.dir_list.hit_test(point, content_origin, content_clip))
-            .or_else(|| self.dir_list_label.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.dir_list_label
+                    .hit_test(point, content_origin, content_clip)
+            })
             .or_else(|| {
                 self.buttons
                     .iter()
@@ -12492,7 +12965,10 @@ impl ChDirDialog {
     }
 
     fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
-        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
         let window_clip = absolute_bounds.intersect(clip)?;
         let content_origin = absolute_bounds.origin.offset(1, 1);
         let content_bounds = Rect::new(
@@ -12579,11 +13055,11 @@ impl ChDirDialog {
                     self.set_directory(&directory);
                     return EventResult::handled().with_focus(self.dir_list.id());
                 }
-                return EventResult::handled().with_focus(self.dir_input.id()).with_feedback(
-                    FeedbackUpdate::Set(
+                return EventResult::handled()
+                    .with_focus(self.dir_input.id())
+                    .with_feedback(FeedbackUpdate::Set(
                         Feedback::error("Invalid directory.").with_source(self.dir_input.id()),
-                    ),
-                );
+                    ));
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
@@ -12634,8 +13110,7 @@ impl ChDirDialog {
             EventResult::ignored()
         };
 
-        if target == self.dir_list.id()
-            && self.dir_list.selected_directory() != previous_selection
+        if target == self.dir_list.id() && self.dir_list.selected_directory() != previous_selection
         {
             self.sync_selected_directory_to_input();
         }
@@ -12658,7 +13133,10 @@ impl ChDirDialog {
         }
 
         if target == self.id() {
-            let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+            let absolute_bounds = self
+                .window
+                .bounds
+                .translate(parent_origin.x, parent_origin.y);
             let Some(window_clip) = absolute_bounds.intersect(clip) else {
                 return EventResult::ignored();
             };
@@ -12685,7 +13163,10 @@ impl ChDirDialog {
             return result;
         }
 
-        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
         let Some(window_clip) = absolute_bounds.intersect(clip) else {
             return EventResult::ignored();
         };
@@ -12727,8 +13208,7 @@ impl ChDirDialog {
             EventResult::ignored()
         };
 
-        if target == self.dir_list.id()
-            && self.dir_list.selected_directory() != previous_selection
+        if target == self.dir_list.id() && self.dir_list.selected_directory() != previous_selection
         {
             self.sync_selected_directory_to_input();
         }
@@ -13156,7 +13636,10 @@ impl Tab {
         if point.y < absolute_bounds.top() || point.y > absolute_bounds.top() + 1 {
             return None;
         }
-        let local = Point::new(point.x - absolute_bounds.left(), point.y - absolute_bounds.top());
+        let local = Point::new(
+            point.x - absolute_bounds.left(),
+            point.y - absolute_bounds.top(),
+        );
         for (index, layout) in self
             .tab_layouts(0, self.bounds.size.width as i32 - 2)
             .iter()
@@ -13206,11 +13689,7 @@ impl Tab {
             }
             match key.code {
                 KeyCode::PageUp if key.modifiers.control => {
-                    if self
-                        .pages
-                        .iter()
-                        .any(|page| !page.disabled)
-                    {
+                    if self.pages.iter().any(|page| !page.disabled) {
                         return self
                             .switch_relative(-1)
                             .map_or_else(EventResult::handled, |focus| {
@@ -13219,11 +13698,7 @@ impl Tab {
                     }
                 }
                 KeyCode::PageDown if key.modifiers.control => {
-                    if self
-                        .pages
-                        .iter()
-                        .any(|page| !page.disabled)
-                    {
+                    if self.pages.iter().any(|page| !page.disabled) {
                         return self
                             .switch_relative(1)
                             .map_or_else(EventResult::handled, |focus| {
@@ -13281,9 +13756,10 @@ impl Tab {
         if !self.contains_id(target) || target == self.id {
             return None;
         }
-        self.active_page_ref()?.children.iter().find_map(|child| {
-            child.command_enabled_for(target, command, clipboard_available)
-        })
+        self.active_page_ref()?
+            .children
+            .iter()
+            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
     }
 
     fn route_mouse_event_to(
@@ -13502,7 +13978,10 @@ impl Tab {
                 break;
             };
             let (tab_style, hotkey_style) = if page.disabled {
-                (self.disabled_tab_style.resolve(), self.disabled_tab_style.resolve())
+                (
+                    self.disabled_tab_style.resolve(),
+                    self.disabled_tab_style.resolve(),
+                )
             } else if index == self.active_page {
                 (
                     self.active_tab_style.resolve(),
@@ -13693,9 +14172,10 @@ impl Tab {
                 .saturating_sub(Self::HEADER_HEIGHT + 1),
         );
         let body_clip = body_bounds.intersect(clipped_bounds)?;
-        self.active_page_ref()?.children.iter().find_map(|child| {
-            child.text_cursor_position(body_origin, body_clip, focused)
-        })
+        self.active_page_ref()?
+            .children
+            .iter()
+            .find_map(|child| child.text_cursor_position(body_origin, body_clip, focused))
     }
 }
 
@@ -16009,6 +16489,147 @@ impl ModalInputLine {
     }
 }
 
+/// FV-style browse-aware input line helper.
+///
+/// In Pascal this is mostly an `InputLine` that carries a history id through
+/// data transfer. The Rust port keeps the same lightweight shape: ordinary
+/// input behavior plus a public `history_id()` seam for browse workflows.
+#[derive(Debug, Clone)]
+pub struct BrowseInputLine {
+    input_line: InputLine,
+    history_id: u16,
+}
+
+impl BrowseInputLine {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, max_len: usize, history_id: u16) -> Self {
+        Self {
+            input_line: InputLine::new(id, bounds, max_len),
+            history_id,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.input_line.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.input_line.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.input_line.help_ctx()
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.input_line.text()
+    }
+
+    #[must_use]
+    pub const fn history_id(&self) -> u16 {
+        self.history_id
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        let _ = self.input_line.set_text_content(text);
+        self
+    }
+
+    #[must_use]
+    pub fn with_validator(mut self, validator: fn(&str) -> ValidationResult) -> Self {
+        self.input_line = self.input_line.with_validator(validator);
+        self
+    }
+
+    #[must_use]
+    pub fn with_input_validator(mut self, validator: InputValidator) -> Self {
+        self.input_line = self.input_line.with_input_validator(validator);
+        self
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.input_line = self.input_line.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_password(mut self, password: bool) -> Self {
+        self.input_line = self.input_line.with_password(password);
+        self
+    }
+
+    fn set_text_content(&mut self, text: impl Into<String>) -> Option<FeedbackUpdate> {
+        self.input_line.set_text_content(text)
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.input_line.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.input_line
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        self.input_line.route_event_to(target, event)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        self.input_line
+            .route_mouse_event_to(target, mouse, parent_origin, clip)
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.input_line.hit_test(point, parent_origin, clip)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.input_line.hit_test(point, parent_origin, clip)
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.input_line.first_invalid()
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        self.input_line.feedback_for(target)
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        self.input_line
+            .text_cursor_position(parent_origin, clip, focused)
+    }
+
+    fn set_focus_state(&mut self, focused: bool) {
+        self.input_line.set_focus_state(focused);
+    }
+}
+
 /// A one-column scrolling chooser modeled after FV's `TListBox`.
 ///
 /// The Pascal implementation is built on top of `TListViewer`, but for the
@@ -16908,9 +17529,7 @@ impl EditListBox {
 
     fn finish_editor_result(&mut self, result: EventResult) -> EventResult {
         match result {
-            EventResult::Command {
-                command: CM_OK, ..
-            } => {
+            EventResult::Command { command: CM_OK, .. } => {
                 let feedback_source = self.editor.as_ref().map(ModalInputLine::id);
                 self.commit_edit();
                 let mut handled = EventResult::handled().with_focus(self.id());
@@ -16920,8 +17539,7 @@ impl EditListBox {
                 handled
             }
             EventResult::Command {
-                command: CM_CANCEL,
-                ..
+                command: CM_CANCEL, ..
             } => {
                 let feedback_source = self.editor.as_ref().map(ModalInputLine::id);
                 self.editor = None;
@@ -17001,10 +17619,7 @@ impl TreeViewNode {
     }
 
     #[must_use]
-    pub fn with_children(
-        mut self,
-        children: impl IntoIterator<Item = TreeViewNode>,
-    ) -> Self {
+    pub fn with_children(mut self, children: impl IntoIterator<Item = TreeViewNode>) -> Self {
         self.children.extend(children);
         self
     }
@@ -17116,7 +17731,8 @@ impl TreeView {
         self.normal_style.apply_theme(controls.outline.normal_style);
         self.expanded_style
             .apply_theme(controls.outline.expanded_style);
-        self.focused_style.apply_theme(controls.outline.focused_style);
+        self.focused_style
+            .apply_theme(controls.outline.focused_style);
         self.selected_style
             .apply_theme(controls.outline.selected_style);
         if let Some(scrollbar) = &mut self.vertical_scrollbar {
@@ -17266,12 +17882,10 @@ impl TreeView {
             Event::Key(KeyEvent {
                 code: KeyCode::End,
                 modifiers,
-            }) if *modifiers == Modifiers::default() => {
-                self.focus_item(
-                    (self.top_item + self.visible_rows().saturating_sub(1))
-                        .min(self.visible_entries().len().saturating_sub(1)),
-                )
-            }
+            }) if *modifiers == Modifiers::default() => self.focus_item(
+                (self.top_item + self.visible_rows().saturating_sub(1))
+                    .min(self.visible_entries().len().saturating_sub(1)),
+            ),
             Event::Key(KeyEvent {
                 code: KeyCode::Left,
                 modifiers,
@@ -17378,14 +17992,14 @@ impl TreeView {
                 if let Some(item) = self.item_at_position(position, absolute_bounds) {
                     let _ = self.focus_item(item);
                     self.pressed_item = Some(item);
-                    self.graph_pressed_item = self
-                        .local_point(position, absolute_bounds)
-                        .and_then(|local| {
-                            self.visible_entries()
-                                .get(item)
-                                .filter(|entry| local.x < entry.graph_width as i32)
-                                .map(|_| item)
-                        });
+                    self.graph_pressed_item =
+                        self.local_point(position, absolute_bounds)
+                            .and_then(|local| {
+                                self.visible_entries()
+                                    .get(item)
+                                    .filter(|entry| local.x < entry.graph_width as i32)
+                                    .map(|_| item)
+                            });
                 }
                 EventResult::handled().with_focus(self.id)
             }
@@ -17549,7 +18163,9 @@ impl TreeView {
     }
 
     fn visible_index_path(&self, index: usize) -> Option<Vec<usize>> {
-        self.visible_entries().get(index).map(|entry| entry.path.clone())
+        self.visible_entries()
+            .get(index)
+            .map(|entry| entry.path.clone())
     }
 
     fn current_path(&self) -> Option<Vec<usize>> {
@@ -17628,10 +18244,9 @@ impl TreeView {
     }
 
     fn local_point(&self, position: Point, absolute_bounds: Rect) -> Option<Point> {
-        absolute_bounds.contains(position).then_some(position.offset(
-            -absolute_bounds.left(),
-            -absolute_bounds.top(),
-        ))
+        absolute_bounds
+            .contains(position)
+            .then_some(position.offset(-absolute_bounds.left(), -absolute_bounds.top()))
     }
 
     fn max_horizontal_offset(&self) -> usize {
@@ -19364,6 +19979,545 @@ impl Button {
 
         self.pressed = false;
         true
+    }
+}
+
+/// FV-style browse button linked to a browse input line.
+///
+/// The Pascal version sends its command together with a pointer to the linked
+/// input line. Rust currently keeps command ids payload-free, so this helper
+/// preserves the visible/button-side behavior and exposes the link explicitly
+/// through `linked_to()`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowseButton {
+    button: Button,
+    linked_to: WidgetId,
+}
+
+impl BrowseButton {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        label: impl Into<String>,
+        command: CommandId,
+        linked_to: WidgetId,
+    ) -> Self {
+        Self {
+            button: Button::new(id, bounds, label, command),
+            linked_to,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.button.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.button.bounds()
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> CommandId {
+        self.button.command()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.button.help_ctx()
+    }
+
+    #[must_use]
+    pub const fn linked_to(&self) -> WidgetId {
+        self.linked_to
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.button = self.button.with_help_ctx(help_ctx);
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.button.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.button
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        self.button.route_event_to(target, event)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        self.button
+            .route_mouse_event_to(target, mouse, parent_origin, clip)
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.button.hit_test(point, parent_origin, clip)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        self.button.cancel_pointer_interaction(target)
+    }
+}
+
+/// FV-style radio-button cluster that emits a command when its value changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandRadioButtons {
+    radio_buttons: RadioButtons,
+    commands: Vec<CommandId>,
+    mouse_selection_before_press: Option<Option<usize>>,
+}
+
+impl CommandRadioButtons {
+    #[must_use]
+    pub fn new<I, S>(id: WidgetId, bounds: Rect, items: I) -> Self
+    where
+        I: IntoIterator<Item = (S, CommandId)>,
+        S: Into<String>,
+    {
+        let mut labels = Vec::new();
+        let mut commands = Vec::new();
+        for (label, command) in items {
+            labels.push(label.into());
+            commands.push(command);
+        }
+        Self {
+            radio_buttons: RadioButtons::new(id, bounds, labels),
+            commands,
+            mouse_selection_before_press: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.radio_buttons.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.radio_buttons.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.radio_buttons.help_ctx()
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.radio_buttons.selected()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.radio_buttons = self.radio_buttons.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.radio_buttons = self.radio_buttons.with_selected(selected);
+        self
+    }
+
+    #[must_use]
+    pub fn with_disabled_item(mut self, index: usize) -> Self {
+        self.radio_buttons = self.radio_buttons.with_disabled_item(index);
+        self
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.radio_buttons.is_focusable()
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.radio_buttons.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.radio_buttons
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        let previous = self.selected();
+        let result = self.radio_buttons.route_event_to(target, event);
+        self.result_for_selection_change(previous, result)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                ..
+            } => {
+                self.mouse_selection_before_press = Some(self.selected());
+                self.radio_buttons
+                    .route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                ..
+            } => {
+                let previous = self
+                    .mouse_selection_before_press
+                    .take()
+                    .unwrap_or(self.selected());
+                let result =
+                    self.radio_buttons
+                        .route_mouse_event_to(target, mouse, parent_origin, clip);
+                self.result_for_selection_change(previous, result)
+            }
+            _ => self
+                .radio_buttons
+                .route_mouse_event_to(target, mouse, parent_origin, clip),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.radio_buttons.hit_test(point, parent_origin, clip)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.radio_buttons.hit_test(point, parent_origin, clip)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        self.mouse_selection_before_press = None;
+        self.radio_buttons.cancel_pointer_interaction(target)
+    }
+
+    fn result_for_selection_change(
+        &self,
+        previous: Option<usize>,
+        result: EventResult,
+    ) -> EventResult {
+        let Some(selected) = self.selected() else {
+            return result;
+        };
+        if previous == Some(selected) {
+            return result;
+        }
+        let Some(command) = self.commands.get(selected).copied() else {
+            return result;
+        };
+        if result.is_handled() {
+            EventResult::command(command).with_focus(self.id())
+        } else {
+            result
+        }
+    }
+}
+
+/// FV-style checkbox cluster that emits a command when an item's value changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandCheckBoxes {
+    check_boxes: CheckBoxes,
+    commands: Vec<CommandId>,
+    mouse_mask_before_press: Option<u32>,
+}
+
+impl CommandCheckBoxes {
+    #[must_use]
+    pub fn new<I, S>(id: WidgetId, bounds: Rect, items: I) -> Self
+    where
+        I: IntoIterator<Item = (S, CommandId)>,
+        S: Into<String>,
+    {
+        let mut labels = Vec::new();
+        let mut commands = Vec::new();
+        for (label, command) in items {
+            labels.push(label.into());
+            commands.push(command);
+        }
+        Self {
+            check_boxes: CheckBoxes::new(id, bounds, labels),
+            commands,
+            mouse_mask_before_press: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.check_boxes.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.check_boxes.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.check_boxes.help_ctx()
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.check_boxes.selected()
+    }
+
+    #[must_use]
+    pub const fn checked_mask(&self) -> u32 {
+        self.check_boxes.checked_mask()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.check_boxes = self.check_boxes.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_selected(mut self, selected: usize) -> Self {
+        self.check_boxes = self.check_boxes.with_selected(selected);
+        self
+    }
+
+    #[must_use]
+    pub fn with_disabled_item(mut self, index: usize) -> Self {
+        self.check_boxes = self.check_boxes.with_disabled_item(index);
+        self
+    }
+
+    #[must_use]
+    pub fn with_checked_item(mut self, index: usize) -> Self {
+        self.check_boxes = self.check_boxes.with_checked_item(index);
+        self
+    }
+
+    #[must_use]
+    pub fn with_checked_mask(mut self, value: u32) -> Self {
+        self.check_boxes = self.check_boxes.with_checked_mask(value);
+        self
+    }
+
+    fn is_focusable(&self) -> bool {
+        self.check_boxes.is_focusable()
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.check_boxes.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.check_boxes
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        let previous_mask = self.checked_mask();
+        let result = self.check_boxes.route_event_to(target, event);
+        self.result_for_mask_change(previous_mask, result)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                ..
+            } => {
+                self.mouse_mask_before_press = Some(self.checked_mask());
+                self.check_boxes
+                    .route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                ..
+            } => {
+                let previous_mask = self
+                    .mouse_mask_before_press
+                    .take()
+                    .unwrap_or(self.checked_mask());
+                let result =
+                    self.check_boxes
+                        .route_mouse_event_to(target, mouse, parent_origin, clip);
+                self.result_for_mask_change(previous_mask, result)
+            }
+            _ => self
+                .check_boxes
+                .route_mouse_event_to(target, mouse, parent_origin, clip),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.check_boxes.hit_test(point, parent_origin, clip)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.check_boxes.hit_test(point, parent_origin, clip)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        self.mouse_mask_before_press = None;
+        self.check_boxes.cancel_pointer_interaction(target)
+    }
+
+    fn result_for_mask_change(&self, previous_mask: u32, result: EventResult) -> EventResult {
+        if self.checked_mask() == previous_mask {
+            return result;
+        }
+        let Some(selected) = self.selected() else {
+            return result;
+        };
+        let Some(command) = self.commands.get(selected).copied() else {
+            return result;
+        };
+        if result.is_handled() {
+            EventResult::command(command).with_focus(self.id())
+        } else {
+            result
+        }
+    }
+}
+
+/// FV-style static text that emits a command when clicked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandIcon {
+    text: StaticText,
+    command: CommandId,
+}
+
+impl CommandIcon {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>, command: CommandId) -> Self {
+        Self {
+            text: StaticText::new(id, bounds, text),
+            command,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.text.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.text.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.text.help_ctx()
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> CommandId {
+        self.command
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.text = self.text.with_help_ctx(help_ctx);
+        self
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.text.apply_control_theme(controls);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        self.text.draw(surface, parent_origin, clip, surface_origin);
+    }
+
+    fn route_event_to(&mut self, _target: WidgetId, _event: &Event) -> EventResult {
+        EventResult::ignored()
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match mouse {
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            } if self.hit_test(position, parent_origin, clip).is_some() => {
+                EventResult::command(self.command)
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let hit_bounds = absolute_bounds.intersect(clip)?;
+        hit_bounds.contains(point).then_some(self.id())
+    }
+
+    fn focus_target_at(
+        &self,
+        _point: Point,
+        _parent_origin: Point,
+        _clip: Rect,
+    ) -> Option<WidgetId> {
+        None
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        self.id() == target
     }
 }
 
@@ -21233,13 +22387,18 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => false,
         }
     }
@@ -21276,13 +22435,18 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
             | Self::EditListBox(_)
             | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
             | Self::Button(_) => false,
         }
     }
@@ -21713,7 +22877,10 @@ mod tests {
             }),
         );
 
-        assert_eq!(result, EventResult::command(CM_OK).with_focus(WidgetId::new(1)));
+        assert_eq!(
+            result,
+            EventResult::command(CM_OK).with_focus(WidgetId::new(1))
+        );
     }
 
     #[test]
@@ -21746,7 +22913,10 @@ mod tests {
                 modifiers: Modifiers::default(),
             }),
         );
-        assert_eq!(up, EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1)));
+        assert_eq!(
+            up,
+            EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1))
+        );
 
         let down = input.route_event_to(
             WidgetId::new(1),
@@ -21755,7 +22925,10 @@ mod tests {
                 modifiers: Modifiers::default(),
             }),
         );
-        assert_eq!(down, EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1)));
+        assert_eq!(
+            down,
+            EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1))
+        );
     }
 
     #[test]
@@ -21772,13 +22945,16 @@ mod tests {
             Rect::new(0, 0, 40, 20),
         );
 
-        assert_eq!(result, EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1)));
+        assert_eq!(
+            result,
+            EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1))
+        );
     }
 
     #[test]
     fn modal_input_line_focus_keeps_cursor_without_select_all() {
-        let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
-            .with_text("abcd");
+        let mut input =
+            ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8).with_text("abcd");
         input.input_line.cursor = 3;
         input.input_line.selection_anchor = Some(0);
 
@@ -21790,12 +22966,9 @@ mod tests {
 
     #[test]
     fn edit_list_box_alt_e_opens_and_enter_commits() {
-        let mut list = EditListBox::new(
-            WidgetId::new(1),
-            Rect::new(0, 0, 12, 3),
-            ["Alpha", "Beta"],
-        )
-        .with_selected(0);
+        let mut list =
+            EditListBox::new(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
+                .with_selected(0);
 
         let open = list.route_event_to(
             WidgetId::new(1),
@@ -21867,12 +23040,9 @@ mod tests {
 
     #[test]
     fn edit_list_box_down_cancels_modal_edit_without_applying() {
-        let mut list = EditListBox::new(
-            WidgetId::new(1),
-            Rect::new(0, 0, 12, 3),
-            ["Alpha", "Beta"],
-        )
-        .with_selected(0);
+        let mut list =
+            EditListBox::new(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
+                .with_selected(0);
 
         let _ = list.route_event_to(
             WidgetId::new(1),
@@ -25307,12 +26477,9 @@ mod tests {
         let save_path = std::env::temp_dir().join(format!("fvision_file_editor_save_{unique}.txt"));
         fs::write(&source_path, b"alpha\nbeta").expect("write source");
 
-        let mut file_editor = FileEditor::from_path(
-            WidgetId::new(1),
-            Rect::new(0, 0, 20, 4),
-            &source_path,
-        )
-        .expect("load source file");
+        let mut file_editor =
+            FileEditor::from_path(WidgetId::new(1), Rect::new(0, 0, 20, 4), &source_path)
+                .expect("load source file");
         let normalized_source = normalize_file_dialog_path(&source_path);
         let normalized_save = normalize_file_dialog_path(&save_path);
 
@@ -26319,6 +27486,78 @@ mod tests {
     }
 
     #[test]
+    fn command_radio_buttons_emit_selected_item_command_when_selection_changes() {
+        let mut radio = CommandRadioButtons::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 3),
+            [
+                ("~A~NSI", CommandId::new(10)),
+                ("~V~GA", CommandId::new(11)),
+                ("~D~ark", CommandId::new(12)),
+            ],
+        )
+        .with_selected(0);
+
+        let result = radio.route_event_to(
+            radio.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(radio.selected(), Some(1));
+        assert_eq!(result.command_id(), Some(CommandId::new(11)));
+    }
+
+    #[test]
+    fn command_check_boxes_emit_toggled_item_command_when_mask_changes() {
+        let mut checks = CommandCheckBoxes::new(
+            WidgetId::new(1),
+            Rect::new(0, 0, 18, 3),
+            [
+                ("~L~og", CommandId::new(20)),
+                ("~S~ync", CommandId::new(21)),
+                ("~T~race", CommandId::new(22)),
+            ],
+        )
+        .with_selected(1);
+
+        let result = checks.route_event_to(
+            checks.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(checks.checked_mask(), 0b010);
+        assert_eq!(result.command_id(), Some(CommandId::new(21)));
+    }
+
+    #[test]
+    fn command_icon_mouse_down_emits_command() {
+        let mut icon = CommandIcon::new(
+            WidgetId::new(1),
+            Rect::new(2, 1, 12, 1),
+            "[ click ]",
+            CommandId::new(30),
+        );
+
+        let result = icon.route_mouse_event_to(
+            icon.id(),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(4, 1),
+            },
+            Point::new(0, 0),
+            Rect::new(0, 0, 20, 5),
+        );
+
+        assert_eq!(result.command_id(), Some(CommandId::new(30)));
+    }
+
+    #[test]
     fn multi_check_boxes_space_cycles_selected_item_state() {
         let mut multi = MultiCheckBoxes::new(
             WidgetId::new(1),
@@ -27199,6 +28438,48 @@ mod tests {
     }
 
     #[test]
+    fn browse_button_records_linked_browse_input_before_dispatch() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 14));
+        root.push_child(
+            Dialog::new(WidgetId::new(1), "Browse", Rect::new(1, 1, 30, 8))
+                .with_child(
+                    BrowseInputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 12, 9)
+                        .with_text("linked-value")
+                        .into(),
+                )
+                .with_child(
+                    BrowseButton::new(
+                        WidgetId::new(3),
+                        Rect::new(15, 2, 8, 2),
+                        "Browse",
+                        CommandId::new(77),
+                        WidgetId::new(2),
+                    )
+                    .into(),
+                )
+                .with_child(
+                    InputLine::new(WidgetId::new(4), Rect::new(2, 5, 12, 1), 12)
+                        .with_text("other")
+                        .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(3));
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })),
+            Some(CommandId::new(77))
+        );
+        assert_eq!(
+            root.history_store.get(&9),
+            Some(&vec!["linked-value".to_string()])
+        );
+    }
+
+    #[test]
     fn history_popup_second_click_on_same_row_accepts_selection() {
         let mut root = Root::new(Rect::new(0, 0, 60, 16));
         root.push_child(
@@ -27412,17 +28693,13 @@ mod tests {
     fn dialog_default_button_hotkey_stays_yellow() {
         let mut root = Root::new(Rect::new(0, 0, 24, 10));
         root.push_child(
-            Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 6)).with_child(
-                Button::new(
-                    WidgetId::new(2),
-                    Rect::new(2, 2, 8, 2),
-                    "~O~k",
-                    CM_OK,
+            Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 6))
+                .with_child(
+                    Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~k", CM_OK)
+                        .default()
+                        .into(),
                 )
-                .default()
                 .into(),
-            )
-            .into(),
         );
 
         let surface = root.render();
@@ -27435,14 +28712,8 @@ mod tests {
 
     #[test]
     fn file_dialog_matches_current_fv_geometry_and_enter_from_input_hands_focus_to_list() {
-        let file_dialog = FileDialog::new(
-            WidgetId::new(100),
-            "*",
-            "Open",
-            "~N~ame",
-            FD_OPEN_BUTTON,
-            1,
-        );
+        let file_dialog =
+            FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
 
         assert_eq!(file_dialog.file_name.bounds(), Rect::new(1, 2, 29, 1));
         assert_eq!(file_dialog.file_history.bounds(), Rect::new(30, 2, 3, 1));
@@ -27469,15 +28740,7 @@ mod tests {
     fn file_info_pane_uses_fv_cyan_on_blue_palette_and_inset_path() {
         let mut root = Root::new(Rect::new(0, 0, 80, 24));
         root.push_child(
-            FileDialog::new(
-                WidgetId::new(100),
-                "*",
-                "Open",
-                "~N~ame",
-                FD_OPEN_BUTTON,
-                1,
-            )
-            .into(),
+            FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1).into(),
         );
 
         let surface = root.render();
@@ -27490,14 +28753,8 @@ mod tests {
 
     #[test]
     fn file_dialog_exposes_helper_widget_ids() {
-        let file_dialog = FileDialog::new(
-            WidgetId::new(100),
-            "*",
-            "Open",
-            "~N~ame",
-            FD_OPEN_BUTTON,
-            7,
-        );
+        let file_dialog =
+            FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 7);
 
         assert_eq!(file_dialog.file_name_id(), WidgetId::new(101));
         assert_eq!(file_dialog.file_history_id(), WidgetId::new(103));
@@ -27507,14 +28764,8 @@ mod tests {
 
     #[test]
     fn file_dialog_keeps_list_focus_after_opening_directory_from_list() {
-        let mut file_dialog = FileDialog::new(
-            WidgetId::new(100),
-            "*",
-            "Open",
-            "~N~ame",
-            FD_OPEN_BUTTON,
-            1,
-        );
+        let mut file_dialog =
+            FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
         file_dialog.directory = PathBuf::from("/tmp");
         file_dialog.file_entries = vec![
             FileDialogEntry {
@@ -27539,19 +28790,16 @@ mod tests {
 
         let result = file_dialog.activate_focused_entry(CM_FILE_OPEN);
 
-        assert_eq!(result, EventResult::handled().with_focus(file_dialog.file_list.id()));
+        assert_eq!(
+            result,
+            EventResult::handled().with_focus(file_dialog.file_list.id())
+        );
     }
 
     #[test]
     fn file_dialog_double_click_on_directory_activates_it_like_enter() {
-        let mut file_dialog = FileDialog::new(
-            WidgetId::new(100),
-            "*",
-            "Open",
-            "~N~ame",
-            FD_OPEN_BUTTON,
-            1,
-        );
+        let mut file_dialog =
+            FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
         file_dialog.directory = PathBuf::from("/tmp");
         file_dialog.file_entries = vec![
             FileDialogEntry {
@@ -27583,7 +28831,10 @@ mod tests {
             Point::new(0, 0),
             Rect::new(0, 0, 80, 24),
         );
-        assert_eq!(first_down, EventResult::handled().with_focus(file_dialog.file_list.id()));
+        assert_eq!(
+            first_down,
+            EventResult::handled().with_focus(file_dialog.file_list.id())
+        );
         let first_up = file_dialog.route_mouse_event_to(
             file_dialog.file_list.id(),
             MouseEvent::Up {
@@ -27593,7 +28844,10 @@ mod tests {
             Point::new(0, 0),
             Rect::new(0, 0, 80, 24),
         );
-        assert_eq!(first_up, EventResult::handled().with_focus(file_dialog.file_list.id()));
+        assert_eq!(
+            first_up,
+            EventResult::handled().with_focus(file_dialog.file_list.id())
+        );
         let _ = file_dialog.route_mouse_event_to(
             file_dialog.file_list.id(),
             MouseEvent::Down {
@@ -27613,7 +28867,10 @@ mod tests {
             Rect::new(0, 0, 80, 24),
         );
 
-        assert_eq!(second_up, EventResult::handled().with_focus(file_dialog.file_list.id()));
+        assert_eq!(
+            second_up,
+            EventResult::handled().with_focus(file_dialog.file_list.id())
+        );
         assert_eq!(file_dialog.file_name.text(), "*");
     }
 
@@ -27625,14 +28882,8 @@ mod tests {
         let file_path = current.join("report.txt");
         fs::write(&file_path, b"demo").expect("create file");
 
-        let mut file_dialog = FileDialog::new(
-            WidgetId::new(1),
-            "*",
-            "Open",
-            "~N~ame",
-            FD_OK_BUTTON,
-            9,
-        );
+        let mut file_dialog =
+            FileDialog::new(WidgetId::new(1), "*", "Open", "~N~ame", FD_OK_BUTTON, 9);
         file_dialog.directory = current.clone();
         file_dialog.read_directory();
 
@@ -27655,7 +28906,10 @@ mod tests {
         assert_eq!(file_dialog.file_list.selected(), Some(file_index));
         assert_ne!(file_dialog.file_name.text(), previous_text);
         assert_eq!(file_dialog.file_name.text(), "report.txt");
-        assert_eq!(file_dialog.selected_path(), normalized_expected_path(&file_path));
+        assert_eq!(
+            file_dialog.selected_path(),
+            normalized_expected_path(&file_path)
+        );
     }
 
     fn test_temp_directory(name: &str) -> PathBuf {
@@ -27711,7 +28965,10 @@ mod tests {
             }),
         );
 
-        assert_eq!(result, EventResult::handled().with_focus(dialog.dir_list.id()));
+        assert_eq!(
+            result,
+            EventResult::handled().with_focus(dialog.dir_list.id())
+        );
         assert_eq!(dialog.dir_list.current_directory, child);
         assert_eq!(
             dialog.dir_input.text(),
@@ -27778,7 +29035,10 @@ mod tests {
             }),
         );
 
-        assert_eq!(result, EventResult::handled().with_focus(dialog.dir_list.id()));
+        assert_eq!(
+            result,
+            EventResult::handled().with_focus(dialog.dir_list.id())
+        );
         assert_eq!(dialog.dir_list.current_directory, child);
     }
 
@@ -27826,7 +29086,9 @@ mod tests {
             vec![
                 TabPage::new("~G~eneral")
                     .with_default_focus(WidgetId::new(11))
-                    .with_child(InputLine::new(WidgetId::new(11), Rect::new(1, 1, 10, 1), 16).into()),
+                    .with_child(
+                        InputLine::new(WidgetId::new(11), Rect::new(1, 1, 10, 1), 16).into(),
+                    ),
                 TabPage::new("~O~ptions")
                     .with_default_focus(WidgetId::new(21))
                     .with_child(
@@ -27863,7 +29125,9 @@ mod tests {
             vec![
                 TabPage::new("~G~eneral")
                     .with_default_focus(WidgetId::new(11))
-                    .with_child(InputLine::new(WidgetId::new(11), Rect::new(1, 1, 10, 1), 16).into()),
+                    .with_child(
+                        InputLine::new(WidgetId::new(11), Rect::new(1, 1, 10, 1), 16).into(),
+                    ),
                 TabPage::new("~O~ptions")
                     .with_default_focus(WidgetId::new(21))
                     .with_child(
@@ -27921,12 +29185,8 @@ mod tests {
                             TabPage::new("~G~eneral")
                                 .with_default_focus(WidgetId::new(11))
                                 .with_child(
-                                    InputLine::new(
-                                        WidgetId::new(11),
-                                        Rect::new(1, 1, 8, 1),
-                                        8,
-                                    )
-                                    .into(),
+                                    InputLine::new(WidgetId::new(11), Rect::new(1, 1, 8, 1), 8)
+                                        .into(),
                                 ),
                             TabPage::new("~O~ptions"),
                         ],
@@ -27984,14 +29244,12 @@ mod tests {
 
     #[test]
     fn tab_default_focus_ignores_non_focusable_targets() {
-        let page = TabPage::new("~N~otes").with_default_focus(WidgetId::new(54)).with_child(
-            StaticText::new(
-                WidgetId::new(54),
-                Rect::new(1, 1, 12, 1),
-                "Passive content",
-            )
-            .into(),
-        );
+        let page = TabPage::new("~N~otes")
+            .with_default_focus(WidgetId::new(54))
+            .with_child(
+                StaticText::new(WidgetId::new(54), Rect::new(1, 1, 12, 1), "Passive content")
+                    .into(),
+            );
 
         assert_eq!(page.first_focusable(), None);
     }
@@ -28014,12 +29272,8 @@ mod tests {
                             TabPage::new("~E~ditor")
                                 .with_default_focus(WidgetId::new(21))
                                 .with_child(
-                                    InputLine::new(
-                                        WidgetId::new(21),
-                                        Rect::new(1, 1, 10, 1),
-                                        10,
-                                    )
-                                    .into(),
+                                    InputLine::new(WidgetId::new(21), Rect::new(1, 1, 10, 1), 10)
+                                        .into(),
                                 ),
                             TabPage::new("~N~otes")
                                 .with_default_focus(WidgetId::new(22))
@@ -28036,14 +29290,9 @@ mod tests {
                     .into(),
                 )
                 .with_child(
-                    Button::new(
-                        WidgetId::new(11),
-                        Rect::new(27, 10, 10, 2),
-                        "~O~K",
-                        CM_OK,
-                    )
-                    .with_role(ButtonRole::Default)
-                    .into(),
+                    Button::new(WidgetId::new(11), Rect::new(27, 10, 10, 2), "~O~K", CM_OK)
+                        .with_role(ButtonRole::Default)
+                        .into(),
                 )
                 .into(),
         );
@@ -28170,7 +29419,12 @@ mod tests {
 
         let surface = root.render();
         let header_row = surface.rows().nth(6).unwrap();
-        let header: String = header_row.iter().skip(4).take(14).map(|cell| cell.symbol.as_str()).collect();
+        let header: String = header_row
+            .iter()
+            .skip(4)
+            .take(14)
+            .map(|cell| cell.symbol.as_str())
+            .collect();
         assert!(header.contains("│Gen│Opt│"));
         assert!(!header.contains("│ │"));
     }

@@ -877,7 +877,8 @@ impl Theme {
         let mut theme = Self::color();
         theme.mode = ThemeMode::BlackWhite;
         theme.background_style = Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.file_info_pane_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.static_text_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.light_style =
@@ -947,7 +948,8 @@ impl Theme {
         theme.desktop_controls.button.hotkey_style = dos_style(0x70);
         theme.desktop_controls.button.shadows_enabled = true;
         theme.window_controls = theme.desktop_controls;
-        theme.window_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
+        theme.window_controls.file_info_pane_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.window_controls.editor.normal_style = dos_style(0x07);
         theme.window_controls.editor.focused_style = dos_style(0x07);
         theme.window_controls.editor.selection_style = dos_style(0x70);
@@ -1173,7 +1175,8 @@ impl Theme {
         let mut theme = Self::color();
         theme.mode = ThemeMode::Dark;
         theme.background_style = Style::new(palette_color(8), palette_color(0));
-        theme.desktop_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.file_info_pane_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.label.light_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
@@ -1243,9 +1246,11 @@ impl Theme {
         theme.scrollbar.thumb_style = Style::new(palette_color(15), palette_color(0));
         theme.scrollbar.disabled_track_style = Style::new(palette_color(8), palette_color(0));
         theme.window_controls = theme.desktop_controls;
-        theme.window_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(0));
+        theme.window_controls.file_info_pane_style =
+            Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.file_info_pane_style = Style::new(palette_color(15), palette_color(4));
+        theme.dialog_controls.file_info_pane_style =
+            Style::new(palette_color(15), palette_color(4));
         theme.dialog_controls.label.light_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.dialog_controls.label.hotkey_style =
@@ -1459,10 +1464,16 @@ mod tests {
 
         assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x1E));
         assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x1E));
-        assert_eq!(theme.window_controls.editor.selection_style, dos_style(0x71));
+        assert_eq!(
+            theme.window_controls.editor.selection_style,
+            dos_style(0x71)
+        );
         assert_eq!(theme.dialog_controls.editor.normal_style, dos_style(0x30));
         assert_eq!(theme.dialog_controls.editor.focused_style, dos_style(0x30));
-        assert_eq!(theme.dialog_controls.editor.selection_style, dos_style(0x2F));
+        assert_eq!(
+            theme.dialog_controls.editor.selection_style,
+            dos_style(0x2F)
+        );
     }
 
     #[test]
@@ -1521,10 +1532,16 @@ mod tests {
 
         assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x07));
         assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x07));
-        assert_eq!(theme.window_controls.editor.selection_style, dos_style(0x70));
+        assert_eq!(
+            theme.window_controls.editor.selection_style,
+            dos_style(0x70)
+        );
         assert_eq!(theme.dialog_controls.editor.normal_style, dos_style(0x07));
         assert_eq!(theme.dialog_controls.editor.focused_style, dos_style(0x07));
-        assert_eq!(theme.dialog_controls.editor.selection_style, dos_style(0x70));
+        assert_eq!(
+            theme.dialog_controls.editor.selection_style,
+            dos_style(0x70)
+        );
     }
 
     #[test]
@@ -1583,9 +1600,15 @@ mod tests {
 
         assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x07));
         assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x07));
-        assert_eq!(theme.window_controls.editor.selection_style, dos_style(0x70));
+        assert_eq!(
+            theme.window_controls.editor.selection_style,
+            dos_style(0x70)
+        );
         assert_eq!(theme.dialog_controls.editor.normal_style, dos_style(0x07));
         assert_eq!(theme.dialog_controls.editor.focused_style, dos_style(0x07));
-        assert_eq!(theme.dialog_controls.editor.selection_style, dos_style(0x70));
+        assert_eq!(
+            theme.dialog_controls.editor.selection_style,
+            dos_style(0x70)
+        );
     }
 }

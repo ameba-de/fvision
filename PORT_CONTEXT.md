@@ -2476,3 +2476,44 @@ That will turn the current analysis into a concrete, reviewable code structure.
       deferred rather than being guessed at prematurely
     - `hello_window` now includes an `EditListBox` playground on the `Notes`
       tab for manual comparison of the inline edit flow
+
+2026-04-19: browse helpers added as public thin wrappers
+    - added public `BrowseInputLine` and `BrowseButton`
+    - `BrowseInputLine` is intentionally lightweight, like Pascal:
+      ordinary `InputLine` behavior plus a stored `history_id`
+    - `BrowseButton` is intentionally lightweight too:
+      it wraps a normal command button and exposes `linked_to()`
+    - important behavior preserved:
+      - browse inputs now participate in `CM_RECORD_HISTORY` even without a
+        separate `History` widget beside them
+      - browse buttons still benefit from the normal button-side
+        `with_record_history()` path before their command bubbles out
+    - intentional current limitation versus Pascal:
+      - Rust still has no generic command payload equivalent to FV's
+        `InfoPtr`, so `BrowseButton` cannot yet attach the linked input id to
+        the emitted command event itself; the linkage exists as widget API,
+        not command payload
+
+2026-04-19: command-helper dialog wrappers added
+    - added public `CommandRadioButtons`, `CommandCheckBoxes`, and
+      `CommandIcon`
+    - these are intentionally thin wrappers over the already-correct base
+      controls:
+      - `CommandRadioButtons` wraps `RadioButtons`
+      - `CommandCheckBoxes` wraps `CheckBoxes`
+      - `CommandIcon` wraps `StaticText`
+    - current behavior:
+      - the command cluster helpers emit their configured per-item
+        `CommandId` only when the value actually changes
+      - `CommandIcon` emits its command on mouse-down inside its bounds,
+        matching the Pascal helper's immediate click behavior
+    - because Rust command events still carry no generic payload pointer like
+      FV `InfoPtr`, callers read the resulting state back from `Root`
+    - `Root` now exposes:
+      - `radio_buttons_selected_value(widget_id)`
+      - `check_boxes_checked_mask_value(widget_id)`
+    - `hello_window` `File` tab is now the manual helper test page for:
+      - `BrowseInputLine` / `BrowseButton`
+      - `CommandRadioButtons`
+      - `CommandCheckBoxes`
+      - `CommandIcon`

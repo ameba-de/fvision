@@ -5,12 +5,12 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    core::{CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, CM_OK},
+    core::{CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme},
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
-        ChDirDialog, EventDispatch, FileDialog, InputBox, MenuBar, MessageBox, Root, StatusLine,
-        WidgetId, WidgetNode, FD_HELP_BUTTON, FD_OK_BUTTON, HC_NO_CONTEXT, MF_CONFIRMATION,
-        MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL,
+        ChDirDialog, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, HC_NO_CONTEXT,
+        InputBox, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox, Root,
+        StatusLine, WidgetId, WidgetNode,
     },
 };
 
@@ -149,7 +149,8 @@ impl Application {
             let result = with_input_driver(input, |input| {
                 self.set_display_size(output.size()?);
                 loop {
-                    let Some(command) = self.run_with_active_drivers(input, output, |_| true)? else {
+                    let Some(command) = self.run_with_active_drivers(input, output, |_| true)?
+                    else {
                         return Ok(());
                     };
                     if !on_command(self, command, input, output)? {
@@ -363,10 +364,7 @@ impl Application {
             return Ok((true, path));
         }
 
-        let replace_prompt = format!(
-            "Replace file?\n\n{}",
-            shrink_path_for_prompt(&path, 33)
-        );
+        let replace_prompt = format!("Replace file?\n\n{}", shrink_path_for_prompt(&path, 33));
         let confirmation = self.message_box_with_drivers(
             MessageBox::new(
                 WidgetId::new(SAVE_AS_MESSAGE_BOX_ID),
@@ -403,7 +401,8 @@ impl Application {
         input: &mut I,
         output: &mut O,
     ) -> io::Result<(bool, String)> {
-        let old_directory = std::env::current_dir().unwrap_or_else(|_| Path::new("/").to_path_buf());
+        let old_directory =
+            std::env::current_dir().unwrap_or_else(|_| Path::new("/").to_path_buf());
         let mut seed = initial_directory.into();
         if seed.trim().is_empty() {
             seed = old_directory.display().to_string();
@@ -778,7 +777,12 @@ mod tests {
         let mut output = MemoryOutputDriver::new(Size::new(80, 25));
 
         let result = app
-            .save_as_with_drivers(path.to_string_lossy().to_string(), 9, &mut input, &mut output)
+            .save_as_with_drivers(
+                path.to_string_lossy().to_string(),
+                9,
+                &mut input,
+                &mut output,
+            )
             .expect("save_as succeeds");
 
         assert_eq!(result, (true, normalized_expected_path(&path)));
@@ -839,21 +843,17 @@ mod tests {
 
         let result = app
             .file_dialog_with_drivers(
-                FileDialog::new(
-                    WidgetId::new(700),
-                    "*",
-                    "Open",
-                    "~N~ame",
-                    FD_OK_BUTTON,
-                    9,
-                )
-                .with_file_name_text(path.to_string_lossy().to_string()),
+                FileDialog::new(WidgetId::new(700), "*", "Open", "~N~ame", FD_OK_BUTTON, 9)
+                    .with_file_name_text(path.to_string_lossy().to_string()),
                 &mut input,
                 &mut output,
             )
             .expect("file_dialog succeeds");
 
-        assert_eq!(result, (Some(crate::CM_FILE_OPEN), normalized_expected_path(&path)));
+        assert_eq!(
+            result,
+            (Some(crate::CM_FILE_OPEN), normalized_expected_path(&path))
+        );
     }
 
     #[test]
@@ -889,14 +889,7 @@ mod tests {
 
         let result = app
             .file_dialog_with_drivers(
-                FileDialog::new(
-                    WidgetId::new(710),
-                    "*",
-                    "Open",
-                    "~N~ame",
-                    FD_OK_BUTTON,
-                    9,
-                ),
+                FileDialog::new(WidgetId::new(710), "*", "Open", "~N~ame", FD_OK_BUTTON, 9),
                 &mut input,
                 &mut output,
             )
@@ -907,10 +900,7 @@ mod tests {
         let _ = std::env::set_current_dir(&old_directory);
         let _ = fs::remove_dir_all(&directory);
 
-        assert_eq!(
-            result,
-            (Some(crate::CM_FILE_OPEN), expected_path)
-        );
+        assert_eq!(result, (Some(crate::CM_FILE_OPEN), expected_path));
     }
 
     #[test]
@@ -931,7 +921,12 @@ mod tests {
         let mut output = MemoryOutputDriver::new(Size::new(80, 25));
 
         let result = app
-            .save_as_with_drivers(path.to_string_lossy().to_string(), 9, &mut input, &mut output)
+            .save_as_with_drivers(
+                path.to_string_lossy().to_string(),
+                9,
+                &mut input,
+                &mut output,
+            )
             .expect("save_as succeeds");
 
         assert_eq!(result, (false, normalized_expected_path(&path)));
@@ -981,7 +976,10 @@ mod tests {
                 )
             )
         );
-        assert_eq!(std::env::current_dir().expect("cwd restored"), old_directory);
+        assert_eq!(
+            std::env::current_dir().expect("cwd restored"),
+            old_directory
+        );
         let _ = fs::remove_dir_all(&directory);
     }
 

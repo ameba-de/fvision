@@ -1,12 +1,13 @@
 use std::fs;
 
 use fvision::{
-    AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_SAVE, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
-    FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
-    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect,
-    SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab,
-    TabPage, TabRenderMode, Theme, WidgetId,
+    AnsiInputDriver, AnsiOutputDriver, Application, BrowseButton, BrowseInputLine, CM_CANCEL,
+    CM_SAVE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CommandCheckBoxes, CommandIcon, CommandId,
+    CommandRadioButtons, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON, FD_OPEN_BUTTON,
+    FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent, MF_INFORMATION,
+    MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect, SD_ALL_BUTTONS, StaticText,
+    StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode,
+    Theme, WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -51,6 +52,11 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         346 => Some("This top-level EditWindow shows the integrated bottom indicator strip.".into()),
         347 => Some("This file-backed EditWindow should mirror the same shell chrome as the scratch editor.".into()),
         348 => Some("FV-style EditListBox: Alt+E edits the current row inline.".into()),
+        349 => Some("BrowseInputLine test field: type text here before triggering the browse button.".into()),
+        350 => Some("BrowseButton test: triggers a browse command and records the linked browse input history.".into()),
+        351 => Some("CommandRadioButtons: changing the selected item emits that row's command.".into()),
+        352 => Some("CommandCheckBoxes: toggling an item emits that row's command and keeps the bit mask available to the app.".into()),
+        353 => Some("CommandIcon: a clickable static-text helper that emits a command on mouse-down.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -71,6 +77,14 @@ fn main() -> std::io::Result<()> {
     const CM_DEMO_SAVE_AS: CommandId = CommandId::new(45);
     const CM_DEMO_CHANGE_DIR: CommandId = CommandId::new(46);
     const CM_DEMO_INSPECT_FILE: CommandId = CommandId::new(47);
+    const CM_DEMO_BROWSE: CommandId = CommandId::new(48);
+    const CM_DEMO_RADIO_ANSI: CommandId = CommandId::new(49);
+    const CM_DEMO_RADIO_VGA: CommandId = CommandId::new(50);
+    const CM_DEMO_RADIO_DARK: CommandId = CommandId::new(51);
+    const CM_DEMO_CHECK_LOG: CommandId = CommandId::new(52);
+    const CM_DEMO_CHECK_SYNC: CommandId = CommandId::new(53);
+    const CM_DEMO_ICON: CommandId = CommandId::new(54);
+    const CM_DEMO_CHECK_TRACE: CommandId = CommandId::new(55);
 
     let sample_file_path = std::env::temp_dir().join("fvision_editor_demo_file.txt");
     fs::write(
@@ -214,8 +228,8 @@ fn main() -> std::io::Result<()> {
         Rect::new(4, 2, 32, 10),
         "This is EditWindow.\nWatch the bottom indicator.\nTry typing, selection, and undo.\n",
     )
-        .with_number(1)
-        .with_help_ctx(346);
+    .with_number(1)
+    .with_help_ctx(346);
 
     let second_window = EditWindow::from_path(
         WidgetId::new(3),
@@ -277,22 +291,68 @@ fn main() -> std::io::Result<()> {
             TabPage::new("~F~ile")
                 .with_default_focus(WidgetId::new(56))
                 .with_child(
-                    StaticText::new(
+                    BrowseInputLine::new(WidgetId::new(56), Rect::new(2, 1, 22, 1), 32, 12)
+                        .with_text("browse-target.txt")
+                        .with_help_ctx(349)
+                        .into(),
+                )
+                .with_child(
+                    BrowseButton::new(
                         WidgetId::new(57),
-                        Rect::new(2, 1, 42, 1),
-                        "The actual file-backed editor is hosted in the right window.",
+                        Rect::new(26, 1, 10, 2),
+                        "~B~rowse",
+                        CM_DEMO_BROWSE,
+                        WidgetId::new(56),
                     )
-                    .with_help_ctx(344)
+                    .with_help_ctx(350)
+                    .into(),
+                )
+                .with_child(
+                    CommandRadioButtons::new(
+                        WidgetId::new(60),
+                        Rect::new(2, 4, 18, 3),
+                        [
+                            ("~A~NSI", CM_DEMO_RADIO_ANSI),
+                            ("~V~GA", CM_DEMO_RADIO_VGA),
+                            ("~D~ark", CM_DEMO_RADIO_DARK),
+                        ],
+                    )
+                    .with_selected(0)
+                    .with_help_ctx(351)
+                    .into(),
+                )
+                .with_child(
+                    CommandCheckBoxes::new(
+                        WidgetId::new(61),
+                        Rect::new(24, 4, 18, 3),
+                        [
+                            ("~L~og", CM_DEMO_CHECK_LOG),
+                            ("~S~ync", CM_DEMO_CHECK_SYNC),
+                            ("~T~race", CM_DEMO_CHECK_TRACE),
+                        ],
+                    )
+                    .with_checked_item(0)
+                    .with_help_ctx(352)
+                    .into(),
+                )
+                .with_child(
+                    CommandIcon::new(
+                        WidgetId::new(62),
+                        Rect::new(2, 8, 24, 1),
+                        "[ click status icon ]",
+                        CM_DEMO_ICON,
+                    )
+                    .with_help_ctx(353)
                     .into(),
                 )
                 .with_child(
                     StaticText::new(
-                        WidgetId::new(56),
-                        Rect::new(2, 3, 42, 4),
-                        "Focus the right-hand window.\nPress F2 to save.\nThen inspect the saved text\nthrough the File menu command.",
+                        WidgetId::new(59),
+                        Rect::new(2, 10, 42, 2),
+                        "Browse helpers plus the remaining command helpers.\nCommands update the dialog status line above.",
                     )
-                        .with_help_ctx(345)
-                        .into(),
+                    .with_help_ctx(353)
+                    .into(),
                 ),
             TabPage::new("~A~dvanced")
                 .with_disabled(true)
@@ -338,9 +398,10 @@ fn main() -> std::io::Result<()> {
     let mut output = AnsiOutputDriver::new();
     app.run_command_loop_with_drivers(&mut input, &mut output, |app, command, input, output| {
         if command == CM_STATUS_PAUSE {
-            let _ = app
-                .root_mut()
-                .set_status_text(WidgetId::new(35), "Status dialog paused - editor windows still work");
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                "Status dialog paused - editor windows still work",
+            );
             return Ok(true);
         }
         if command == CM_STATUS_RESUME {
@@ -453,6 +514,64 @@ fn main() -> std::io::Result<()> {
                 WidgetId::new(35),
                 format!("Saved file starts with: {}", preview),
             );
+            return Ok(true);
+        }
+        if command == CM_DEMO_BROWSE {
+            let browse_text = app
+                .root()
+                .input_line_text_value(WidgetId::new(56))
+                .unwrap_or_default();
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(
+                    "BrowseButton fired with text: {}",
+                    if browse_text.is_empty() {
+                        "<empty>"
+                    } else {
+                        &browse_text
+                    }
+                ),
+            );
+            return Ok(true);
+        }
+        if matches!(
+            command,
+            CM_DEMO_RADIO_ANSI | CM_DEMO_RADIO_VGA | CM_DEMO_RADIO_DARK
+        ) {
+            let selected = app
+                .root()
+                .radio_buttons_selected_value(WidgetId::new(60))
+                .unwrap_or(usize::MAX);
+            let label = match selected {
+                0 => "ANSI",
+                1 => "VGA",
+                2 => "Dark",
+                _ => "<unknown>",
+            };
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!("CommandRadioButtons changed to: {}", label),
+            );
+            return Ok(true);
+        }
+        if matches!(
+            command,
+            CM_DEMO_CHECK_LOG | CM_DEMO_CHECK_SYNC | CM_DEMO_CHECK_TRACE
+        ) {
+            let mask = app
+                .root()
+                .check_boxes_checked_mask_value(WidgetId::new(61))
+                .unwrap_or(0);
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!("CommandCheckBoxes mask is now: 0b{:03b}", mask),
+            );
+            return Ok(true);
+        }
+        if command == CM_DEMO_ICON {
+            let _ = app
+                .root_mut()
+                .set_status_text(WidgetId::new(35), "CommandIcon fired from the File tab");
             return Ok(true);
         }
         if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {
