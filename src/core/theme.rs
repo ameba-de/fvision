@@ -388,6 +388,7 @@ pub struct FrameTheme {
     pub active_icon_style: Style,
     pub inactive_icon_style: Style,
     pub dragging_icon_style: Style,
+    pub timed_icon_style: Style,
     pub active_title_style: Style,
     pub inactive_title_style: Style,
     pub dragging_title_style: Style,
@@ -797,6 +798,7 @@ impl Theme {
                 active_icon_style: dos_style(0x1A),
                 inactive_icon_style: dos_style(0x17),
                 dragging_icon_style: dos_style(0x1A),
+                timed_icon_style: dos_style(0x1A),
                 active_title_style: dos_style(0x1F),
                 inactive_title_style: dos_style(0x17),
                 dragging_title_style: dos_style(0x1A),
@@ -816,6 +818,7 @@ impl Theme {
                 active_icon_style: Style::new(palette_color(2), palette_color(7)),
                 inactive_icon_style: Style::new(palette_color(8), palette_color(7)),
                 dragging_icon_style: dos_style(0x7A),
+                timed_icon_style: dos_style(0x74),
                 active_title_style: Style::new(palette_color(15), palette_color(7)).with_bold(true),
                 inactive_title_style: Style::new(palette_color(8), palette_color(7)),
                 dragging_title_style: dos_style(0x7A),
@@ -1016,6 +1019,7 @@ impl Theme {
         theme.scrollbar.disabled_track_style = Style::new(palette_color(7), palette_color(0));
         theme.window.active_frame_style = Style::new(palette_color(15), palette_color(0));
         theme.window.active_icon_style = Style::new(palette_color(15), palette_color(0));
+        theme.window.timed_icon_style = theme.window.active_icon_style;
         theme.window.active_title_style =
             Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.window.active_content_style = Style::new(palette_color(15), palette_color(0));
@@ -1029,6 +1033,7 @@ impl Theme {
         theme.window.dragging_content_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog.active_frame_style = Style::new(palette_color(15), palette_color(7));
         theme.dialog.active_icon_style = Style::new(palette_color(0), palette_color(7));
+        theme.dialog.timed_icon_style = Style::new(palette_color(1), palette_color(7));
         theme.dialog.active_title_style =
             Style::new(palette_color(15), palette_color(7)).with_bold(true);
         theme.dialog.active_content_style = Style::new(palette_color(0), palette_color(7));
@@ -1118,9 +1123,11 @@ impl Theme {
         theme.window.active_icon_style = theme.window.active_frame_style;
         theme.window.inactive_icon_style = theme.window.inactive_frame_style;
         theme.window.dragging_icon_style = theme.window.dragging_frame_style;
+        theme.window.timed_icon_style = theme.window.active_icon_style;
         theme.dialog.active_icon_style = theme.dialog.active_frame_style;
         theme.dialog.inactive_icon_style = theme.dialog.inactive_frame_style;
         theme.dialog.dragging_icon_style = theme.dialog.dragging_frame_style;
+        theme.dialog.timed_icon_style = theme.dialog.active_icon_style;
         theme.window.shadows_enabled = false;
         theme.dialog.shadows_enabled = false;
         theme.window.shadow_style = Style::new(Color::Default, Color::Default);
@@ -1327,6 +1334,7 @@ impl Theme {
         theme.dialog_controls.button.shadows_enabled = true;
         theme.window.active_frame_style = Style::new(palette_color(15), palette_color(6));
         theme.window.active_icon_style = Style::new(palette_color(15), palette_color(6));
+        theme.window.timed_icon_style = theme.window.active_icon_style;
         theme.window.active_title_style =
             Style::new(palette_color(15), palette_color(6)).with_bold(true);
         theme.window.active_content_style = Style::new(palette_color(15), palette_color(0));
@@ -1336,6 +1344,7 @@ impl Theme {
         theme.window.inactive_content_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog.active_frame_style = Style::new(palette_color(15), palette_color(4));
         theme.dialog.active_icon_style = Style::new(palette_color(2), palette_color(4));
+        theme.dialog.timed_icon_style = Style::new(palette_color(1), palette_color(4));
         theme.dialog.active_title_style =
             Style::new(palette_color(15), palette_color(4)).with_bold(true);
         theme.dialog.active_content_style = Style::new(palette_color(15), palette_color(0));

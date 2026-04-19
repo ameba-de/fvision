@@ -4,9 +4,9 @@ use fvision::{
     AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_SAVE, CM_STATUS_PAUSE,
     CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
     FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
-    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect,
-    SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab,
-    TabPage, TabRenderMode, Theme, WidgetId,
+    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect, SD_ALL_BUTTONS,
+    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage,
+    TabRenderMode, Theme, TimedMessageBox, WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -21,6 +21,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         230 => Some("Open the standard FV-style Change Directory helper.".into()),
         231 => Some("Save the focused file-backed editor with the standard editor command.".into()),
         232 => Some("Read the demo file from disk and show its first line in the status text.".into()),
+        233 => Some("Open the FV-style timed message box helper and watch the countdown cancel it automatically.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -87,6 +88,7 @@ fn main() -> std::io::Result<()> {
     const CM_DEMO_CHECK_SYNC: CommandId = CommandId::new(53);
     const CM_DEMO_ICON: CommandId = CommandId::new(54);
     const CM_DEMO_CHECK_TRACE: CommandId = CommandId::new(55);
+    const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
 
     let sample_file_path = std::env::temp_dir().join("fvision_editor_demo_file.txt");
     fs::write(
@@ -112,6 +114,7 @@ fn main() -> std::io::Result<()> {
                         MenuItem::new("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228),
                         MenuItem::new("Save ~A~s", CM_DEMO_SAVE_AS, 229),
                         MenuItem::new("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230),
+                        MenuItem::new("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233),
                         MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
                             "F2",
                             KeyEvent {
@@ -218,6 +221,17 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                         CM_DEMO_CHANGE_DIR,
+                    ),
+                    StatusItem::new(
+                        "Ti~m~ed",
+                        KeyEvent {
+                            code: KeyCode::Char('m'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_TIMED_BOX,
                     ),
                 ],
             ))
@@ -497,6 +511,26 @@ fn main() -> std::io::Result<()> {
                         &directory
                     }
                 ),
+            );
+            return Ok(true);
+        }
+        if command == CM_DEMO_TIMED_BOX {
+            let result = app.timed_message_box_with_drivers(
+                TimedMessageBox::new(
+                    WidgetId::new(560),
+                    WidgetId::new(561),
+                    WidgetId::new(562),
+                    WidgetId::new(570),
+                    "This message box should cancel itself after the countdown reaches zero.",
+                    MF_INFORMATION | MF_OK_BUTTON,
+                    15,
+                ),
+                input,
+                output,
+            )?;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!("TimedMessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
             );
             return Ok(true);
         }

@@ -2565,3 +2565,34 @@ That will turn the current analysis into a concrete, reviewable code structure.
         which fits naturally with the Rust port's truecolor renderer
     - `hello_window` now includes a small manual `ColoredText` sample on the
       `File` tab showing both DOS-attribute rows and one explicit RGB row
+
+2026-04-19: timed-dialog family added
+    - added public `TimedDialog` and `TimedDialogText`, modeled after
+      `TTimedDialog` and `TTimedDialogText`
+    - added public `TimedMessageBox` as the practical builder-style helper on
+      top of `TimedDialog`
+    - behavior copied from `timeddlg.pas`:
+      - countdown text shows remaining whole seconds
+      - timed dialogs auto-cancel with `CM_CANCEL` when the countdown reaches
+        zero
+      - timed message boxes place the countdown row above the button row like
+        FV
+    - runtime design choice:
+      - no extra timer thread was added
+      - timed dialogs reuse the same periodic timed-wait redraw path that the
+        built-in clock uses
+      - the app loop now checks for already-expired timed dialogs before
+        blocking, so zero-second / expired countdowns cancel immediately
+    - later visual refinement:
+      - the countdown no longer consumes its own content row
+      - it now replaces the close-gadget icon text while keeping the `[` `]`
+        frame chrome, widening to `[12]` etc. when needed
+      - a dedicated dialog frame palette slot now drives that countdown text,
+        using red-on-gray in color mode so it stands out more clearly than the
+        normal dialog icon color
+    - public `Application` helper added:
+      - `timed_message_box[_with_drivers]`
+    - `hello_window` manual test hook added:
+      - `File -> Samples -> Timed Msg Box`
+      - matching status-line shortcut `Alt+M`
+      - demo timeout currently set to `15` seconds for easier manual testing

@@ -10,7 +10,7 @@ use crate::{
     widgets::{
         ChDirDialog, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, HC_NO_CONTEXT,
         InputBox, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox, Root,
-        StatusLine, WidgetId, WidgetNode,
+        StatusLine, TimedMessageBox, WidgetId, WidgetNode,
     },
 };
 
@@ -224,6 +224,25 @@ impl Application {
     /// Displays a standard FV-style message box with the built-in ANSI
     /// drivers.
     pub fn message_box(&mut self, message_box: MessageBox) -> io::Result<Option<CommandId>> {
+        self.execute_modal(message_box)
+    }
+
+    /// Displays a standard FV-style timed message box and returns its command.
+    pub fn timed_message_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        message_box: TimedMessageBox,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<Option<CommandId>> {
+        self.execute_modal_with_drivers(message_box, input, output)
+    }
+
+    /// Displays a standard FV-style timed message box with the built-in ANSI
+    /// drivers.
+    pub fn timed_message_box(
+        &mut self,
+        message_box: TimedMessageBox,
+    ) -> io::Result<Option<CommandId>> {
         self.execute_modal(message_box)
     }
 
@@ -487,10 +506,25 @@ impl Application {
         loop {
             self.render_with_output(output)?;
 
+            if let EventDispatch::Consumed(Some(command)) = self.root.dispatch_periodic() {
+                if stop_on_command(command) {
+                    return Ok(Some(command));
+                }
+                continue;
+            }
+
             let event = if let Some(timeout) = periodic_redraw_timeout(&self.root) {
                 match input.read_event_timeout(timeout)? {
                     Some(event) => event,
-                    None => continue,
+                    None => match self.root.dispatch_periodic() {
+                        EventDispatch::Consumed(Some(command)) => {
+                            if stop_on_command(command) {
+                                return Ok(Some(command));
+                            }
+                            continue;
+                        }
+                        EventDispatch::Consumed(None) | EventDispatch::Continue => continue,
+                    },
                 }
             } else {
                 input.read_event()?
@@ -534,7 +568,7 @@ fn should_exit(event: &Event) -> bool {
 }
 
 fn periodic_redraw_timeout(root: &Root) -> Option<Duration> {
-    if !root.has_live_clock() {
+    if !root.has_periodic_updates() {
         return None;
     }
 
@@ -602,7 +636,7 @@ mod tests {
 
     use crate::{
         ClockView, MF_OK_BUTTON, MemoryInputDriver, MemoryOutputDriver, MenuBar, MessageBox,
-        WidgetId,
+        TimedDialog, WidgetId,
     };
 
     fn cwd_test_lock() -> &'static Mutex<()> {
@@ -733,6 +767,28 @@ mod tests {
         app.set_menu_bar(MenuBar::new(vec![]).with_show_clock(true));
 
         assert!(periodic_redraw_timeout(app.root()).is_some());
+    }
+
+    #[test]
+    fn expired_timed_dialog_cancels_immediately() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::new());
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .execute_modal_with_drivers(
+                TimedDialog::with_deadline(
+                    WidgetId::new(99),
+                    "Timed",
+                    Rect::new(0, 0, 20, 6),
+                    UNIX_EPOCH,
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("expired timed dialog executes");
+
+        assert_eq!(result, Some(crate::CM_CANCEL));
     }
 
     #[test]

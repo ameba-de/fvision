@@ -27,8 +27,9 @@
 //! [`Application::run_until_command_with_drivers`] are the main integration
 //! points for custom hosts.
 //! Standard helper flows like [`Application::message_box`],
-//! [`Application::input_box`], [`Application::file_dialog`], and
-//! [`Application::save_as`], and [`Application::select_dir`] mirror the
+//! [`Application::input_box`], [`Application::timed_message_box`],
+//! [`Application::file_dialog`], and [`Application::save_as`], and
+//! [`Application::select_dir`] mirror the
 //! classic FV modal helpers on top of the retained tree.
 //!
 //! # Example
@@ -54,9 +55,8 @@ pub use driver::{
 pub use widgets::{
     AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button, ButtonRole,
     ChDirDialog, CheckBoxes, ClockView, ColoredText, CommandCheckBoxes, CommandIcon,
-    CommandRadioButtons,
-    Dialog, DirListBox, DropDown, EditChDirDialog, EditListBox, EditWindow, Editor,
-    FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
+    CommandRadioButtons, Dialog, DirListBox, DropDown, EditChDirDialog, EditListBox, EditWindow,
+    Editor, FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
     FD_REPLACE_BUTTON, Feedback, FeedbackLevel, FileDialog, FileEditor, FileHistory, FileInfoPane,
     FileInputLine, FileList, FilterValidator, Gauge, HC_NO_CONTEXT, HelpContext, History,
     HistoryViewer, HistoryWindow, Indicator, InputBox, InputLine, InputLong, InputValidator, Label,
@@ -66,6 +66,7 @@ pub use widgets::{
     ProgressBar, RadioButtons, RangeValidator, Root, SD_ALL_BUTTONS, SD_CANCEL_BUTTON,
     SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollBarOrientation, Scroller, SortedListBox, SpinnerGauge,
     StandardScrollBarOptions, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine,
-    StatusMessageDialog, StatusText, StringLookupValidator, Tab, TabPage, TabRenderMode, TreeView,
-    TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
+    StatusMessageDialog, StatusText, StringLookupValidator, Tab, TabPage, TabRenderMode,
+    TimedDialog, TimedDialogText, TimedMessageBox, TreeView, TreeViewNode, ValidationResult,
+    WidgetId, WidgetNode, Window,
 };
