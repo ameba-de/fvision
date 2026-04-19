@@ -4,9 +4,10 @@ use fvision::{
     AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_SAVE, CM_STATUS_PAUSE,
     CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
     FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
-    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect, SD_ALL_BUTTONS,
-    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage,
-    TabRenderMode, Theme, TimedMessageBox, WidgetId,
+    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, ParamText,
+    ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, StaticText, StatusDef, StatusDialog,
+    StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme, TimedMessageBox,
+    WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -306,62 +307,79 @@ fn main() -> std::io::Result<()> {
                 ),
             TabPage::new("~F~ile")
                 .with_child(
-                    StaticText::new(
-                        WidgetId::new(56),
-                        Rect::new(2, 1, 40, 2),
-                        "ColoredText playground.\nThese rows use explicit DOS attributes.",
-                    )
-                    .with_help_ctx(356)
-                    .into(),
-                )
-                .with_child(
-                    StaticText::new(WidgetId::new(57), Rect::new(2, 4, 10, 1), "$1E:").into(),
-                )
-                .with_child(
-                    ColoredText::new(
-                        WidgetId::new(66),
-                        Rect::new(13, 4, 29, 1),
-                        "\u{3}Status / highlight sample",
-                        0x1E,
-                    )
-                    .with_help_ctx(356)
-                    .into(),
-                )
-                .with_child(
-                    StaticText::new(WidgetId::new(60), Rect::new(2, 6, 10, 1), "$4F:").into(),
-                )
-                .with_child(
-                    ColoredText::new(
-                        WidgetId::new(68),
-                        Rect::new(13, 6, 29, 1),
-                        "\u{3}Warning / alert sample",
-                        0x4F,
-                    )
-                    .with_help_ctx(356)
-                    .into(),
-                )
-                .with_child(
-                    StaticText::new(WidgetId::new(70), Rect::new(2, 8, 10, 1), "RGB:").into(),
-                )
-                .with_child(
-                    ColoredText::new_with_colors(
-                        WidgetId::new(71),
-                        Rect::new(13, 8, 29, 1),
-                        "\u{3}Custom RGB sample",
-                        fvision::Color::Rgb(0xFF, 0xF0, 0x80),
-                        fvision::Color::Rgb(0x20, 0x40, 0x90),
-                    )
-                    .with_help_ctx(356)
-                    .into(),
-                )
-                .with_child(
-                    StaticText::new(
-                        WidgetId::new(62),
-                        Rect::new(2, 10, 40, 1),
-                        "DOS rows follow FV; RGB row is an explicit Rust extension.",
-                    )
-                    .with_help_ctx(356)
-                    .into(),
+                    ScrollArea::new(WidgetId::new(73), Rect::new(2, 1, 42, 8))
+                        .with_help_ctx(356)
+                        .with_child(
+                            StaticText::new(
+                                WidgetId::new(56),
+                                Rect::new(0, 0, 38, 2),
+                                "ColoredText and ParamText playground.\nScroll this area if the lower rows are clipped.",
+                            )
+                            .with_help_ctx(356)
+                            .into(),
+                        )
+                        .with_child(
+                            StaticText::new(WidgetId::new(57), Rect::new(0, 3, 10, 1), "$1E:")
+                                .into(),
+                        )
+                        .with_child(
+                            ColoredText::new(
+                                WidgetId::new(66),
+                                Rect::new(11, 3, 29, 1),
+                                "\u{3}Status / highlight sample",
+                                0x1E,
+                            )
+                            .with_help_ctx(356)
+                            .into(),
+                        )
+                        .with_child(
+                            StaticText::new(WidgetId::new(60), Rect::new(0, 5, 10, 1), "$4F:")
+                                .into(),
+                        )
+                        .with_child(
+                            ColoredText::new(
+                                WidgetId::new(68),
+                                Rect::new(11, 5, 29, 1),
+                                "\u{3}Warning / alert sample",
+                                0x4F,
+                            )
+                            .with_help_ctx(356)
+                            .into(),
+                        )
+                        .with_child(
+                            StaticText::new(WidgetId::new(70), Rect::new(0, 7, 10, 1), "RGB:")
+                                .into(),
+                        )
+                        .with_child(
+                            ColoredText::new_with_colors(
+                                WidgetId::new(71),
+                                Rect::new(11, 7, 29, 1),
+                                "\u{3}Custom RGB sample",
+                                fvision::Color::Rgb(0xFF, 0xF0, 0x80),
+                                fvision::Color::Rgb(0x20, 0x40, 0x90),
+                            )
+                            .with_help_ctx(356)
+                            .into(),
+                        )
+                        .with_child(
+                            StaticText::new(WidgetId::new(62), Rect::new(0, 9, 10, 1), "Param:")
+                                .with_help_ctx(356)
+                                .into(),
+                        )
+                        .with_child(
+                            ParamText::new(
+                                WidgetId::new(72),
+                                Rect::new(11, 9, 29, 1),
+                                "\u{3}%d samples, %s",
+                            )
+                            .with_params(vec![
+                                ParamTextArg::from(3),
+                                ParamTextArg::from("formatted live"),
+                            ])
+                            .with_help_ctx(356)
+                            .into(),
+                        )
+                        .into(),
                 ),
             TabPage::new("~A~dvanced")
                 .with_disabled(true)

@@ -3456,6 +3456,7 @@ pub enum WidgetNode {
     Dialog(Dialog),
     TimedDialog(TimedDialog),
     Tab(Tab),
+    ScrollArea(ScrollArea),
     Editor(Editor),
     FileEditor(FileEditor),
     EditWindow(EditWindow),
@@ -3463,6 +3464,7 @@ pub enum WidgetNode {
     ChDirDialog(ChDirDialog),
     Scroller(Scroller),
     StaticText(StaticText),
+    ParamText(ParamText),
     TimedDialogText(TimedDialogText),
     ColoredText(ColoredText),
     FileInfoPane(FileInfoPane),
@@ -3502,6 +3504,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.id(),
             Self::TimedDialog(dialog) => dialog.id(),
             Self::Tab(tab) => tab.id(),
+            Self::ScrollArea(scroll_area) => scroll_area.id(),
             Self::Editor(editor) => editor.id(),
             Self::FileEditor(file_editor) => file_editor.id(),
             Self::EditWindow(edit_window) => edit_window.id(),
@@ -3509,6 +3512,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
+            Self::ParamText(text) => text.id(),
             Self::TimedDialogText(text) => text.id(),
             Self::ColoredText(text) => text.id(),
             Self::FileInfoPane(pane) => pane.id(),
@@ -3548,6 +3552,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.bounds(),
             Self::TimedDialog(dialog) => dialog.bounds(),
             Self::Tab(tab) => tab.bounds(),
+            Self::ScrollArea(scroll_area) => scroll_area.bounds(),
             Self::Editor(editor) => editor.bounds(),
             Self::FileEditor(file_editor) => file_editor.bounds(),
             Self::EditWindow(edit_window) => edit_window.bounds(),
@@ -3555,6 +3560,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
+            Self::ParamText(text) => text.bounds(),
             Self::TimedDialogText(text) => text.bounds(),
             Self::ColoredText(text) => text.bounds(),
             Self::FileInfoPane(pane) => pane.bounds(),
@@ -3592,12 +3598,13 @@ impl WidgetNode {
             Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
             Self::TimedDialog(dialog) => dialog.recenter_within(desktop_bounds),
-            Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => {}
+            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -3635,7 +3642,7 @@ impl WidgetNode {
             Self::Window(window) => window.set_desktop_bounds(desktop_bounds),
             Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
             Self::TimedDialog(dialog) => dialog.dialog.window.set_desktop_bounds(desktop_bounds),
-            Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => {}
+            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => {
@@ -3643,6 +3650,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -3685,6 +3693,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.apply_theme(theme),
             Self::TimedDialog(dialog) => dialog.apply_theme(theme),
             Self::Tab(tab) => tab.apply_theme(theme, context),
+            Self::ScrollArea(scroll_area) => scroll_area.apply_theme(theme, context),
             Self::Editor(editor) => editor.apply_theme(theme, theme.control_themes(context)),
             Self::FileEditor(file_editor) => {
                 file_editor.apply_theme(theme, theme.control_themes(context))
@@ -3694,6 +3703,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
+            Self::ParamText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::TimedDialogText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::ColoredText(text) => text.apply_theme(theme, theme.control_themes(context)),
             Self::FileInfoPane(pane) => pane.apply_theme(theme.control_themes(context)),
@@ -3771,6 +3781,9 @@ impl WidgetNode {
             Self::Tab(tab) => {
                 tab.draw(surface, parent_origin, clip, surface_origin, focused);
             }
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::Editor(editor) => {
                 editor.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -3790,6 +3803,9 @@ impl WidgetNode {
                 scroller.draw(surface, parent_origin, clip, surface_origin);
             }
             Self::StaticText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::ParamText(text) => {
                 text.draw(surface, parent_origin, clip, surface_origin);
             }
             Self::TimedDialogText(text) => {
@@ -3876,12 +3892,14 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::TimedDialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::Tab(tab) => tab.collect_focusable_ids(ids),
+            Self::ScrollArea(scroll_area) => scroll_area.collect_focusable_ids(ids),
             Self::Editor(editor) => ids.push(editor.id()),
             Self::FileEditor(file_editor) => ids.push(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -3953,6 +3971,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
             Self::TimedDialog(dialog) => dialog.route_event_to(target, event),
             Self::Tab(tab) => tab.route_event_to(target, event),
+            Self::ScrollArea(scroll_area) => scroll_area.route_event_to(target, event),
             Self::Editor(editor) => editor.route_event_to(target, event),
             Self::FileEditor(file_editor) => file_editor.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
@@ -3960,6 +3979,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4008,6 +4028,9 @@ impl WidgetNode {
                 dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::Tab(tab) => tab.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::Editor(editor) => editor.route_mouse_event_to(target, mouse, parent_origin, clip),
             Self::FileEditor(file_editor) => {
                 file_editor.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -4025,6 +4048,7 @@ impl WidgetNode {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4095,6 +4119,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::TimedDialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::Tab(tab) => tab.hit_test(point, parent_origin, clip),
+            Self::ScrollArea(scroll_area) => scroll_area.hit_test(point, parent_origin, clip),
             Self::Editor(editor) => editor.hit_test(point, parent_origin, clip),
             Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
@@ -4102,6 +4127,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4146,6 +4172,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
             Self::TimedDialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
             Self::Tab(tab) => tab.focus_target_at(point, parent_origin, clip),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.focus_target_at(point, parent_origin, clip)
+            }
             Self::Editor(editor) => editor.hit_test(point, parent_origin, clip),
             Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => {
@@ -4159,6 +4188,7 @@ impl WidgetNode {
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4208,12 +4238,13 @@ impl WidgetNode {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::TimedDialog(dialog) => dialog.cancel_pointer_interaction(target),
-            Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => false,
+            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => false,
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4256,12 +4287,14 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::TimedDialog(dialog) => dialog.first_focusable(),
             Self::Tab(tab) => tab.first_focusable(),
+            Self::ScrollArea(scroll_area) => scroll_area.first_focusable(),
             Self::Editor(editor) => Some(editor.id()),
             Self::FileEditor(file_editor) => Some(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
             Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4311,11 +4344,13 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
             Self::TimedDialog(dialog) => dialog.find_button_by_role(role),
             Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
+            Self::ScrollArea(scroll_area) => scroll_area.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4354,6 +4389,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.command_for(target),
             Self::TimedDialog(dialog) => dialog.command_for(target),
             Self::Tab(tab) => tab.command_for(target),
+            Self::ScrollArea(scroll_area) => scroll_area.command_for(target),
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.command_for(target),
@@ -4361,6 +4397,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4399,11 +4436,13 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.role_for(target),
             Self::TimedDialog(dialog) => dialog.role_for(target),
             Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
+            Self::ScrollArea(scroll_area) => scroll_area.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::FileDialog(file_dialog) => file_dialog.role_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4442,6 +4481,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.first_invalid(),
             Self::TimedDialog(dialog) => dialog.first_invalid(),
             Self::Tab(tab) => tab.first_invalid(),
+            Self::ScrollArea(scroll_area) => scroll_area.first_invalid(),
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
@@ -4449,6 +4489,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4487,6 +4528,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.feedback_for(target),
             Self::TimedDialog(dialog) => dialog.feedback_for(target),
             Self::Tab(tab) => tab.feedback_for(target),
+            Self::ScrollArea(scroll_area) => scroll_area.feedback_for(target),
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
@@ -4494,6 +4536,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4532,6 +4575,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
             Self::TimedDialog(dialog) => dialog.help_ctx_for(target),
             Self::Tab(tab) => tab.help_ctx_for(target),
+            Self::ScrollArea(scroll_area) => scroll_area.help_ctx_for(target),
             Self::Editor(editor) => (editor.id() == target).then_some(editor.help_ctx()),
             Self::FileEditor(file_editor) => {
                 (file_editor.id() == target).then_some(file_editor.help_ctx())
@@ -4541,6 +4585,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::ParamText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::TimedDialogText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::ColoredText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::FileInfoPane(pane) => (pane.id() == target).then_some(pane.help_ctx()),
@@ -4606,6 +4651,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
             Self::TimedDialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
             Self::Tab(tab) => tab.text_cursor_position(parent_origin, clip, focused),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::Editor(editor) => editor.text_cursor_position(parent_origin, clip, focused),
             Self::FileEditor(file_editor) => {
                 file_editor.text_cursor_position(parent_origin, clip, focused)
@@ -4621,6 +4669,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4669,12 +4718,17 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
             Self::TimedDialog(dialog) => dialog.label_hotkey_target(key),
             Self::Tab(tab) => tab.label_hotkey_target(key),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.label_hotkey_target(key)),
             Self::Editor(_) | Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4718,6 +4772,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_command_to(target, command, clipboard),
             Self::TimedDialog(dialog) => dialog.route_command_to(target, command, clipboard),
             Self::Tab(tab) => tab.route_command_to(target, command, clipboard),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.route_command_to(target, command, clipboard)
+            }
             Self::Editor(editor) => {
                 if editor.id() == target {
                     editor.handle_command(command, clipboard)
@@ -4743,6 +4800,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4794,6 +4852,9 @@ impl WidgetNode {
                 dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::Tab(tab) => tab.command_enabled_for(target, command, clipboard_available),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.command_enabled_for(target, command, clipboard_available)
+            }
             Self::Editor(editor) => (editor.id() == target)
                 .then_some(editor.command_enabled_for(command, clipboard_available)),
             Self::FileEditor(file_editor) => (file_editor.id() == target)
@@ -4809,6 +4870,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -4928,6 +4990,13 @@ impl WidgetNode {
                     child.history_spec_for_linked_input(linked_input, origin, child_clip)
                 })
             }
+            Self::ScrollArea(scroll_area) => {
+                let (origin, child_clip) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)?;
+                scroll_area.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
             Self::FileDialog(file_dialog)
                 if file_dialog.file_history.linked_to() == linked_input =>
             {
@@ -4984,6 +5053,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5104,6 +5174,16 @@ impl WidgetNode {
                     }
                 }
             }
+            Self::ScrollArea(scroll_area) => {
+                let Some((origin, child_clip)) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)
+                else {
+                    return;
+                };
+                for child in &scroll_area.children {
+                    child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
             Self::FileDialog(file_dialog) => {
                 let content_origin = file_dialog
                     .window
@@ -5173,6 +5253,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5288,6 +5369,14 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
+            Self::ScrollArea(scroll_area) => {
+                let (origin, child_clip) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)?;
+                scroll_area
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
             Self::FileDialog(_) => None,
             Self::ChDirDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
@@ -5306,6 +5395,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5423,6 +5513,14 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
+            Self::ScrollArea(scroll_area) => {
+                let (origin, child_clip) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)?;
+                scroll_area
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 let content_origin = file_dialog
                     .window
@@ -5480,6 +5578,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5534,6 +5633,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.input_line_text_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.text().to_string())
             }
@@ -5567,6 +5670,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5621,6 +5725,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
             Self::CommandRadioButtons(radio_buttons) if radio_buttons.id() == target => {
                 radio_buttons.selected()
             }
@@ -5632,6 +5740,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5687,6 +5796,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
             Self::CommandCheckBoxes(check_boxes) if check_boxes.id() == target => {
                 Some(check_boxes.checked_mask())
             }
@@ -5698,6 +5811,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5753,6 +5867,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
             Self::FileDialog(file_dialog) if file_dialog.id() == target => {
                 Some(file_dialog.selected_path())
             }
@@ -5764,6 +5882,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5820,6 +5939,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
             Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
                 Some(ch_dir_dialog.selected_directory())
             }
@@ -5828,6 +5951,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5888,6 +6012,10 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.set_text_content(text))
             }
@@ -5925,6 +6053,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -5978,6 +6107,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_drop_down_selected(target, index))
             }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
@@ -5986,6 +6119,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -6038,6 +6172,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_status_text(target, text))
             }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
@@ -6046,6 +6184,74 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    fn set_param_text_args(&mut self, target: WidgetId, params: &[ParamTextArg]) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_param_text_args(target, params))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
+            Self::ParamText(text) if text.id() == target => text.set_params(params.iter().cloned()),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -6100,6 +6306,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_progress_bar_position(target, position))
             }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
@@ -6110,6 +6320,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -6162,6 +6373,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_gauge_current(target, current))
             }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -6174,6 +6389,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -6224,6 +6440,9 @@ impl WidgetNode {
             Self::Tab(tab) => {
                 tab.apply_focus_change(previous, current);
             }
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.apply_focus_change(previous, current);
+            }
             Self::FileDialog(file_dialog) => {
                 file_dialog.apply_focus_change(previous, current);
             }
@@ -6249,6 +6468,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_) => {}
+            Self::ParamText(_) => {}
             Self::TreeView(_) => {}
             Self::CommandRadioButtons(_) | Self::CommandCheckBoxes(_) | Self::CommandIcon(_) => {}
             Self::InputLong(input_long) => {
@@ -6332,6 +6552,12 @@ impl From<Tab> for WidgetNode {
     }
 }
 
+impl From<ScrollArea> for WidgetNode {
+    fn from(value: ScrollArea) -> Self {
+        Self::ScrollArea(value)
+    }
+}
+
 impl From<Editor> for WidgetNode {
     fn from(value: Editor) -> Self {
         Self::Editor(value)
@@ -6365,6 +6591,12 @@ impl From<EditWindow> for WidgetNode {
 impl From<StaticText> for WidgetNode {
     fn from(value: StaticText) -> Self {
         Self::StaticText(value)
+    }
+}
+
+impl From<ParamText> for WidgetNode {
+    fn from(value: ParamText) -> Self {
+        Self::ParamText(value)
     }
 }
 
@@ -6797,6 +7029,21 @@ impl Root {
         let text = text.into();
         for child in &mut self.children {
             if child.set_status_text(target, &text) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Updates a formatted parameter text view by id.
+    pub fn set_param_text_args<I, T>(&mut self, target: WidgetId, params: I) -> bool
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<ParamTextArg>,
+    {
+        let params = params.into_iter().map(Into::into).collect::<Vec<_>>();
+        for child in &mut self.children {
+            if child.set_param_text_args(target, &params) {
                 return true;
             }
         }
@@ -8317,6 +8564,711 @@ impl Root {
         self.children
             .iter()
             .filter(move |child| self.modal_child.is_none_or(|modal| child.id() == modal))
+    }
+}
+
+/// A scrolling text viewport with FV-style `Delta`/`Limit` state.
+///
+/// In Pascal, `TScroller` is the reusable ancestor that reacts to scrollbar
+/// changes and keeps the visible origin (`Delta`) separate from the total
+/// content extent (`Limit`). This first Rust version uses scrollable text as a
+/// concrete payload, but it keeps the same state model so later owner-drawn or
+/// editor-style scrollers can grow from the same runtime seam.
+#[derive(Debug, Clone)]
+pub struct ScrollArea {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    children: Vec<WidgetNode>,
+    delta: Point,
+    horizontal_scrollbar: StandardScrollBar,
+    vertical_scrollbar: StandardScrollBar,
+    background_style: Themed<Style>,
+}
+
+impl ScrollArea {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            children: Vec::new(),
+            delta: Point::new(0, 0),
+            horizontal_scrollbar: StandardScrollBar::new(
+                StandardScrollBarOptions::horizontal(),
+                &theme,
+            ),
+            vertical_scrollbar: StandardScrollBar::new(
+                StandardScrollBarOptions::vertical(),
+                &theme,
+            ),
+            background_style: Themed::new(theme.dialog_controls.static_text_style),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    pub fn push_child(&mut self, child: WidgetNode) {
+        self.children.push(child);
+        self.clamp_delta();
+    }
+
+    #[must_use]
+    pub fn with_child(mut self, child: WidgetNode) -> Self {
+        self.push_child(child);
+        self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, context: ControlThemeContext) {
+        self.background_style
+            .apply_theme(theme.control_themes(context).static_text_style);
+        self.horizontal_scrollbar.apply_theme(theme);
+        self.vertical_scrollbar.apply_theme(theme);
+        for child in &mut self.children {
+            child.apply_theme_in_context(theme, context);
+        }
+    }
+
+    fn content_extent(&self) -> Point {
+        let width = self
+            .children
+            .iter()
+            .map(WidgetNode::bounds)
+            .map(|bounds| (bounds.origin.x.max(0) + bounds.size.width as i32).max(0))
+            .max()
+            .unwrap_or(0);
+        let height = self
+            .children
+            .iter()
+            .map(WidgetNode::bounds)
+            .map(|bounds| (bounds.origin.y.max(0) + bounds.size.height as i32).max(0))
+            .max()
+            .unwrap_or(0);
+        Point::new(width, height)
+    }
+
+    fn viewport_size_for(&self, show_horizontal: bool, show_vertical: bool) -> crate::core::Size {
+        crate::core::Size::new(
+            self.bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            self.bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        )
+    }
+
+    fn scrollbar_visibility(&self) -> (bool, bool) {
+        let extent = self.content_extent();
+        let mut show_horizontal = false;
+        let mut show_vertical = false;
+        loop {
+            let viewport = self.viewport_size_for(show_horizontal, show_vertical);
+            let next_horizontal = extent.x > viewport.width as i32;
+            let next_vertical = extent.y > viewport.height as i32;
+            if next_horizontal == show_horizontal && next_vertical == show_vertical {
+                return (show_horizontal, show_vertical);
+            }
+            show_horizontal = next_horizontal;
+            show_vertical = next_vertical;
+        }
+    }
+
+    fn viewport_size(&self) -> crate::core::Size {
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        self.viewport_size_for(show_horizontal, show_vertical)
+    }
+
+    fn max_delta_x(&self) -> i32 {
+        let viewport = self.viewport_size();
+        (self.content_extent().x - viewport.width as i32).max(0)
+    }
+
+    fn max_delta_y(&self) -> i32 {
+        let viewport = self.viewport_size();
+        (self.content_extent().y - viewport.height as i32).max(0)
+    }
+
+    fn clamp_delta(&mut self) {
+        self.delta = Point::new(
+            self.delta.x.clamp(0, self.max_delta_x()),
+            self.delta.y.clamp(0, self.max_delta_y()),
+        );
+        self.sync_scrollbars();
+    }
+
+    fn scroll_to(&mut self, x: i32, y: i32) -> bool {
+        let clamped = Point::new(
+            x.clamp(0, self.max_delta_x()),
+            y.clamp(0, self.max_delta_y()),
+        );
+        if clamped == self.delta {
+            return false;
+        }
+        self.delta = clamped;
+        self.sync_scrollbars();
+        true
+    }
+
+    fn scroll_by(&mut self, dx: i32, dy: i32) -> bool {
+        self.scroll_to(self.delta.x + dx, self.delta.y + dy)
+    }
+
+    fn sync_scrollbars(&mut self) {
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        let viewport = self.viewport_size_for(show_horizontal, show_vertical);
+        let max_delta_x = (self.content_extent().x - viewport.width as i32).max(0);
+        let max_delta_y = (self.content_extent().y - viewport.height as i32).max(0);
+        self.delta = Point::new(
+            self.delta.x.clamp(0, max_delta_x),
+            self.delta.y.clamp(0, max_delta_y),
+        );
+        self.horizontal_scrollbar.set_params(
+            self.delta.x,
+            0,
+            max_delta_x,
+            (viewport.width.saturating_sub(1) as i32).max(1),
+            1,
+        );
+        self.vertical_scrollbar.set_params(
+            self.delta.y,
+            0,
+            max_delta_y,
+            (viewport.height.saturating_sub(1) as i32).max(1),
+            1,
+        );
+    }
+
+    fn horizontal_scrollbar_bounds(&self, absolute_bounds: Rect, show_vertical: bool) -> Rect {
+        Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.bottom() - 1,
+            absolute_bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            1,
+        )
+    }
+
+    fn vertical_scrollbar_bounds(&self, absolute_bounds: Rect, show_horizontal: bool) -> Rect {
+        Rect::new(
+            absolute_bounds.right() - 1,
+            absolute_bounds.top(),
+            1,
+            absolute_bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        )
+    }
+
+    fn child_origin_and_clip(&self, parent_origin: Point, clip: Rect) -> Option<(Point, Rect)> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let area_clip = absolute_bounds.intersect(clip)?;
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        let viewport = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            absolute_bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            absolute_bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        );
+        let viewport_clip = viewport.intersect(area_clip)?;
+        let child_origin = viewport.origin.offset(-self.delta.x, -self.delta.y);
+        Some((child_origin, viewport_clip))
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id || self.children.iter().any(|child| child.contains_id(id))
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        self.children
+            .iter()
+            .find_map(WidgetNode::first_focusable)
+            .or(Some(self.id))
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        let start_len = ids.len();
+        for child in &self.children {
+            child.collect_focusable_ids(ids);
+        }
+        if ids.len() == start_len {
+            ids.push(self.id);
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if target == self.id {
+            return match event {
+                Event::Key(KeyEvent {
+                    code: KeyCode::Left,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_by(-1, 0);
+                    EventResult::handled()
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::Right,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_by(1, 0);
+                    EventResult::handled()
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::Up,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_by(0, -1);
+                    EventResult::handled()
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::Down,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_by(0, 1);
+                    EventResult::handled()
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::PageUp,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_by(0, -(self.viewport_size().height as i32).max(1));
+                    EventResult::handled()
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::PageDown,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_by(0, (self.viewport_size().height as i32).max(1));
+                    EventResult::handled()
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::Home,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_to(0, 0);
+                    EventResult::handled()
+                }
+                Event::Key(KeyEvent {
+                    code: KeyCode::End,
+                    modifiers,
+                }) if *modifiers == Modifiers::default() => {
+                    let _ = self.scroll_to(self.max_delta_x(), self.max_delta_y());
+                    EventResult::handled()
+                }
+                _ => EventResult::ignored(),
+            };
+        }
+
+        for child in &mut self.children {
+            let result = child.route_event_to(target, event);
+            if result.is_handled() {
+                return result;
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        if target == self.id || !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+        for child in &mut self.children {
+            let result = child.route_command_to(target, command, clipboard);
+            if result.is_handled() {
+                return result;
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        if target == self.id || !self.contains_id(target) {
+            return None;
+        }
+        self.children
+            .iter()
+            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(area_clip) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        let viewport = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            absolute_bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            absolute_bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        );
+        let viewport_clip = viewport.intersect(area_clip);
+
+        if target == self.id {
+            if show_horizontal {
+                let bounds = self.horizontal_scrollbar_bounds(absolute_bounds, show_vertical);
+                if self.horizontal_scrollbar.handle_mouse(mouse, bounds) {
+                    self.delta.x = self.horizontal_scrollbar.value;
+                    self.sync_scrollbars();
+                    return EventResult::handled();
+                }
+            }
+            if show_vertical {
+                let bounds = self.vertical_scrollbar_bounds(absolute_bounds, show_horizontal);
+                if self.vertical_scrollbar.handle_mouse(mouse, bounds) {
+                    self.delta.y = self.vertical_scrollbar.value;
+                    self.sync_scrollbars();
+                    return EventResult::handled();
+                }
+            }
+            return match mouse {
+                MouseEvent::ScrollUp { position }
+                    if viewport_clip
+                        .is_some_and(|viewport_clip| viewport_clip.contains(position)) =>
+                {
+                    let _ = self.scroll_by(0, -1);
+                    EventResult::handled()
+                }
+                MouseEvent::ScrollDown { position }
+                    if viewport_clip
+                        .is_some_and(|viewport_clip| viewport_clip.contains(position)) =>
+                {
+                    let _ = self.scroll_by(0, 1);
+                    EventResult::handled()
+                }
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    position,
+                } if viewport_clip
+                    .is_some_and(|viewport_clip| viewport_clip.contains(position)) =>
+                {
+                    EventResult::handled()
+                }
+                _ => EventResult::ignored(),
+            };
+        }
+
+        let Some(viewport_clip) = viewport_clip else {
+            return EventResult::ignored();
+        };
+        let child_origin = viewport.origin.offset(-self.delta.x, -self.delta.y);
+        for child in &mut self.children {
+            let result = child.route_mouse_event_to(target, mouse, child_origin, viewport_clip);
+            if result.is_handled() {
+                return result;
+            }
+        }
+        EventResult::ignored()
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let area_clip = absolute_bounds.intersect(clip)?;
+        if !area_clip.contains(point) {
+            return None;
+        }
+
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        let viewport = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            absolute_bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            absolute_bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        );
+        if let Some(viewport_clip) = viewport.intersect(area_clip) {
+            let child_origin = viewport.origin.offset(-self.delta.x, -self.delta.y);
+            for child in self.children.iter().rev() {
+                if let Some(target) = child.hit_test(point, child_origin, viewport_clip) {
+                    return Some(target);
+                }
+            }
+            if viewport_clip.contains(point) {
+                return Some(self.id);
+            }
+        }
+
+        if show_horizontal
+            && self
+                .horizontal_scrollbar_bounds(absolute_bounds, show_vertical)
+                .intersect(area_clip)
+                .is_some_and(|bounds| bounds.contains(point))
+        {
+            return Some(self.id);
+        }
+        if show_vertical
+            && self
+                .vertical_scrollbar_bounds(absolute_bounds, show_horizontal)
+                .intersect(area_clip)
+                .is_some_and(|bounds| bounds.contains(point))
+        {
+            return Some(self.id);
+        }
+
+        Some(self.id)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let area_clip = absolute_bounds.intersect(clip)?;
+        if !area_clip.contains(point) {
+            return None;
+        }
+
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        let viewport = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            absolute_bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            absolute_bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        );
+        if let Some(viewport_clip) = viewport.intersect(area_clip) {
+            let child_origin = viewport.origin.offset(-self.delta.x, -self.delta.y);
+            for child in self.children.iter().rev() {
+                if let Some(target) = child.focus_target_at(point, child_origin, viewport_clip) {
+                    return Some(target);
+                }
+            }
+            if viewport_clip.contains(point) {
+                return Some(self.id);
+            }
+        }
+
+        if show_horizontal
+            && self
+                .horizontal_scrollbar_bounds(absolute_bounds, show_vertical)
+                .intersect(area_clip)
+                .is_some_and(|bounds| bounds.contains(point))
+        {
+            return Some(self.id);
+        }
+        if show_vertical
+            && self
+                .vertical_scrollbar_bounds(absolute_bounds, show_horizontal)
+                .intersect(area_clip)
+                .is_some_and(|bounds| bounds.contains(point))
+        {
+            return Some(self.id);
+        }
+
+        self.first_focusable()
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(area_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        let style = self.background_style.resolve();
+        for y in absolute_bounds.top()..absolute_bounds.bottom() {
+            for x in absolute_bounds.left()..absolute_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", style),
+                    surface_origin,
+                    area_clip,
+                );
+            }
+        }
+
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        let viewport = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            absolute_bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            absolute_bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        );
+        if let Some(viewport_clip) = viewport.intersect(area_clip) {
+            let child_origin = viewport.origin.offset(-self.delta.x, -self.delta.y);
+            for child in &self.children {
+                child.draw(
+                    surface,
+                    child_origin,
+                    viewport_clip,
+                    surface_origin,
+                    focused,
+                );
+            }
+        }
+
+        if show_horizontal {
+            self.horizontal_scrollbar.draw(
+                surface,
+                self.horizontal_scrollbar_bounds(absolute_bounds, show_vertical),
+                area_clip,
+                surface_origin,
+            );
+        }
+        if show_vertical {
+            self.vertical_scrollbar.draw(
+                surface,
+                self.vertical_scrollbar_bounds(absolute_bounds, show_horizontal),
+                area_clip,
+                surface_origin,
+            );
+        }
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        let focused = focused?;
+        if focused == self.id || !self.contains_id(focused) {
+            return None;
+        }
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let area_clip = absolute_bounds.intersect(clip)?;
+        let (show_horizontal, show_vertical) = self.scrollbar_visibility();
+        let viewport = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            absolute_bounds
+                .size
+                .width
+                .saturating_sub(u16::from(show_vertical)),
+            absolute_bounds
+                .size
+                .height
+                .saturating_sub(u16::from(show_horizontal)),
+        );
+        let viewport_clip = viewport.intersect(area_clip)?;
+        let child_origin = viewport.origin.offset(-self.delta.x, -self.delta.y);
+        self.children.iter().find_map(|child| {
+            child.text_cursor_position(child_origin, viewport_clip, Some(focused))
+        })
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.children
+            .iter()
+            .find_map(|child| child.find_button_by_role(role))
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.children
+            .iter()
+            .find_map(|child| child.command_for(target))
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.children
+            .iter()
+            .find_map(|child| child.role_for(target))
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        self.children.iter_mut().find_map(WidgetNode::first_invalid)
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        self.children
+            .iter()
+            .find_map(|child| child.feedback_for(target))
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if target == self.id {
+            return Some(self.help_ctx);
+        }
+        self.children
+            .iter()
+            .find_map(|child| child.help_ctx_for(target))
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        for child in &mut self.children {
+            child.apply_focus_change(previous, current);
+        }
     }
 }
 
@@ -10725,6 +11677,47 @@ fn compare_doc_points(a: Point, b: Point) -> std::cmp::Ordering {
     (a.y, a.x).cmp(&(b.y, b.x))
 }
 
+fn wrapped_static_text_lines(text: &str, width: usize) -> Vec<String> {
+    if width == 0 {
+        return Vec::new();
+    }
+
+    let mut lines = Vec::new();
+    for raw_line in text.split('\n') {
+        if raw_line.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+
+        let mut remaining = raw_line.trim_end();
+        while !remaining.is_empty() {
+            let char_count = remaining.chars().count();
+            if char_count <= width {
+                lines.push(remaining.to_string());
+                break;
+            }
+
+            let split_byte = remaining
+                .char_indices()
+                .nth(width)
+                .map_or(remaining.len(), |(index, _)| index);
+            let candidate = &remaining[..split_byte];
+            let break_at = candidate
+                .char_indices()
+                .rev()
+                .find(|(_, ch)| ch.is_whitespace())
+                .map(|(index, _)| index)
+                .filter(|index| *index > 0)
+                .unwrap_or(split_byte);
+
+            lines.push(remaining[..break_at].trim_end().to_string());
+            remaining = remaining[break_at..].trim_start();
+        }
+    }
+
+    lines
+}
+
 /// A simple passive text widget.
 ///
 /// Free Vision uses `TStaticText` for non-interactive text inside windows and
@@ -10778,44 +11771,7 @@ impl StaticText {
     }
 
     fn wrapped_lines(&self, width: usize) -> Vec<String> {
-        if width == 0 {
-            return Vec::new();
-        }
-
-        let mut lines = Vec::new();
-        for raw_line in self.text.split('\n') {
-            if raw_line.is_empty() {
-                lines.push(String::new());
-                continue;
-            }
-
-            let mut remaining = raw_line.trim_end();
-            while !remaining.is_empty() {
-                let char_count = remaining.chars().count();
-                if char_count <= width {
-                    lines.push(remaining.to_string());
-                    break;
-                }
-
-                let split_byte = remaining
-                    .char_indices()
-                    .nth(width)
-                    .map_or(remaining.len(), |(index, _)| index);
-                let candidate = &remaining[..split_byte];
-                let break_at = candidate
-                    .char_indices()
-                    .rev()
-                    .find(|(_, ch)| ch.is_whitespace())
-                    .map(|(index, _)| index)
-                    .filter(|index| *index > 0)
-                    .unwrap_or(split_byte);
-
-                lines.push(remaining[..break_at].trim_end().to_string());
-                remaining = remaining[break_at..].trim_start();
-            }
-        }
-
-        lines
+        wrapped_static_text_lines(&self.text, width)
     }
 
     fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
@@ -10828,6 +11784,232 @@ impl StaticText {
             .wrapped_lines(absolute_bounds.size.width as usize)
             .into_iter()
             .enumerate()
+        {
+            let y = absolute_bounds.top() + line_index as i32;
+            if y >= absolute_bounds.bottom() {
+                break;
+            }
+
+            surface.write_text(
+                Point::new(absolute_bounds.left(), y),
+                &line,
+                self.style.resolve(),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+}
+
+/// A dynamic formatted text view modeled after FV's `TParamText`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParamTextArg {
+    Int(i64),
+    UInt(u64),
+    Str(String),
+    Char(char),
+}
+
+impl ParamTextArg {
+    fn format_for(&self, spec: char) -> String {
+        match spec {
+            'd' | 'i' => match self {
+                Self::Int(value) => value.to_string(),
+                Self::UInt(value) => value.to_string(),
+                Self::Str(value) => value.clone(),
+                Self::Char(value) => value.to_string(),
+            },
+            'u' => match self {
+                Self::Int(value) => (*value).max(0).to_string(),
+                Self::UInt(value) => value.to_string(),
+                Self::Str(value) => value.clone(),
+                Self::Char(value) => (*value as u32).to_string(),
+            },
+            'x' => match self {
+                Self::Int(value) => format!("{:x}", *value),
+                Self::UInt(value) => format!("{:x}", *value),
+                Self::Str(value) => value.clone(),
+                Self::Char(value) => format!("{:x}", *value as u32),
+            },
+            'X' => match self {
+                Self::Int(value) => format!("{:X}", *value),
+                Self::UInt(value) => format!("{:X}", *value),
+                Self::Str(value) => value.clone(),
+                Self::Char(value) => format!("{:X}", *value as u32),
+            },
+            'c' => match self {
+                Self::Char(value) => value.to_string(),
+                Self::Int(value) => char::from_u32(*value as u32).unwrap_or('?').to_string(),
+                Self::UInt(value) => char::from_u32(*value as u32).unwrap_or('?').to_string(),
+                Self::Str(value) => value.chars().next().unwrap_or('?').to_string(),
+            },
+            's' => match self {
+                Self::Str(value) => value.clone(),
+                Self::Int(value) => value.to_string(),
+                Self::UInt(value) => value.to_string(),
+                Self::Char(value) => value.to_string(),
+            },
+            _ => self.format_for('s'),
+        }
+    }
+}
+
+impl From<i32> for ParamTextArg {
+    fn from(value: i32) -> Self {
+        Self::Int(i64::from(value))
+    }
+}
+
+impl From<i64> for ParamTextArg {
+    fn from(value: i64) -> Self {
+        Self::Int(value)
+    }
+}
+
+impl From<u32> for ParamTextArg {
+    fn from(value: u32) -> Self {
+        Self::UInt(u64::from(value))
+    }
+}
+
+impl From<u64> for ParamTextArg {
+    fn from(value: u64) -> Self {
+        Self::UInt(value)
+    }
+}
+
+impl From<String> for ParamTextArg {
+    fn from(value: String) -> Self {
+        Self::Str(value)
+    }
+}
+
+impl From<&str> for ParamTextArg {
+    fn from(value: &str) -> Self {
+        Self::Str(value.to_string())
+    }
+}
+
+impl From<char> for ParamTextArg {
+    fn from(value: char) -> Self {
+        Self::Char(value)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParamText {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    format: String,
+    params: Vec<ParamTextArg>,
+    style: Themed<Style>,
+}
+
+impl ParamText {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, format: impl Into<String>) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            format: format.into(),
+            params: Vec::new(),
+            style: Themed::new(theme.desktop_controls.label.normal_style),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_params<I, T>(mut self, params: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<ParamTextArg>,
+    {
+        self.set_params(params);
+        self
+    }
+
+    pub fn set_params<I, T>(&mut self, params: I) -> bool
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<ParamTextArg>,
+    {
+        let params = params.into_iter().map(Into::into).collect::<Vec<_>>();
+        let changed = self.params != params;
+        self.params = params;
+        changed
+    }
+
+    #[must_use]
+    pub fn formatted_text(&self) -> String {
+        let mut output = String::new();
+        let mut chars = self.format.chars();
+        let mut param_index = 0usize;
+
+        while let Some(ch) = chars.next() {
+            if ch != '%' {
+                output.push(ch);
+                continue;
+            }
+
+            match chars.next() {
+                Some('%') => output.push('%'),
+                Some(spec @ ('d' | 'i' | 'u' | 'x' | 'X' | 's' | 'c')) => {
+                    if let Some(arg) = self.params.get(param_index) {
+                        output.push_str(&arg.format_for(spec));
+                    } else {
+                        output.push('%');
+                        output.push(spec);
+                    }
+                    param_index = param_index.saturating_add(1);
+                }
+                Some(other) => {
+                    output.push('%');
+                    output.push(other);
+                }
+                None => output.push('%'),
+            }
+        }
+
+        output
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.style.apply_theme(controls.static_text_style);
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+
+        for (line_index, line) in
+            wrapped_static_text_lines(&self.formatted_text(), absolute_bounds.size.width as usize)
+                .into_iter()
+                .enumerate()
         {
             let y = absolute_bounds.top() + line_index as i32;
             if y >= absolute_bounds.bottom() {
@@ -23883,11 +25065,16 @@ impl WidgetNode {
             Self::Tab(tab) => tab
                 .active_page_ref()
                 .is_some_and(|page| page.children.iter().any(WidgetNode::contains_clock_view)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .any(WidgetNode::contains_clock_view),
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -23933,12 +25120,14 @@ impl WidgetNode {
                 .any(|child| child.contains_id(id)),
             Self::TimedDialog(dialog) => dialog.contains_id(id),
             Self::Tab(tab) => tab.contains_id(id),
+            Self::ScrollArea(scroll_area) => scroll_area.contains_id(id),
             Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
             Self::Editor(_) | Self::FileEditor(_) => false,
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::TimedDialogText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
@@ -23984,10 +25173,15 @@ impl WidgetNode {
             Self::Tab(tab) => tab
                 .active_page_ref()
                 .is_some_and(|page| page.children.iter().any(WidgetNode::contains_live_timer)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .any(WidgetNode::contains_live_timer),
             Self::FileDialog(_) | Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
@@ -24034,6 +25228,10 @@ impl WidgetNode {
             Self::Tab(tab) => tab
                 .active_page_ref()
                 .and_then(|page| page.children.iter().find_map(WidgetNode::periodic_command)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(WidgetNode::periodic_command),
             Self::TimedDialogText(_)
             | Self::FileDialog(_)
             | Self::ChDirDialog(_)
@@ -24042,6 +25240,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ParamText(_)
             | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
@@ -24174,6 +25373,69 @@ mod tests {
             surface.get(2, 2).unwrap().style.background,
             test_palette_color(4)
         );
+    }
+
+    #[test]
+    fn scroll_area_scrolls_vertical_content_into_view() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 10));
+        root.push_child(
+            ScrollArea::new(WidgetId::new(1), Rect::new(1, 1, 8, 3))
+                .with_child(
+                    StaticText::new(WidgetId::new(2), Rect::new(0, 4, 5, 1), "Below").into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(1));
+
+        let before = root.render();
+        assert_eq!(before.get(1, 3).unwrap().symbol, " ");
+
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            })),
+            None
+        );
+
+        let after = root.render();
+        assert_eq!(after.get(1, 3).unwrap().symbol, "B");
+    }
+
+    #[test]
+    fn scroll_area_scrolls_horizontal_content_into_view() {
+        let mut root = Root::new(Rect::new(0, 0, 20, 10));
+        root.push_child(
+            ScrollArea::new(WidgetId::new(1), Rect::new(1, 1, 6, 3))
+                .with_child(
+                    StaticText::new(WidgetId::new(2), Rect::new(7, 0, 5, 1), "Right").into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(1));
+
+        let before = root.render();
+        assert_eq!(before.get(1, 1).unwrap().symbol, " ");
+
+        for _ in 0..4 {
+            assert_eq!(
+                root.handle_event(&Event::Key(KeyEvent {
+                    code: KeyCode::Right,
+                    modifiers: Modifiers::default(),
+                })),
+                None
+            );
+        }
+
+        let after = root.render();
+        assert_eq!(after.get(4, 1).unwrap().symbol, "R");
     }
 
     #[test]
@@ -24782,6 +26044,38 @@ mod tests {
         }));
 
         assert_eq!(result, Some(CM_CANCEL));
+    }
+
+    #[test]
+    fn param_text_formats_basic_placeholders() {
+        let text = ParamText::new(WidgetId::new(1), Rect::new(0, 0, 20, 1), "%d %X %s %c %%")
+            .with_params(vec![
+                ParamTextArg::from(12),
+                ParamTextArg::from(255u32),
+                ParamTextArg::from("items"),
+                ParamTextArg::from('!'),
+            ]);
+
+        assert_eq!(text.formatted_text(), "12 FF items ! %");
+    }
+
+    #[test]
+    fn root_updates_param_text_args_by_id() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.push_child(
+            ParamText::new(WidgetId::new(1), Rect::new(1, 1, 20, 1), "%d %s")
+                .with_params(vec![ParamTextArg::from(1), ParamTextArg::from("file")])
+                .into(),
+        );
+
+        assert!(root.set_param_text_args(
+            WidgetId::new(1),
+            vec![ParamTextArg::from(3), ParamTextArg::from("files")]
+        ));
+
+        let surface = root.render();
+        assert_eq!(surface.get(1, 1).unwrap().symbol, "3");
+        assert_eq!(surface.get(3, 1).unwrap().symbol, "f");
     }
 
     #[test]

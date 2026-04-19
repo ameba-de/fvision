@@ -2596,3 +2596,52 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `File -> Samples -> Timed Msg Box`
       - matching status-line shortcut `Alt+M`
       - demo timeout currently set to `15` seconds for easier manual testing
+
+2026-04-19: `ParamText` added as the FV-style formatted static text helper
+    - added public `ParamText` as a passive sibling of `StaticText`
+    - behavior is intentionally close to FV `TParamText`:
+      - stores a format string plus a parameter list
+      - renders formatted text dynamically at draw time
+      - follows the ordinary owner-provided static-text palette
+    - current supported format directives:
+      - `%d` / `%i`
+      - `%u`
+      - `%x` / `%X`
+      - `%s`
+      - `%c`
+      - `%%`
+    - Rust surface:
+      - `ParamTextArg` enum for typed parameters
+      - `ParamText::with_params(...)`
+      - `ParamText::set_params(...)`
+      - `ParamText::formatted_text()`
+      - `Root::set_param_text_args(widget_id, ...)`
+    - implementation note:
+      - this is a dynamic text sibling of `StaticText`, not a generic
+        formatting layer inside every passive text view
+      - wrapping behavior intentionally matches `StaticText`
+    - `hello_window` `File` tab now includes a small visible `ParamText`
+      sample under the `ColoredText` rows
+
+2026-04-19: `ScrollArea` added as a generic scrollable child-control container
+    - added public `ScrollArea` as a retained-tree container that hosts
+      ordinary child widgets in content coordinates and scrolls the whole
+      content area rather than only text
+    - current behavior:
+      - no explicit frame of its own
+      - fills its viewport with the current control-context static-text style,
+        which makes it read as "transparent" inside dialogs because it picks
+        up the normal dialog background color
+      - automatic horizontal and vertical standard scrollbars appear only when
+        child content extents exceed the visible viewport
+      - mouse-wheel scrolling works over the viewport
+      - when focused directly, arrow keys / PgUp / PgDn / Home / End scroll
+        the area
+      - child hit-testing, focus, popups, and text-cursor lookup are routed
+        through translated content coordinates
+    - implementation note:
+      - this is intentionally the generic solution for cramped tab/dialog
+        pages instead of endlessly growing demo or helper dialog sizes
+    - `hello_window` now uses `ScrollArea` on the `File` tab so the
+      `ColoredText` and `ParamText` samples remain inspectable even when the
+      page is smaller than the full content stack
