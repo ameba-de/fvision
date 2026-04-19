@@ -2717,3 +2717,47 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - current direction instead:
       - keep in mind a future modern special-character picker
       - likely also an emoji picker
+
+2026-04-19: `SpecialCharDialog` added as a modern curated Unicode picker
+    - added public `SpecialCharDialog`
+    - modal helper surface:
+      - `Application::special_char_dialog[_with_drivers]`
+      - `Application::insert_special_character[_with_drivers]`
+      - `Root::special_char_dialog_selected_value(...)`
+    - current first-pass scope:
+      - curated single-cell Unicode characters only
+      - left category list, right character list
+      - preview area with glyph name and `U+XXXX`
+      - `Insert` and `Cancel` buttons
+      - `Enter` accepts current selection with `CM_OK`
+      - `Esc` / close-gadget cancel with `CM_CANCEL`
+      - `insert_special_character...` restores the pre-dialog focus and then
+        injects the selected character back into the focused widget as a
+        normal typed `KeyCode::Char(...)` event
+    - intentionally deferred for now:
+      - emoji picker
+      - multi-codepoint grapheme clusters
+      - recent/favorite characters
+      - direct search/filter field
+    - manual demo hook:
+      - `hello_window`: `File -> Samples -> Special Chars`
+      - matching status-line entry `Alt+A`
+
+2026-04-20: `SpecialCharDialog` grew into a combined special-character + emoji picker
+    - now uses a real shared `Tab` control with:
+      - `Special characters`
+      - `Emoji`
+    - preview area is shared below the tab body rather than living inside a
+      specific page
+    - emoji catalog now comes from vendored official Unicode data:
+      - `data/unicode/emoji-test-17.0.txt`
+      - filtered to fully-qualified entries
+      - current build skips skin-tone variants to keep the picker size sane
+    - picker selection/insertion now works on full text sequences, not just a
+      single `char`
+    - terminal-wide emoji redraw is handled by row-level repaint for rows that
+      contain wide glyphs, avoiding the earlier whole-screen flicker fallback
+    - emoji cell highlighting now uses a dedicated `emoji_grid` palette role
+      rather than the generic list-viewer focus style
+      - in dialog color mode this intentionally uses a black background so the
+        highlighted emoji stays readable against colorful glyphs

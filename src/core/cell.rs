@@ -1,6 +1,8 @@
 //! Cell-based rendering primitives.
 
 use crate::core::{Point, Rect, Size, Style};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 /// One visible terminal cell.
 ///
@@ -104,12 +106,8 @@ impl Surface {
         self.set(local_x as u16, local_y as u16, cell)
     }
 
-    /// Writes text into the surface using a simple one-scalar-value-per-cell
-    /// model for now.
-    ///
-    /// This is sufficient for the initial architecture work and basic UTF-8
-    /// handling, while full grapheme and display-width support can be added
-    /// later without changing the surface ownership model.
+    /// Writes text into the surface using a grapheme/display-width aware cell
+    /// model.
     pub fn write_text(
         &mut self,
         origin: Point,
@@ -118,14 +116,16 @@ impl Surface {
         surface_origin: Point,
         clip: Rect,
     ) {
-        for (offset, ch) in text.chars().enumerate() {
-            let position = origin.offset(offset as i32, 0);
+        let mut offset = 0i32;
+        for grapheme in text.graphemes(true) {
+            let position = origin.offset(offset, 0);
             let _ = self.write_cell(
                 position,
-                Cell::new(ch.to_string(), style),
+                Cell::new(grapheme.to_string(), style),
                 surface_origin,
                 clip,
             );
+            offset += UnicodeWidthStr::width(grapheme).max(1) as i32;
         }
     }
 

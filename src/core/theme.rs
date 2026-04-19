@@ -313,6 +313,12 @@ pub struct ListViewerTheme {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct EmojiGridTheme {
+    pub normal_style: Style,
+    pub focused_style: Style,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutlineTheme {
     pub normal_style: Style,
     pub expanded_style: Style,
@@ -375,6 +381,7 @@ pub struct ControlThemeSet {
     pub gauge: GaugeTheme,
     pub editor: EditorTheme,
     pub list_viewer: ListViewerTheme,
+    pub emoji_grid: EmojiGridTheme,
     pub outline: OutlineTheme,
     pub cluster: ClusterTheme,
     pub button: ButtonTheme,
@@ -518,6 +525,10 @@ impl Theme {
                     selected_style: Style::new(Color::Default, Color::Default),
                     divider_style: Style::new(Color::Default, Color::Default),
                 },
+                emoji_grid: EmojiGridTheme {
+                    normal_style: Style::new(Color::Default, Color::Default),
+                    focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
+                },
                 outline: OutlineTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     expanded_style: Style::new(Color::Default, Color::Default),
@@ -610,6 +621,10 @@ impl Theme {
                     focused_style: dos_style(0x1F),
                     selected_style: dos_style(0x17),
                     divider_style: dos_style(0x17),
+                },
+                emoji_grid: EmojiGridTheme {
+                    normal_style: dos_style(0x17),
+                    focused_style: dos_style(0x0F),
                 },
                 outline: OutlineTheme {
                     // For consistency with the FV-style directory tree in the
@@ -732,6 +747,12 @@ impl Theme {
                     focused_style: dos_style(0x2F),
                     selected_style: dos_style(0x3E),
                     divider_style: dos_style(0x31),
+                },
+                emoji_grid: EmojiGridTheme {
+                    // Emoji cells need a calmer highlight than the default
+                    // green list focus, so the picker gets a dedicated slot.
+                    normal_style: dos_style(0x30),
+                    focused_style: dos_style(0x0F),
                 },
                 outline: OutlineTheme {
                     // Match the change-directory tree visual contract.
@@ -916,6 +937,10 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.list_viewer.divider_style =
             Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.emoji_grid.normal_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.emoji_grid.focused_style =
+            Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.desktop_controls.outline.expanded_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.outline.focused_style =
@@ -991,6 +1016,8 @@ impl Theme {
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
         theme.dialog_controls.list_viewer.divider_style = dos_style(0x07);
+        theme.dialog_controls.emoji_grid.normal_style = dos_style(0x07);
+        theme.dialog_controls.emoji_grid.focused_style = dos_style(0x0F);
         theme.dialog_controls.outline.expanded_style = dos_style(0x70);
         theme.dialog_controls.outline.focused_style = dos_style(0x70);
         theme.dialog_controls.outline.selected_style =
@@ -1083,6 +1110,8 @@ impl Theme {
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
         theme.dialog_controls.list_viewer.divider_style = dos_style(0x07);
+        theme.dialog_controls.emoji_grid.normal_style = dos_style(0x07);
+        theme.dialog_controls.emoji_grid.focused_style = dos_style(0x0F);
         theme.dialog_controls.cluster.normal_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
         theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
@@ -1217,6 +1246,10 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.list_viewer.divider_style =
             Style::new(palette_color(8), palette_color(0));
+        theme.desktop_controls.emoji_grid.normal_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.emoji_grid.focused_style =
+            Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.desktop_controls.outline.expanded_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.outline.focused_style =
@@ -1303,6 +1336,10 @@ impl Theme {
             Style::new(palette_color(15), palette_color(6));
         theme.dialog_controls.list_viewer.divider_style =
             Style::new(palette_color(8), palette_color(0));
+        theme.dialog_controls.emoji_grid.normal_style =
+            Style::new(palette_color(15), palette_color(0));
+        theme.dialog_controls.emoji_grid.focused_style =
+            Style::new(palette_color(15), palette_color(0)).with_bold(true);
         theme.dialog_controls.outline.expanded_style =
             Style::new(palette_color(15), palette_color(0));
         theme.dialog_controls.outline.focused_style =
@@ -1470,6 +1507,14 @@ mod tests {
             theme.dialog_controls.list_viewer.divider_style,
             dos_style(0x31)
         );
+        assert_eq!(
+            theme.dialog_controls.emoji_grid.normal_style,
+            dos_style(0x30)
+        );
+        assert_eq!(
+            theme.dialog_controls.emoji_grid.focused_style,
+            dos_style(0x0F)
+        );
 
         assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x1E));
         assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x1E));
@@ -1538,6 +1583,14 @@ mod tests {
             theme.dialog_controls.list_viewer.divider_style,
             dos_style(0x07)
         );
+        assert_eq!(
+            theme.dialog_controls.emoji_grid.normal_style,
+            dos_style(0x07)
+        );
+        assert_eq!(
+            theme.dialog_controls.emoji_grid.focused_style,
+            dos_style(0x0F)
+        );
 
         assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x07));
         assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x07));
@@ -1605,6 +1658,14 @@ mod tests {
         assert_eq!(
             theme.dialog_controls.list_viewer.divider_style,
             dos_style(0x07)
+        );
+        assert_eq!(
+            theme.dialog_controls.emoji_grid.normal_style,
+            dos_style(0x07)
+        );
+        assert_eq!(
+            theme.dialog_controls.emoji_grid.focused_style,
+            dos_style(0x0F)
         );
 
         assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x07));

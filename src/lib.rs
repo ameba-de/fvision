@@ -67,8 +67,9 @@ pub use widgets::{
     MessageBox, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg, PercentGauge,
     PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root, SD_ALL_BUTTONS,
     SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollArea, ScrollBarOrientation,
-    Scroller, SortedListBox, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef,
-    StatusDialog, StatusItem, StatusLine, StatusMessageDialog, StatusText, StringLookupValidator,
-    Tab, TabPage, TabRenderMode, TimedDialog, TimedDialogText, TimedMessageBox, TreeView,
-    TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
+    Scroller, SortedListBox, SpecialCharDialog, SpinnerGauge, StandardScrollBarOptions,
+    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusMessageDialog,
+    StatusText, StringLookupValidator, Tab, TabPage, TabRenderMode, TimedDialog,
+    TimedDialogText, TimedMessageBox, TreeView, TreeViewNode, ValidationResult, WidgetId,
+    WidgetNode, Window,
 };

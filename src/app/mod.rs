@@ -10,8 +10,8 @@ use crate::{
     widgets::{
         ChDirDialog, ColorDialog, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog,
         HC_NO_CONTEXT, InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
-        MF_OK_CANCEL, MenuBar, MessageBox, Root, StatusLine, TimedMessageBox, WidgetId,
-        WidgetNode,
+        MF_OK_CANCEL, MenuBar, MessageBox, Root, SpecialCharDialog, StatusLine,
+        TimedMessageBox, WidgetId, WidgetNode,
     },
 };
 
@@ -80,6 +80,20 @@ impl Application {
     /// focused widget activates one.
     pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
         self.root.handle_event(event)
+    }
+
+    fn inject_typed_text(&mut self, text: &str) -> bool {
+        let mut inserted_any = false;
+        for ch in text.chars() {
+            inserted_any |= matches!(
+                self.root.dispatch_event(&Event::Key(KeyEvent {
+                    code: KeyCode::Char(ch),
+                    modifiers: Modifiers::default(),
+                })),
+                EventDispatch::Consumed(_)
+            );
+        }
+        inserted_any
     }
 
     fn set_display_size(&mut self, size: Size) {
@@ -402,6 +416,77 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.color_dialog_with_drivers(color_dialog, &mut input, &mut output)
+    }
+
+    /// Displays a special-character picker dialog and returns the terminating
+    /// command plus the currently selected character snapshot.
+    pub fn special_char_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        special_char_dialog: SpecialCharDialog,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(Option<CommandId>, Option<String>)> {
+        let dialog_id = special_char_dialog.id();
+        let child: WidgetNode = special_char_dialog.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let selected = self.root.special_char_dialog_selected_value(dialog_id);
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok((result, selected))
+    }
+
+    /// Displays a special-character picker dialog with the built-in ANSI
+    /// drivers.
+    pub fn special_char_dialog(
+        &mut self,
+        special_char_dialog: SpecialCharDialog,
+    ) -> io::Result<(Option<CommandId>, Option<String>)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.special_char_dialog_with_drivers(special_char_dialog, &mut input, &mut output)
+    }
+
+    /// Displays a special-character picker and, on `OK`, injects the selected
+    /// character into the currently focused widget as ordinary typed input.
+    pub fn insert_special_character_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        special_char_dialog: SpecialCharDialog,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, bool, Option<String>)> {
+        let (result, selected) =
+            self.special_char_dialog_with_drivers(special_char_dialog, input, output)?;
+        let accepted = result == Some(CM_OK);
+        let inserted = if accepted {
+            selected
+                .as_deref()
+                .is_some_and(|text| self.inject_typed_text(text))
+        } else {
+            false
+        };
+        Ok((accepted, inserted, selected))
+    }
+
+    /// Displays a special-character picker with the built-in ANSI drivers and,
+    /// on `OK`, injects the selected character into the currently focused
+    /// widget as ordinary typed input.
+    pub fn insert_special_character(
+        &mut self,
+        special_char_dialog: SpecialCharDialog,
+    ) -> io::Result<(bool, bool, Option<String>)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.insert_special_character_with_drivers(special_char_dialog, &mut input, &mut output)
     }
 
     /// Displays an FV-style change-directory dialog and returns both the
@@ -1169,6 +1254,80 @@ mod tests {
                 Some(0),
             )
         );
+    }
+
+    #[test]
+    fn special_char_dialog_returns_first_character_on_enter() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .special_char_dialog_with_drivers(
+                SpecialCharDialog::new(WidgetId::new(706)),
+                &mut input,
+                &mut output,
+            )
+            .expect("special_char_dialog succeeds");
+
+        assert_eq!(result, (Some(crate::CM_OK), Some("•".to_string())));
+    }
+
+    #[test]
+    fn special_char_dialog_cancels_with_escape() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .special_char_dialog_with_drivers(
+                SpecialCharDialog::new(WidgetId::new(707)),
+                &mut input,
+                &mut output,
+            )
+            .expect("special_char_dialog succeeds");
+
+        assert_eq!(result, (Some(crate::CM_CANCEL), Some("•".to_string())));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn insert_special_character_injects_into_focused_input_line() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let input_id = WidgetId::new(900);
+        app.root_mut().push_child(
+            crate::InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10).into(),
+        );
+        app.root_mut().set_focus(input_id);
+
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .insert_special_character_with_drivers(
+                SpecialCharDialog::new(WidgetId::new(708)),
+                &mut input,
+                &mut output,
+            )
+            .expect("insert_special_character succeeds");
+
+        assert_eq!(result, (true, true, Some("•".to_string())));
+        assert_eq!(app.root().input_line_text_value(input_id).as_deref(), Some("•"));
     }
 
     #[test]

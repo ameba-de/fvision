@@ -7,8 +7,11 @@ use std::{
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::{Duration, SystemTime},
 };
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 
 use crate::core::{
     ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE, CM_EDIT,
@@ -24,6 +27,7 @@ const SHADOW_OFFSET_X: i32 = 2;
 const SHADOW_OFFSET_Y: i32 = 1;
 const MIN_WINDOW_WIDTH: u16 = 16;
 const MIN_WINDOW_HEIGHT: u16 = 6;
+const EMOJI_GRID_CELL_WIDTH: usize = 2;
 
 const fn colored_text_palette_color(index: u8) -> Color {
     match index & 0x0F {
@@ -3758,6 +3762,7 @@ pub enum WidgetNode {
     EditWindow(EditWindow),
     ListDlg(ListDlg),
     ColorDialog(ColorDialog),
+    SpecialCharDialog(SpecialCharDialog),
     FileDialog(FileDialog),
     ChDirDialog(ChDirDialog),
     Scroller(Scroller),
@@ -3808,6 +3813,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.id(),
             Self::ListDlg(list_dlg) => list_dlg.id(),
             Self::ColorDialog(color_dialog) => color_dialog.id(),
+            Self::SpecialCharDialog(dialog) => dialog.id(),
             Self::FileDialog(file_dialog) => file_dialog.id(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
@@ -3858,6 +3864,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.bounds(),
             Self::ListDlg(list_dlg) => list_dlg.bounds(),
             Self::ColorDialog(color_dialog) => color_dialog.bounds(),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.bounds(),
             Self::FileDialog(file_dialog) => file_dialog.bounds(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
@@ -3904,6 +3911,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::ListDlg(list_dlg) => list_dlg.recenter_within(desktop_bounds),
             Self::ColorDialog(color_dialog) => color_dialog.recenter_within(desktop_bounds),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.recenter_within(desktop_bounds)
+            }
             Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
@@ -3951,6 +3961,9 @@ impl WidgetNode {
             Self::ListDlg(list_dlg) => list_dlg.window.set_desktop_bounds(desktop_bounds),
             Self::ColorDialog(color_dialog) => {
                 color_dialog.window.set_desktop_bounds(desktop_bounds)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.window.set_desktop_bounds(desktop_bounds)
             }
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => {
@@ -4009,6 +4022,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
             Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
             Self::ColorDialog(color_dialog) => color_dialog.apply_theme(theme),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
@@ -4108,6 +4122,9 @@ impl WidgetNode {
             }
             Self::ColorDialog(color_dialog) => {
                 color_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -4214,6 +4231,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
             Self::ListDlg(list_dlg) => list_dlg.collect_focusable_ids(ids),
             Self::ColorDialog(color_dialog) => color_dialog.collect_focusable_ids(ids),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.collect_focusable_ids(ids)
+            }
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
@@ -4295,6 +4315,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::ListDlg(list_dlg) => list_dlg.route_event_to(target, event),
             Self::ColorDialog(color_dialog) => color_dialog.route_event_to(target, event),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.route_event_to(target, event)
+            }
             Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
@@ -4363,6 +4386,9 @@ impl WidgetNode {
             }
             Self::ColorDialog(color_dialog) => {
                 color_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -4451,6 +4477,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
             Self::ListDlg(list_dlg) => list_dlg.hit_test(point, parent_origin, clip),
             Self::ColorDialog(color_dialog) => color_dialog.hit_test(point, parent_origin, clip),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.hit_test(point, parent_origin, clip)
+            }
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
@@ -4511,6 +4540,9 @@ impl WidgetNode {
             Self::ListDlg(list_dlg) => list_dlg.focus_target_at(point, parent_origin, clip),
             Self::ColorDialog(color_dialog) => {
                 color_dialog.focus_target_at(point, parent_origin, clip)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.focus_target_at(point, parent_origin, clip)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.focus_target_at(point, parent_origin, clip)
@@ -4574,6 +4606,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::ListDlg(list_dlg) => list_dlg.cancel_pointer_interaction(target),
             Self::ColorDialog(color_dialog) => color_dialog.cancel_pointer_interaction(target),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.cancel_pointer_interaction(target)
+            }
             Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
@@ -4627,6 +4662,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
             Self::ListDlg(list_dlg) => list_dlg.first_focusable(),
             Self::ColorDialog(color_dialog) => color_dialog.first_focusable(),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.first_focusable(),
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
             Self::StaticText(_)
@@ -4684,6 +4720,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::ListDlg(list_dlg) => list_dlg.find_button_by_role(role),
             Self::ColorDialog(color_dialog) => color_dialog.find_button_by_role(role),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.find_button_by_role(role)
+            }
             Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
             Self::Scroller(_)
@@ -4733,6 +4772,9 @@ impl WidgetNode {
                 .find_map(|child| child.button_hotkey_target(key)),
             Self::ListDlg(list_dlg) => list_dlg.button_hotkey_target(key),
             Self::ColorDialog(color_dialog) => color_dialog.button_hotkey_target(key),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.button_hotkey_target(key)
+            }
             Self::BrowseButton(button) => button.matches_mnemonic(key).then_some(button.id()),
             Self::Button(button) => button.matches_mnemonic(key).then_some(button.id()),
             Self::Editor(_)
@@ -4785,6 +4827,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.command_for(target),
             Self::ListDlg(list_dlg) => list_dlg.command_for(target),
             Self::ColorDialog(color_dialog) => color_dialog.command_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.command_for(target)
+            }
             Self::FileDialog(file_dialog) => file_dialog.command_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
             Self::Scroller(_)
@@ -4832,6 +4877,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::ListDlg(list_dlg) => list_dlg.role_for(target),
             Self::ColorDialog(color_dialog) => color_dialog.role_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.role_for(target),
             Self::FileDialog(file_dialog) => file_dialog.role_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
             Self::Scroller(_)
@@ -4881,6 +4927,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
             Self::Scroller(_)
@@ -4930,6 +4977,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
             Self::ListDlg(_) => None,
             Self::ColorDialog(color_dialog) => color_dialog.feedback_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.feedback_for(target)
+            }
             Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
             Self::Scroller(_)
@@ -4981,6 +5031,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
             Self::ListDlg(list_dlg) => list_dlg.help_ctx_for(target),
             Self::ColorDialog(color_dialog) => color_dialog.help_ctx_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.help_ctx_for(target)
+            }
             Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
@@ -5065,6 +5118,9 @@ impl WidgetNode {
             Self::ColorDialog(color_dialog) => {
                 color_dialog.text_cursor_position(parent_origin, clip, focused)
             }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::FileDialog(file_dialog) => {
                 file_dialog.text_cursor_position(parent_origin, clip, focused)
             }
@@ -5148,6 +5204,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => None,
             Self::Label(label) => label.matches_mnemonic(key),
             Self::History(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::BrowseInputLine(_) => None,
             Self::BrowseButton(_) => None,
             Self::DropDown(_) => None,
@@ -5201,6 +5258,9 @@ impl WidgetNode {
             Self::ListDlg(list_dlg) => list_dlg.route_command_to(target, command, clipboard),
             Self::ColorDialog(color_dialog) => {
                 color_dialog.route_command_to(target, command, clipboard)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.route_command_to(target, command, clipboard)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_command_to(target, command, clipboard)
@@ -5277,6 +5337,9 @@ impl WidgetNode {
             }
             Self::ColorDialog(color_dialog) => {
                 color_dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.command_enabled_for(target, command, clipboard_available)
@@ -5415,6 +5478,7 @@ impl WidgetNode {
             }
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog)
                 if file_dialog.file_history.linked_to() == linked_input =>
             {
@@ -5604,6 +5668,7 @@ impl WidgetNode {
             }
             Self::ListDlg(_) => {}
             Self::ColorDialog(_) => {}
+            Self::SpecialCharDialog(_) => {}
             Self::FileDialog(file_dialog) => {
                 let content_origin = file_dialog
                     .window
@@ -5799,6 +5864,7 @@ impl WidgetNode {
             }
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::FileDialog(_) => None,
             Self::ChDirDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
@@ -6023,6 +6089,7 @@ impl WidgetNode {
                     .intersect(clip)
             }
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 let content_origin = file_dialog
                     .window
@@ -6162,6 +6229,7 @@ impl WidgetNode {
                 Some(color_dialog.bg_b.text().to_string())
             }
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.text().to_string())
             }
@@ -6256,6 +6324,7 @@ impl WidgetNode {
                 .find_map(|child| child.radio_buttons_selected_owned(target)),
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::CommandRadioButtons(radio_buttons) if radio_buttons.id() == target => {
                 radio_buttons.selected()
             }
@@ -6329,6 +6398,7 @@ impl WidgetNode {
                 .find_map(|child| child.check_boxes_checked_mask_owned(target)),
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::CommandCheckBoxes(check_boxes) if check_boxes.id() == target => {
                 Some(check_boxes.checked_mask())
             }
@@ -6402,6 +6472,7 @@ impl WidgetNode {
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.id() == target => {
                 Some(file_dialog.selected_path())
             }
@@ -6476,6 +6547,7 @@ impl WidgetNode {
                 .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
                 Some(ch_dir_dialog.selected_directory())
             }
@@ -6614,6 +6686,37 @@ impl WidgetNode {
         }
     }
 
+    fn special_char_dialog_selected_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::SpecialCharDialog(dialog) if dialog.id() == target => dialog.selected_text(),
+            _ => None,
+        }
+    }
+
     fn set_input_line_text(
         &mut self,
         target: WidgetId,
@@ -6664,6 +6767,7 @@ impl WidgetNode {
                 Some(color_dialog.bg_b.set_text_content(text))
             }
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.set_text_content(text))
             }
@@ -6761,6 +6865,7 @@ impl WidgetNode {
                 .any(|child| child.set_drop_down_selected(target, index)),
             Self::ListDlg(_) => false,
             Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
@@ -6828,6 +6933,7 @@ impl WidgetNode {
                 .any(|child| child.set_status_text(target, text)),
             Self::ListDlg(_) => false,
             Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
@@ -6897,6 +7003,7 @@ impl WidgetNode {
                 .any(|child| child.set_param_text_args(target, params)),
             Self::ListDlg(_) => false,
             Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ParamText(text) if text.id() == target => text.set_params(params.iter().cloned()),
@@ -6966,6 +7073,7 @@ impl WidgetNode {
                 .any(|child| child.set_progress_bar_position(target, position)),
             Self::ListDlg(_) => false,
             Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
@@ -7035,6 +7143,7 @@ impl WidgetNode {
                 .any(|child| child.set_gauge_current(target, current)),
             Self::ListDlg(_) => false,
             Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -7106,6 +7215,9 @@ impl WidgetNode {
             }
             Self::ColorDialog(color_dialog) => {
                 color_dialog.apply_focus_change(previous, current);
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.apply_focus_change(previous, current);
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.apply_focus_change(previous, current);
@@ -7213,6 +7325,12 @@ impl From<TimedMessageBox> for WidgetNode {
 impl From<ColorDialog> for WidgetNode {
     fn from(value: ColorDialog) -> Self {
         Self::ColorDialog(value)
+    }
+}
+
+impl From<SpecialCharDialog> for WidgetNode {
+    fn from(value: SpecialCharDialog) -> Self {
+        Self::SpecialCharDialog(value)
     }
 }
 
@@ -7729,6 +7847,15 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.color_dialog_theme_owned(target))
+    }
+
+    /// Reads the currently selected character from a special-character dialog
+    /// by widget id.
+    #[must_use]
+    pub fn special_char_dialog_selected_value(&self, target: WidgetId) -> Option<String> {
+        self.children
+            .iter()
+            .find_map(|child| child.special_char_dialog_selected_owned(target))
     }
 
     /// Updates an FV-style status text view by id.
@@ -10938,24 +11065,33 @@ impl Editor {
             .enumerate()
         {
             let doc_y = self.delta.y.max(0) + row as i32;
-            for (col, ch) in line
-                .chars()
-                .skip(self.delta.x.max(0) as usize)
-                .take(visible_width)
-                .enumerate()
-            {
-                let doc_x = self.delta.x.max(0) + col as i32;
-                let cell_style = if self.is_selected(Point::new(doc_x, doc_y)) {
+            let viewport_left = display_width_up_to_char(line, self.delta.x.max(0) as usize);
+            let viewport_right = viewport_left + visible_width;
+            for cell in grapheme_cells(line) {
+                let cell_left = display_width_up_to_char(line, cell.start_char);
+                let cell_right = cell_left + cell.width;
+                if cell_right <= viewport_left {
+                    continue;
+                }
+                if cell_left >= viewport_right {
+                    break;
+                }
+                let screen_col = cell_left.saturating_sub(viewport_left);
+                let cell_style = if self.is_selected_range(
+                    doc_y,
+                    cell.start_char as i32,
+                    cell.end_char as i32,
+                ) {
                     selection_style
                 } else {
                     style
                 };
                 let _ = surface.write_cell(
                     Point::new(
-                        content_bounds.left() + col as i32,
+                        content_bounds.left() + screen_col as i32,
                         content_bounds.top() + row as i32,
                     ),
-                    Cell::new(ch.to_string(), cell_style),
+                    Cell::new(cell.text.to_string(), cell_style),
                     surface_origin,
                     content_clip,
                 );
@@ -10992,7 +11128,10 @@ impl Editor {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let content_bounds = self.content_bounds_in(absolute_bounds);
         let visible = content_bounds.intersect(clip)?;
-        let x = content_bounds.left() + self.cursor.x - self.delta.x;
+        let line = self.lines.get(self.cursor.y as usize)?;
+        let viewport_left = display_width_up_to_char(line, self.delta.x.max(0) as usize) as i32;
+        let cursor_col = display_width_up_to_char(line, self.cursor.x as usize) as i32;
+        let x = content_bounds.left() + cursor_col - viewport_left;
         let y = content_bounds.top() + self.cursor.y - self.delta.y;
         let point = Point::new(x, y);
         visible.contains(point).then_some(point)
@@ -11015,11 +11154,16 @@ impl Editor {
     }
 
     fn set_cursor_from_screen(&mut self, position: Point, absolute_bounds: Rect) {
-        let local_x = (position.x - absolute_bounds.left()).max(0) + self.delta.x;
+        let local_x = (position.x - absolute_bounds.left()).max(0);
         let local_y = (position.y - absolute_bounds.top()).max(0) + self.delta.y;
         let line_index = local_y.clamp(0, self.lines.len() as i32 - 1);
+        let line = &self.lines[line_index as usize];
+        let viewport_left = display_width_up_to_char(line, self.delta.x.max(0) as usize);
+        let target_column = viewport_left + local_x as usize;
         self.cursor.y = line_index;
-        self.cursor.x = local_x.clamp(0, self.line_len(line_index));
+        self.cursor.x =
+            char_index_for_display_column(line, target_column).min(self.line_len(line_index) as usize)
+                as i32;
         self.track_cursor();
     }
 
@@ -11210,11 +11354,23 @@ impl Editor {
         })
     }
 
-    fn is_selected(&self, point: Point) -> bool {
+    fn is_selected_range(&self, y: i32, start_x: i32, end_x: i32) -> bool {
         let Some((start, end)) = self.selection_bounds() else {
             return false;
         };
-        compare_doc_points(point, start).is_ge() && compare_doc_points(point, end).is_lt()
+        if y < start.y || y > end.y {
+            return false;
+        }
+        if start.y == end.y {
+            return y == start.y && start_x < end.x && end_x > start.x;
+        }
+        if y == start.y {
+            return end_x > start.x;
+        }
+        if y == end.y {
+            return start_x < end.x;
+        }
+        true
     }
 
     fn can_backspace(&self) -> bool {
@@ -12391,6 +12547,62 @@ fn byte_index_at_char(text: &str, char_index: usize) -> usize {
         .map(|(index, _)| index)
         .nth(char_index)
         .unwrap_or(text.len())
+}
+
+#[derive(Debug, Clone, Copy)]
+struct GraphemeCell<'a> {
+    text: &'a str,
+    start_char: usize,
+    end_char: usize,
+    width: usize,
+}
+
+fn grapheme_cells(text: &str) -> Vec<GraphemeCell<'_>> {
+    let mut start_char = 0usize;
+    text.graphemes(true)
+        .map(|grapheme| {
+            let char_len = grapheme.chars().count();
+            let cell = GraphemeCell {
+                text: grapheme,
+                start_char,
+                end_char: start_char + char_len,
+                width: UnicodeWidthStr::width(grapheme).max(1),
+            };
+            start_char += char_len;
+            cell
+        })
+        .collect()
+}
+
+fn display_width_up_to_char(text: &str, char_index: usize) -> usize {
+    grapheme_cells(text)
+        .into_iter()
+        .take_while(|cell| cell.start_char < char_index)
+        .map(|cell| cell.width)
+        .sum()
+}
+
+fn char_index_for_display_column(text: &str, display_column: usize) -> usize {
+    let mut column = 0usize;
+    for cell in grapheme_cells(text) {
+        let next = column + cell.width;
+        if display_column < next {
+            let offset = display_column.saturating_sub(column);
+            if offset == 0 {
+                return cell.start_char;
+            }
+            if cell.width <= 1 {
+                return cell.start_char;
+            }
+            return if offset * 2 < cell.width {
+                cell.start_char
+            } else {
+                cell.end_char
+            };
+        }
+        column = next;
+    }
+    text.chars().count()
 }
 
 fn compare_doc_points(a: Point, b: Point) -> std::cmp::Ordering {
@@ -15000,6 +15212,1666 @@ fn build_color_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
             button
         })
         .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpecialCharEntry {
+    ch: char,
+    name: &'static str,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SpecialCharGroup {
+    name: &'static str,
+    entries: &'static [SpecialCharEntry],
+}
+
+const SPECIAL_CHAR_PUNCTUATION: &[SpecialCharEntry] = &[
+    SpecialCharEntry {
+        ch: '•',
+        name: "Bullet",
+    },
+    SpecialCharEntry {
+        ch: '·',
+        name: "Middle dot",
+    },
+    SpecialCharEntry {
+        ch: '…',
+        name: "Ellipsis",
+    },
+    SpecialCharEntry {
+        ch: '§',
+        name: "Section sign",
+    },
+    SpecialCharEntry {
+        ch: '¶',
+        name: "Pilcrow",
+    },
+    SpecialCharEntry {
+        ch: '°',
+        name: "Degree sign",
+    },
+    SpecialCharEntry {
+        ch: '†',
+        name: "Dagger",
+    },
+    SpecialCharEntry {
+        ch: '‡',
+        name: "Double dagger",
+    },
+    SpecialCharEntry {
+        ch: '©',
+        name: "Copyright sign",
+    },
+    SpecialCharEntry {
+        ch: '®',
+        name: "Registered sign",
+    },
+    SpecialCharEntry {
+        ch: '™',
+        name: "Trademark sign",
+    },
+];
+
+const SPECIAL_CHAR_ARROWS: &[SpecialCharEntry] = &[
+    SpecialCharEntry {
+        ch: '←',
+        name: "Left arrow",
+    },
+    SpecialCharEntry {
+        ch: '↑',
+        name: "Up arrow",
+    },
+    SpecialCharEntry {
+        ch: '→',
+        name: "Right arrow",
+    },
+    SpecialCharEntry {
+        ch: '↓',
+        name: "Down arrow",
+    },
+    SpecialCharEntry {
+        ch: '↔',
+        name: "Left right arrow",
+    },
+    SpecialCharEntry {
+        ch: '↕',
+        name: "Up down arrow",
+    },
+    SpecialCharEntry {
+        ch: '⇐',
+        name: "Left double arrow",
+    },
+    SpecialCharEntry {
+        ch: '⇒',
+        name: "Right double arrow",
+    },
+    SpecialCharEntry {
+        ch: '⇑',
+        name: "Up double arrow",
+    },
+    SpecialCharEntry {
+        ch: '⇓',
+        name: "Down double arrow",
+    },
+];
+
+const SPECIAL_CHAR_BOX_DRAWING: &[SpecialCharEntry] = &[
+    SpecialCharEntry {
+        ch: '│',
+        name: "Box vertical",
+    },
+    SpecialCharEntry {
+        ch: '─',
+        name: "Box horizontal",
+    },
+    SpecialCharEntry {
+        ch: '┌',
+        name: "Box top left",
+    },
+    SpecialCharEntry {
+        ch: '┐',
+        name: "Box top right",
+    },
+    SpecialCharEntry {
+        ch: '└',
+        name: "Box bottom left",
+    },
+    SpecialCharEntry {
+        ch: '┘',
+        name: "Box bottom right",
+    },
+    SpecialCharEntry {
+        ch: '├',
+        name: "Box tee left",
+    },
+    SpecialCharEntry {
+        ch: '┤',
+        name: "Box tee right",
+    },
+    SpecialCharEntry {
+        ch: '┬',
+        name: "Box tee up",
+    },
+    SpecialCharEntry {
+        ch: '┴',
+        name: "Box tee down",
+    },
+    SpecialCharEntry {
+        ch: '┼',
+        name: "Box cross",
+    },
+    SpecialCharEntry {
+        ch: '█',
+        name: "Full block",
+    },
+    SpecialCharEntry {
+        ch: '▄',
+        name: "Lower half block",
+    },
+    SpecialCharEntry {
+        ch: '▀',
+        name: "Upper half block",
+    },
+];
+
+const SPECIAL_CHAR_MATH: &[SpecialCharEntry] = &[
+    SpecialCharEntry {
+        ch: '±',
+        name: "Plus minus",
+    },
+    SpecialCharEntry {
+        ch: '×',
+        name: "Multiplication",
+    },
+    SpecialCharEntry {
+        ch: '÷',
+        name: "Division",
+    },
+    SpecialCharEntry {
+        ch: '≠',
+        name: "Not equal",
+    },
+    SpecialCharEntry {
+        ch: '≤',
+        name: "Less or equal",
+    },
+    SpecialCharEntry {
+        ch: '≥',
+        name: "Greater or equal",
+    },
+    SpecialCharEntry {
+        ch: '≈',
+        name: "Almost equal",
+    },
+    SpecialCharEntry {
+        ch: '∞',
+        name: "Infinity",
+    },
+    SpecialCharEntry {
+        ch: '√',
+        name: "Square root",
+    },
+    SpecialCharEntry {
+        ch: '∑',
+        name: "Summation",
+    },
+    SpecialCharEntry {
+        ch: '∏',
+        name: "Product",
+    },
+    SpecialCharEntry {
+        ch: '∫',
+        name: "Integral",
+    },
+];
+
+const SPECIAL_CHAR_CURRENCY: &[SpecialCharEntry] = &[
+    SpecialCharEntry {
+        ch: '€',
+        name: "Euro sign",
+    },
+    SpecialCharEntry {
+        ch: '£',
+        name: "Pound sign",
+    },
+    SpecialCharEntry {
+        ch: '¥',
+        name: "Yen sign",
+    },
+    SpecialCharEntry {
+        ch: '¢',
+        name: "Cent sign",
+    },
+    SpecialCharEntry {
+        ch: '₿',
+        name: "Bitcoin sign",
+    },
+    SpecialCharEntry {
+        ch: '₽',
+        name: "Ruble sign",
+    },
+];
+
+const SPECIAL_CHAR_LATIN: &[SpecialCharEntry] = &[
+    SpecialCharEntry {
+        ch: 'Ä',
+        name: "A umlaut",
+    },
+    SpecialCharEntry {
+        ch: 'Ö',
+        name: "O umlaut",
+    },
+    SpecialCharEntry {
+        ch: 'Ü',
+        name: "U umlaut",
+    },
+    SpecialCharEntry {
+        ch: 'ä',
+        name: "a umlaut",
+    },
+    SpecialCharEntry {
+        ch: 'ö',
+        name: "o umlaut",
+    },
+    SpecialCharEntry {
+        ch: 'ü',
+        name: "u umlaut",
+    },
+    SpecialCharEntry {
+        ch: 'ß',
+        name: "Sharp s",
+    },
+    SpecialCharEntry {
+        ch: 'É',
+        name: "E acute",
+    },
+    SpecialCharEntry {
+        ch: 'é',
+        name: "e acute",
+    },
+    SpecialCharEntry {
+        ch: 'Ç',
+        name: "C cedilla",
+    },
+    SpecialCharEntry {
+        ch: 'ç',
+        name: "c cedilla",
+    },
+    SpecialCharEntry {
+        ch: 'Ñ',
+        name: "N tilde",
+    },
+    SpecialCharEntry {
+        ch: 'ñ',
+        name: "n tilde",
+    },
+];
+
+const SPECIAL_CHAR_MISC: &[SpecialCharEntry] = &[
+    SpecialCharEntry {
+        ch: '★',
+        name: "Black star",
+    },
+    SpecialCharEntry {
+        ch: '☆',
+        name: "White star",
+    },
+    SpecialCharEntry {
+        ch: '♥',
+        name: "Black heart",
+    },
+    SpecialCharEntry {
+        ch: '♦',
+        name: "Black diamond",
+    },
+    SpecialCharEntry {
+        ch: '♣',
+        name: "Black club",
+    },
+    SpecialCharEntry {
+        ch: '♠',
+        name: "Black spade",
+    },
+    SpecialCharEntry {
+        ch: '♪',
+        name: "Eighth note",
+    },
+    SpecialCharEntry {
+        ch: '✓',
+        name: "Check mark",
+    },
+    SpecialCharEntry {
+        ch: '✗',
+        name: "Ballot x",
+    },
+    SpecialCharEntry {
+        ch: '⚠',
+        name: "Warning sign",
+    },
+    SpecialCharEntry {
+        ch: '☀',
+        name: "Sun",
+    },
+    SpecialCharEntry {
+        ch: '☁',
+        name: "Cloud",
+    },
+];
+
+const SPECIAL_CHAR_GROUPS: &[SpecialCharGroup] = &[
+    SpecialCharGroup {
+        name: "Punctuation",
+        entries: SPECIAL_CHAR_PUNCTUATION,
+    },
+    SpecialCharGroup {
+        name: "Arrows",
+        entries: SPECIAL_CHAR_ARROWS,
+    },
+    SpecialCharGroup {
+        name: "Box Drawing",
+        entries: SPECIAL_CHAR_BOX_DRAWING,
+    },
+    SpecialCharGroup {
+        name: "Math",
+        entries: SPECIAL_CHAR_MATH,
+    },
+    SpecialCharGroup {
+        name: "Currency",
+        entries: SPECIAL_CHAR_CURRENCY,
+    },
+    SpecialCharGroup {
+        name: "Latin",
+        entries: SPECIAL_CHAR_LATIN,
+    },
+    SpecialCharGroup {
+        name: "Symbols",
+        entries: SPECIAL_CHAR_MISC,
+    },
+];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EmojiEntry {
+    text: String,
+    name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EmojiTopic {
+    name: String,
+    entries: Vec<EmojiEntry>,
+}
+
+fn official_emoji_topics() -> &'static [EmojiTopic] {
+    static TOPICS: OnceLock<Vec<EmojiTopic>> = OnceLock::new();
+    TOPICS
+        .get_or_init(parse_official_emoji_topics)
+        .as_slice()
+}
+
+fn parse_official_emoji_topics() -> Vec<EmojiTopic> {
+    const EMOJI_TEST: &str = include_str!("../../data/unicode/emoji-test-17.0.txt");
+    const SKIN_TONE_MODIFIERS: [&str; 5] = ["1F3FB", "1F3FC", "1F3FD", "1F3FE", "1F3FF"];
+
+    let mut topics = Vec::new();
+    let mut current_group: Option<String> = None;
+
+    for line in EMOJI_TEST.lines() {
+        let trimmed = line.trim();
+        if let Some(group) = trimmed.strip_prefix("# group: ") {
+            if group == "Component" {
+                current_group = None;
+                continue;
+            }
+            topics.push(EmojiTopic {
+                name: group.to_string(),
+                entries: Vec::new(),
+            });
+            current_group = Some(group.to_string());
+            continue;
+        }
+
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+
+        let Some(active_group) = &current_group else {
+            continue;
+        };
+
+        let Some((left, right)) = trimmed.split_once('#') else {
+            continue;
+        };
+        let Some((codepoints, status)) = left.split_once(';') else {
+            continue;
+        };
+        if status.trim() != "fully-qualified" {
+            continue;
+        }
+
+        let codepoints = codepoints.trim();
+        if codepoints
+            .split_whitespace()
+            .any(|cp| SKIN_TONE_MODIFIERS.contains(&cp))
+        {
+            continue;
+        }
+
+        let mut right_parts = right.split_whitespace();
+        let Some(symbol) = right_parts.next() else {
+            continue;
+        };
+        let Some(version) = right_parts.next() else {
+            continue;
+        };
+        if !version.starts_with('E') {
+            continue;
+        }
+        let name = right_parts.collect::<Vec<_>>().join(" ");
+        if name.is_empty() {
+            continue;
+        }
+
+        if let Some(topic) = topics.iter_mut().find(|topic| topic.name == *active_group) {
+            topic.entries.push(EmojiEntry {
+                text: symbol.to_string(),
+                name,
+            });
+        }
+    }
+
+    topics.retain(|topic| !topic.entries.is_empty());
+    topics
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpecialCharPage {
+    Special,
+    Emoji,
+}
+
+impl SpecialCharPage {
+}
+
+#[derive(Debug, Clone)]
+struct EmojiGrid {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    entries: Vec<EmojiEntry>,
+    selected: usize,
+    top_row: usize,
+    normal_style: Style,
+    focused_style: Style,
+    scrollbar: StandardScrollBar,
+}
+
+impl EmojiGrid {
+    fn cell_width() -> usize {
+        EMOJI_GRID_CELL_WIDTH
+    }
+
+    fn new(id: WidgetId, bounds: Rect) -> Self {
+        let theme = Theme::default();
+        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        let mut grid = Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            entries: Vec::new(),
+            selected: 0,
+            top_row: 0,
+            normal_style: controls.emoji_grid.normal_style,
+            focused_style: controls.emoji_grid.focused_style,
+            scrollbar: StandardScrollBar::new(StandardScrollBarOptions::vertical(), &theme),
+        };
+        grid.sync_scrollbar();
+        grid
+    }
+
+    const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+        self.normal_style = controls.emoji_grid.normal_style;
+        self.focused_style = controls.emoji_grid.focused_style;
+        self.scrollbar.apply_theme(theme);
+    }
+
+    fn set_entries(&mut self, entries: Vec<EmojiEntry>) {
+        self.entries = entries;
+        self.selected = 0;
+        self.top_row = 0;
+        self.sync_scrollbar();
+    }
+
+    fn current_entry(&self) -> Option<&EmojiEntry> {
+        self.entries.get(self.selected)
+    }
+
+    fn columns_for_width(width: usize) -> usize {
+        (width / Self::cell_width()).max(1)
+    }
+
+    fn layout(&self) -> (usize, usize, usize, bool) {
+        let width_without_scrollbar = self.bounds.size.width as usize;
+        let columns_without_scrollbar = Self::columns_for_width(width_without_scrollbar);
+        let rows_without_scrollbar = if self.entries.is_empty() {
+            0
+        } else {
+            self.entries.len().div_ceil(columns_without_scrollbar)
+        };
+        if rows_without_scrollbar > self.visible_rows() {
+            let width_with_scrollbar = self.bounds.size.width.saturating_sub(1) as usize;
+            let columns_with_scrollbar = Self::columns_for_width(width_with_scrollbar);
+            let rows_with_scrollbar = if self.entries.is_empty() {
+                0
+            } else {
+                self.entries.len().div_ceil(columns_with_scrollbar)
+            };
+            (
+                width_with_scrollbar,
+                columns_with_scrollbar,
+                rows_with_scrollbar,
+                true,
+            )
+        } else {
+            (
+                width_without_scrollbar,
+                columns_without_scrollbar,
+                rows_without_scrollbar,
+                false,
+            )
+        }
+    }
+
+    fn content_width(&self) -> usize {
+        self.layout().0
+    }
+
+    fn columns(&self) -> usize {
+        self.layout().1
+    }
+
+    fn visible_rows(&self) -> usize {
+        self.bounds.size.height as usize
+    }
+
+    fn total_rows(&self) -> usize {
+        self.layout().2
+    }
+
+    fn max_top_row(&self) -> usize {
+        self.total_rows().saturating_sub(self.visible_rows())
+    }
+
+    fn has_active_scrollbar(&self) -> bool {
+        self.layout().3
+    }
+
+    fn ensure_selected_visible(&mut self) {
+        let row = self.selected / self.columns();
+        if row < self.top_row {
+            self.top_row = row;
+        } else {
+            let visible_end = self.top_row + self.visible_rows();
+            if row >= visible_end {
+                self.top_row = row + 1 - self.visible_rows();
+            }
+        }
+        self.top_row = self.top_row.min(self.max_top_row());
+        self.sync_scrollbar();
+    }
+
+    fn sync_scrollbar(&mut self) {
+        self.top_row = self.top_row.min(self.max_top_row());
+        self.scrollbar.set_params(
+            self.top_row as i32,
+            0,
+            self.max_top_row() as i32,
+            self.visible_rows().max(1) as i32,
+            1,
+        );
+    }
+
+    fn cell_index_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<usize> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let content_width = self.content_width() as i32;
+        let content_bounds = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            content_width.max(0) as u16,
+            absolute_bounds.size.height,
+        );
+        let content_clip = content_bounds.intersect(clip)?;
+        if !content_clip.contains(point) {
+            return None;
+        }
+        let local_x = point.x - content_bounds.left();
+        let local_y = point.y - content_bounds.top();
+        let column = (local_x / Self::cell_width() as i32) as usize;
+        let row = local_y as usize + self.top_row;
+        let index = row * self.columns() + column;
+        (index < self.entries.len()).then_some(index)
+    }
+
+    fn vertical_scrollbar_bounds(&self, absolute_bounds: Rect) -> Rect {
+        Rect::new(
+            absolute_bounds.right() - 1,
+            absolute_bounds.top(),
+            1,
+            absolute_bounds.size.height,
+        )
+    }
+
+    fn move_selection(&mut self, delta: i32) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let next = (self.selected as i32 + delta).clamp(0, self.entries.len() as i32 - 1) as usize;
+        if next == self.selected {
+            return false;
+        }
+        self.selected = next;
+        self.ensure_selected_visible();
+        true
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if target != self.id {
+            return EventResult::ignored();
+        }
+        match event {
+            Event::Key(KeyEvent { code: KeyCode::Left, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                self.move_selection(-1);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::Right, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                self.move_selection(1);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::Up, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                self.move_selection(-(self.columns() as i32));
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::Down, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                self.move_selection(self.columns() as i32);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::PageUp, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                self.move_selection(-((self.columns() * self.visible_rows()) as i32));
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::PageDown, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                self.move_selection((self.columns() * self.visible_rows()) as i32);
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::Home, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                if !self.entries.is_empty() {
+                    self.selected = 0;
+                    self.ensure_selected_visible();
+                }
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::End, modifiers, .. })
+                if *modifiers == Modifiers::default() =>
+            {
+                if !self.entries.is_empty() {
+                    self.selected = self.entries.len() - 1;
+                    self.ensure_selected_visible();
+                }
+                EventResult::handled()
+            }
+            Event::Key(KeyEvent { code: KeyCode::Enter, .. }) => EventResult::handled(),
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if target != self.id {
+            return EventResult::ignored();
+        }
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        if self.has_active_scrollbar() {
+            let scrollbar_bounds = self.vertical_scrollbar_bounds(absolute_bounds);
+            if self.scrollbar.handle_mouse(mouse, scrollbar_bounds) {
+                self.top_row = self.scrollbar.value.max(0) as usize;
+                self.sync_scrollbar();
+                return EventResult::handled();
+            }
+        }
+
+        match mouse {
+            MouseEvent::ScrollUp { position } if absolute_bounds.contains(position) => {
+                self.top_row = self.top_row.saturating_sub(1);
+                self.sync_scrollbar();
+                EventResult::handled()
+            }
+            MouseEvent::ScrollDown { position } if absolute_bounds.contains(position) => {
+                self.top_row = (self.top_row + 1).min(self.max_top_row());
+                self.sync_scrollbar();
+                EventResult::handled()
+            }
+            MouseEvent::Down { button: MouseButton::Left, position }
+            | MouseEvent::Up { button: MouseButton::Left, position } => {
+                if let Some(index) = self.cell_index_at(position, parent_origin, clip) {
+                    self.selected = index;
+                    self.ensure_selected_visible();
+                    return EventResult::handled();
+                }
+                EventResult::ignored()
+            }
+            _ => EventResult::ignored(),
+        }
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(bounds_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let content_width = self.content_width() as i32;
+        let content_bounds = Rect::new(
+            absolute_bounds.left(),
+            absolute_bounds.top(),
+            content_width.max(0) as u16,
+            absolute_bounds.size.height,
+        );
+        let Some(content_clip) = content_bounds.intersect(bounds_clip) else {
+            return;
+        };
+
+        for row in 0..self.visible_rows() {
+            for col in 0..self.columns() {
+                let index = (self.top_row + row) * self.columns() + col;
+                let cell_x = content_bounds.left() + (col as i32 * Self::cell_width() as i32);
+                let cell_y = content_bounds.top() + row as i32;
+                let selected = index == self.selected;
+                let style = if selected && focused == Some(self.id) {
+                    self.focused_style
+                } else {
+                    self.normal_style
+                };
+                for fill in 0..Self::cell_width() as i32 {
+                    let _ = surface.write_cell(
+                        Point::new(cell_x + fill, cell_y),
+                        Cell::new(" ", style),
+                        surface_origin,
+                        content_clip,
+                    );
+                }
+                if let Some(entry) = self.entries.get(index) {
+                    let _ = surface.write_cell(
+                        Point::new(cell_x, cell_y),
+                        Cell::new(entry.text.clone(), style),
+                        surface_origin,
+                        content_clip,
+                    );
+                }
+            }
+        }
+
+        if self.has_active_scrollbar() {
+            self.scrollbar.draw(
+                surface,
+                self.vertical_scrollbar_bounds(absolute_bounds),
+                bounds_clip,
+                surface_origin,
+            );
+        }
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        if !absolute_bounds.intersect(clip)?.contains(point) {
+            return None;
+        }
+        Some(self.id)
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if target == self.id {
+            self.scrollbar.drag = None;
+            return true;
+        }
+        false
+    }
+}
+
+/// A curated Unicode insertion dialog that combines special characters and
+/// emoji into one picker.
+#[derive(Debug, Clone)]
+pub struct SpecialCharDialog {
+    window: Window,
+    help_ctx: HelpContext,
+    tab: Tab,
+    active_page: SpecialCharPage,
+    groups: ListBox,
+    items: ListBox,
+    emoji_topics: ListBox,
+    emoji_grid: EmojiGrid,
+    buttons: Vec<Button>,
+}
+
+impl SpecialCharDialog {
+    const TAB_OFFSET: u64 = 5;
+    const GROUPS_OFFSET: u64 = 1;
+    const ITEMS_OFFSET: u64 = 2;
+    const EMOJI_TOPICS_OFFSET: u64 = 3;
+    const EMOJI_GRID_OFFSET: u64 = 4;
+    const BUTTON_BASE_OFFSET: u64 = 20;
+
+    #[must_use]
+    pub fn new(id: WidgetId) -> Self {
+        Self::with_bounds(id, Rect::new(0, 0, 76, 22))
+    }
+
+    #[must_use]
+    pub fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
+        let mut window = Window::new(id, "Insert Character", bounds);
+        window.apply_frame_theme(&Theme::default().dialog);
+        window.show_zoom = false;
+        window.show_grow = false;
+
+        let mut dialog = Self {
+            window,
+            help_ctx: HC_NO_CONTEXT,
+            tab: Tab::new(
+                WidgetId::new(id.0 + Self::TAB_OFFSET),
+                Rect::new(
+                    1,
+                    1,
+                    bounds.size.width.saturating_sub(16),
+                    bounds.size.height.saturating_sub(7),
+                ),
+                vec![
+                    TabPage::new(" ~S~pecial characters "),
+                    TabPage::new(" ~E~moji "),
+                ],
+            )
+            .with_render_mode(TabRenderMode::Compact),
+            active_page: SpecialCharPage::Special,
+            groups: ListBox::new(
+                WidgetId::new(id.0 + Self::GROUPS_OFFSET),
+                Rect::new(0, 1, 19, 10),
+                SPECIAL_CHAR_GROUPS.iter().map(|group| group.name),
+            )
+            .without_divider()
+            .with_vertical_scrollbar(),
+            items: ListBox::new(
+                WidgetId::new(id.0 + Self::ITEMS_OFFSET),
+                Rect::new(21, 1, 35, 10),
+                std::iter::empty::<&str>(),
+            )
+            .without_divider()
+            .with_vertical_scrollbar(),
+            emoji_topics: ListBox::new(
+                WidgetId::new(id.0 + Self::EMOJI_TOPICS_OFFSET),
+                Rect::new(0, 1, 19, 10),
+                official_emoji_topics().iter().map(|topic| topic.name.as_str()),
+            )
+            .without_divider()
+            .with_vertical_scrollbar(),
+            emoji_grid: EmojiGrid::new(
+                WidgetId::new(id.0 + Self::EMOJI_GRID_OFFSET),
+                Rect::new(21, 1, 37, 10),
+            ),
+            buttons: build_special_char_dialog_buttons(id, bounds.size.width as i32),
+        };
+        dialog.sync_items_from_group();
+        dialog.sync_emoji_from_topic();
+        dialog
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.window.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.window.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self.window = self.window.with_help_ctx(help_ctx);
+        self.tab = self.tab.with_help_ctx(help_ctx);
+        self.groups.help_ctx = help_ctx;
+        self.items.help_ctx = help_ctx;
+        self.emoji_topics.help_ctx = help_ctx;
+        self.emoji_grid = self.emoji_grid.with_help_ctx(help_ctx);
+        self
+    }
+
+    fn current_group_index(&self) -> usize {
+        self.groups
+            .selected()
+            .unwrap_or(0)
+            .min(SPECIAL_CHAR_GROUPS.len().saturating_sub(1))
+    }
+
+    fn current_emoji_topic_index(&self) -> usize {
+        self.emoji_topics
+            .selected()
+            .unwrap_or(0)
+            .min(official_emoji_topics().len().saturating_sub(1))
+    }
+
+    fn current_special_entry(&self) -> Option<SpecialCharEntry> {
+        let group = SPECIAL_CHAR_GROUPS.get(self.current_group_index())?;
+        let index = self
+            .items
+            .selected()
+            .unwrap_or(0)
+            .min(group.entries.len().saturating_sub(1));
+        group.entries.get(index).copied()
+    }
+
+    fn current_selection(&self) -> Option<(String, String)> {
+        match self.active_page {
+            SpecialCharPage::Special => self
+                .current_special_entry()
+                .map(|entry| (entry.ch.to_string(), entry.name.to_string())),
+            SpecialCharPage::Emoji => self
+                .emoji_grid
+                .current_entry()
+                .map(|entry| (entry.text.clone(), entry.name.clone())),
+        }
+    }
+
+    #[must_use]
+    pub fn selected_text(&self) -> Option<String> {
+        self.current_selection().map(|(text, _)| text)
+    }
+
+    fn sync_items_from_group(&mut self) {
+        let group = &SPECIAL_CHAR_GROUPS[self.current_group_index()];
+        self.items.items = group
+            .entries
+            .iter()
+            .map(|entry| format!("{}  {}", entry.ch, entry.name))
+            .collect();
+        self.items.focused_item = 0;
+        self.items.top_item = 0;
+        self.items.horizontal_offset = 0;
+        self.items.clamp_state();
+    }
+
+    fn sync_emoji_from_topic(&mut self) {
+        self.emoji_grid
+            .set_entries(official_emoji_topics()[self.current_emoji_topic_index()].entries.clone());
+    }
+
+    fn sync_active_page_from_tab(&mut self) {
+        self.active_page = match self.tab.active_page() {
+            1 => SpecialCharPage::Emoji,
+            _ => SpecialCharPage::Special,
+        };
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.window.apply_frame_theme(&theme.dialog);
+        self.tab.apply_theme(theme, ControlThemeContext::Dialog);
+        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        self.groups.apply_theme(theme, controls);
+        self.items.apply_theme(theme, controls);
+        self.emoji_topics.apply_theme(theme, controls);
+        self.emoji_grid.apply_theme(theme, controls);
+        for button in &mut self.buttons {
+            button.apply_control_theme(controls);
+        }
+    }
+
+    fn recenter_within(&mut self, desktop_bounds: Rect) {
+        self.window.desktop_bounds = desktop_bounds;
+        let width = self.window.bounds.size.width as i32;
+        let height = self.window.bounds.size.height as i32;
+        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
+        let centered_y =
+            desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
+        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
+            centered_x,
+            centered_y,
+            self.window.bounds.size.width,
+            self.window.bounds.size.height,
+        ));
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id()
+            || id == self.tab.id()
+            || id == self.groups.id()
+            || id == self.items.id()
+            || id == self.emoji_topics.id()
+            || id == self.emoji_grid.id()
+            || self.buttons.iter().any(|button| button.id() == id)
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        Some(match self.active_page {
+            SpecialCharPage::Special => self.groups.id(),
+            SpecialCharPage::Emoji => self.emoji_topics.id(),
+        })
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        match self.active_page {
+            SpecialCharPage::Special => {
+                ids.push(self.groups.id());
+                ids.push(self.items.id());
+            }
+            SpecialCharPage::Emoji => {
+                ids.push(self.emoji_topics.id());
+                ids.push(self.emoji_grid.id());
+            }
+        }
+        ids.extend(self.buttons.iter().map(Button::id));
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.role() == role)
+            .map(Button::id)
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::command)
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::role)
+    }
+
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.matches_mnemonic(key))
+            .map(Button::id)
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        self.contains_id(target).then_some(self.help_ctx)
+    }
+
+    fn feedback_for(&self, _target: WidgetId) -> Option<Feedback> {
+        None
+    }
+
+    fn tab_body_geometry(&self, content_origin: Point, clip: Rect) -> Option<(Point, Rect)> {
+        let absolute_bounds = self.tab.bounds.translate(content_origin.x, content_origin.y);
+        let clipped = absolute_bounds.intersect(clip)?;
+        let body_origin = absolute_bounds.origin.offset(1, Tab::HEADER_HEIGHT as i32);
+        let body_bounds = Rect::new(
+            body_origin.x,
+            body_origin.y,
+            self.tab.bounds.size.width.saturating_sub(2),
+            self.tab
+                .bounds
+                .size
+                .height
+                .saturating_sub(Tab::HEADER_HEIGHT + 1),
+        );
+        let body_clip = body_bounds.intersect(clipped)?;
+        Some((body_origin, body_clip))
+    }
+
+    fn current_preview_style(&self, focused: Option<WidgetId>) -> Style {
+        match self.active_page {
+            SpecialCharPage::Special => {
+                if focused == Some(self.items.id()) {
+                    self.items.focused_style.resolve()
+                } else {
+                    self.items.normal_style.resolve()
+                }
+            }
+            // The emoji grid uses a dedicated high-contrast highlight slot,
+            // but the shared preview should stay on the ordinary dialog
+            // background so the glyph reads like content rather than a
+            // selected grid cell.
+            SpecialCharPage::Emoji => self.emoji_grid.normal_style,
+        }
+    }
+
+    fn draw_preview(
+        &self,
+        surface: &mut Surface,
+        content_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let preview_bounds = Rect::new(1, 16, 58, 3).translate(content_origin.x, content_origin.y);
+        let Some(preview_clip) = preview_bounds.intersect(clip) else {
+            return;
+        };
+        let base_style = self.window.active_content_style.resolve();
+        for y in preview_bounds.top()..preview_bounds.bottom() {
+            for x in preview_bounds.left()..preview_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", base_style),
+                    surface_origin,
+                    preview_clip,
+                );
+            }
+        }
+
+        let label_style = self.window.active_content_style.resolve();
+        surface.write_text(
+            preview_bounds.origin.offset(1, 0),
+            "Preview",
+            label_style,
+            surface_origin,
+            preview_clip,
+        );
+
+        if let Some((text, name)) = self.current_selection() {
+            let preview_style = self.current_preview_style(focused);
+            let glyph_x = preview_bounds.left() + 2;
+            let codepoint = text
+                .chars()
+                .map(|ch| format!("U+{:04X}", ch as u32))
+                .collect::<Vec<_>>()
+                .join(" ");
+            let _ = surface.write_cell(
+                Point::new(glyph_x, preview_bounds.top() + 1),
+                Cell::new(text.clone(), preview_style),
+                surface_origin,
+                preview_clip,
+            );
+            surface.write_text(
+                Point::new(glyph_x + 4, preview_bounds.top() + 1),
+                &name,
+                label_style,
+                surface_origin,
+                preview_clip,
+            );
+            surface.write_text(
+                Point::new(glyph_x + 4, preview_bounds.top() + 2),
+                &codepoint,
+                label_style,
+                surface_origin,
+                preview_clip,
+            );
+        }
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let window_focused = if self.contains_id(focused.unwrap_or(WidgetId::new(u64::MAX))) {
+            Some(self.window.id())
+        } else {
+            focused
+        };
+        self.window
+            .draw(surface, parent_origin, clip, surface_origin, window_focused);
+
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return;
+        };
+
+        self.tab
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+
+        let Some((body_origin, body_clip)) = self.tab_body_geometry(content_origin, content_clip)
+        else {
+            return;
+        };
+
+        let label_style = self.window.active_content_style.resolve();
+        match self.active_page {
+            SpecialCharPage::Special => {
+                surface.write_text(
+                    body_origin.offset(0, 0),
+                    "Groups",
+                    label_style,
+                    surface_origin,
+                    body_clip,
+                );
+                surface.write_text(
+                    body_origin.offset(21, 0),
+                    "Characters",
+                    label_style,
+                    surface_origin,
+                    body_clip,
+                );
+                self.groups
+                    .draw(surface, body_origin, body_clip, surface_origin, focused);
+                self.items
+                    .draw(surface, body_origin, body_clip, surface_origin, focused);
+            }
+            SpecialCharPage::Emoji => {
+                surface.write_text(
+                    body_origin.offset(0, 0),
+                    "Topics",
+                    label_style,
+                    surface_origin,
+                    body_clip,
+                );
+                surface.write_text(
+                    body_origin.offset(21, 0),
+                    "Emoji",
+                    label_style,
+                    surface_origin,
+                    body_clip,
+                );
+                self.emoji_topics
+                    .draw(surface, body_origin, body_clip, surface_origin, focused);
+                self.emoji_grid
+                    .draw(surface, body_origin, body_clip, surface_origin, focused);
+            }
+        }
+
+        self.draw_preview(surface, content_origin, content_clip, surface_origin, focused);
+        for button in &self.buttons {
+            button.draw(surface, content_origin, content_clip, surface_origin, focused);
+        }
+    }
+
+    fn text_cursor_position(
+        &self,
+        _parent_origin: Point,
+        _clip: Rect,
+        _focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        None
+    }
+
+    fn route_event_to_target(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if target == self.groups.id() {
+            self.groups.route_event_to(target, event)
+        } else if target == self.items.id() {
+            self.items.route_event_to(target, event)
+        } else if target == self.emoji_topics.id() {
+            self.emoji_topics.route_event_to(target, event)
+        } else if target == self.emoji_grid.id() {
+            self.emoji_grid.route_event_to(target, event)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_event_to(target, event)
+        } else {
+            EventResult::ignored()
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+        if let Event::Key(key) = event {
+            let tab_result = self.tab.route_event_to(self.tab.id(), event);
+            if tab_result.is_handled() {
+                self.sync_active_page_from_tab();
+                return EventResult::handled()
+                    .with_focus(self.first_focusable().unwrap_or(self.id()));
+            }
+            let drag_result = self.window.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                return drag_result;
+            }
+            if key.modifiers.alt {
+                let result = self.route_event_to_target(target, event);
+                if result.is_handled() {
+                    if let Some(command) = result.command_id() {
+                        return self.handle_button_command(command);
+                    }
+                    self.sync_selection_side_effects(target);
+                    return result;
+                }
+                if let Some(button_id) = self.button_hotkey_target(*key) {
+                    if let Some(command) = self.command_for(button_id) {
+                        return self.handle_button_command(command);
+                    }
+                }
+                return result;
+            }
+        }
+
+        match event {
+            Event::Key(KeyEvent { code: KeyCode::Escape, .. }) => {
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
+                    if let Some(command) = self.command_for(cancel_button) {
+                        return EventResult::command(command);
+                    }
+                }
+            }
+            Event::Key(KeyEvent { code: KeyCode::Enter, .. }) => {
+                if self.command_for(target).is_some() {
+                    let result = self.route_event_to_target(target, event);
+                    if let Some(command) = result.command_id() {
+                        return self.handle_button_command(command);
+                    }
+                    return result;
+                }
+                let result = self.route_event_to_target(target, event);
+                self.sync_selection_side_effects(target);
+                if result.is_handled() {
+                    return EventResult::command(CM_OK);
+                }
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
+                    if let Some(command) = self.command_for(default_button) {
+                        return self.handle_button_command(command);
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        let result = self.route_event_to_target(target, event);
+        self.sync_active_page_from_tab();
+        self.sync_selection_side_effects(target);
+        if let Some(command) = result.command_id() {
+            return self.handle_button_command(command);
+        }
+        result
+    }
+
+    fn sync_selection_side_effects(&mut self, target: WidgetId) {
+        if target == self.groups.id() {
+            self.sync_items_from_group();
+        } else if target == self.emoji_topics.id() {
+            self.sync_emoji_from_topic();
+        }
+    }
+
+    fn handle_button_command(&mut self, command: CommandId) -> EventResult {
+        EventResult::command(command)
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        let _ = clipboard;
+        if self.buttons.iter().any(|button| button.id() == target) {
+            return self.handle_button_command(command);
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        let _ = command;
+        let _ = clipboard_available;
+        self.buttons.iter().any(|button| button.id() == target).then_some(true)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return EventResult::ignored();
+        };
+        let (body_origin, body_clip) = self
+            .tab_body_geometry(content_origin, content_clip)
+            .unwrap_or((content_origin, content_clip));
+
+        if target == self.id() {
+            let close_activated = matches!(
+                mouse,
+                MouseEvent::Up { button: MouseButton::Left, position }
+                    if self.window.close_pressed
+                        && self.window.close_button_bounds(absolute_bounds)
+                            .and_then(|bounds| bounds.intersect(window_clip))
+                            .is_some_and(|bounds| bounds.contains(position))
+            );
+            let result =
+                self.window
+                    .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if close_activated {
+                return EventResult::command(CM_CANCEL);
+            }
+            return result;
+        }
+
+        let result = if target == self.tab.id() {
+            let result = self
+                .tab
+                .route_mouse_event_to(target, mouse, content_origin, content_clip);
+            if result.is_handled() {
+                EventResult::handled().with_focus(self.first_focusable().unwrap_or(self.id()))
+            } else {
+                result
+            }
+        } else if target == self.groups.id() {
+            self.groups
+                .route_mouse_event_to(target, mouse, body_origin, body_clip)
+        } else if target == self.items.id() {
+            self.items
+                .route_mouse_event_to(target, mouse, body_origin, body_clip)
+        } else if target == self.emoji_topics.id() {
+            self.emoji_topics
+                .route_mouse_event_to(target, mouse, body_origin, body_clip)
+        } else if target == self.emoji_grid.id() {
+            self.emoji_grid
+                .route_mouse_event_to(target, mouse, body_origin, body_clip)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else {
+            EventResult::ignored()
+        };
+
+        self.sync_active_page_from_tab();
+        self.sync_selection_side_effects(target);
+        if let Some(command) = result.command_id() {
+            return self.handle_button_command(command);
+        }
+        result
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if point.y == absolute_bounds.top() && absolute_bounds.contains(point) {
+            return Some(self.id());
+        }
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        let (body_origin, body_clip) = self
+            .tab_body_geometry(content_origin, content_clip)
+            .unwrap_or((content_origin, content_clip));
+        match self.active_page {
+            SpecialCharPage::Special => self
+                .groups
+                .hit_test(point, body_origin, body_clip)
+                .or_else(|| self.items.hit_test(point, body_origin, body_clip)),
+            SpecialCharPage::Emoji => self
+                .emoji_topics
+                .hit_test(point, body_origin, body_clip)
+                .or_else(|| self.emoji_grid.hit_test(point, body_origin, body_clip)),
+        }
+        .or_else(|| {
+            self.buttons
+                .iter()
+                .find_map(|button| button.hit_test(point, content_origin, content_clip))
+        })
+        .or_else(|| self.tab.hit_test(point, content_origin, content_clip))
+        .or_else(|| absolute_bounds.contains(point).then_some(self.id()))
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        let (body_origin, body_clip) = self
+            .tab_body_geometry(content_origin, content_clip)
+            .unwrap_or((content_origin, content_clip));
+        match self.active_page {
+            SpecialCharPage::Special => self
+                .groups
+                .hit_test(point, body_origin, body_clip)
+                .or_else(|| self.items.hit_test(point, body_origin, body_clip)),
+            SpecialCharPage::Emoji => self
+                .emoji_topics
+                .hit_test(point, body_origin, body_clip)
+                .or_else(|| self.emoji_grid.hit_test(point, body_origin, body_clip)),
+        }
+        .or_else(|| {
+            self.buttons
+                .iter()
+                .find_map(|button| button.hit_test(point, content_origin, content_clip))
+        })
+        .or_else(|| {
+            self.tab
+                .focus_target_at(point, content_origin, content_clip)
+                .and_then(|target| (target == self.tab.id()).then(|| self.first_focusable()))
+                .flatten()
+        })
+        .or_else(|| self.first_focusable())
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if target == self.groups.id() {
+            return self.groups.cancel_pointer_interaction(target);
+        }
+        if target == self.items.id() {
+            return self.items.cancel_pointer_interaction(target);
+        }
+        if target == self.emoji_topics.id() {
+            return self.emoji_topics.cancel_pointer_interaction(target);
+        }
+        if target == self.emoji_grid.id() {
+            return self.emoji_grid.cancel_pointer_interaction(target);
+        }
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            return button.cancel_pointer_interaction(target);
+        }
+        if target == self.id() {
+            self.window.close_pressed = false;
+            self.window.zoom_pressed = false;
+            self.window.finish_drag();
+            return true;
+        }
+        false
+    }
+
+    fn apply_focus_change(&mut self, _previous: Option<WidgetId>, _current: Option<WidgetId>) {}
+}
+
+fn build_special_char_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
+    [
+        ("~I~nsert", CM_OK, ButtonRole::Default, 3),
+        ("Cancel", CM_CANCEL, ButtonRole::Cancel, 6),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (label, command, role, line))| {
+        let mut button = Button::new(
+            WidgetId::new(id.0 + SpecialCharDialog::BUTTON_BASE_OFFSET + index as u64),
+            Rect::new(dialog_width.saturating_sub(13), line, 10, 2),
+            label,
+            command,
+        )
+        .with_role(role);
+        if role == ButtonRole::Default {
+            button = button.default();
+        } else if role == ButtonRole::Cancel {
+            button = button.cancel();
+        }
+        button
+    })
+    .collect()
 }
 
 /// Standard FV file-dialog button flags.
@@ -20211,37 +22083,62 @@ impl InputLine {
         let selection = (focused == Some(self.id))
             .then(|| self.selection_range())
             .flatten();
+        for offset in 0..width {
+            let position = absolute_bounds.origin.offset(offset as i32, 0);
+
+            let _ = surface.write_cell(
+                position,
+                Cell::new(" ", base_style),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
 
         // FV reserves the first cell as left padding / scroll-arrow space and
         // the last cell for the right-side indicator. Text therefore starts in
         // the second cell, not at the view origin.
-        let visible: Vec<char> = self
-            .text
-            .chars()
-            .take(text_width)
-            .map(|ch| if self.password && ch != ' ' { '*' } else { ch })
-            .collect();
-        for offset in 0..width {
-            let position = absolute_bounds.origin.offset(offset as i32, 0);
-            let text_index = offset.checked_sub(1);
-            let symbol = text_index
-                .and_then(|index| visible.get(index))
-                .copied()
-                .unwrap_or(' ');
-            let style = if text_index.is_some_and(|index| {
-                selection.is_some_and(|(start, end)| (start..end).contains(&index))
+        if self.password {
+            let visible: Vec<char> = self
+                .text
+                .chars()
+                .take(text_width)
+                .map(|ch| if ch != ' ' { '*' } else { ch })
+                .collect();
+            for (index, symbol) in visible.into_iter().enumerate() {
+                let style = if selection.is_some_and(|(start, end)| (start..end).contains(&index)) {
+                    self.selection_style.resolve()
+                } else {
+                    base_style
+                };
+                let _ = surface.write_cell(
+                    absolute_bounds.origin.offset((index + 1) as i32, 0),
+                    Cell::new(symbol.to_string(), style),
+                    surface_origin,
+                    clipped_bounds,
+                );
+            }
+            return;
+        }
+
+        let mut display_col = 0usize;
+        for cell in grapheme_cells(&self.text) {
+            if display_col >= text_width {
+                break;
+            }
+            let style = if selection.is_some_and(|(start, end)| {
+                start < cell.end_char && end > cell.start_char
             }) {
                 self.selection_style.resolve()
             } else {
                 base_style
             };
-
             let _ = surface.write_cell(
-                position,
-                Cell::new(symbol.to_string(), style),
+                absolute_bounds.origin.offset((display_col + 1) as i32, 0),
+                Cell::new(cell.text.to_string(), style),
                 surface_origin,
                 clipped_bounds,
             );
+            display_col += cell.width;
         }
     }
 
@@ -20485,7 +22382,7 @@ impl InputLine {
         let relative_x = position.x - absolute_bounds.left();
         let text_column =
             (relative_x - 1).clamp(0, absolute_bounds.size.width.saturating_sub(2) as i32);
-        (text_column as usize).min(self.char_len())
+        char_index_for_display_column(&self.text, text_column as usize).min(self.char_len())
     }
 
     fn selection_range(&self) -> Option<(usize, usize)> {
@@ -20596,7 +22493,8 @@ impl InputLine {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let clipped_bounds = absolute_bounds.intersect(clip)?;
         let width = absolute_bounds.size.width as usize;
-        let cursor_x = absolute_bounds.left() + 1 + self.cursor.min(width.saturating_sub(2)) as i32;
+        let cursor_col = display_width_up_to_char(&self.text, self.cursor).min(width.saturating_sub(2));
+        let cursor_x = absolute_bounds.left() + 1 + cursor_col as i32;
         let cursor_point = Point::new(cursor_x, absolute_bounds.top());
         clipped_bounds
             .contains(cursor_point)
@@ -27600,6 +29498,7 @@ impl WidgetNode {
                 .any(WidgetNode::contains_clock_view),
             Self::ListDlg(_) => false,
             Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
@@ -27654,6 +29553,7 @@ impl WidgetNode {
             Self::ScrollArea(scroll_area) => scroll_area.contains_id(id),
             Self::ListDlg(list_dlg) => list_dlg.contains_id(id),
             Self::ColorDialog(color_dialog) => color_dialog.contains_id(id),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.contains_id(id),
             Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
             Self::Editor(_) | Self::FileEditor(_) => false,
@@ -27712,6 +29612,7 @@ impl WidgetNode {
                 .any(WidgetNode::contains_live_timer),
             Self::ListDlg(_) => false,
             Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) | Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
@@ -27769,6 +29670,7 @@ impl WidgetNode {
                 .find_map(WidgetNode::periodic_command),
             Self::ListDlg(_) => None,
             Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
             Self::TimedDialogText(_)
             | Self::FileDialog(_)
             | Self::ChDirDialog(_)
@@ -29104,6 +31006,24 @@ mod tests {
 
         assert!(input.is_valid());
         assert_eq!(input.validation_message(), None);
+    }
+
+    #[test]
+    fn input_line_renders_composed_emoji_as_single_cell_symbol() {
+        let emoji = "😶‍🌫️";
+        let mut root = Root::new(Rect::new(0, 0, 20, 4));
+        root.push_child(InputLine::new(WidgetId::new(1), Rect::new(1, 1, 8, 1), 16).into());
+        root.set_focus(WidgetId::new(1));
+        for ch in emoji.chars() {
+            let _ = root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers: Modifiers::default(),
+            }));
+        }
+
+        let surface = root.render();
+        assert_eq!(surface.get(2, 1).unwrap().symbol, emoji);
+        assert_eq!(root.text_cursor_position(), Some(Point::new(4, 1)));
     }
 
     #[test]
@@ -32720,6 +34640,24 @@ mod tests {
         assert_eq!(editor_text(&root), "alpha\nbeta");
         assert_eq!(root.handle_event(&ctrl('y')), None);
         assert_eq!(editor_text(&root), "alphabeta");
+    }
+
+    #[test]
+    fn editor_renders_composed_emoji_as_single_cell_symbol() {
+        let emoji = "😶‍🌫️";
+        let mut root = Root::new(Rect::new(0, 0, 30, 8));
+        root.push_child(Editor::new(WidgetId::new(1), Rect::new(1, 1, 12, 3), "").into());
+        root.set_focus(WidgetId::new(1));
+        for ch in emoji.chars() {
+            let _ = root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers: Modifiers::default(),
+            }));
+        }
+
+        let surface = root.render();
+        assert_eq!(surface.get(1, 1).unwrap().symbol, emoji);
+        assert_eq!(root.text_cursor_position(), Some(Point::new(3, 1)));
     }
 
     #[test]

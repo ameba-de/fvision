@@ -12,3 +12,5 @@ path = "src/lib.rs"
 
 [dependencies]
 libc = "0.2"
+unicode-segmentation = "1.12"
+unicode-width = "0.2"

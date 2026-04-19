@@ -12,6 +12,7 @@ use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
+use unicode_width::UnicodeWidthStr;
 
 use crate::core::{
     Color, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Size, Style,
@@ -485,14 +486,24 @@ impl AnsiBackend {
         if full_repaint {
             writer.write_all(b"\x1b[H\x1b[2J")?;
             for (row_index, row) in surface.rows().enumerate() {
-                self.write_cursor_position(writer, row_index as u16, 0)?;
-                for cell in row {
-                    self.write_style(writer, cell.style)?;
-                    writer.write_all(cell.symbol.as_bytes())?;
-                }
+                self.render_row(writer, row_index as u16, row)?;
             }
         } else if let Some(previous) = self.last_surface.clone() {
             for y in 0..surface.size().height {
+                let current_row = surface
+                    .rows()
+                    .nth(y as usize)
+                    .expect("surface row in bounds");
+                let previous_row = previous
+                    .rows()
+                    .nth(y as usize)
+                    .expect("previous surface row in bounds");
+                if row_contains_wide_glyph(current_row) || row_contains_wide_glyph(previous_row) {
+                    if current_row != previous_row {
+                        self.render_row(writer, y, current_row)?;
+                    }
+                    continue;
+                }
                 for x in 0..surface.size().width {
                     let current = surface.get(x, y).expect("surface cell in bounds");
                     let prior = previous.get(x, y).expect("previous surface cell in bounds");
@@ -514,6 +525,18 @@ impl AnsiBackend {
         }
         writer.flush()?;
         self.last_surface = Some(surface.clone());
+        Ok(())
+    }
+
+    fn render_row<W: Write>(&mut self, writer: &mut W, row_index: u16, row: &[crate::core::Cell]) -> io::Result<()> {
+        let mut x = 0usize;
+        while x < row.len() {
+            let cell = &row[x];
+            self.write_style(writer, cell.style)?;
+            self.write_cursor_position(writer, row_index, x as u16)?;
+            writer.write_all(cell.symbol.as_bytes())?;
+            x += cell_display_width(&cell.symbol).max(1);
+        }
         Ok(())
     }
 
@@ -566,6 +589,14 @@ impl AnsiBackend {
             Color::Rgb(r, g, b) => write!(writer, ";48;2;{r};{g};{b}"),
         }
     }
+}
+
+fn cell_display_width(symbol: &str) -> usize {
+    UnicodeWidthStr::width(symbol)
+}
+
+fn row_contains_wide_glyph(row: &[crate::core::Cell]) -> bool {
+    row.iter().any(|cell| cell_display_width(&cell.symbol) != 1)
 }
 
 fn trace_enabled() -> bool {
@@ -1083,6 +1114,30 @@ mod tests {
         assert!(!rendered.contains('A'));
         assert!(rendered.contains('C'));
         assert!(rendered.contains("\x1b[1;2H"));
+    }
+
+    #[test]
+    fn ansi_renderer_repaints_changed_wide_glyph_rows_without_full_clear() {
+        let mut surface = Surface::new(Size::new(4, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("😀", Style::default()));
+        let _ = surface.set(2, 0, Cell::new(" ", Style::default()));
+        let _ = surface.set(3, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        let _ = surface.set(0, 0, Cell::new("C", Style::default()));
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let rendered = String::from_utf8(second).unwrap();
+        assert!(!rendered.contains("\x1b[H\x1b[2J"));
+        assert!(rendered.contains("\x1b[1;1H"));
+        assert!(rendered.contains('😀'));
+        assert!(rendered.contains('C'));
+        assert!(rendered.contains('B'));
     }
 
     #[test]

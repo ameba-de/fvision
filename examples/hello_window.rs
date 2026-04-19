@@ -5,9 +5,9 @@ use fvision::{
     CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
     FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
     LD_NEW_EDIT_DELETE, ListDlg, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox,
-    Modifiers, ParamText, ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, StaticText, StatusDef,
-    StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme,
-    TimedMessageBox, WidgetId,
+    Modifiers, ParamText, ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog,
+    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage,
+    TabRenderMode, Theme, TimedMessageBox, WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -25,6 +25,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         233 => Some("Open the FV-style timed message box helper and watch the countdown cancel it automatically.".into()),
         234 => Some("Open the FV-style editable list dialog helper.".into()),
         235 => Some("Open the FV-style color dialog and apply a custom palette/theme.".into()),
+        236 => Some("Open the special-character picker and insert a curated Unicode character.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -94,6 +95,7 @@ fn main() -> std::io::Result<()> {
     const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
     const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
     const CM_DEMO_COLORS: CommandId = CommandId::new(58);
+    const CM_DEMO_SPECIAL_CHARS: CommandId = CommandId::new(59);
 
     let sample_file_path = std::env::temp_dir().join("fvision_editor_demo_file.txt");
     fs::write(
@@ -122,6 +124,7 @@ fn main() -> std::io::Result<()> {
                         MenuItem::new("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233),
                         MenuItem::new("~L~ist Dialog", CM_DEMO_LIST_DLG, 234),
                         MenuItem::new("C~o~lors", CM_DEMO_COLORS, 235),
+                        MenuItem::new("Special ~C~hars", CM_DEMO_SPECIAL_CHARS, 236),
                         MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
                             "F2",
                             KeyEvent {
@@ -239,6 +242,17 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                         CM_DEMO_LIST_DLG,
+                    ),
+                    StatusItem::new(
+                        "Ch~a~rs",
+                        KeyEvent {
+                            code: KeyCode::Char('a'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_SPECIAL_CHARS,
                     ),
                     StatusItem::new(
                         "Ti~m~ed",
@@ -589,6 +603,39 @@ fn main() -> std::io::Result<()> {
                     "Color dialog canceled",
                 );
             }
+            return Ok(true);
+        }
+        if command == CM_DEMO_SPECIAL_CHARS {
+            let (accepted, inserted, selected) = app.insert_special_character_with_drivers(
+                SpecialCharDialog::new(WidgetId::new(590)).with_help_ctx(236),
+                input,
+                output,
+            )?;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                match (accepted, inserted, selected) {
+                    (true, true, Some(text)) => {
+                        let codepoints = text
+                            .chars()
+                            .map(|ch| format!("U+{:04X}", ch as u32))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        format!("Inserted special char: {} ({})", text, codepoints)
+                    }
+                    (true, false, Some(text)) => {
+                        let codepoints = text
+                            .chars()
+                            .map(|ch| format!("U+{:04X}", ch as u32))
+                            .collect::<Vec<_>>()
+                            .join(" ");
+                        format!(
+                            "Picked special char but nothing accepted it: {} ({})",
+                            text, codepoints
+                        )
+                    }
+                    _ => "SpecialCharDialog canceled".to_string(),
+                },
+            );
             return Ok(true);
         }
         if command == CM_DEMO_TIMED_BOX {
