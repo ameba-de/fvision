@@ -369,6 +369,12 @@ impl Application {
         input: &mut I,
         output: &mut O,
     ) -> io::Result<(Option<CommandId>, Theme)> {
+        if color_dialog.theme().mode != ThemeMode::Color {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "color dialog is only available when the dialog theme uses ThemeMode::Color",
+            ));
+        }
         let dialog_id = color_dialog.id();
         let child: WidgetNode = color_dialog.into();
         let child_id = child.id();
@@ -1110,6 +1116,24 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::Unsupported);
         assert_eq!(app.root().modal_child(), None);
         assert_eq!(app.root().theme().mode, ThemeMode::Monochrome);
+    }
+
+    #[test]
+    fn color_dialog_rejects_non_color_theme_modes() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::new());
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let error = app
+            .color_dialog_with_drivers(
+                ColorDialog::new(WidgetId::new(999), Theme::monochrome()),
+                &mut input,
+                &mut output,
+            )
+            .expect_err("color_dialog should reject monochrome mode");
+
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(app.root().modal_child(), None);
     }
 
     #[test]
