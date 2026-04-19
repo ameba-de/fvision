@@ -5,12 +5,13 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    core::{CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme},
+    core::{CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode},
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
-        ChDirDialog, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, HC_NO_CONTEXT,
-        InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar,
-        MessageBox, Root, StatusLine, TimedMessageBox, WidgetId, WidgetNode,
+        ChDirDialog, ColorDialog, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog,
+        HC_NO_CONTEXT, InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
+        MF_OK_CANCEL, MenuBar, MessageBox, Root, StatusLine, TimedMessageBox, WidgetId,
+        WidgetNode,
     },
 };
 
@@ -20,6 +21,8 @@ const SAVE_AS_DIALOG_ID: u64 = u64::MAX - 100;
 const SAVE_AS_MESSAGE_BOX_ID: u64 = u64::MAX - 200;
 const CHANGE_DIR_DIALOG_ID: u64 = u64::MAX - 300;
 const CHANGE_DIR_MESSAGE_BOX_ID: u64 = u64::MAX - 400;
+const COLOR_DIALOG_ID: u64 = u64::MAX - 500;
+const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
 
 /// The root application object.
 ///
@@ -96,6 +99,9 @@ impl Application {
     /// The retained widget tree only ever produces a `Surface`, so alternate
     /// hosts can reuse the same UI without pretending to be an ANSI terminal.
     pub fn render_with_output<O: OutputDriver + ?Sized>(&self, output: &mut O) -> io::Result<()> {
+        if self.root.take_full_repaint_requested() {
+            output.invalidate_render_cache();
+        }
         let surface = self.root.render();
         output.render(&surface, self.root.text_cursor_position())
     }
@@ -355,6 +361,43 @@ impl Application {
         self.list_dialog_with_drivers(list_dialog, &mut input, &mut output)
     }
 
+    /// Displays an FV-style color dialog and returns the terminating command
+    /// plus the currently edited theme.
+    pub fn color_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        color_dialog: ColorDialog,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(Option<CommandId>, Theme)> {
+        let dialog_id = color_dialog.id();
+        let child: WidgetNode = color_dialog.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let theme = self
+            .root
+            .color_dialog_theme_value(dialog_id)
+            .unwrap_or_else(|| self.root.theme().clone());
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok((result, theme))
+    }
+
+    /// Displays an FV-style color dialog with the built-in ANSI drivers.
+    pub fn color_dialog(
+        &mut self,
+        color_dialog: ColorDialog,
+    ) -> io::Result<(Option<CommandId>, Theme)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.color_dialog_with_drivers(color_dialog, &mut input, &mut output)
+    }
+
     /// Displays an FV-style change-directory dialog and returns both the
     /// terminating command and the selected directory string.
     pub fn ch_dir_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -518,6 +561,66 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.select_dir_with_drivers(initial_directory, history_id, &mut input, &mut output)
+    }
+
+    /// Opens the standard FV-style color dialog seeded from the current app
+    /// theme and returns whether the user accepted it plus the resulting
+    /// theme.
+    pub fn edit_colors_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, Theme)> {
+        let original_theme = self.root.theme().clone();
+        if original_theme.mode != ThemeMode::Color {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "color dialog is only available when the application uses ThemeMode::Color",
+            ));
+        }
+        let dialog = ColorDialog::new(WidgetId::new(COLOR_DIALOG_ID), original_theme.clone());
+        let dialog_id = dialog.id();
+        let child: WidgetNode = dialog.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+
+        loop {
+            let result = self.run_with_loop(input, output, |_| true)?;
+            let theme = self
+                .root
+                .color_dialog_theme_value(dialog_id)
+                .unwrap_or_else(|| original_theme.clone());
+
+            match result {
+                Some(CM_COLOR_APPLY) => {
+                    self.set_theme(theme);
+                }
+                Some(CM_OK) => {
+                    let _ = self.root.end_modal(child_id);
+                    self.set_theme(theme.clone());
+                    return Ok((true, theme));
+                }
+                Some(crate::CM_CANCEL) | None => {
+                    let _ = self.root.end_modal(child_id);
+                    self.set_theme(original_theme.clone());
+                    return Ok((false, original_theme));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    /// Opens the standard FV-style color dialog with the built-in ANSI
+    /// drivers.
+    pub fn edit_colors(&mut self) -> io::Result<(bool, Theme)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.edit_colors_with_drivers(&mut input, &mut output)
     }
 
     fn run_with_loop<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -948,6 +1051,65 @@ mod tests {
             result,
             (Some(crate::CM_FILE_OPEN), normalized_expected_path(&path))
         );
+    }
+
+    #[test]
+    fn edit_colors_cancel_restores_original_theme_and_clears_modal() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let original = app.root().theme().clone();
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .edit_colors_with_drivers(&mut input, &mut output)
+            .expect("edit_colors succeeds");
+
+        assert_eq!(result, (false, original.clone()));
+        assert_eq!(app.root().theme(), &original);
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn edit_colors_ok_keeps_modal_result_theme_and_clears_modal() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let original = app.root().theme().clone();
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let (accepted, theme) = app
+            .edit_colors_with_drivers(&mut input, &mut output)
+            .expect("edit_colors succeeds");
+
+        assert!(accepted);
+        assert_eq!(theme, original);
+        assert_eq!(app.root().theme(), &original);
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn edit_colors_rejects_non_color_theme_modes() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.set_theme(Theme::monochrome());
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::new());
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let error = app
+            .edit_colors_with_drivers(&mut input, &mut output)
+            .expect_err("edit_colors should reject monochrome mode");
+
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert_eq!(app.root().modal_child(), None);
+        assert_eq!(app.root().theme().mode, ThemeMode::Monochrome);
     }
 
     #[test]

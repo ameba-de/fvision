@@ -346,7 +346,7 @@ pub(super) fn ensure_tty_fd(fd: libc::c_int, role: &str) -> io::Result<()> {
 }
 
 pub(super) fn clear_terminal_screen() -> io::Result<()> {
-    write_control_sequence(b"\x1b[0m\x1b[2J\x1b[H")
+    write_control_sequence(b"\x1b[0m\x1b[?25h\x1b[0 q\x1b[2J\x1b[H")
 }
 
 pub(super) fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<WaitStatus> {
@@ -795,6 +795,10 @@ impl OutputDriver for AnsiOutputDriver {
 
     fn finish_session(&mut self) -> io::Result<()> {
         self.platform.finish_session()
+    }
+
+    fn invalidate_render_cache(&mut self) {
+        self.backend.invalidate_render_cache();
     }
 
     fn size(&mut self) -> io::Result<Size> {

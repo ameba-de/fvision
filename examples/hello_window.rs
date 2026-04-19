@@ -24,6 +24,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         232 => Some("Read the demo file from disk and show its first line in the status text.".into()),
         233 => Some("Open the FV-style timed message box helper and watch the countdown cancel it automatically.".into()),
         234 => Some("Open the FV-style editable list dialog helper.".into()),
+        235 => Some("Open the FV-style color dialog and apply a custom palette/theme.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -92,6 +93,7 @@ fn main() -> std::io::Result<()> {
     const CM_DEMO_CHECK_TRACE: CommandId = CommandId::new(55);
     const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
     const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
+    const CM_DEMO_COLORS: CommandId = CommandId::new(58);
 
     let sample_file_path = std::env::temp_dir().join("fvision_editor_demo_file.txt");
     fs::write(
@@ -119,6 +121,7 @@ fn main() -> std::io::Result<()> {
                         MenuItem::new("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230),
                         MenuItem::new("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233),
                         MenuItem::new("~L~ist Dialog", CM_DEMO_LIST_DLG, 234),
+                        MenuItem::new("C~o~lors", CM_DEMO_COLORS, 235),
                         MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
                             "F2",
                             KeyEvent {
@@ -571,6 +574,21 @@ fn main() -> std::io::Result<()> {
                     selected_text
                 ),
             );
+            return Ok(true);
+        }
+        if command == CM_DEMO_COLORS {
+            let (accepted, _theme) = app.edit_colors_with_drivers(input, output)?;
+            if accepted {
+                let _ = app.root_mut().set_status_text(
+                    WidgetId::new(35),
+                    "Color dialog applied the edited theme",
+                );
+            } else {
+                let _ = app.root_mut().set_status_text(
+                    WidgetId::new(35),
+                    "Color dialog canceled",
+                );
+            }
             return Ok(true);
         }
         if command == CM_DEMO_TIMED_BOX {

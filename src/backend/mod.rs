@@ -128,6 +128,10 @@ pub trait OutputDriver {
         Ok(())
     }
 
+    /// Invalidates any cached frame state so the next render repaints the
+    /// whole visible surface.
+    fn invalidate_render_cache(&mut self) {}
+
     /// Returns the current drawable size of the output target.
     fn size(&mut self) -> io::Result<Size>;
 
@@ -289,6 +293,11 @@ impl OutputDriver for MemoryOutputDriver {
         Ok(())
     }
 
+    fn invalidate_render_cache(&mut self) {
+        self.last_surface = None;
+        self.last_cursor = None;
+    }
+
     fn size(&mut self) -> io::Result<Size> {
         Ok(self.size)
     }
@@ -447,6 +456,11 @@ impl AnsiBackend {
             pending_input: VecDeque::new(),
             last_known_size: None,
         }
+    }
+
+    fn invalidate_render_cache(&mut self) {
+        self.last_style = None;
+        self.last_surface = None;
     }
 
     /// Renders the current surface using ANSI/VT escape sequences.
@@ -618,6 +632,10 @@ impl OutputDriver for AnsiOutputDriver {
             io::ErrorKind::Unsupported,
             "ANSI output driver sizing is only implemented for unix-like terminals so far",
         ))
+    }
+
+    fn invalidate_render_cache(&mut self) {
+        self.backend.invalidate_render_cache();
     }
 
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {

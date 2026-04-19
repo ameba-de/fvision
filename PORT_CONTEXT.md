@@ -2676,3 +2676,44 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - `hello_window` manual test hook added:
       - `File -> Samples -> List Dialog`
       - matching status-line shortcut `Alt+L`
+
+2026-04-19: `ColorDialog` / `ColorGroupList` added as the palette-editor slice
+    - added public `ColorDialog` and `ColorGroupList`
+    - current Rust behavior is intentionally more useful than the skeletal FV
+      `colorsel.pas`:
+      - left list chooses high-level color groups
+      - right list chooses concrete themed style slots
+      - foreground and background RGB are edited through six `InputLong`
+        fields
+      - preview area updates live from the current RGB field contents
+      - `Apply` updates the whole running application theme immediately and
+        keeps the dialog open
+      - `OK` keeps the edited theme and closes
+      - `Cancel` restores the pre-dialog theme
+    - current modal helper surface:
+      - `Application::color_dialog[_with_drivers]` returns terminating command
+        plus edited `Theme`
+      - `Application::edit_colors[_with_drivers]` seeds the dialog from the
+        current app theme and returns `(accepted, theme)`
+      - `Root::color_dialog_theme_value(...)` exposes the current edited theme
+        by dialog id
+    - current design note:
+      - the dialog supports both classic FV/VGA palette work and our newer
+        RGB-backed palette model; this is intentional because the toolkit now
+        treats FV colors as explicit RGB internally
+      - `Application::edit_colors[_with_drivers]` now rejects non-`Color`
+        theme modes instead of opening the palette editor under monochrome /
+        black-white / dark presets
+      - the editable "palette" is the `Theme` value itself; there is no hidden
+        terminal-side palette state beyond rendering that theme
+    - current manual test hook:
+      - `hello_window`: `File -> Samples -> Colors`
+      - palette/theme changes now force a full renderer cache invalidation so
+        the next frame is always a complete redraw rather than an incremental
+        diff
+
+2026-04-19: ASCII chart family intentionally deferred
+    - `TTable` / `TReport` / `TASCIIChart` are currently postponed
+    - current direction instead:
+      - keep in mind a future modern special-character picker
+      - likely also an emoji picker

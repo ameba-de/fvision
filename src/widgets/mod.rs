@@ -2,6 +2,7 @@
 
 use std::{
     borrow::Cow,
+    cell::Cell as FlagCell,
     collections::BTreeMap,
     ffi::OsStr,
     fs,
@@ -3409,6 +3410,300 @@ fn text_mnemonic(raw_text: &str) -> Option<char> {
     None
 }
 
+fn rgb_components(color: Color) -> (u8, u8, u8) {
+    match color {
+        Color::Rgb(r, g, b) => (r, g, b),
+        Color::Indexed(index) => match index & 0x0F {
+            0x0 => (0x00, 0x00, 0x00),
+            0x1 => (0xAA, 0x00, 0x00),
+            0x2 => (0x00, 0xAA, 0x00),
+            0x3 => (0xAA, 0x55, 0x00),
+            0x4 => (0x00, 0x00, 0xAA),
+            0x5 => (0xAA, 0x00, 0xAA),
+            0x6 => (0x00, 0xAA, 0xAA),
+            0x7 => (0xAA, 0xAA, 0xAA),
+            0x8 => (0x55, 0x55, 0x55),
+            0x9 => (0xFF, 0x55, 0x55),
+            0xA => (0x55, 0xFF, 0x55),
+            0xB => (0xFF, 0xFF, 0x55),
+            0xC => (0x55, 0x55, 0xFF),
+            0xD => (0xFF, 0x55, 0xFF),
+            0xE => (0x55, 0xFF, 0xFF),
+            _ => (0xFF, 0xFF, 0xFF),
+        },
+        Color::Default => (0x00, 0x00, 0x00),
+    }
+}
+
+fn style_with_colors(style: Style, foreground: Color, background: Color) -> Style {
+    Style {
+        foreground,
+        background,
+        bold: style.bold,
+        underline: style.underline,
+        reverse: style.reverse,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ThemeStyleField {
+    DesktopBackground,
+    DesktopStaticText,
+    DesktopInputNormal,
+    DesktopInputSelection,
+    WindowFrameActive,
+    WindowFrameInactive,
+    WindowTitleActive,
+    WindowContentActive,
+    WindowEditorNormal,
+    WindowEditorSelection,
+    WindowListNormal,
+    WindowListFocused,
+    DialogFrameActive,
+    DialogIconActive,
+    DialogTitleActive,
+    DialogStaticText,
+    DialogInputNormal,
+    DialogInputSelection,
+    DialogHistoryArrow,
+    DialogHistorySide,
+    DialogListNormal,
+    DialogListFocused,
+    DialogListSelected,
+    DialogButtonNormal,
+    DialogButtonDefault,
+    DialogButtonHotkey,
+    MenuBarNormal,
+    MenuBarHotkey,
+    MenuBarSelected,
+    MenuPopupNormal,
+    MenuPopupHotkey,
+    MenuPopupSelected,
+    StatusNormal,
+    StatusHotkey,
+    StatusSelected,
+    ScrollTrack,
+    ScrollArrow,
+    ScrollThumb,
+}
+
+impl ThemeStyleField {
+    fn name(self) -> &'static str {
+        match self {
+            Self::DesktopBackground => "Background",
+            Self::DesktopStaticText => "Text",
+            Self::DesktopInputNormal => "Input normal",
+            Self::DesktopInputSelection => "Input selection",
+            Self::WindowFrameActive => "Frame active",
+            Self::WindowFrameInactive => "Frame inactive",
+            Self::WindowTitleActive => "Title active",
+            Self::WindowContentActive => "Content active",
+            Self::WindowEditorNormal => "Editor normal",
+            Self::WindowEditorSelection => "Editor selection",
+            Self::WindowListNormal => "List normal",
+            Self::WindowListFocused => "List focused",
+            Self::DialogFrameActive => "Frame active",
+            Self::DialogIconActive => "Frame icon",
+            Self::DialogTitleActive => "Title active",
+            Self::DialogStaticText => "Text",
+            Self::DialogInputNormal => "Input normal",
+            Self::DialogInputSelection => "Input selection",
+            Self::DialogHistoryArrow => "History arrow",
+            Self::DialogHistorySide => "History side",
+            Self::DialogListNormal => "List normal",
+            Self::DialogListFocused => "List focused",
+            Self::DialogListSelected => "List selected",
+            Self::DialogButtonNormal => "Button normal",
+            Self::DialogButtonDefault => "Button default",
+            Self::DialogButtonHotkey => "Button hotkey",
+            Self::MenuBarNormal => "Bar normal",
+            Self::MenuBarHotkey => "Bar hotkey",
+            Self::MenuBarSelected => "Bar selected",
+            Self::MenuPopupNormal => "Popup normal",
+            Self::MenuPopupHotkey => "Popup hotkey",
+            Self::MenuPopupSelected => "Popup selected",
+            Self::StatusNormal => "Status normal",
+            Self::StatusHotkey => "Status hotkey",
+            Self::StatusSelected => "Status selected",
+            Self::ScrollTrack => "Track",
+            Self::ScrollArrow => "Arrow",
+            Self::ScrollThumb => "Thumb",
+        }
+    }
+
+    fn style(self, theme: &Theme) -> Style {
+        match self {
+            Self::DesktopBackground => theme.background_style,
+            Self::DesktopStaticText => theme.desktop_controls.static_text_style,
+            Self::DesktopInputNormal => theme.desktop_controls.input_line.normal_style,
+            Self::DesktopInputSelection => theme.desktop_controls.input_line.selection_style,
+            Self::WindowFrameActive => theme.window.active_frame_style,
+            Self::WindowFrameInactive => theme.window.inactive_frame_style,
+            Self::WindowTitleActive => theme.window.active_title_style,
+            Self::WindowContentActive => theme.window.active_content_style,
+            Self::WindowEditorNormal => theme.window_controls.editor.normal_style,
+            Self::WindowEditorSelection => theme.window_controls.editor.selection_style,
+            Self::WindowListNormal => theme.window_controls.list_viewer.normal_style,
+            Self::WindowListFocused => theme.window_controls.list_viewer.focused_style,
+            Self::DialogFrameActive => theme.dialog.active_frame_style,
+            Self::DialogIconActive => theme.dialog.active_icon_style,
+            Self::DialogTitleActive => theme.dialog.active_title_style,
+            Self::DialogStaticText => theme.dialog_controls.static_text_style,
+            Self::DialogInputNormal => theme.dialog_controls.input_line.normal_style,
+            Self::DialogInputSelection => theme.dialog_controls.input_line.selection_style,
+            Self::DialogHistoryArrow => theme.dialog_controls.history.arrow_style,
+            Self::DialogHistorySide => theme.dialog_controls.history.side_style,
+            Self::DialogListNormal => theme.dialog_controls.list_viewer.normal_style,
+            Self::DialogListFocused => theme.dialog_controls.list_viewer.focused_style,
+            Self::DialogListSelected => theme.dialog_controls.list_viewer.selected_style,
+            Self::DialogButtonNormal => theme.dialog_controls.button.normal_style,
+            Self::DialogButtonDefault => theme.dialog_controls.button.default_style,
+            Self::DialogButtonHotkey => theme.dialog_controls.button.hotkey_style,
+            Self::MenuBarNormal => theme.menu_bar.normal_style,
+            Self::MenuBarHotkey => theme.menu_bar.normal_hotkey_style,
+            Self::MenuBarSelected => theme.menu_bar.selected_style,
+            Self::MenuPopupNormal => theme.menu_popup.normal_style,
+            Self::MenuPopupHotkey => theme.menu_popup.normal_hotkey_style,
+            Self::MenuPopupSelected => theme.menu_popup.selected_style,
+            Self::StatusNormal => theme.status_line.normal_style,
+            Self::StatusHotkey => theme.status_line.normal_hotkey_style,
+            Self::StatusSelected => theme.status_line.selected_style,
+            Self::ScrollTrack => theme.scrollbar.track_style,
+            Self::ScrollArrow => theme.scrollbar.arrow_style,
+            Self::ScrollThumb => theme.scrollbar.thumb_style,
+        }
+    }
+
+    fn set_style(self, theme: &mut Theme, style: Style) {
+        match self {
+            Self::DesktopBackground => theme.background_style = style,
+            Self::DesktopStaticText => theme.desktop_controls.static_text_style = style,
+            Self::DesktopInputNormal => theme.desktop_controls.input_line.normal_style = style,
+            Self::DesktopInputSelection => {
+                theme.desktop_controls.input_line.selection_style = style;
+            }
+            Self::WindowFrameActive => theme.window.active_frame_style = style,
+            Self::WindowFrameInactive => theme.window.inactive_frame_style = style,
+            Self::WindowTitleActive => theme.window.active_title_style = style,
+            Self::WindowContentActive => theme.window.active_content_style = style,
+            Self::WindowEditorNormal => theme.window_controls.editor.normal_style = style,
+            Self::WindowEditorSelection => theme.window_controls.editor.selection_style = style,
+            Self::WindowListNormal => theme.window_controls.list_viewer.normal_style = style,
+            Self::WindowListFocused => theme.window_controls.list_viewer.focused_style = style,
+            Self::DialogFrameActive => theme.dialog.active_frame_style = style,
+            Self::DialogIconActive => theme.dialog.active_icon_style = style,
+            Self::DialogTitleActive => theme.dialog.active_title_style = style,
+            Self::DialogStaticText => theme.dialog_controls.static_text_style = style,
+            Self::DialogInputNormal => theme.dialog_controls.input_line.normal_style = style,
+            Self::DialogInputSelection => theme.dialog_controls.input_line.selection_style = style,
+            Self::DialogHistoryArrow => theme.dialog_controls.history.arrow_style = style,
+            Self::DialogHistorySide => theme.dialog_controls.history.side_style = style,
+            Self::DialogListNormal => theme.dialog_controls.list_viewer.normal_style = style,
+            Self::DialogListFocused => theme.dialog_controls.list_viewer.focused_style = style,
+            Self::DialogListSelected => theme.dialog_controls.list_viewer.selected_style = style,
+            Self::DialogButtonNormal => theme.dialog_controls.button.normal_style = style,
+            Self::DialogButtonDefault => theme.dialog_controls.button.default_style = style,
+            Self::DialogButtonHotkey => theme.dialog_controls.button.hotkey_style = style,
+            Self::MenuBarNormal => theme.menu_bar.normal_style = style,
+            Self::MenuBarHotkey => theme.menu_bar.normal_hotkey_style = style,
+            Self::MenuBarSelected => theme.menu_bar.selected_style = style,
+            Self::MenuPopupNormal => theme.menu_popup.normal_style = style,
+            Self::MenuPopupHotkey => theme.menu_popup.normal_hotkey_style = style,
+            Self::MenuPopupSelected => theme.menu_popup.selected_style = style,
+            Self::StatusNormal => theme.status_line.normal_style = style,
+            Self::StatusHotkey => theme.status_line.normal_hotkey_style = style,
+            Self::StatusSelected => theme.status_line.selected_style = style,
+            Self::ScrollTrack => theme.scrollbar.track_style = style,
+            Self::ScrollArrow => theme.scrollbar.arrow_style = style,
+            Self::ScrollThumb => theme.scrollbar.thumb_style = style,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ColorFieldGroup {
+    name: &'static str,
+    fields: &'static [ThemeStyleField],
+}
+
+const COLOR_GROUP_DESKTOP: &[ThemeStyleField] = &[
+    ThemeStyleField::DesktopBackground,
+    ThemeStyleField::DesktopStaticText,
+    ThemeStyleField::DesktopInputNormal,
+    ThemeStyleField::DesktopInputSelection,
+];
+const COLOR_GROUP_WINDOW: &[ThemeStyleField] = &[
+    ThemeStyleField::WindowFrameActive,
+    ThemeStyleField::WindowFrameInactive,
+    ThemeStyleField::WindowTitleActive,
+    ThemeStyleField::WindowContentActive,
+    ThemeStyleField::WindowEditorNormal,
+    ThemeStyleField::WindowEditorSelection,
+    ThemeStyleField::WindowListNormal,
+    ThemeStyleField::WindowListFocused,
+];
+const COLOR_GROUP_DIALOG: &[ThemeStyleField] = &[
+    ThemeStyleField::DialogFrameActive,
+    ThemeStyleField::DialogIconActive,
+    ThemeStyleField::DialogTitleActive,
+    ThemeStyleField::DialogStaticText,
+    ThemeStyleField::DialogInputNormal,
+    ThemeStyleField::DialogInputSelection,
+    ThemeStyleField::DialogHistoryArrow,
+    ThemeStyleField::DialogHistorySide,
+    ThemeStyleField::DialogListNormal,
+    ThemeStyleField::DialogListFocused,
+    ThemeStyleField::DialogListSelected,
+    ThemeStyleField::DialogButtonNormal,
+    ThemeStyleField::DialogButtonDefault,
+    ThemeStyleField::DialogButtonHotkey,
+];
+const COLOR_GROUP_MENU: &[ThemeStyleField] = &[
+    ThemeStyleField::MenuBarNormal,
+    ThemeStyleField::MenuBarHotkey,
+    ThemeStyleField::MenuBarSelected,
+    ThemeStyleField::MenuPopupNormal,
+    ThemeStyleField::MenuPopupHotkey,
+    ThemeStyleField::MenuPopupSelected,
+];
+const COLOR_GROUP_STATUS: &[ThemeStyleField] = &[
+    ThemeStyleField::StatusNormal,
+    ThemeStyleField::StatusHotkey,
+    ThemeStyleField::StatusSelected,
+];
+const COLOR_GROUP_SCROLLBAR: &[ThemeStyleField] = &[
+    ThemeStyleField::ScrollTrack,
+    ThemeStyleField::ScrollArrow,
+    ThemeStyleField::ScrollThumb,
+];
+
+const COLOR_GROUPS: &[ColorFieldGroup] = &[
+    ColorFieldGroup {
+        name: "Desktop",
+        fields: COLOR_GROUP_DESKTOP,
+    },
+    ColorFieldGroup {
+        name: "Windows",
+        fields: COLOR_GROUP_WINDOW,
+    },
+    ColorFieldGroup {
+        name: "Dialogs",
+        fields: COLOR_GROUP_DIALOG,
+    },
+    ColorFieldGroup {
+        name: "Menus",
+        fields: COLOR_GROUP_MENU,
+    },
+    ColorFieldGroup {
+        name: "Status",
+        fields: COLOR_GROUP_STATUS,
+    },
+    ColorFieldGroup {
+        name: "Scrollbars",
+        fields: COLOR_GROUP_SCROLLBAR,
+    },
+];
+
 fn clamp_window_origin(window_bounds: Rect, desktop_bounds: Rect) -> Point {
     if desktop_bounds.size.is_empty() {
         return window_bounds.origin;
@@ -3462,6 +3757,7 @@ pub enum WidgetNode {
     FileEditor(FileEditor),
     EditWindow(EditWindow),
     ListDlg(ListDlg),
+    ColorDialog(ColorDialog),
     FileDialog(FileDialog),
     ChDirDialog(ChDirDialog),
     Scroller(Scroller),
@@ -3511,6 +3807,7 @@ impl WidgetNode {
             Self::FileEditor(file_editor) => file_editor.id(),
             Self::EditWindow(edit_window) => edit_window.id(),
             Self::ListDlg(list_dlg) => list_dlg.id(),
+            Self::ColorDialog(color_dialog) => color_dialog.id(),
             Self::FileDialog(file_dialog) => file_dialog.id(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
@@ -3560,6 +3857,7 @@ impl WidgetNode {
             Self::FileEditor(file_editor) => file_editor.bounds(),
             Self::EditWindow(edit_window) => edit_window.bounds(),
             Self::ListDlg(list_dlg) => list_dlg.bounds(),
+            Self::ColorDialog(color_dialog) => color_dialog.bounds(),
             Self::FileDialog(file_dialog) => file_dialog.bounds(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
@@ -3605,6 +3903,7 @@ impl WidgetNode {
             Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::ListDlg(list_dlg) => list_dlg.recenter_within(desktop_bounds),
+            Self::ColorDialog(color_dialog) => color_dialog.recenter_within(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
@@ -3650,6 +3949,9 @@ impl WidgetNode {
             Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::ListDlg(list_dlg) => list_dlg.window.set_desktop_bounds(desktop_bounds),
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.window.set_desktop_bounds(desktop_bounds)
+            }
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => {
                 ch_dir_dialog.window.set_desktop_bounds(desktop_bounds)
@@ -3706,6 +4008,7 @@ impl WidgetNode {
             }
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
             Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
+            Self::ColorDialog(color_dialog) => color_dialog.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
@@ -3802,6 +4105,9 @@ impl WidgetNode {
             }
             Self::ListDlg(list_dlg) => {
                 list_dlg.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -3907,6 +4213,7 @@ impl WidgetNode {
             Self::FileEditor(file_editor) => ids.push(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
             Self::ListDlg(list_dlg) => list_dlg.collect_focusable_ids(ids),
+            Self::ColorDialog(color_dialog) => color_dialog.collect_focusable_ids(ids),
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
@@ -3987,6 +4294,7 @@ impl WidgetNode {
             Self::FileEditor(file_editor) => file_editor.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
             Self::ListDlg(list_dlg) => list_dlg.route_event_to(target, event),
+            Self::ColorDialog(color_dialog) => color_dialog.route_event_to(target, event),
             Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
@@ -4052,6 +4360,9 @@ impl WidgetNode {
             }
             Self::ListDlg(list_dlg) => {
                 list_dlg.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -4139,6 +4450,7 @@ impl WidgetNode {
             Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
             Self::ListDlg(list_dlg) => list_dlg.hit_test(point, parent_origin, clip),
+            Self::ColorDialog(color_dialog) => color_dialog.hit_test(point, parent_origin, clip),
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
@@ -4197,6 +4509,9 @@ impl WidgetNode {
                 edit_window.focus_target_at(point, parent_origin, clip)
             }
             Self::ListDlg(list_dlg) => list_dlg.focus_target_at(point, parent_origin, clip),
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.focus_target_at(point, parent_origin, clip)
+            }
             Self::FileDialog(file_dialog) => {
                 file_dialog.focus_target_at(point, parent_origin, clip)
             }
@@ -4258,6 +4573,7 @@ impl WidgetNode {
             Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => false,
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::ListDlg(list_dlg) => list_dlg.cancel_pointer_interaction(target),
+            Self::ColorDialog(color_dialog) => color_dialog.cancel_pointer_interaction(target),
             Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
@@ -4310,6 +4626,7 @@ impl WidgetNode {
             Self::FileEditor(file_editor) => Some(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
             Self::ListDlg(list_dlg) => list_dlg.first_focusable(),
+            Self::ColorDialog(color_dialog) => color_dialog.first_focusable(),
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
             Self::StaticText(_)
@@ -4366,6 +4683,7 @@ impl WidgetNode {
             Self::ScrollArea(scroll_area) => scroll_area.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::ListDlg(list_dlg) => list_dlg.find_button_by_role(role),
+            Self::ColorDialog(color_dialog) => color_dialog.find_button_by_role(role),
             Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
             Self::Scroller(_)
@@ -4414,6 +4732,7 @@ impl WidgetNode {
                 .iter()
                 .find_map(|child| child.button_hotkey_target(key)),
             Self::ListDlg(list_dlg) => list_dlg.button_hotkey_target(key),
+            Self::ColorDialog(color_dialog) => color_dialog.button_hotkey_target(key),
             Self::BrowseButton(button) => button.matches_mnemonic(key).then_some(button.id()),
             Self::Button(button) => button.matches_mnemonic(key).then_some(button.id()),
             Self::Editor(_)
@@ -4465,6 +4784,7 @@ impl WidgetNode {
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.command_for(target),
             Self::ListDlg(list_dlg) => list_dlg.command_for(target),
+            Self::ColorDialog(color_dialog) => color_dialog.command_for(target),
             Self::FileDialog(file_dialog) => file_dialog.command_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
             Self::Scroller(_)
@@ -4511,6 +4831,7 @@ impl WidgetNode {
             Self::ScrollArea(scroll_area) => scroll_area.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::ListDlg(list_dlg) => list_dlg.role_for(target),
+            Self::ColorDialog(color_dialog) => color_dialog.role_for(target),
             Self::FileDialog(file_dialog) => file_dialog.role_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
             Self::Scroller(_)
@@ -4559,6 +4880,7 @@ impl WidgetNode {
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
             Self::Scroller(_)
@@ -4607,6 +4929,7 @@ impl WidgetNode {
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(color_dialog) => color_dialog.feedback_for(target),
             Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
             Self::Scroller(_)
@@ -4657,6 +4980,7 @@ impl WidgetNode {
             }
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
             Self::ListDlg(list_dlg) => list_dlg.help_ctx_for(target),
+            Self::ColorDialog(color_dialog) => color_dialog.help_ctx_for(target),
             Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
@@ -4738,6 +5062,9 @@ impl WidgetNode {
                 edit_window.text_cursor_position(parent_origin, clip, focused)
             }
             Self::ListDlg(list_dlg) => list_dlg.text_cursor_position(parent_origin, clip, focused),
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::FileDialog(file_dialog) => {
                 file_dialog.text_cursor_position(parent_origin, clip, focused)
             }
@@ -4802,6 +5129,7 @@ impl WidgetNode {
             Self::Editor(_) | Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
             Self::ListDlg(list_dlg) => list_dlg.label_hotkey_target(key),
+            Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
             Self::Scroller(_)
@@ -4871,6 +5199,9 @@ impl WidgetNode {
                 edit_window.route_command_to(target, command, clipboard)
             }
             Self::ListDlg(list_dlg) => list_dlg.route_command_to(target, command, clipboard),
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.route_command_to(target, command, clipboard)
+            }
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_command_to(target, command, clipboard)
             }
@@ -4943,6 +5274,9 @@ impl WidgetNode {
             }
             Self::ListDlg(list_dlg) => {
                 list_dlg.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.command_enabled_for(target, command, clipboard_available)
@@ -5080,6 +5414,7 @@ impl WidgetNode {
                 })
             }
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog)
                 if file_dialog.file_history.linked_to() == linked_input =>
             {
@@ -5268,6 +5603,7 @@ impl WidgetNode {
                 }
             }
             Self::ListDlg(_) => {}
+            Self::ColorDialog(_) => {}
             Self::FileDialog(file_dialog) => {
                 let content_origin = file_dialog
                     .window
@@ -5462,6 +5798,7 @@ impl WidgetNode {
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::FileDialog(_) => None,
             Self::ChDirDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
@@ -5607,6 +5944,85 @@ impl WidgetNode {
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
             Self::ListDlg(_) => None,
+            Self::ColorDialog(color_dialog) if color_dialog.fg_r.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .fg_r
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_g.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .fg_g
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_b.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .fg_b
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_r.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .bg_r
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_g.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .bg_g
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_b.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .bg_b
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 let content_origin = file_dialog
                     .window
@@ -5727,6 +6143,25 @@ impl WidgetNode {
                 list_dlg.selected_text().map(str::to_string)
             }
             Self::ListDlg(_) => None,
+            Self::ColorDialog(color_dialog) if color_dialog.fg_r.id() == target => {
+                Some(color_dialog.fg_r.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_g.id() == target => {
+                Some(color_dialog.fg_g.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_b.id() == target => {
+                Some(color_dialog.fg_b.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_r.id() == target => {
+                Some(color_dialog.bg_r.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_g.id() == target => {
+                Some(color_dialog.bg_g.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_b.id() == target => {
+                Some(color_dialog.bg_b.text().to_string())
+            }
+            Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.text().to_string())
             }
@@ -5820,6 +6255,7 @@ impl WidgetNode {
                 .iter()
                 .find_map(|child| child.radio_buttons_selected_owned(target)),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::CommandRadioButtons(radio_buttons) if radio_buttons.id() == target => {
                 radio_buttons.selected()
             }
@@ -5892,6 +6328,7 @@ impl WidgetNode {
                 .iter()
                 .find_map(|child| child.check_boxes_checked_mask_owned(target)),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::CommandCheckBoxes(check_boxes) if check_boxes.id() == target => {
                 Some(check_boxes.checked_mask())
             }
@@ -5964,6 +6401,7 @@ impl WidgetNode {
                 .iter()
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.id() == target => {
                 Some(file_dialog.selected_path())
             }
@@ -6037,6 +6475,7 @@ impl WidgetNode {
                 .iter()
                 .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
                 Some(ch_dir_dialog.selected_directory())
             }
@@ -6142,6 +6581,39 @@ impl WidgetNode {
         }
     }
 
+    fn color_dialog_theme_owned(&self, target: WidgetId) -> Option<Theme> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::ColorDialog(color_dialog) if color_dialog.id() == target => {
+                Some(color_dialog.theme())
+            }
+            _ => None,
+        }
+    }
+
     fn set_input_line_text(
         &mut self,
         target: WidgetId,
@@ -6173,6 +6645,25 @@ impl WidgetNode {
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(color_dialog) if color_dialog.fg_r.id() == target => {
+                Some(color_dialog.fg_r.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_g.id() == target => {
+                Some(color_dialog.fg_g.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_b.id() == target => {
+                Some(color_dialog.fg_b.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_r.id() == target => {
+                Some(color_dialog.bg_r.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_g.id() == target => {
+                Some(color_dialog.bg_g.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_b.id() == target => {
+                Some(color_dialog.bg_b.set_text_content(text))
+            }
+            Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.set_text_content(text))
             }
@@ -6269,6 +6760,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
             Self::ListDlg(_) => false,
+            Self::ColorDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
@@ -6335,6 +6827,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
             Self::ListDlg(_) => false,
+            Self::ColorDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
@@ -6403,6 +6896,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_param_text_args(target, params)),
             Self::ListDlg(_) => false,
+            Self::ColorDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ParamText(text) if text.id() == target => text.set_params(params.iter().cloned()),
@@ -6471,6 +6965,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
             Self::ListDlg(_) => false,
+            Self::ColorDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
@@ -6539,6 +7034,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
             Self::ListDlg(_) => false,
+            Self::ColorDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -6607,6 +7103,9 @@ impl WidgetNode {
             }
             Self::ListDlg(list_dlg) => {
                 list_dlg.apply_focus_change(previous, current);
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.apply_focus_change(previous, current);
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.apply_focus_change(previous, current);
@@ -6708,6 +7207,12 @@ impl From<TimedDialogText> for WidgetNode {
 impl From<TimedMessageBox> for WidgetNode {
     fn from(value: TimedMessageBox) -> Self {
         Self::TimedDialog(value.dialog)
+    }
+}
+
+impl From<ColorDialog> for WidgetNode {
+    fn from(value: ColorDialog) -> Self {
+        Self::ColorDialog(value)
     }
 }
 
@@ -6967,6 +7472,7 @@ pub struct Root {
     history_store: BTreeMap<u16, Vec<String>>,
     history_popup: Option<HistoryWindow>,
     history_popup_target: Option<PopupTarget>,
+    full_repaint_requested: FlagCell<bool>,
 }
 
 impl Root {
@@ -6990,6 +7496,7 @@ impl Root {
             history_store: BTreeMap::new(),
             history_popup: None,
             history_popup_target: None,
+            full_repaint_requested: FlagCell::new(false),
         }
     }
 
@@ -7010,6 +7517,7 @@ impl Root {
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
         self.background = Cell::new(theme.background_pattern.to_string(), theme.background_style);
+        self.full_repaint_requested.set(true);
         for child in &mut self.children {
             child.apply_theme(&theme);
         }
@@ -7025,6 +7533,10 @@ impl Root {
         if let Some(history_popup) = self.history_popup.as_mut() {
             history_popup.apply_theme(&theme);
         }
+    }
+
+    pub(crate) fn take_full_repaint_requested(&self) -> bool {
+        self.full_repaint_requested.replace(false)
     }
 
     /// Updates the root coordinate space after the terminal itself changes.
@@ -7209,6 +7721,14 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.list_dlg_selected_owned(target))
+    }
+
+    /// Reads the currently edited theme from a color dialog by widget id.
+    #[must_use]
+    pub fn color_dialog_theme_value(&self, target: WidgetId) -> Option<Theme> {
+        self.children
+            .iter()
+            .find_map(|child| child.color_dialog_theme_owned(target))
     }
 
     /// Updates an FV-style status text view by id.
@@ -7862,6 +8382,11 @@ impl Root {
         EventResult::ignored()
     }
 
+    fn command_source_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.iter_active_children()
+            .find_map(|child| child.command_for(target))
+    }
+
     fn command_enabled_for_children(
         children: &[WidgetNode],
         target: WidgetId,
@@ -7924,6 +8449,14 @@ impl Root {
         if self.handle_internal_window_command(command) {
             self.ensure_focus();
             return None;
+        }
+
+        if self
+            .focused
+            .and_then(|focused| self.command_source_for(focused))
+            == Some(command)
+        {
+            return Some(command);
         }
 
         if let Some(focused) = self.focused {
@@ -13548,6 +14081,925 @@ fn build_list_dlg_buttons(
         push_button(&mut buttons, line, "~H~elp", CM_HELP, ButtonRole::Normal);
     }
     buttons
+}
+
+/// FV-style color-group list helper.
+pub type ColorGroupList = ListBox;
+
+const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
+
+/// A practical palette/theme editor dialog.
+///
+/// FV's original `colorsel.pas` is only a skeleton, so the Rust port treats
+/// this as a useful implementation in the same spirit: browse color groups,
+/// select a concrete palette role, edit foreground/background RGB values, and
+/// preview the result live before accepting the theme.
+#[derive(Debug, Clone)]
+pub struct ColorDialog {
+    window: Window,
+    help_ctx: HelpContext,
+    groups: ColorGroupList,
+    items: ListBox,
+    fg_r: InputLong,
+    fg_g: InputLong,
+    fg_b: InputLong,
+    bg_r: InputLong,
+    bg_g: InputLong,
+    bg_b: InputLong,
+    buttons: Vec<Button>,
+    edited_theme: Theme,
+}
+
+impl ColorDialog {
+    const GROUPS_OFFSET: u64 = 1;
+    const ITEMS_OFFSET: u64 = 2;
+    const FG_R_OFFSET: u64 = 10;
+    const FG_G_OFFSET: u64 = 11;
+    const FG_B_OFFSET: u64 = 12;
+    const BG_R_OFFSET: u64 = 13;
+    const BG_G_OFFSET: u64 = 14;
+    const BG_B_OFFSET: u64 = 15;
+    const BUTTON_BASE_OFFSET: u64 = 20;
+
+    #[must_use]
+    pub fn new(id: WidgetId, theme: Theme) -> Self {
+        Self::with_bounds(id, Rect::new(0, 0, 62, 20), theme)
+    }
+
+    #[must_use]
+    pub fn with_bounds(id: WidgetId, bounds: Rect, theme: Theme) -> Self {
+        let mut window = Window::new(id, "Colors", bounds);
+        window.apply_frame_theme(&theme.dialog);
+        window.show_zoom = false;
+        window.show_grow = false;
+
+        let mut dialog = Self {
+            window,
+            help_ctx: HC_NO_CONTEXT,
+            groups: ListBox::new(
+                WidgetId::new(id.0 + Self::GROUPS_OFFSET),
+                Rect::new(1, 2, 16, 8),
+                COLOR_GROUPS.iter().map(|group| group.name),
+            )
+            .without_divider()
+            .with_vertical_scrollbar(),
+            items: ListBox::new(
+                WidgetId::new(id.0 + Self::ITEMS_OFFSET),
+                Rect::new(19, 2, 24, 8),
+                std::iter::empty::<&str>(),
+            )
+            .without_divider()
+            .with_vertical_scrollbar(),
+            fg_r: InputLong::new(
+                WidgetId::new(id.0 + Self::FG_R_OFFSET),
+                Rect::new(7, 15, 5, 1),
+                3,
+                0,
+                255,
+            ),
+            fg_g: InputLong::new(
+                WidgetId::new(id.0 + Self::FG_G_OFFSET),
+                Rect::new(16, 15, 5, 1),
+                3,
+                0,
+                255,
+            ),
+            fg_b: InputLong::new(
+                WidgetId::new(id.0 + Self::FG_B_OFFSET),
+                Rect::new(25, 15, 5, 1),
+                3,
+                0,
+                255,
+            ),
+            bg_r: InputLong::new(
+                WidgetId::new(id.0 + Self::BG_R_OFFSET),
+                Rect::new(7, 16, 5, 1),
+                3,
+                0,
+                255,
+            ),
+            bg_g: InputLong::new(
+                WidgetId::new(id.0 + Self::BG_G_OFFSET),
+                Rect::new(16, 16, 5, 1),
+                3,
+                0,
+                255,
+            ),
+            bg_b: InputLong::new(
+                WidgetId::new(id.0 + Self::BG_B_OFFSET),
+                Rect::new(25, 16, 5, 1),
+                3,
+                0,
+                255,
+            ),
+            buttons: build_color_dialog_buttons(id, bounds.size.width as i32),
+            edited_theme: theme,
+        };
+        let edited_theme = dialog.edited_theme.clone();
+        dialog.apply_theme(&edited_theme);
+        dialog.sync_items_from_group();
+        dialog.sync_rgb_inputs_from_theme();
+        dialog
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.window.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.window.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self.window = self.window.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn theme(&self) -> Theme {
+        self.edited_theme.clone()
+    }
+
+    fn current_group_index(&self) -> usize {
+        self.groups.selected().unwrap_or(0).min(COLOR_GROUPS.len().saturating_sub(1))
+    }
+
+    fn current_field(&self) -> Option<ThemeStyleField> {
+        let group = COLOR_GROUPS.get(self.current_group_index())?;
+        let index = self.items.selected().unwrap_or(0);
+        group.fields.get(index).copied()
+    }
+
+    fn sync_items_from_group(&mut self) {
+        let group = &COLOR_GROUPS[self.current_group_index()];
+        let selected = self.current_field().unwrap_or(group.fields[0]);
+        self.items.items = group.fields.iter().map(|field| field.name().to_string()).collect();
+        self.items.focused_item = group
+            .fields
+            .iter()
+            .position(|field| *field == selected)
+            .unwrap_or(0);
+        self.items.top_item = 0;
+        self.items.horizontal_offset = 0;
+        self.items.clamp_state();
+    }
+
+    fn sync_rgb_inputs_from_theme(&mut self) {
+        let Some(field) = self.current_field() else {
+            return;
+        };
+        let style = field.style(&self.edited_theme);
+        let (fr, fg, fb) = rgb_components(style.foreground);
+        let (br, bg, bb) = rgb_components(style.background);
+        self.fg_r.set_numeric_value(fr as i32);
+        self.fg_g.set_numeric_value(fg as i32);
+        self.fg_b.set_numeric_value(fb as i32);
+        self.bg_r.set_numeric_value(br as i32);
+        self.bg_g.set_numeric_value(bg as i32);
+        self.bg_b.set_numeric_value(bb as i32);
+    }
+
+    fn apply_inputs_to_theme(&mut self) -> EventResult {
+        let Some(field) = self.current_field() else {
+            return EventResult::ignored();
+        };
+        let (
+            Some(fr),
+            Some(fg),
+            Some(fb),
+            Some(br),
+            Some(bg),
+            Some(bb),
+        ) = (
+            self.fg_r.value(),
+            self.fg_g.value(),
+            self.fg_b.value(),
+            self.bg_r.value(),
+            self.bg_g.value(),
+            self.bg_b.value(),
+        )
+        else {
+            return EventResult::handled().with_feedback(FeedbackUpdate::Set(
+                Feedback::error("RGB fields must contain values from 0 to 255.")
+                    .with_source(self.fg_r.id()),
+            ));
+        };
+
+        let style = field.style(&self.edited_theme);
+        field.set_style(
+            &mut self.edited_theme,
+            style_with_colors(
+                style,
+                Color::Rgb(fr as u8, fg as u8, fb as u8),
+                Color::Rgb(br as u8, bg as u8, bb as u8),
+            ),
+        );
+        let edited_theme = self.edited_theme.clone();
+        self.apply_theme(&edited_theme);
+        EventResult::handled()
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.window.apply_frame_theme(&theme.dialog);
+        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        self.groups.apply_theme(theme, controls);
+        self.items.apply_theme(theme, controls);
+        self.fg_r.apply_control_theme(controls);
+        self.fg_g.apply_control_theme(controls);
+        self.fg_b.apply_control_theme(controls);
+        self.bg_r.apply_control_theme(controls);
+        self.bg_g.apply_control_theme(controls);
+        self.bg_b.apply_control_theme(controls);
+        for button in &mut self.buttons {
+            button.apply_control_theme(controls);
+        }
+    }
+
+    fn recenter_within(&mut self, desktop_bounds: Rect) {
+        self.window.desktop_bounds = desktop_bounds;
+        let width = self.window.bounds.size.width as i32;
+        let height = self.window.bounds.size.height as i32;
+        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
+        let centered_y =
+            desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
+        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
+            centered_x,
+            centered_y,
+            self.window.bounds.size.width,
+            self.window.bounds.size.height,
+        ));
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id()
+            || id == self.groups.id()
+            || id == self.items.id()
+            || id == self.fg_r.id()
+            || id == self.fg_g.id()
+            || id == self.fg_b.id()
+            || id == self.bg_r.id()
+            || id == self.bg_g.id()
+            || id == self.bg_b.id()
+            || self.buttons.iter().any(|button| button.id() == id)
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        Some(self.groups.id())
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        ids.push(self.groups.id());
+        ids.push(self.items.id());
+        ids.push(self.fg_r.id());
+        ids.push(self.fg_g.id());
+        ids.push(self.fg_b.id());
+        ids.push(self.bg_r.id());
+        ids.push(self.bg_g.id());
+        ids.push(self.bg_b.id());
+        ids.extend(self.buttons.iter().map(Button::id));
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.role() == role)
+            .map(Button::id)
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::command)
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::role)
+    }
+
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.matches_mnemonic(key))
+            .map(Button::id)
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if self.contains_id(target) {
+            Some(self.help_ctx)
+        } else {
+            None
+        }
+    }
+
+    fn feedback_for(&self, _target: WidgetId) -> Option<Feedback> {
+        None
+    }
+
+    fn preview_style(&self) -> Style {
+        let Some(field) = self.current_field() else {
+            return self.edited_theme.dialog_controls.static_text_style;
+        };
+        let base = field.style(&self.edited_theme);
+        match (
+            self.fg_r.value(),
+            self.fg_g.value(),
+            self.fg_b.value(),
+            self.bg_r.value(),
+            self.bg_g.value(),
+            self.bg_b.value(),
+        ) {
+            (Some(fr), Some(fg), Some(fb), Some(br), Some(bg), Some(bb)) => style_with_colors(
+                base,
+                Color::Rgb(fr as u8, fg as u8, fb as u8),
+                Color::Rgb(br as u8, bg as u8, bb as u8),
+            ),
+            _ => base,
+        }
+    }
+
+    fn draw_preview(
+        &self,
+        surface: &mut Surface,
+        content_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+    ) {
+        let preview_bounds = Rect::new(1, 12, 42, 2).translate(content_origin.x, content_origin.y);
+        let Some(preview_clip) = preview_bounds.intersect(clip) else {
+            return;
+        };
+        let style = self.preview_style();
+        for y in preview_bounds.top()..preview_bounds.bottom() {
+            for x in preview_bounds.left()..preview_bounds.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    Cell::new(" ", style),
+                    surface_origin,
+                    preview_clip,
+                );
+            }
+        }
+        surface.write_text(
+            preview_bounds.origin.offset(1, 0),
+            " Sample text 0123 ",
+            style,
+            surface_origin,
+            preview_clip,
+        );
+        let fg = rgb_components(style.foreground);
+        let bg = rgb_components(style.background);
+        surface.write_text(
+            preview_bounds.origin.offset(1, 1),
+            &format!("FG {:03},{:03},{:03}  BG {:03},{:03},{:03}", fg.0, fg.1, fg.2, bg.0, bg.1, bg.2),
+            style,
+            surface_origin,
+            preview_clip,
+        );
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let window_focused = if self.contains_id(focused.unwrap_or(WidgetId::new(u64::MAX))) {
+            Some(self.window.id())
+        } else {
+            focused
+        };
+        self.window
+            .draw(surface, parent_origin, clip, surface_origin, window_focused);
+
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return;
+        };
+
+        let label_style = self.edited_theme.dialog_controls.label.normal_style;
+        surface.write_text(
+            content_origin.offset(1, 1),
+            "Groups",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(19, 1),
+            "Items",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(1, 11),
+            "Preview",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(1, 15),
+            "FG",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(4, 15),
+            "R:",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(13, 15),
+            "G:",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(22, 15),
+            "B:",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(1, 16),
+            "BG",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(4, 16),
+            "R:",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(13, 16),
+            "G:",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+        surface.write_text(
+            content_origin.offset(22, 16),
+            "B:",
+            label_style,
+            surface_origin,
+            content_clip,
+        );
+
+        self.groups
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.items
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.fg_r
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.fg_g
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.fg_b
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.bg_r
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.bg_g
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.bg_b
+            .draw(surface, content_origin, content_clip, surface_origin, focused);
+        self.draw_preview(surface, content_origin, content_clip, surface_origin);
+        for button in &self.buttons {
+            button.draw(
+                surface,
+                content_origin,
+                content_clip,
+                surface_origin,
+                focused,
+            );
+        }
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.fg_r
+            .text_cursor_position(content_origin, content_clip, focused)
+            .or_else(|| self.fg_g.text_cursor_position(content_origin, content_clip, focused))
+            .or_else(|| self.fg_b.text_cursor_position(content_origin, content_clip, focused))
+            .or_else(|| self.bg_r.text_cursor_position(content_origin, content_clip, focused))
+            .or_else(|| self.bg_g.text_cursor_position(content_origin, content_clip, focused))
+            .or_else(|| self.bg_b.text_cursor_position(content_origin, content_clip, focused))
+    }
+
+    fn route_event_to_target(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if target == self.groups.id() {
+            self.groups.route_event_to(target, event)
+        } else if target == self.items.id() {
+            self.items.route_event_to(target, event)
+        } else if target == self.fg_r.id() {
+            self.fg_r.route_event_to(target, event)
+        } else if target == self.fg_g.id() {
+            self.fg_g.route_event_to(target, event)
+        } else if target == self.fg_b.id() {
+            self.fg_b.route_event_to(target, event)
+        } else if target == self.bg_r.id() {
+            self.bg_r.route_event_to(target, event)
+        } else if target == self.bg_g.id() {
+            self.bg_g.route_event_to(target, event)
+        } else if target == self.bg_b.id() {
+            self.bg_b.route_event_to(target, event)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_event_to(target, event)
+        } else {
+            EventResult::ignored()
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+        if let Event::Key(key) = event {
+            let drag_result = self.window.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                return drag_result;
+            }
+            if key.modifiers.alt {
+                let result = self.route_event_to_target(target, event);
+                if result.is_handled() {
+                    if let Some(command) = result.command_id() {
+                        return self.handle_button_command(command);
+                    }
+                    return result;
+                }
+                if let Some(button_id) = self.button_hotkey_target(*key) {
+                    if let Some(command) = self.command_for(button_id) {
+                        return self.handle_button_command(command);
+                    }
+                }
+                return result;
+            }
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                ..
+            }) => {
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
+                    if let Some(command) = self.command_for(cancel_button) {
+                        return EventResult::command(command);
+                    }
+                }
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            }) => {
+                if self.command_for(target).is_some() {
+                    let result = self.route_event_to_target(target, event);
+                    if let Some(command) = result.command_id() {
+                        return self.handle_button_command(command);
+                    }
+                    return result;
+                }
+                let result = self.route_event_to_target(target, event);
+                if result.is_handled() {
+                    self.sync_selection_side_effects(target);
+                    return result;
+                }
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
+                    if let Some(command) = self.command_for(default_button) {
+                        return self.handle_button_command(command);
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        let result = self.route_event_to_target(target, event);
+        self.sync_selection_side_effects(target);
+        if let Some(command) = result.command_id() {
+            return self.handle_button_command(command);
+        }
+        result
+    }
+
+    fn sync_selection_side_effects(&mut self, target: WidgetId) {
+        if target == self.groups.id() {
+            self.sync_items_from_group();
+            self.sync_rgb_inputs_from_theme();
+        } else if target == self.items.id() {
+            self.sync_rgb_inputs_from_theme();
+        }
+    }
+
+    fn handle_button_command(&mut self, command: CommandId) -> EventResult {
+        match command {
+            CM_COLOR_APPLY => {
+                let apply = self.apply_inputs_to_theme();
+                if apply.is_handled() && apply.command_id().is_none() {
+                    EventResult::command(CM_COLOR_APPLY).with_focus(self.items.id())
+                } else {
+                    apply
+                }
+            }
+            CM_OK => {
+                let apply = self.apply_inputs_to_theme();
+                if apply.is_handled() && apply.command_id().is_none() {
+                    EventResult::command(CM_OK)
+                } else {
+                    apply
+                }
+            }
+            CM_CANCEL => EventResult::command(CM_CANCEL),
+            _ => EventResult::command(command),
+        }
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        let _ = clipboard;
+        if self.buttons.iter().any(|button| button.id() == target) {
+            return self.handle_button_command(command);
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        let _ = clipboard_available;
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target && button.command() == command)
+            .map(|_| true)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+        if target == self.id() {
+            let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+            let Some(window_clip) = absolute_bounds.intersect(clip) else {
+                return EventResult::ignored();
+            };
+            let close_activated = matches!(
+                mouse,
+                MouseEvent::Up { button: MouseButton::Left, position }
+                    if self.window.close_pressed
+                        && self.window.close_button_bounds(absolute_bounds)
+                            .and_then(|bounds| bounds.intersect(window_clip))
+                            .is_some_and(|bounds| bounds.contains(position))
+            );
+            let result =
+                self.window
+                    .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if close_activated {
+                return EventResult::command(CM_CANCEL);
+            }
+            return result;
+        }
+
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return EventResult::ignored();
+        };
+
+        let result = if target == self.groups.id() {
+            self.groups
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.items.id() {
+            self.items
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.fg_r.id() {
+            self.fg_r
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.fg_g.id() {
+            self.fg_g
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.fg_b.id() {
+            self.fg_b
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.bg_r.id() {
+            self.bg_r
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.bg_g.id() {
+            self.bg_g
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.bg_b.id() {
+            self.bg_b
+                .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else {
+            EventResult::ignored()
+        };
+
+        self.sync_selection_side_effects(target);
+        if let Some(command) = result.command_id() {
+            return self.handle_button_command(command);
+        }
+        result
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if point.y == absolute_bounds.top() && absolute_bounds.contains(point) {
+            return Some(self.id());
+        }
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.groups
+            .hit_test(point, content_origin, content_clip)
+            .or_else(|| self.items.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.fg_r.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.fg_g.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.fg_b.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.bg_r.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.bg_g.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.bg_b.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| absolute_bounds.contains(point).then_some(self.id()))
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self.window.bounds.translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.groups
+            .hit_test(point, content_origin, content_clip)
+            .or_else(|| self.items.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.fg_r.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.fg_g.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.fg_b.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.bg_r.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.bg_g.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.bg_b.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| self.first_focusable())
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if target == self.groups.id() {
+            return self.groups.cancel_pointer_interaction(target);
+        }
+        if target == self.items.id() {
+            return self.items.cancel_pointer_interaction(target);
+        }
+        if target == self.fg_r.id()
+            || target == self.fg_g.id()
+            || target == self.fg_b.id()
+            || target == self.bg_r.id()
+            || target == self.bg_g.id()
+            || target == self.bg_b.id()
+        {
+            return true;
+        }
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            return button.cancel_pointer_interaction(target);
+        }
+        if target == self.id() {
+            self.window.close_pressed = false;
+            self.window.zoom_pressed = false;
+            self.window.finish_drag();
+            return true;
+        }
+        false
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        for input in [
+            &mut self.fg_r,
+            &mut self.fg_g,
+            &mut self.fg_b,
+            &mut self.bg_r,
+            &mut self.bg_g,
+            &mut self.bg_b,
+        ] {
+            if previous == Some(input.id()) {
+                input.input_line.set_focus_state(false);
+            }
+            if current == Some(input.id()) {
+                input.input_line.set_focus_state(true);
+            }
+        }
+    }
+}
+
+fn build_color_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
+    let button_defs = [
+        ("~A~pply", CM_COLOR_APPLY, ButtonRole::Normal, 2),
+        ("~O~K", CM_OK, ButtonRole::Default, 5),
+        ("Cancel", CM_CANCEL, ButtonRole::Cancel, 8),
+    ];
+    button_defs
+        .into_iter()
+        .enumerate()
+        .map(|(index, (label, command, role, line))| {
+            let mut button = Button::new(
+                WidgetId::new(id.0 + ColorDialog::BUTTON_BASE_OFFSET + index as u64),
+                Rect::new(dialog_width.saturating_sub(13), line, 10, 2),
+                label,
+                command,
+            )
+            .with_role(role);
+            if role == ButtonRole::Default {
+                button = button.default();
+            } else if role == ButtonRole::Cancel {
+                button = button.cancel();
+            }
+            button
+        })
+        .collect()
 }
 
 /// Standard FV file-dialog button flags.
@@ -26147,6 +27599,7 @@ impl WidgetNode {
                 .iter()
                 .any(WidgetNode::contains_clock_view),
             Self::ListDlg(_) => false,
+            Self::ColorDialog(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
@@ -26200,6 +27653,7 @@ impl WidgetNode {
             Self::Tab(tab) => tab.contains_id(id),
             Self::ScrollArea(scroll_area) => scroll_area.contains_id(id),
             Self::ListDlg(list_dlg) => list_dlg.contains_id(id),
+            Self::ColorDialog(color_dialog) => color_dialog.contains_id(id),
             Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
             Self::Editor(_) | Self::FileEditor(_) => false,
@@ -26257,6 +27711,7 @@ impl WidgetNode {
                 .iter()
                 .any(WidgetNode::contains_live_timer),
             Self::ListDlg(_) => false,
+            Self::ColorDialog(_) => false,
             Self::FileDialog(_) | Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
@@ -26313,6 +27768,7 @@ impl WidgetNode {
                 .iter()
                 .find_map(WidgetNode::periodic_command),
             Self::ListDlg(_) => None,
+            Self::ColorDialog(_) => None,
             Self::TimedDialogText(_)
             | Self::FileDialog(_)
             | Self::ChDirDialog(_)
@@ -28113,6 +29569,44 @@ mod tests {
             surface.get(10, 6).unwrap().style.background,
             test_palette_color(7)
         );
+    }
+
+    #[test]
+    fn mouse_clicking_color_dialog_cancel_does_not_recurse_into_focused_button() {
+        let mut root = Root::new(Rect::new(0, 0, 80, 25));
+        root.push_child(ColorDialog::new(WidgetId::new(900), Theme::default()).into());
+
+        let (button_id, click_position) = match &root.children[0] {
+            WidgetNode::ColorDialog(dialog) => {
+                let button = dialog
+                    .buttons
+                    .iter()
+                    .find(|button| button.role() == ButtonRole::Cancel)
+                    .expect("cancel button");
+                let content_origin = dialog.window.bounds.origin.offset(1, 1);
+                (
+                    button.id(),
+                    Point::new(
+                        content_origin.x + button.bounds.left() + 1,
+                        content_origin.y + button.bounds.top(),
+                    ),
+                )
+            }
+            other => panic!("expected color dialog, got {other:?}"),
+        };
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: click_position,
+        }));
+        assert_eq!(root.focused(), Some(button_id));
+
+        let command = root.handle_event(&Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: click_position,
+        }));
+
+        assert_eq!(command, Some(CM_CANCEL));
     }
 
     #[test]
