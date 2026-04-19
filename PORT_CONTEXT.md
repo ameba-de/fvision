@@ -2645,3 +2645,34 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - `hello_window` now uses `ScrollArea` on the `File` tab so the
       `ColoredText` and `ParamText` samples remain inspectable even when the
       page is smaller than the full content stack
+
+2026-04-19: `ListDlg` added as a practical FV-style editable list dialog
+    - added public `ListDlg` plus modal `Application::list_dialog[_with_drivers]`
+    - current Rust behavior is intentionally useful rather than a dead shell:
+      - built on top of `EditListBox`
+      - `New` inserts a blank row and immediately opens inline edit
+      - `Edit` opens inline edit on the selected row
+      - `Delete` removes the selected row internally
+      - `Enter` on the list accepts with `CM_OK`
+      - double-click on a row accepts with `CM_OK`
+      - `Cancel` and close-gadget both terminate with `CM_CANCEL`
+      - while the list keeps focus, its local `Alt+E` edit shortcut still works, but dialog button mnemonics like `Alt+N` / `Alt+D` / `Alt+O` now still route to the surrounding buttons instead of being swallowed by the focused list
+    - current public helper result contract:
+      - returns terminating command
+      - returns final item vector
+      - returns current selected row index
+    - current option support:
+      - `LD_NEW`
+      - `LD_EDIT`
+      - `LD_DELETE`
+      - `LD_NEW_EDIT_DELETE`
+      - `LD_HELP`
+      - `LD_ALL_BUTTONS`
+      - `LD_NO_SCROLLBAR`
+    - intentionally deferred for now:
+      - FV icon-strip variants (`ldNewIcon` etc.)
+      - no-frame variant
+      - generic Pascal-style external `cmNew` / `cmEdit` payload callbacks
+    - `hello_window` manual test hook added:
+      - `File -> Samples -> List Dialog`
+      - matching status-line shortcut `Alt+L`

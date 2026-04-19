@@ -4,10 +4,10 @@ use fvision::{
     AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_SAVE, CM_STATUS_PAUSE,
     CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
     FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
-    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, ParamText,
-    ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, StaticText, StatusDef, StatusDialog,
-    StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme, TimedMessageBox,
-    WidgetId,
+    LD_NEW_EDIT_DELETE, ListDlg, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox,
+    Modifiers, ParamText, ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, StaticText, StatusDef,
+    StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme,
+    TimedMessageBox, WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -23,6 +23,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         231 => Some("Save the focused file-backed editor with the standard editor command.".into()),
         232 => Some("Read the demo file from disk and show its first line in the status text.".into()),
         233 => Some("Open the FV-style timed message box helper and watch the countdown cancel it automatically.".into()),
+        234 => Some("Open the FV-style editable list dialog helper.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -90,6 +91,7 @@ fn main() -> std::io::Result<()> {
     const CM_DEMO_ICON: CommandId = CommandId::new(54);
     const CM_DEMO_CHECK_TRACE: CommandId = CommandId::new(55);
     const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
+    const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
 
     let sample_file_path = std::env::temp_dir().join("fvision_editor_demo_file.txt");
     fs::write(
@@ -116,6 +118,7 @@ fn main() -> std::io::Result<()> {
                         MenuItem::new("Save ~A~s", CM_DEMO_SAVE_AS, 229),
                         MenuItem::new("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230),
                         MenuItem::new("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233),
+                        MenuItem::new("~L~ist Dialog", CM_DEMO_LIST_DLG, 234),
                         MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
                             "F2",
                             KeyEvent {
@@ -222,6 +225,17 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                         CM_DEMO_CHANGE_DIR,
+                    ),
+                    StatusItem::new(
+                        "~L~ist",
+                        KeyEvent {
+                            code: KeyCode::Char('l'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_LIST_DLG,
                     ),
                     StatusItem::new(
                         "Ti~m~ed",
@@ -528,6 +542,33 @@ fn main() -> std::io::Result<()> {
                     } else {
                         &directory
                     }
+                ),
+            );
+            return Ok(true);
+        }
+        if command == CM_DEMO_LIST_DLG {
+            let (result, items, selected) = app.list_dialog_with_drivers(
+                ListDlg::new(
+                    WidgetId::new(580),
+                    "List Dialog",
+                    "~I~tems",
+                    ["Alpha", "Beta", "Gamma", "Delta"],
+                    LD_NEW_EDIT_DELETE,
+                ),
+                input,
+                output,
+            )?;
+            let selected_text = selected
+                .and_then(|index| items.get(index))
+                .map(String::as_str)
+                .unwrap_or("<none>");
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(
+                    "ListDlg returned {:?}: {} items, selected {}",
+                    result.unwrap_or(CM_CANCEL),
+                    items.len(),
+                    selected_text
                 ),
             );
             return Ok(true);

@@ -9,8 +9,8 @@ use crate::{
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
         ChDirDialog, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, HC_NO_CONTEXT,
-        InputBox, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox, Root,
-        StatusLine, TimedMessageBox, WidgetId, WidgetNode,
+        InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar,
+        MessageBox, Root, StatusLine, TimedMessageBox, WidgetId, WidgetNode,
     },
 };
 
@@ -315,6 +315,44 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.file_dialog_with_drivers(file_dialog, &mut input, &mut output)
+    }
+
+    /// Displays an FV-style list dialog and returns the terminating command,
+    /// final item set, and currently selected row.
+    pub fn list_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        list_dialog: ListDlg,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(Option<CommandId>, Vec<String>, Option<usize>)> {
+        let dialog_id = list_dialog.id();
+        let child: WidgetNode = list_dialog.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let items = self
+            .root
+            .list_dlg_items_value(dialog_id)
+            .unwrap_or_default();
+        let selected = self.root.list_dlg_selected_value(dialog_id);
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok((result, items, selected))
+    }
+
+    /// Displays an FV-style list dialog with the built-in ANSI drivers.
+    pub fn list_dialog(
+        &mut self,
+        list_dialog: ListDlg,
+    ) -> io::Result<(Option<CommandId>, Vec<String>, Option<usize>)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.list_dialog_with_drivers(list_dialog, &mut input, &mut output)
     }
 
     /// Displays an FV-style change-directory dialog and returns both the
@@ -909,6 +947,41 @@ mod tests {
         assert_eq!(
             result,
             (Some(crate::CM_FILE_OPEN), normalized_expected_path(&path))
+        );
+    }
+
+    #[test]
+    fn list_dialog_returns_items_and_selection() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .list_dialog_with_drivers(
+                ListDlg::new(
+                    WidgetId::new(705),
+                    "List",
+                    "~I~tems",
+                    ["Alpha", "Beta"],
+                    crate::LD_NEW_EDIT_DELETE,
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("list_dialog succeeds");
+
+        assert_eq!(
+            result,
+            (
+                Some(crate::CM_OK),
+                vec!["Alpha".to_string(), "Beta".to_string()],
+                Some(0),
+            )
         );
     }
 

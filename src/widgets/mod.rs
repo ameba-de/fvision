@@ -10,12 +10,13 @@ use std::{
 };
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_EDIT, CM_FILE_CLEAR,
-    CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE,
-    CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color, CommandId, ControlThemeContext,
-    ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers,
-    MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme, ThemeMode,
+    ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE, CM_EDIT,
+    CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NEW, CM_NO, CM_OK,
+    CM_OPEN_DROP_DOWN, CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE,
+    CM_SAVE_AS, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color,
+    CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent,
+    MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis,
+    Theme, ThemeMode,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -3460,6 +3461,7 @@ pub enum WidgetNode {
     Editor(Editor),
     FileEditor(FileEditor),
     EditWindow(EditWindow),
+    ListDlg(ListDlg),
     FileDialog(FileDialog),
     ChDirDialog(ChDirDialog),
     Scroller(Scroller),
@@ -3508,6 +3510,7 @@ impl WidgetNode {
             Self::Editor(editor) => editor.id(),
             Self::FileEditor(file_editor) => file_editor.id(),
             Self::EditWindow(edit_window) => edit_window.id(),
+            Self::ListDlg(list_dlg) => list_dlg.id(),
             Self::FileDialog(file_dialog) => file_dialog.id(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
@@ -3556,6 +3559,7 @@ impl WidgetNode {
             Self::Editor(editor) => editor.bounds(),
             Self::FileEditor(file_editor) => file_editor.bounds(),
             Self::EditWindow(edit_window) => edit_window.bounds(),
+            Self::ListDlg(list_dlg) => list_dlg.bounds(),
             Self::FileDialog(file_dialog) => file_dialog.bounds(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
@@ -3600,6 +3604,7 @@ impl WidgetNode {
             Self::TimedDialog(dialog) => dialog.recenter_within(desktop_bounds),
             Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
+            Self::ListDlg(list_dlg) => list_dlg.recenter_within(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
@@ -3644,6 +3649,7 @@ impl WidgetNode {
             Self::TimedDialog(dialog) => dialog.dialog.window.set_desktop_bounds(desktop_bounds),
             Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
+            Self::ListDlg(list_dlg) => list_dlg.window.set_desktop_bounds(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::ChDirDialog(ch_dir_dialog) => {
                 ch_dir_dialog.window.set_desktop_bounds(desktop_bounds)
@@ -3699,6 +3705,7 @@ impl WidgetNode {
                 file_editor.apply_theme(theme, theme.control_themes(context))
             }
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
+            Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
@@ -3792,6 +3799,9 @@ impl WidgetNode {
             }
             Self::EditWindow(edit_window) => {
                 edit_window.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -3896,6 +3906,7 @@ impl WidgetNode {
             Self::Editor(editor) => ids.push(editor.id()),
             Self::FileEditor(file_editor) => ids.push(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
+            Self::ListDlg(list_dlg) => list_dlg.collect_focusable_ids(ids),
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
@@ -3975,6 +3986,7 @@ impl WidgetNode {
             Self::Editor(editor) => editor.route_event_to(target, event),
             Self::FileEditor(file_editor) => file_editor.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
+            Self::ListDlg(list_dlg) => list_dlg.route_event_to(target, event),
             Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
@@ -4037,6 +4049,9 @@ impl WidgetNode {
             }
             Self::EditWindow(edit_window) => {
                 edit_window.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -4123,6 +4138,7 @@ impl WidgetNode {
             Self::Editor(editor) => editor.hit_test(point, parent_origin, clip),
             Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
+            Self::ListDlg(list_dlg) => list_dlg.hit_test(point, parent_origin, clip),
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
@@ -4180,6 +4196,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.focus_target_at(point, parent_origin, clip)
             }
+            Self::ListDlg(list_dlg) => list_dlg.focus_target_at(point, parent_origin, clip),
             Self::FileDialog(file_dialog) => {
                 file_dialog.focus_target_at(point, parent_origin, clip)
             }
@@ -4240,6 +4257,7 @@ impl WidgetNode {
             Self::TimedDialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => false,
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
+            Self::ListDlg(list_dlg) => list_dlg.cancel_pointer_interaction(target),
             Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
@@ -4291,6 +4309,7 @@ impl WidgetNode {
             Self::Editor(editor) => Some(editor.id()),
             Self::FileEditor(file_editor) => Some(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
+            Self::ListDlg(list_dlg) => list_dlg.first_focusable(),
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
             Self::StaticText(_)
@@ -4346,6 +4365,7 @@ impl WidgetNode {
             Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
             Self::ScrollArea(scroll_area) => scroll_area.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
+            Self::ListDlg(list_dlg) => list_dlg.find_button_by_role(role),
             Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
             Self::Scroller(_)
@@ -4383,6 +4403,57 @@ impl WidgetNode {
         }
     }
 
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.button_hotkey_target(key),
+            Self::Dialog(dialog) => dialog.button_hotkey_target(key),
+            Self::TimedDialog(dialog) => dialog.button_hotkey_target(key),
+            Self::Tab(tab) => tab.button_hotkey_target(key),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.button_hotkey_target(key)),
+            Self::ListDlg(list_dlg) => list_dlg.button_hotkey_target(key),
+            Self::BrowseButton(button) => button.matches_mnemonic(key).then_some(button.id()),
+            Self::Button(button) => button.matches_mnemonic(key).then_some(button.id()),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
+        }
+    }
+
     fn command_for(&self, target: WidgetId) -> Option<CommandId> {
         match self {
             Self::Window(window) => window.command_for(target),
@@ -4393,6 +4464,7 @@ impl WidgetNode {
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.command_for(target),
+            Self::ListDlg(list_dlg) => list_dlg.command_for(target),
             Self::FileDialog(file_dialog) => file_dialog.command_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
             Self::Scroller(_)
@@ -4438,6 +4510,7 @@ impl WidgetNode {
             Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
             Self::ScrollArea(scroll_area) => scroll_area.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
+            Self::ListDlg(list_dlg) => list_dlg.role_for(target),
             Self::FileDialog(file_dialog) => file_dialog.role_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
             Self::Scroller(_)
@@ -4485,6 +4558,7 @@ impl WidgetNode {
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
+            Self::ListDlg(_) => None,
             Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
             Self::Scroller(_)
@@ -4532,6 +4606,7 @@ impl WidgetNode {
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
+            Self::ListDlg(_) => None,
             Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
             Self::Scroller(_)
@@ -4581,6 +4656,7 @@ impl WidgetNode {
                 (file_editor.id() == target).then_some(file_editor.help_ctx())
             }
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
+            Self::ListDlg(list_dlg) => list_dlg.help_ctx_for(target),
             Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
@@ -4661,6 +4737,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.text_cursor_position(parent_origin, clip, focused)
             }
+            Self::ListDlg(list_dlg) => list_dlg.text_cursor_position(parent_origin, clip, focused),
             Self::FileDialog(file_dialog) => {
                 file_dialog.text_cursor_position(parent_origin, clip, focused)
             }
@@ -4724,6 +4801,7 @@ impl WidgetNode {
                 .find_map(|child| child.label_hotkey_target(key)),
             Self::Editor(_) | Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
+            Self::ListDlg(list_dlg) => list_dlg.label_hotkey_target(key),
             Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
             Self::Scroller(_)
@@ -4792,6 +4870,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.route_command_to(target, command, clipboard)
             }
+            Self::ListDlg(list_dlg) => list_dlg.route_command_to(target, command, clipboard),
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_command_to(target, command, clipboard)
             }
@@ -4861,6 +4940,9 @@ impl WidgetNode {
                 .then_some(file_editor.command_enabled_for(command, clipboard_available)),
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.command_enabled_for(target, command, clipboard_available)
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.command_enabled_for(target, command, clipboard_available)
@@ -4997,6 +5079,7 @@ impl WidgetNode {
                     child.history_spec_for_linked_input(linked_input, origin, child_clip)
                 })
             }
+            Self::ListDlg(_) => None,
             Self::FileDialog(file_dialog)
                 if file_dialog.file_history.linked_to() == linked_input =>
             {
@@ -5184,6 +5267,7 @@ impl WidgetNode {
                     child.collect_history_specs(specs, origin, child_clip);
                 }
             }
+            Self::ListDlg(_) => {}
             Self::FileDialog(file_dialog) => {
                 let content_origin = file_dialog
                     .window
@@ -5377,6 +5461,7 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
+            Self::ListDlg(_) => None,
             Self::FileDialog(_) => None,
             Self::ChDirDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
@@ -5521,6 +5606,7 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
+            Self::ListDlg(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 let content_origin = file_dialog
                     .window
@@ -5637,6 +5723,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.input_line_text_owned(target)),
+            Self::ListDlg(list_dlg) if list_dlg.id() == target => {
+                list_dlg.selected_text().map(str::to_string)
+            }
+            Self::ListDlg(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.text().to_string())
             }
@@ -5729,6 +5819,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::ListDlg(_) => None,
             Self::CommandRadioButtons(radio_buttons) if radio_buttons.id() == target => {
                 radio_buttons.selected()
             }
@@ -5800,6 +5891,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::ListDlg(_) => None,
             Self::CommandCheckBoxes(check_boxes) if check_boxes.id() == target => {
                 Some(check_boxes.checked_mask())
             }
@@ -5871,6 +5963,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::ListDlg(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.id() == target => {
                 Some(file_dialog.selected_path())
             }
@@ -5943,6 +6036,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::ListDlg(_) => None,
             Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
                 Some(ch_dir_dialog.selected_directory())
             }
@@ -5986,6 +6080,68 @@ impl WidgetNode {
         }
     }
 
+    fn list_dlg_items_owned(&self, target: WidgetId) -> Option<Vec<String>> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::ListDlg(list_dlg) if list_dlg.id() == target => Some(list_dlg.items().to_vec()),
+            _ => None,
+        }
+    }
+
+    fn list_dlg_selected_owned(&self, target: WidgetId) -> Option<usize> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::ListDlg(list_dlg) if list_dlg.id() == target => list_dlg.selected(),
+            _ => None,
+        }
+    }
+
     fn set_input_line_text(
         &mut self,
         target: WidgetId,
@@ -6016,6 +6172,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
+            Self::ListDlg(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
                 Some(file_dialog.file_name.set_text_content(text))
             }
@@ -6111,6 +6268,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
+            Self::ListDlg(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
@@ -6176,6 +6334,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
+            Self::ListDlg(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
@@ -6243,6 +6402,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_param_text_args(target, params)),
+            Self::ListDlg(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ParamText(text) if text.id() == target => text.set_params(params.iter().cloned()),
@@ -6310,6 +6470,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
+            Self::ListDlg(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
@@ -6377,6 +6538,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
+            Self::ListDlg(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.state.set_current(current),
@@ -6442,6 +6604,9 @@ impl WidgetNode {
             }
             Self::ScrollArea(scroll_area) => {
                 scroll_area.apply_focus_change(previous, current);
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.apply_focus_change(previous, current);
             }
             Self::FileDialog(file_dialog) => {
                 file_dialog.apply_focus_change(previous, current);
@@ -6567,6 +6732,12 @@ impl From<Editor> for WidgetNode {
 impl From<FileEditor> for WidgetNode {
     fn from(value: FileEditor) -> Self {
         Self::FileEditor(value)
+    }
+}
+
+impl From<ListDlg> for WidgetNode {
+    fn from(value: ListDlg) -> Self {
+        Self::ListDlg(value)
     }
 }
 
@@ -7022,6 +7193,22 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target))
+    }
+
+    /// Reads the current edited item set from a list dialog by widget id.
+    #[must_use]
+    pub fn list_dlg_items_value(&self, target: WidgetId) -> Option<Vec<String>> {
+        self.children
+            .iter()
+            .find_map(|child| child.list_dlg_items_owned(target))
+    }
+
+    /// Reads the currently selected row index from a list dialog by widget id.
+    #[must_use]
+    pub fn list_dlg_selected_value(&self, target: WidgetId) -> Option<usize> {
+        self.children
+            .iter()
+            .find_map(|child| child.list_dlg_selected_owned(target))
     }
 
     /// Updates an FV-style status text view by id.
@@ -12533,6 +12720,836 @@ impl From<InputBox> for WidgetNode {
     }
 }
 
+/// Standard FV list-dialog option flags.
+pub const LD_NEW: u16 = 0x0001;
+pub const LD_EDIT: u16 = 0x0002;
+pub const LD_DELETE: u16 = 0x0004;
+pub const LD_NEW_EDIT_DELETE: u16 = LD_NEW | LD_EDIT | LD_DELETE;
+pub const LD_HELP: u16 = 0x0008;
+pub const LD_ALL_BUTTONS: u16 = LD_NEW | LD_EDIT | LD_DELETE | LD_HELP;
+pub const LD_NO_SCROLLBAR: u16 = 0x0100;
+
+const HC_LIST_DLG: HelpContext = 0xFF0A;
+
+/// A first-pass FV-style editable list dialog.
+///
+/// The original Pascal control accepts any `TListBox` descendant plus
+/// application callbacks for `cmNew` and `cmEdit`. This Rust version keeps
+/// the same visual role and button set, but builds on `EditListBox` so the
+/// helper is immediately useful without requiring payload-carrying command
+/// events first.
+#[derive(Debug, Clone)]
+pub struct ListDlg {
+    window: Window,
+    help_ctx: HelpContext,
+    list_label: Option<Label>,
+    list_box: EditListBox,
+    buttons: Vec<Button>,
+    last_clicked_item: Option<usize>,
+}
+
+impl ListDlg {
+    const LIST_LABEL_OFFSET: u64 = 1;
+    const LIST_BOX_OFFSET: u64 = 2;
+    const BUTTON_BASE_OFFSET: u64 = 20;
+
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        title: impl Into<String>,
+        items_label: impl Into<String>,
+        items: impl IntoIterator<Item = impl Into<String>>,
+        options: u16,
+    ) -> Self {
+        let list_box = EditListBox::new(
+            WidgetId::new(id.0 + Self::LIST_BOX_OFFSET),
+            Rect::new(0, 0, 28, 8),
+            items,
+        )
+        .without_divider();
+        Self::with_list_box(id, title, items_label, options, list_box)
+    }
+
+    #[must_use]
+    pub fn with_list_box(
+        id: WidgetId,
+        title: impl Into<String>,
+        items_label: impl Into<String>,
+        options: u16,
+        mut list_box: EditListBox,
+    ) -> Self {
+        let title = title.into();
+        let items_label = items_label.into();
+        let theme = Theme::default();
+        let has_buttons = (options & LD_ALL_BUTTONS) != 0;
+        let has_scrollbar = (options & LD_NO_SCROLLBAR) == 0;
+        let has_items_label = !items_label.is_empty();
+
+        let mut list_bounds = list_box.bounds();
+        let button_count = 2
+            + usize::from((options & LD_NEW) != 0)
+            + usize::from((options & LD_EDIT) != 0)
+            + usize::from((options & LD_DELETE) != 0)
+            + usize::from((options & LD_HELP) != 0);
+        if has_buttons && list_bounds.size.height < (button_count * 2) as u16 {
+            list_bounds.size.height = (button_count * 2) as u16;
+        }
+
+        let mut dialog_width = list_bounds.size.width + 2;
+        let mut dialog_height = list_bounds.size.height + 2;
+        if has_buttons {
+            dialog_width += 14;
+            dialog_height = dialog_height.max((button_count as u16 * 2) + 5);
+        }
+        if has_items_label {
+            dialog_height += 1;
+        }
+
+        let mut window = Window::new(id, title, Rect::new(0, 0, dialog_width, dialog_height));
+        window.apply_frame_theme(&theme.dialog);
+        window.show_zoom = false;
+        window.show_grow = false;
+
+        list_box.list_box.bounds.origin = if has_items_label {
+            Point::new(1, 2)
+        } else {
+            Point::new(1, 1)
+        };
+        list_box.list_box.bounds.size = list_bounds.size;
+        if has_scrollbar {
+            list_box = list_box.with_vertical_scrollbar();
+        }
+
+        let list_label = has_items_label.then(|| {
+            Label::new(
+                WidgetId::new(id.0 + Self::LIST_LABEL_OFFSET),
+                Rect::new(1, 1, (marked_text_width(&items_label) + 1) as u16, 1),
+                items_label,
+            )
+            .with_link(list_box.id())
+        });
+
+        let buttons = if has_buttons {
+            build_list_dlg_buttons(id, options, dialog_width as i32, dialog_height as i32)
+        } else {
+            Vec::new()
+        };
+
+        let mut dialog = Self {
+            window,
+            help_ctx: HC_LIST_DLG,
+            list_label,
+            list_box,
+            buttons,
+            last_clicked_item: None,
+        };
+        dialog.apply_theme(&theme);
+        dialog
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.window.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.window.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn list_box_id(&self) -> WidgetId {
+        self.list_box.id()
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<usize> {
+        self.list_box.selected()
+    }
+
+    #[must_use]
+    pub fn selected_text(&self) -> Option<&str> {
+        self.list_box.selected_text()
+    }
+
+    #[must_use]
+    pub fn items(&self) -> &[String] {
+        self.list_box.items()
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self.window = self.window.with_help_ctx(help_ctx);
+        self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme) {
+        self.window.apply_frame_theme(&theme.dialog);
+        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        if let Some(label) = &mut self.list_label {
+            label.apply_control_theme(controls);
+        }
+        self.list_box.apply_theme(theme, controls);
+        for button in &mut self.buttons {
+            button.apply_control_theme(controls);
+        }
+    }
+
+    fn recenter_within(&mut self, desktop_bounds: Rect) {
+        self.window.desktop_bounds = desktop_bounds;
+        let width = self.window.bounds.size.width as i32;
+        let height = self.window.bounds.size.height as i32;
+        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
+        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
+        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
+            centered_x,
+            centered_y,
+            self.window.bounds.size.width,
+            self.window.bounds.size.height,
+        ));
+    }
+
+    fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        if target == self.id() {
+            return Some(self.help_ctx);
+        }
+        if let Some(label) = &self.list_label {
+            if target == label.id() {
+                return Some(label.help_ctx());
+            }
+        }
+        if target == self.list_box.id() {
+            return Some(self.list_box.help_ctx());
+        }
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::help_ctx)
+    }
+
+    fn contains_id(&self, id: WidgetId) -> bool {
+        id == self.id()
+            || self
+                .list_label
+                .as_ref()
+                .is_some_and(|label| label.id() == id)
+            || id == self.list_box.id()
+            || self.buttons.iter().any(|button| button.id() == id)
+    }
+
+    fn first_focusable(&self) -> Option<WidgetId> {
+        self.list_box
+            .is_focusable()
+            .then_some(self.list_box.id())
+            .or_else(|| self.buttons.first().map(Button::id))
+            .or(Some(self.id()))
+    }
+
+    fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        let start_len = ids.len();
+        if self.list_box.is_focusable() {
+            ids.push(self.list_box.id());
+        }
+        ids.extend(self.buttons.iter().map(Button::id));
+        if ids.len() == start_len {
+            ids.push(self.id());
+        }
+    }
+
+    fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.list_label
+            .as_ref()
+            .and_then(|label| label.matches_mnemonic(key))
+    }
+
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.matches_mnemonic(key))
+            .map(Button::id)
+    }
+
+    fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        self.buttons
+            .iter()
+            .find(|button| button.role() == role)
+            .map(Button::id)
+    }
+
+    fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::command)
+    }
+
+    fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        self.buttons
+            .iter()
+            .find(|button| button.id() == target)
+            .map(Button::role)
+    }
+
+    fn button_enabled(&self, target: WidgetId) -> Option<bool> {
+        let command = self.command_for(target)?;
+        Some(match command {
+            CM_NEW => true,
+            CM_EDIT | CM_DELETE | CM_OK => self.list_box.selected().is_some(),
+            CM_CANCEL | CM_HELP => true,
+            _ => true,
+        })
+    }
+
+    fn delete_selected(&mut self) -> bool {
+        let Some(index) = self.list_box.selected() else {
+            return false;
+        };
+        if index >= self.list_box.list_box.items.len() {
+            return false;
+        }
+        self.list_box.list_box.items.remove(index);
+        self.list_box.list_box.clamp_state();
+        self.last_clicked_item = None;
+        true
+    }
+
+    fn add_new_item(&mut self) -> bool {
+        self.list_box.list_box.items.push(String::new());
+        let index = self.list_box.list_box.items.len() - 1;
+        let _ = self.list_box.list_box.focus_item(index);
+        self.list_box.list_box.clamp_state();
+        let _ = self
+            .list_box
+            .route_command_to(self.list_box.id(), CM_EDIT, &mut None);
+        self.last_clicked_item = None;
+        true
+    }
+
+    fn edit_selected(&mut self) -> bool {
+        self.last_clicked_item = None;
+        self.list_box
+            .route_command_to(self.list_box.id(), CM_EDIT, &mut None)
+            .is_handled()
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        let window_focused = if self.contains_id(focused.unwrap_or(WidgetId::new(u64::MAX))) {
+            Some(self.window.id())
+        } else {
+            focused
+        };
+        self.window
+            .draw(surface, parent_origin, clip, surface_origin, window_focused);
+
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return;
+        };
+
+        if let Some(label) = &self.list_label {
+            label.draw(
+                surface,
+                content_origin,
+                content_clip,
+                surface_origin,
+                focused,
+            );
+        }
+        self.list_box.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        for button in &self.buttons {
+            button.draw(
+                surface,
+                content_origin,
+                content_clip,
+                surface_origin,
+                focused,
+            );
+        }
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.list_box
+            .text_cursor_position(content_origin, content_clip, focused)
+    }
+
+    fn route_event_to_target(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if target == self.list_box.id() {
+            self.list_box.route_event_to(target, event)
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            button.route_event_to(target, event)
+        } else {
+            EventResult::ignored()
+        }
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if let Event::Key(key) = event {
+            let drag_result = self.window.handle_drag_key_event(*key);
+            if drag_result.is_handled() {
+                return drag_result;
+            }
+            if key.modifiers.alt {
+                let result = self.route_event_to_target(target, event);
+                if result.is_handled() {
+                    if let Some(command) = result.command_id() {
+                        return self.handle_button_command(command);
+                    }
+                    return result;
+                }
+                if let Some(button_id) = self.button_hotkey_target(*key) {
+                    if let Some(command) = self.command_for(button_id) {
+                        return self.handle_button_command(command);
+                    }
+                }
+                return result;
+            }
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                ..
+            }) if self.list_box.editor.is_none() => {
+                self.last_clicked_item = None;
+                return EventResult::command(CM_CANCEL);
+            }
+            _ => {}
+        }
+
+        let is_enter = matches!(
+            event,
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                ..
+            })
+        );
+
+        let result = self.route_event_to_target(target, event);
+
+        if is_enter {
+            if result.is_handled() {
+                return result;
+            }
+            if target == self.list_box.id() && self.list_box.editor.is_none() {
+                self.last_clicked_item = None;
+                return EventResult::command(CM_OK);
+            }
+            if self.command_for(target).is_some() {
+                if let Some(command) = result.command_id() {
+                    return self.handle_button_command(command);
+                }
+                return result;
+            }
+            if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
+                if let Some(button) = self
+                    .buttons
+                    .iter_mut()
+                    .find(|button| button.id() == default_button)
+                {
+                    let result = button.route_event_to(default_button, event);
+                    if let Some(command) = result.command_id() {
+                        return self.handle_button_command(command);
+                    }
+                    return result;
+                }
+            }
+        }
+
+        if let Some(command) = result.command_id() {
+            return self.handle_button_command(command);
+        }
+        result
+    }
+
+    fn handle_button_command(&mut self, command: CommandId) -> EventResult {
+        match command {
+            CM_NEW => {
+                let _ = self.add_new_item();
+                EventResult::handled().with_focus(self.list_box.id())
+            }
+            CM_EDIT => {
+                let _ = self.edit_selected();
+                EventResult::handled().with_focus(self.list_box.id())
+            }
+            CM_DELETE => {
+                let _ = self.delete_selected();
+                EventResult::handled().with_focus(self.list_box.id())
+            }
+            CM_OK | CM_CANCEL | CM_HELP => EventResult::command(command),
+            _ => EventResult::command(command),
+        }
+    }
+
+    fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        let _ = clipboard;
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if target == self.list_box.id() {
+            let result = self.list_box.route_command_to(target, command, &mut None);
+            if let Some(command) = result.command_id() {
+                return self.handle_button_command(command);
+            }
+            return result;
+        }
+        if self.buttons.iter().any(|button| button.id() == target) {
+            return self.handle_button_command(command);
+        }
+        EventResult::ignored()
+    }
+
+    fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        let _ = clipboard_available;
+        if target == self.list_box.id() {
+            return self
+                .list_box
+                .command_enabled_for(target, command, false)
+                .or_else(|| (command == CM_OK).then_some(self.list_box.selected().is_some()));
+        }
+        if self.buttons.iter().any(|button| button.id() == target) {
+            return self.button_enabled(target);
+        }
+        None
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        if !self.contains_id(target) {
+            return EventResult::ignored();
+        }
+
+        if target == self.id() {
+            let absolute_bounds = self
+                .window
+                .bounds
+                .translate(parent_origin.x, parent_origin.y);
+            let Some(window_clip) = absolute_bounds.intersect(clip) else {
+                return EventResult::ignored();
+            };
+            let close_activated = matches!(
+                mouse,
+                MouseEvent::Up {
+                    button: MouseButton::Left,
+                    position,
+                } if self
+                    .window
+                    .close_pressed
+                    && self
+                        .window
+                        .close_button_bounds(absolute_bounds)
+                        .and_then(|bounds| bounds.intersect(window_clip))
+                        .is_some_and(|bounds| bounds.contains(position))
+            );
+            let result = self
+                .window
+                .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if close_activated {
+                return EventResult::command(CM_CANCEL);
+            }
+            return result;
+        }
+
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let Some(window_clip) = absolute_bounds.intersect(clip) else {
+            return EventResult::ignored();
+        };
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let Some(content_clip) = content_bounds.intersect(window_clip) else {
+            return EventResult::ignored();
+        };
+
+        let clicked_item = match mouse {
+            MouseEvent::Down { position, .. } | MouseEvent::Up { position, .. } => {
+                self.list_box.list_box.item_at_position(
+                    position,
+                    self.list_box
+                        .bounds()
+                        .translate(content_origin.x, content_origin.y),
+                )
+            }
+            MouseEvent::Move { .. }
+            | MouseEvent::ScrollUp { .. }
+            | MouseEvent::ScrollDown { .. } => None,
+        };
+
+        let result = if target == self.list_box.id() {
+            let result =
+                self.list_box
+                    .route_mouse_event_to(target, mouse, content_origin, content_clip);
+            match mouse {
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    if clicked_item.is_none() {
+                        self.last_clicked_item = None;
+                    }
+                }
+                MouseEvent::Up {
+                    button: MouseButton::Left,
+                    ..
+                } if self.list_box.editor.is_none() => {
+                    if let Some(item) = clicked_item {
+                        if self.last_clicked_item == Some(item) {
+                            self.last_clicked_item = None;
+                            return EventResult::command(CM_OK);
+                        }
+                        self.last_clicked_item = Some(item);
+                    } else {
+                        self.last_clicked_item = None;
+                    }
+                }
+                _ => {}
+            }
+            result
+        } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            self.last_clicked_item = None;
+            button.route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if let Some(label) = &mut self.list_label {
+            if label.id() == target {
+                self.last_clicked_item = None;
+                label.route_mouse_event_to(target, mouse, content_origin, content_clip)
+            } else {
+                EventResult::ignored()
+            }
+        } else {
+            EventResult::ignored()
+        };
+
+        if let Some(command) = result.command_id() {
+            return self.handle_button_command(command);
+        }
+        result
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        if point.y == absolute_bounds.top() && absolute_bounds.contains(point) {
+            return Some(self.id());
+        }
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.list_label
+            .as_ref()
+            .and_then(|label| label.hit_test(point, content_origin, content_clip))
+            .or_else(|| self.list_box.hit_test(point, content_origin, content_clip))
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| absolute_bounds.contains(point).then_some(self.id()))
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        let absolute_bounds = self
+            .window
+            .bounds
+            .translate(parent_origin.x, parent_origin.y);
+        let window_clip = absolute_bounds.intersect(clip)?;
+        let content_origin = absolute_bounds.origin.offset(1, 1);
+        let content_bounds = Rect::new(
+            content_origin.x,
+            content_origin.y,
+            absolute_bounds.size.width.saturating_sub(2),
+            absolute_bounds.size.height.saturating_sub(2),
+        );
+        let content_clip = content_bounds.intersect(window_clip)?;
+        self.list_label
+            .as_ref()
+            .and_then(|label| {
+                label
+                    .hit_test(point, content_origin, content_clip)
+                    .map(|_| self.list_box.id())
+            })
+            .or_else(|| {
+                self.list_box
+                    .focus_target_at(point, content_origin, content_clip)
+            })
+            .or_else(|| {
+                self.buttons
+                    .iter()
+                    .find_map(|button| button.hit_test(point, content_origin, content_clip))
+            })
+            .or_else(|| self.first_focusable())
+    }
+
+    fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        if target == self.list_box.id() {
+            self.last_clicked_item = None;
+            return self.list_box.cancel_pointer_interaction(target);
+        }
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
+            return button.cancel_pointer_interaction(target);
+        }
+        if target == self.id() {
+            self.window.close_pressed = false;
+            self.window.zoom_pressed = false;
+            self.window.finish_drag();
+            return true;
+        }
+        false
+    }
+
+    fn apply_focus_change(&mut self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        self.list_box.apply_focus_change(previous, current);
+    }
+}
+
+fn build_list_dlg_buttons(
+    id: WidgetId,
+    options: u16,
+    dialog_width: i32,
+    dialog_height: i32,
+) -> Vec<Button> {
+    let optional_count = usize::from((options & LD_NEW) != 0)
+        + usize::from((options & LD_EDIT) != 0)
+        + usize::from((options & LD_DELETE) != 0)
+        + usize::from((options & LD_HELP) != 0);
+    let mut gap = ((dialog_height - 2) / (optional_count as i32 + 2)).max(2);
+    if gap < 2 {
+        gap = 2;
+    }
+    let mut line = 2;
+    let mut buttons = Vec::new();
+    let push_button = |buttons: &mut Vec<Button>,
+                       line: i32,
+                       label: &str,
+                       command: CommandId,
+                       role: ButtonRole| {
+        let id = WidgetId::new(id.0 + ListDlg::BUTTON_BASE_OFFSET + buttons.len() as u64);
+        let mut button = Button::new(
+            id,
+            Rect::new(dialog_width.saturating_sub(12), line, 10, 2),
+            label,
+            command,
+        )
+        .with_role(role);
+        if role == ButtonRole::Default {
+            button = button.default();
+        } else if role == ButtonRole::Cancel {
+            button = button.cancel();
+        }
+        buttons.push(button);
+    };
+
+    if (options & LD_NEW) != 0 {
+        push_button(&mut buttons, line, "~N~ew", CM_NEW, ButtonRole::Normal);
+        line += gap;
+    }
+    if (options & LD_EDIT) != 0 {
+        push_button(&mut buttons, line, "~E~dit", CM_EDIT, ButtonRole::Normal);
+        line += gap;
+    }
+    if (options & LD_DELETE) != 0 {
+        push_button(
+            &mut buttons,
+            line,
+            "~D~elete",
+            CM_DELETE,
+            ButtonRole::Normal,
+        );
+        line += gap;
+    }
+    push_button(&mut buttons, line, "~O~K", CM_OK, ButtonRole::Default);
+    line += gap;
+    push_button(&mut buttons, line, "Cancel", CM_CANCEL, ButtonRole::Cancel);
+    if (options & LD_HELP) != 0 {
+        line += gap;
+        push_button(&mut buttons, line, "~H~elp", CM_HELP, ButtonRole::Normal);
+    }
+    buttons
+}
+
 /// Standard FV file-dialog button flags.
 pub const FD_OK_BUTTON: u16 = 0x0001;
 pub const FD_OPEN_BUTTON: u16 = 0x0002;
@@ -15963,6 +16980,13 @@ impl Tab {
             .children
             .iter()
             .find_map(|child| child.label_hotkey_target(key))
+    }
+
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.active_page_ref()?
+            .children
+            .iter()
+            .find_map(|child| child.button_hotkey_target(key))
     }
 
     fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
@@ -21812,6 +22836,21 @@ impl Button {
         self
     }
 
+    fn matches_mnemonic(&self, key: KeyEvent) -> bool {
+        let KeyEvent {
+            code: KeyCode::Char(ch),
+            modifiers,
+        } = key
+        else {
+            return false;
+        };
+        if !modifiers.alt || modifiers.control {
+            return false;
+        }
+
+        text_mnemonic(&self.label).is_some_and(|mnemonic| mnemonic == ch.to_ascii_uppercase())
+    }
+
     fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
         self.style.apply_theme(controls.button.normal_style);
         self.default_style
@@ -22218,6 +23257,10 @@ impl BrowseButton {
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         self.button.route_event_to(target, event)
+    }
+
+    fn matches_mnemonic(&self, key: KeyEvent) -> bool {
+        self.button.matches_mnemonic(key)
     }
 
     fn route_mouse_event_to(
@@ -23184,6 +24227,12 @@ impl Window {
         self.children
             .iter()
             .find_map(|child| child.label_hotkey_target(key))
+    }
+
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.children
+            .iter()
+            .find_map(|child| child.button_hotkey_target(key))
     }
 
     fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
@@ -24174,6 +25223,22 @@ impl Dialog {
                 self.window.begin_keyboard_drag();
                 return EventResult::handled();
             }
+
+            if key.modifiers.alt {
+                let result = self.window.route_event_to(target, event);
+                if result.is_handled() {
+                    return self.finalize_dialog_result(target, result);
+                }
+                if let Some(button_id) = self.button_hotkey_target(*key) {
+                    if let Some(command) = self.command_for(button_id) {
+                        return self.finalize_dialog_result(
+                            button_id,
+                            EventResult::command(command).with_record_history(),
+                        );
+                    }
+                }
+                return self.finalize_dialog_result(target, result);
+            }
         }
 
         match event {
@@ -24188,11 +25253,15 @@ impl Dialog {
                     let result = self.window.route_event_to(target, event);
                     return self.finalize_dialog_result(target, result);
                 }
-
+                let result = self.window.route_event_to(target, event);
+                if result.is_handled() {
+                    return self.finalize_dialog_result(target, result);
+                }
                 if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
                     let result = self.window.route_event_to(default_button, event);
                     return self.finalize_dialog_result(default_button, result);
                 }
+                return self.finalize_dialog_result(target, result);
             }
             // Escape is dialog cancellation. Returning the cancel command lets
             // the application loop stop modally without hard-wiring the dialog
@@ -24354,6 +25423,10 @@ impl Dialog {
 
     fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
         self.window.label_hotkey_target(key)
+    }
+
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.window.button_hotkey_target(key)
     }
 
     fn finalize_dialog_result(&mut self, source: WidgetId, result: EventResult) -> EventResult {
@@ -24813,6 +25886,10 @@ impl TimedDialog {
         self.dialog.label_hotkey_target(key)
     }
 
+    fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        self.dialog.button_hotkey_target(key)
+    }
+
     fn contains_id(&self, id: WidgetId) -> bool {
         self.dialog.window.contains_id(id) || self.id() == id
     }
@@ -25069,6 +26146,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(WidgetNode::contains_clock_view),
+            Self::ListDlg(_) => false,
             Self::FileDialog(_) => false,
             Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
@@ -25121,6 +26199,7 @@ impl WidgetNode {
             Self::TimedDialog(dialog) => dialog.contains_id(id),
             Self::Tab(tab) => tab.contains_id(id),
             Self::ScrollArea(scroll_area) => scroll_area.contains_id(id),
+            Self::ListDlg(list_dlg) => list_dlg.contains_id(id),
             Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
             Self::Editor(_) | Self::FileEditor(_) => false,
@@ -25177,6 +26256,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(WidgetNode::contains_live_timer),
+            Self::ListDlg(_) => false,
             Self::FileDialog(_) | Self::ChDirDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
@@ -25232,6 +26312,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(WidgetNode::periodic_command),
+            Self::ListDlg(_) => None,
             Self::TimedDialogText(_)
             | Self::FileDialog(_)
             | Self::ChDirDialog(_)
@@ -26203,6 +27284,150 @@ mod tests {
         assert!(list.start_editing());
         let editor = list.editor.as_ref().expect("modal editor");
         assert_eq!(editor.bounds(), Rect::new(4, 8, 12, 1));
+    }
+
+    #[test]
+    fn list_dlg_new_command_adds_item_and_opens_editor() {
+        let mut dialog = ListDlg::new(
+            WidgetId::new(1),
+            "List",
+            "~I~tems",
+            ["Alpha", "Beta"],
+            LD_NEW_EDIT_DELETE,
+        );
+
+        let result = dialog.handle_button_command(CM_NEW);
+
+        assert!(result.is_handled());
+        assert_eq!(dialog.items().len(), 3);
+        assert_eq!(dialog.selected(), Some(2));
+        assert!(dialog.list_box.editor.is_some());
+    }
+
+    #[test]
+    fn list_dlg_enter_on_list_returns_ok() {
+        let mut dialog = ListDlg::new(
+            WidgetId::new(1),
+            "List",
+            "~I~tems",
+            ["Alpha", "Beta"],
+            LD_NEW_EDIT_DELETE,
+        );
+
+        let result = dialog.route_event_to(
+            dialog.list_box.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result.command_id(), Some(CM_OK));
+    }
+
+    #[test]
+    fn list_dlg_delete_command_removes_selected_item() {
+        let mut dialog = ListDlg::new(
+            WidgetId::new(1),
+            "List",
+            "~I~tems",
+            ["Alpha", "Beta", "Gamma"],
+            LD_NEW_EDIT_DELETE,
+        );
+        let _ = dialog.list_box.list_box.focus_item(1);
+
+        let result = dialog.handle_button_command(CM_DELETE);
+
+        assert!(result.is_handled());
+        assert_eq!(dialog.items(), ["Alpha", "Gamma"]);
+        assert_eq!(dialog.selected(), Some(1));
+    }
+
+    #[test]
+    fn list_dlg_inline_editor_consumes_enter_before_default_button() {
+        let mut dialog = ListDlg::new(
+            WidgetId::new(1),
+            "List",
+            "~I~tems",
+            ["Alpha", "Beta"],
+            LD_NEW_EDIT_DELETE,
+        );
+
+        let _ = dialog.handle_button_command(CM_EDIT);
+        let _ = dialog.route_event_to(
+            dialog.list_box.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('!'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        let result = dialog.route_event_to(
+            dialog.list_box.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert!(result.is_handled());
+        assert_eq!(result.command_id(), None);
+        assert_eq!(dialog.selected_text(), Some("Alpha!"));
+        assert!(dialog.list_box.editor.is_none());
+    }
+
+    #[test]
+    fn list_dlg_alt_new_hotkey_reaches_button_while_list_has_focus() {
+        let mut dialog = ListDlg::new(
+            WidgetId::new(1),
+            "List",
+            "~I~tems",
+            ["Alpha", "Beta"],
+            LD_NEW_EDIT_DELETE,
+        );
+
+        let result = dialog.route_event_to(
+            dialog.list_box.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('n'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+
+        assert_eq!(result, EventResult::handled().with_focus(dialog.list_box.id()));
+        assert_eq!(dialog.items().len(), 3);
+        assert!(dialog.list_box.editor.is_some());
+    }
+
+    #[test]
+    fn dialog_button_mnemonic_reaches_button_while_edit_list_box_has_focus() {
+        let list_id = WidgetId::new(2);
+        let ok_command = CommandId::new(77);
+        let mut dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(0, 0, 24, 8))
+            .with_child(
+                EditListBox::new(list_id, Rect::new(1, 1, 12, 4), ["Alpha", "Beta"]).into(),
+            )
+            .with_child(
+                Button::new(WidgetId::new(3), Rect::new(14, 1, 8, 2), "~O~k", ok_command)
+                    .default()
+                    .into(),
+            );
+
+        let result = dialog.route_event_to(
+            list_id,
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('o'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        );
+
+        assert_eq!(result.command_id(), Some(ok_command));
     }
 
     #[test]

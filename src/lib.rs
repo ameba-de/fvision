@@ -28,7 +28,7 @@
 //! points for custom hosts.
 //! Standard helper flows like [`Application::message_box`],
 //! [`Application::input_box`], [`Application::timed_message_box`],
-//! [`Application::file_dialog`], and [`Application::save_as`], and
+//! [`Application::file_dialog`], [`Application::list_dialog`], and [`Application::save_as`], and
 //! [`Application::select_dir`] mirror the
 //! classic FV modal helpers on top of the retained tree.
 //!
@@ -59,14 +59,15 @@ pub use widgets::{
     Editor, FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
     FD_REPLACE_BUTTON, Feedback, FeedbackLevel, FileDialog, FileEditor, FileHistory, FileInfoPane,
     FileInputLine, FileList, FilterValidator, Gauge, HC_NO_CONTEXT, HelpContext, History,
-    HistoryViewer, HistoryWindow, Indicator, InputBox, InputLine, InputLong, InputValidator, Label,
-    ListBox, MF_CANCEL_BUTTON, MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON,
-    MF_OK_BUTTON, MF_OK_CANCEL, MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, Memo, MenuBar,
-    MenuItem, MessageBox, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg, PercentGauge,
-    PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root, SD_ALL_BUTTONS,
-    SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollArea, ScrollBarOrientation,
-    Scroller, SortedListBox, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef,
-    StatusDialog, StatusItem, StatusLine, StatusMessageDialog, StatusText, StringLookupValidator,
-    Tab, TabPage, TabRenderMode, TimedDialog, TimedDialogText, TimedMessageBox, TreeView,
-    TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
+    HistoryViewer, HistoryWindow, Indicator, InputBox, InputLine, InputLong, InputValidator,
+    LD_ALL_BUTTONS, LD_DELETE, LD_EDIT, LD_HELP, LD_NEW, LD_NEW_EDIT_DELETE, LD_NO_SCROLLBAR,
+    Label, ListBox, ListDlg, MF_CANCEL_BUTTON, MF_CONFIRMATION, MF_ERROR, MF_INFORMATION,
+    MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL, MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, Memo,
+    MenuBar, MenuItem, MessageBox, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg,
+    PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root,
+    SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollArea,
+    ScrollBarOrientation, Scroller, SortedListBox, SpinnerGauge, StandardScrollBarOptions,
+    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusMessageDialog, StatusText,
+    StringLookupValidator, Tab, TabPage, TabRenderMode, TimedDialog, TimedDialogText,
+    TimedMessageBox, TreeView, TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
 };
