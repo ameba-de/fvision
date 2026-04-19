@@ -13,15 +13,64 @@ use crate::core::{
     ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_EDIT, CM_FILE_CLEAR,
     CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE,
     CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell, CommandId, ControlThemeContext,
+    CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color, CommandId, ControlThemeContext,
     ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers,
-    MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme,
+    MouseButton, MouseEvent, Point, Rect, Style, Surface, TextEmphasis, Theme, ThemeMode,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
 const SHADOW_OFFSET_Y: i32 = 1;
 const MIN_WINDOW_WIDTH: u16 = 16;
 const MIN_WINDOW_HEIGHT: u16 = 6;
+
+const fn colored_text_palette_color(index: u8) -> Color {
+    match index & 0x0F {
+        0x0 => Color::Rgb(0x00, 0x00, 0x00),
+        0x1 => Color::Rgb(0xAA, 0x00, 0x00),
+        0x2 => Color::Rgb(0x00, 0xAA, 0x00),
+        0x3 => Color::Rgb(0xAA, 0x55, 0x00),
+        0x4 => Color::Rgb(0x00, 0x00, 0xAA),
+        0x5 => Color::Rgb(0xAA, 0x00, 0xAA),
+        0x6 => Color::Rgb(0x00, 0xAA, 0xAA),
+        0x7 => Color::Rgb(0xAA, 0xAA, 0xAA),
+        0x8 => Color::Rgb(0x55, 0x55, 0x55),
+        0x9 => Color::Rgb(0xFF, 0x55, 0x55),
+        0xA => Color::Rgb(0x55, 0xFF, 0x55),
+        0xB => Color::Rgb(0xFF, 0xFF, 0x55),
+        0xC => Color::Rgb(0x55, 0x55, 0xFF),
+        0xD => Color::Rgb(0xFF, 0x55, 0xFF),
+        0xE => Color::Rgb(0x55, 0xFF, 0xFF),
+        _ => Color::Rgb(0xFF, 0xFF, 0xFF),
+    }
+}
+
+const fn colored_text_dos_color_index(index: u8) -> u8 {
+    match index & 0x0F {
+        0x0 => 0,
+        0x1 => 4,
+        0x2 => 2,
+        0x3 => 6,
+        0x4 => 1,
+        0x5 => 5,
+        0x6 => 3,
+        0x7 => 7,
+        0x8 => 8,
+        0x9 => 12,
+        0xA => 10,
+        0xB => 14,
+        0xC => 9,
+        0xD => 13,
+        0xE => 11,
+        _ => 15,
+    }
+}
+
+const fn colored_text_dos_style(attribute: u8) -> Style {
+    Style::new(
+        colored_text_palette_color(colored_text_dos_color_index(attribute & 0x0F)),
+        colored_text_palette_color(colored_text_dos_color_index((attribute >> 4) & 0x0F)),
+    )
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum EventResult {
@@ -3413,6 +3462,7 @@ pub enum WidgetNode {
     ChDirDialog(ChDirDialog),
     Scroller(Scroller),
     StaticText(StaticText),
+    ColoredText(ColoredText),
     FileInfoPane(FileInfoPane),
     StatusText(StatusText),
     ClockView(ClockView),
@@ -3427,6 +3477,7 @@ pub enum WidgetNode {
     BarGauge(BarGauge),
     ArrowGauge(ArrowGauge),
     SpinnerGauge(SpinnerGauge),
+    InputLong(InputLong),
     InputLine(InputLine),
     ModalInputLine(ModalInputLine),
     ListBox(ListBox),
@@ -3455,6 +3506,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
+            Self::ColoredText(text) => text.id(),
             Self::FileInfoPane(pane) => pane.id(),
             Self::StatusText(text) => text.id(),
             Self::ClockView(clock) => clock.id(),
@@ -3469,6 +3521,7 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.id(),
             Self::ArrowGauge(gauge) => gauge.id(),
             Self::SpinnerGauge(gauge) => gauge.id(),
+            Self::InputLong(input_long) => input_long.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::ModalInputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
@@ -3497,6 +3550,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
+            Self::ColoredText(text) => text.bounds(),
             Self::FileInfoPane(pane) => pane.bounds(),
             Self::StatusText(text) => text.bounds(),
             Self::ClockView(clock) => clock.bounds(),
@@ -3511,6 +3565,7 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.bounds(),
             Self::ArrowGauge(gauge) => gauge.bounds(),
             Self::SpinnerGauge(gauge) => gauge.bounds(),
+            Self::InputLong(input_long) => input_long.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::ModalInputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
@@ -3536,6 +3591,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3550,6 +3606,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -3577,6 +3634,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3591,6 +3649,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -3624,6 +3683,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
             Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
             Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
+            Self::ColoredText(text) => text.apply_theme(theme, theme.control_themes(context)),
             Self::FileInfoPane(pane) => pane.apply_theme(theme.control_themes(context)),
             Self::StatusText(text) => text.apply_control_theme(theme.control_themes(context)),
             Self::ClockView(clock) => clock.apply_control_theme(theme.control_themes(context)),
@@ -3644,6 +3704,9 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
             Self::ArrowGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
             Self::SpinnerGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
+            Self::InputLong(input_long) => {
+                input_long.apply_control_theme(theme.control_themes(context))
+            }
             Self::InputLine(input_line) => {
                 input_line.apply_control_theme(theme.control_themes(context))
             }
@@ -3714,6 +3777,9 @@ impl WidgetNode {
             Self::StaticText(text) => {
                 text.draw(surface, parent_origin, clip, surface_origin);
             }
+            Self::ColoredText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
             Self::FileInfoPane(pane) => {
                 pane.draw(surface, parent_origin, clip, surface_origin);
             }
@@ -3744,6 +3810,9 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
             Self::ArrowGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
             Self::SpinnerGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::InputLong(input_long) => {
+                input_long.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
             }
@@ -3794,6 +3863,7 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
             Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3807,6 +3877,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => {}
             Self::DropDown(drop_down) => ids.push(drop_down.id()),
             Self::Scroller(scroller) => ids.push(scroller.id()),
+            Self::InputLong(input_long) => ids.push(input_long.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
             Self::BrowseInputLine(input_line) => ids.push(input_line.id()),
             Self::ModalInputLine(input_line) => ids.push(input_line.id()),
@@ -3868,6 +3939,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -3882,6 +3954,7 @@ impl WidgetNode {
             Self::BrowseInputLine(input_line) => input_line.route_event_to(target, event),
             Self::BrowseButton(button) => button.route_event_to(target, event),
             Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
+            Self::InputLong(input_long) => input_long.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::ModalInputLine(input_line) => input_line.route_event_to(target, event),
             Self::ListBox(list_box) => list_box.route_event_to(target, event),
@@ -3927,6 +4000,7 @@ impl WidgetNode {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_) => EventResult::ignored(),
@@ -3949,6 +4023,9 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_) => EventResult::ignored(),
+            Self::InputLong(input_long) => {
+                input_long.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -3998,6 +4075,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_) => None,
@@ -4012,6 +4090,7 @@ impl WidgetNode {
             Self::BarGauge(_) => None,
             Self::ArrowGauge(_) => None,
             Self::SpinnerGauge(_) => None,
+            Self::InputLong(input_long) => input_long.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ModalInputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
@@ -4051,6 +4130,7 @@ impl WidgetNode {
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4063,6 +4143,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => None,
             Self::History(history) => history.focus_target_at(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
+            Self::InputLong(input_long) => input_long.focus_target_at(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::BrowseInputLine(input_line) => {
                 input_line.focus_target_at(point, parent_origin, clip)
@@ -4102,6 +4183,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4114,6 +4196,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_) => false,
             Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
+            Self::InputLong(_) => false,
             Self::InputLine(_) => false,
             Self::BrowseInputLine(_) => false,
             Self::ModalInputLine(_) => false,
@@ -4146,6 +4229,7 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
             Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4159,6 +4243,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => None,
             Self::DropDown(drop_down) => Some(drop_down.id()),
             Self::Scroller(scroller) => Some(scroller.id()),
+            Self::InputLong(input_long) => Some(input_long.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
             Self::BrowseInputLine(input_line) => Some(input_line.id()),
             Self::ModalInputLine(input_line) => Some(input_line.id()),
@@ -4196,6 +4281,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4210,6 +4296,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -4237,6 +4324,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4250,6 +4338,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -4276,6 +4365,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4290,6 +4380,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -4317,6 +4408,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4340,6 +4432,7 @@ impl WidgetNode {
             | Self::CommandIcon(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => None,
+            Self::InputLong(input_long) => input_long.first_invalid(),
             Self::InputLine(input_line) => input_line.first_invalid(),
             Self::BrowseInputLine(input_line) => input_line.first_invalid(),
             Self::ModalInputLine(input_line) => input_line.first_invalid(),
@@ -4358,6 +4451,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4378,6 +4472,7 @@ impl WidgetNode {
             | Self::CommandCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => None,
+            Self::InputLong(input_long) => input_long.feedback_for(target),
             Self::InputLine(input_line) => input_line.feedback_for(target),
             Self::BrowseInputLine(input_line) => input_line.feedback_for(target),
             Self::ModalInputLine(input_line) => input_line.feedback_for(target),
@@ -4401,6 +4496,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::ColoredText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::FileInfoPane(pane) => (pane.id() == target).then_some(pane.help_ctx()),
             Self::StatusText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::ClockView(clock) => (clock.id() == target).then_some(clock.help_ctx()),
@@ -4419,6 +4515,9 @@ impl WidgetNode {
             Self::BarGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
             Self::ArrowGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
             Self::SpinnerGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::InputLong(input_long) => {
+                (input_long.id() == target).then_some(input_long.help_ctx())
+            }
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
@@ -4475,6 +4574,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4500,6 +4600,9 @@ impl WidgetNode {
             Self::EditListBox(edit_list_box) => {
                 edit_list_box.text_cursor_position(parent_origin, clip, focused)
             }
+            Self::InputLong(input_long) => {
+                input_long.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::InputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
             }
@@ -4523,6 +4626,7 @@ impl WidgetNode {
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4537,6 +4641,7 @@ impl WidgetNode {
             Self::BrowseInputLine(_) => None,
             Self::BrowseButton(_) => None,
             Self::DropDown(_) => None,
+            Self::InputLong(_) => None,
             Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -4587,6 +4692,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4601,6 +4707,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -4647,6 +4754,7 @@ impl WidgetNode {
             }
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4661,6 +4769,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -4801,6 +4910,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4826,6 +4936,7 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_)
+            | Self::InputLong(_)
             | Self::History(_) => None,
         }
     }
@@ -4967,6 +5078,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -4978,6 +5090,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -5076,6 +5189,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5089,6 +5203,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -5197,6 +5312,10 @@ impl WidgetNode {
                     .intersect(clip)
             }
             Self::ChDirDialog(_) => None,
+            Self::InputLong(input_long) if input_long.id() == target => input_long
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
             Self::InputLine(input_line) if input_line.id() == target => input_line
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -5222,6 +5341,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5233,6 +5353,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -5275,6 +5396,9 @@ impl WidgetNode {
                 Some(ch_dir_dialog.dir_input.text().to_string())
             }
             Self::ChDirDialog(_) => None,
+            Self::InputLong(input_long) if input_long.id() == target => {
+                Some(input_long.text().to_string())
+            }
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
@@ -5297,6 +5421,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5320,6 +5445,7 @@ impl WidgetNode {
             | Self::Button(_) => None,
             Self::EditListBox(_) => None,
             Self::DropDown(_) => None,
+            Self::InputLong(_) => None,
             Self::InputLine(_) => None,
             Self::BrowseInputLine(_) => None,
             Self::ModalInputLine(_) => None,
@@ -5353,6 +5479,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5367,6 +5494,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -5410,6 +5538,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5424,6 +5553,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -5467,6 +5597,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5479,6 +5610,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -5522,6 +5654,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5534,6 +5667,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -5581,6 +5715,9 @@ impl WidgetNode {
                 Some(ch_dir_dialog.dir_input.set_text_content(text))
             }
             Self::ChDirDialog(_) => None,
+            Self::InputLong(input_long) if input_long.id() == target => {
+                Some(input_long.set_text_content(text))
+            }
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
@@ -5607,6 +5744,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5629,6 +5767,7 @@ impl WidgetNode {
             | Self::BrowseButton(_)
             | Self::Button(_) => None,
             Self::DropDown(_) => None,
+            Self::InputLong(_) => None,
             Self::InputLine(_) => None,
             Self::BrowseInputLine(_) => None,
             Self::ModalInputLine(_) => None,
@@ -5659,6 +5798,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5670,6 +5810,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -5710,6 +5851,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5722,6 +5864,7 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -5765,12 +5908,14 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -5820,6 +5965,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5832,6 +5978,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -5875,6 +6022,7 @@ impl WidgetNode {
             | Self::EditWindow(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -5889,6 +6037,14 @@ impl WidgetNode {
             | Self::DropDown(_) => {}
             Self::TreeView(_) => {}
             Self::CommandRadioButtons(_) | Self::CommandCheckBoxes(_) | Self::CommandIcon(_) => {}
+            Self::InputLong(input_long) => {
+                if previous == Some(input_long.id()) {
+                    input_long.set_focus_state(false);
+                }
+                if current == Some(input_long.id()) {
+                    input_long.set_focus_state(true);
+                }
+            }
             Self::InputLine(input_line) => {
                 if previous == Some(input_line.id()) {
                     input_line.set_focus_state(false);
@@ -5980,6 +6136,12 @@ impl From<StaticText> for WidgetNode {
     }
 }
 
+impl From<ColoredText> for WidgetNode {
+    fn from(value: ColoredText) -> Self {
+        Self::ColoredText(value)
+    }
+}
+
 impl From<FileInfoPane> for WidgetNode {
     fn from(value: FileInfoPane) -> Self {
         Self::FileInfoPane(value)
@@ -6067,6 +6229,12 @@ impl From<ArrowGauge> for WidgetNode {
 impl From<SpinnerGauge> for WidgetNode {
     fn from(value: SpinnerGauge) -> Self {
         Self::SpinnerGauge(value)
+    }
+}
+
+impl From<InputLong> for WidgetNode {
+    fn from(value: InputLong) -> Self {
+        Self::InputLong(value)
     }
 }
 
@@ -10413,6 +10581,218 @@ impl StaticText {
                 Point::new(absolute_bounds.left(), y),
                 &line,
                 self.style.resolve(),
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+    }
+}
+
+/// FV-style `TStaticText` variant with an explicit DOS color attribute.
+///
+/// In color mode this ignores the normal palette slot and renders with the
+/// caller-provided attribute. In monochrome and black/white modes it behaves
+/// like ordinary `StaticText`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ColoredTextColorSpec {
+    DosAttribute(u8),
+    Style(Style),
+}
+
+#[derive(Debug, Clone)]
+pub struct ColoredText {
+    id: WidgetId,
+    bounds: Rect,
+    help_ctx: HelpContext,
+    text: String,
+    color_spec: ColoredTextColorSpec,
+    fallback_style: Themed<Style>,
+    theme_mode: ThemeMode,
+}
+
+impl ColoredText {
+    #[must_use]
+    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>, attribute: u8) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            text: text.into(),
+            color_spec: ColoredTextColorSpec::DosAttribute(attribute),
+            fallback_style: Themed::new(theme.desktop_controls.static_text_style),
+            theme_mode: theme.mode,
+        }
+    }
+
+    #[must_use]
+    pub fn new_with_style(
+        id: WidgetId,
+        bounds: Rect,
+        text: impl Into<String>,
+        style: Style,
+    ) -> Self {
+        let theme = Theme::default();
+        Self {
+            id,
+            bounds,
+            help_ctx: HC_NO_CONTEXT,
+            text: text.into(),
+            color_spec: ColoredTextColorSpec::Style(style),
+            fallback_style: Themed::new(theme.desktop_controls.static_text_style),
+            theme_mode: theme.mode,
+        }
+    }
+
+    #[must_use]
+    pub fn new_with_colors(
+        id: WidgetId,
+        bounds: Rect,
+        text: impl Into<String>,
+        foreground: Color,
+        background: Color,
+    ) -> Self {
+        Self::new_with_style(id, bounds, text, Style::new(foreground, background))
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_dos_attribute(mut self, attribute: u8) -> Self {
+        self.color_spec = ColoredTextColorSpec::DosAttribute(attribute);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_style(mut self, style: Style) -> Self {
+        self.color_spec = ColoredTextColorSpec::Style(style);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_colors(mut self, foreground: Color, background: Color) -> Self {
+        self.color_spec = ColoredTextColorSpec::Style(Style::new(foreground, background));
+        self
+    }
+
+    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+        self.fallback_style.apply_theme(controls.static_text_style);
+        self.theme_mode = theme.mode;
+    }
+
+    fn style(&self) -> Style {
+        match self.color_spec {
+            ColoredTextColorSpec::DosAttribute(attribute) => {
+                if self.theme_mode == ThemeMode::Color {
+                    colored_text_dos_style(attribute)
+                } else {
+                    self.fallback_style.resolve()
+                }
+            }
+            ColoredTextColorSpec::Style(style) => style,
+        }
+    }
+
+    fn wrapped_lines(&self, width: usize) -> Vec<(String, bool)> {
+        if width == 0 {
+            return Vec::new();
+        }
+
+        let mut lines = Vec::new();
+        for raw_line in self.text.split('\n') {
+            let raw_line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+            let (centered, mut remaining) = if let Some(stripped) = raw_line.strip_prefix('\u{3}') {
+                (true, stripped.trim_end())
+            } else {
+                (false, raw_line.trim_end())
+            };
+
+            if remaining.is_empty() {
+                lines.push((String::new(), centered));
+                continue;
+            }
+
+            while !remaining.is_empty() {
+                let char_count = remaining.chars().count();
+                if char_count <= width {
+                    lines.push((remaining.to_string(), centered));
+                    break;
+                }
+
+                let split_byte = remaining
+                    .char_indices()
+                    .nth(width)
+                    .map_or(remaining.len(), |(index, _)| index);
+                let candidate = &remaining[..split_byte];
+                let break_at = candidate
+                    .char_indices()
+                    .rev()
+                    .find(|(_, ch)| ch.is_whitespace())
+                    .map(|(index, _)| index)
+                    .filter(|index| *index > 0)
+                    .unwrap_or(split_byte);
+
+                lines.push((remaining[..break_at].trim_end().to_string(), centered));
+                remaining = remaining[break_at..].trim_start();
+            }
+        }
+
+        lines
+    }
+
+    fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            return;
+        };
+        let style = self.style();
+        let width = absolute_bounds.size.width as usize;
+
+        for row in 0..absolute_bounds.size.height as i32 {
+            let y = absolute_bounds.top() + row;
+            surface.write_text(
+                Point::new(absolute_bounds.left(), y),
+                &" ".repeat(width),
+                style,
+                surface_origin,
+                clipped_bounds,
+            );
+        }
+
+        for (line_index, (line, centered)) in self.wrapped_lines(width).into_iter().enumerate() {
+            let y = absolute_bounds.top() + line_index as i32;
+            if y >= absolute_bounds.bottom() {
+                break;
+            }
+            let line_width = line.chars().count();
+            let x = if centered && line_width < width {
+                absolute_bounds.left() + ((width - line_width) / 2) as i32
+            } else {
+                absolute_bounds.left()
+            };
+            surface.write_text(
+                Point::new(x, y),
+                &line,
+                style,
                 surface_origin,
                 clipped_bounds,
             );
@@ -16630,6 +17010,347 @@ impl BrowseInputLine {
     }
 }
 
+/// FV-style numeric input helper modeled after `TInputLong`.
+///
+/// This is a specialized `InputLine` for signed 32-bit numeric input with a
+/// configurable valid range. Like Pascal FV it can optionally accept hex
+/// input, treat a blank field as zero, and format values as hex on data
+/// transfer.
+#[derive(Debug, Clone)]
+pub struct InputLong {
+    input_line: InputLine,
+    lower_limit: i32,
+    upper_limit: i32,
+    accept_hex: bool,
+    blank_eq_zero: bool,
+    display_hex: bool,
+}
+
+impl InputLong {
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        bounds: Rect,
+        max_len: usize,
+        lower_limit: i32,
+        upper_limit: i32,
+    ) -> Self {
+        Self {
+            input_line: InputLine::new(id, bounds, max_len),
+            lower_limit,
+            upper_limit,
+            accept_hex: false,
+            blank_eq_zero: false,
+            display_hex: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.input_line.id()
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        self.input_line.bounds()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.input_line.help_ctx()
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        self.input_line.text()
+    }
+
+    #[must_use]
+    pub fn value(&self) -> Option<i32> {
+        self.parse_numeric(self.input_line.text())
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.input_line = self.input_line.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        let _ = self.set_text_content(text);
+        self
+    }
+
+    #[must_use]
+    pub fn with_value(mut self, value: i32) -> Self {
+        self.set_numeric_value(value);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_hex_input(mut self, enable: bool) -> Self {
+        self.accept_hex = enable;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_blank_eq_zero(mut self, enable: bool) -> Self {
+        self.blank_eq_zero = enable;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_display_hex(mut self, enable: bool) -> Self {
+        self.display_hex = enable;
+        if enable {
+            self.accept_hex = true;
+        }
+        self
+    }
+
+    fn set_text_content(&mut self, text: impl Into<String>) -> Option<FeedbackUpdate> {
+        let feedback = self.clear_validation_feedback();
+        let _ = self.input_line.set_text_content(text);
+        feedback
+    }
+
+    fn set_numeric_value(&mut self, value: i32) {
+        let clamped = value.clamp(self.lower_limit, self.upper_limit);
+        let mut text = if self.display_hex {
+            Self::format_hex(clamped)
+        } else {
+            clamped.to_string()
+        };
+        if text.chars().count() > self.input_line.max_len {
+            text = text.chars().take(self.input_line.max_len).collect();
+        }
+        self.input_line.text = text;
+        self.input_line.clamp_state();
+        self.input_line.validation_message = None;
+    }
+
+    fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
+        self.input_line.apply_control_theme(controls);
+    }
+
+    fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        self.input_line
+            .draw(surface, parent_origin, clip, surface_origin, focused);
+    }
+
+    fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        if self.id() != target {
+            return EventResult::ignored();
+        }
+
+        match event {
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab | KeyCode::BackTab,
+                ..
+            }) => {
+                if !self.range_check() {
+                    self.input_line.select_all(true);
+                    let mut result = EventResult::handled().with_focus(self.id());
+                    if let Some(feedback) = self.feedback_for(self.id()) {
+                        result = result.with_feedback(FeedbackUpdate::Set(feedback));
+                    }
+                    return result;
+                }
+                return EventResult::ignored();
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Char(ch),
+                modifiers,
+            }) if !modifiers.control && !modifiers.alt => {
+                let ch = ch.to_ascii_uppercase();
+                if !self.accept_typed_char(ch) {
+                    return EventResult::handled().with_focus(self.id());
+                }
+                let clear_feedback = self.clear_validation_feedback();
+                let mut result = self.input_line.route_event_to(
+                    target,
+                    &Event::Key(KeyEvent {
+                        code: KeyCode::Char(ch),
+                        modifiers: *modifiers,
+                    }),
+                );
+                if let Some(feedback) = clear_feedback {
+                    result = result.with_feedback(feedback);
+                }
+                return result;
+            }
+            Event::Key(KeyEvent {
+                code: KeyCode::Backspace | KeyCode::Delete,
+                ..
+            }) => {
+                let clear_feedback = self.clear_validation_feedback();
+                let mut result = self.input_line.route_event_to(target, event);
+                if let Some(feedback) = clear_feedback {
+                    result = result.with_feedback(feedback);
+                }
+                return result;
+            }
+            _ => {}
+        }
+
+        self.input_line.route_event_to(target, event)
+    }
+
+    fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        self.input_line
+            .route_mouse_event_to(target, mouse, parent_origin, clip)
+    }
+
+    fn hit_test(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.input_line.hit_test(point, parent_origin, clip)
+    }
+
+    fn focus_target_at(&self, point: Point, parent_origin: Point, clip: Rect) -> Option<WidgetId> {
+        self.input_line.hit_test(point, parent_origin, clip)
+    }
+
+    fn first_invalid(&mut self) -> Option<WidgetId> {
+        if self.range_check() {
+            None
+        } else {
+            self.input_line.select_all(true);
+            Some(self.id())
+        }
+    }
+
+    fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        if self.id() != target {
+            return None;
+        }
+
+        self.input_line
+            .validation_message
+            .as_ref()
+            .map(|message| Feedback::error(message.clone()).with_source(self.id()))
+    }
+
+    fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        self.input_line
+            .text_cursor_position(parent_origin, clip, focused)
+    }
+
+    fn set_focus_state(&mut self, focused: bool) {
+        self.input_line.set_focus_state(focused);
+    }
+
+    fn accept_typed_char(&self, ch: char) -> bool {
+        match ch {
+            '0'..='9' => true,
+            '-' => self.lower_limit < 0 && self.input_line.cursor == 0,
+            '$' => self.accept_hex,
+            'A'..='F' => self.accept_hex && self.input_line.text.contains('$'),
+            _ => false,
+        }
+    }
+
+    fn clear_validation_feedback(&mut self) -> Option<FeedbackUpdate> {
+        self.input_line
+            .validation_message
+            .take()
+            .map(|_| FeedbackUpdate::ClearFrom(self.id()))
+    }
+
+    fn range_check(&mut self) -> bool {
+        if self.input_line.text.is_empty() && self.blank_eq_zero {
+            self.input_line.text = "0".into();
+            self.input_line.clamp_state();
+        }
+
+        let valid = self
+            .parse_numeric(self.input_line.text())
+            .is_some_and(|value| value >= self.lower_limit && value <= self.upper_limit);
+
+        self.input_line.validation_message = if valid {
+            None
+        } else {
+            Some(self.range_error_message())
+        };
+        valid
+    }
+
+    fn parse_numeric(&self, text: &str) -> Option<i32> {
+        if text.is_empty() {
+            return self.blank_eq_zero.then_some(0);
+        }
+
+        let upper = text.trim().to_ascii_uppercase();
+        if upper.contains('$') {
+            if !self.accept_hex {
+                return None;
+            }
+            let (negative, digits) = if let Some(rest) = upper.strip_prefix("$-") {
+                (true, rest)
+            } else if let Some(rest) = upper.strip_prefix("-$") {
+                (true, rest)
+            } else if let Some(rest) = upper.strip_prefix('$') {
+                (false, rest)
+            } else {
+                return None;
+            };
+            if digits.is_empty() || !digits.chars().all(|ch| matches!(ch, '0'..='9' | 'A'..='F')) {
+                return None;
+            }
+            let value = i64::from_str_radix(digits, 16).ok()?;
+            let signed = if negative { -value } else { value };
+            i32::try_from(signed).ok()
+        } else {
+            upper.parse::<i32>().ok()
+        }
+    }
+
+    fn range_error_message(&self) -> Cow<'static, str> {
+        let mut lower = self.lower_limit.to_string();
+        let mut upper = self.upper_limit.to_string();
+        if self.accept_hex {
+            lower.push('(');
+            lower.push_str(&Self::format_hex(self.lower_limit));
+            lower.push(')');
+            upper.push('(');
+            upper.push_str(&Self::format_hex(self.upper_limit));
+            upper.push(')');
+        }
+        Cow::Owned(format!("Value not within range {lower} to {upper}"))
+    }
+
+    fn format_hex(value: i32) -> String {
+        let negative = value < 0;
+        let magnitude = if negative {
+            -(value as i64)
+        } else {
+            value as i64
+        };
+        let mut result = format!("${magnitude:X}");
+        if negative {
+            result.insert(1, '-');
+        }
+        result
+    }
+}
+
 /// A one-column scrolling chooser modeled after FV's `TListBox`.
 ///
 /// The Pascal implementation is built on top of `TListViewer`, but for the
@@ -22375,6 +23096,7 @@ impl WidgetNode {
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::Label(_)
@@ -22386,6 +23108,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -22422,6 +23145,7 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
             | Self::StaticText(_)
+            | Self::ColoredText(_)
             | Self::FileInfoPane(_)
             | Self::StatusText(_)
             | Self::ClockView(_)
@@ -22434,6 +23158,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::ModalInputLine(_)
@@ -22456,6 +23181,7 @@ impl WidgetNode {
 mod tests {
     use super::*;
     use crate::core::{Color, Modifiers, ThemeMode};
+    use crate::Size;
 
     const fn test_palette_color(index: u8) -> Color {
         match index & 0x0F {
@@ -22734,6 +23460,87 @@ mod tests {
         );
 
         assert_eq!(input.text(), "h!");
+    }
+
+    #[test]
+    fn colored_text_uses_explicit_attribute_in_color_mode() {
+        let mut text =
+            ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Color", 0x1E);
+        text.apply_theme(&Theme::default(), Theme::default().control_themes(ControlThemeContext::Desktop));
+
+        let mut surface = Surface::new(Size::new(12, 1));
+        text.draw(
+            &mut surface,
+            Point::new(0, 0),
+            Rect::new(0, 0, 12, 1),
+            Point::new(0, 0),
+        );
+
+        let cell = surface.get(0, 0).unwrap();
+        assert_eq!(cell.style.foreground, test_palette_color(11));
+        assert_eq!(cell.style.background, test_palette_color(4));
+    }
+
+    #[test]
+    fn colored_text_falls_back_to_static_text_style_in_monochrome() {
+        let theme = Theme::monochrome();
+        let mut text =
+            ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Mono", 0x1E);
+        text.apply_theme(&theme, theme.control_themes(ControlThemeContext::Desktop));
+
+        let mut surface = Surface::new(Size::new(12, 1));
+        text.draw(
+            &mut surface,
+            Point::new(0, 0),
+            Rect::new(0, 0, 12, 1),
+            Point::new(0, 0),
+        );
+
+        let cell = surface.get(0, 0).unwrap();
+        assert_eq!(cell.style, theme.desktop_controls.static_text_style);
+    }
+
+    #[test]
+    fn colored_text_supports_center_marker() {
+        let mut text =
+            ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "\u{3}Hi", 0x1E);
+        text.apply_theme(&Theme::default(), Theme::default().control_themes(ControlThemeContext::Desktop));
+
+        let mut surface = Surface::new(Size::new(12, 1));
+        text.draw(
+            &mut surface,
+            Point::new(0, 0),
+            Rect::new(0, 0, 12, 1),
+            Point::new(0, 0),
+        );
+
+        assert_eq!(surface.get(5, 0).unwrap().symbol, "H");
+        assert_eq!(surface.get(6, 0).unwrap().symbol, "i");
+    }
+
+    #[test]
+    fn colored_text_supports_explicit_rgb_style() {
+        let mut text = ColoredText::new_with_colors(
+            WidgetId::new(1),
+            Rect::new(0, 0, 12, 1),
+            "RGB",
+            Color::Rgb(0x12, 0x34, 0x56),
+            Color::Rgb(0x65, 0x43, 0x21),
+        );
+        let theme = Theme::monochrome();
+        text.apply_theme(&theme, theme.control_themes(ControlThemeContext::Desktop));
+
+        let mut surface = Surface::new(Size::new(12, 1));
+        text.draw(
+            &mut surface,
+            Point::new(0, 0),
+            Rect::new(0, 0, 12, 1),
+            Point::new(0, 0),
+        );
+
+        let cell = surface.get(0, 0).unwrap();
+        assert_eq!(cell.style.foreground, Color::Rgb(0x12, 0x34, 0x56));
+        assert_eq!(cell.style.background, Color::Rgb(0x65, 0x43, 0x21));
     }
 
     #[test]
@@ -23197,6 +24004,99 @@ mod tests {
 
         assert_eq!(input.text(), "4");
         assert!(input.is_valid());
+    }
+
+    #[test]
+    fn input_long_with_value_clamps_and_formats_hex() {
+        let input = InputLong::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
+            .with_display_hex(true)
+            .with_value(-31);
+
+        assert_eq!(input.text(), "$-1F");
+        assert_eq!(input.value(), Some(-31));
+    }
+
+    #[test]
+    fn input_long_accepts_hex_only_after_dollar_prefix() {
+        let mut input = InputLong::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
+            .with_hex_input(true);
+
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('$'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let _ = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('f'),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(input.text(), "$AF");
+        assert_eq!(input.value(), Some(0xAF));
+    }
+
+    #[test]
+    fn input_long_blocks_tab_when_value_is_out_of_range() {
+        let mut input =
+            InputLong::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99).with_text("123");
+
+        let result = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        match result {
+            EventResult::Handled { focus, feedback } => {
+                assert_eq!(focus, Some(WidgetId::new(1)));
+                assert!(matches!(feedback, Some(FeedbackUpdate::Set(_))));
+            }
+            other => panic!("expected handled tab veto, got {other:?}"),
+        }
+        assert_eq!(input.input_line.selection_range(), Some((0, 3)));
+        assert_eq!(
+            input.input_line.validation_message.as_deref(),
+            Some("Value not within range 0 to 99")
+        );
+    }
+
+    #[test]
+    fn input_long_blank_eq_zero_normalizes_empty_field_on_tab() {
+        let mut input = InputLong::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99)
+            .with_blank_eq_zero(true);
+
+        let result = input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result, EventResult::ignored());
+        assert_eq!(input.text(), "0");
+        assert_eq!(input.value(), Some(0));
     }
 
     #[test]

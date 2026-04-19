@@ -2517,3 +2517,51 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `CommandRadioButtons`
       - `CommandCheckBoxes`
       - `CommandIcon`
+
+2026-04-19: `InputLong` added as the FV-style numeric field helper
+    - added public `InputLong` as a specialized signed-32-bit numeric wrapper
+      over `InputLine`, modeled after Pascal `TInputLong`
+    - current supported behavior:
+      - configurable lower and upper limits
+      - optional hex input with `$` prefix
+      - optional `blank = 0` behavior
+      - optional hex display formatting for seeded values
+      - `Tab` / `BackTab` are vetoed while the current value is outside the
+        configured range, matching the Pascal field-level validation flow
+      - numeric filtering is field-specific rather than a generic validator:
+        digits always work, `-` only at the start when negatives are allowed,
+        `A..F` only after a `$` is present, and unsupported characters are
+        ignored
+    - this is intentionally implemented as one more input-like wrapper in the
+      retained tree, not as a separate validator bolted onto plain `InputLine`
+    - `hello_window` now includes two `InputLong` playground fields on the
+      `File` tab:
+      - decimal range field with `blank = 0`
+      - hex-enabled field seeded from a displayed hex value
+
+2026-04-19: `ColoredText` added as the FV-style explicit-attribute text view
+    - added public `ColoredText` as a passive text control modeled after
+      Pascal `TColoredText`
+    - behavior copied from `colortxt.pas`:
+      - stores one explicit DOS color attribute byte
+      - in color mode, renders with that exact DOS attribute translated
+        through the VGA palette
+      - in black/white and monochrome modes, falls back to the ordinary
+        static-text style instead of forcing the explicit attribute
+      - supports the FV centered-line marker `#3` at the start of a wrapped
+        paragraph
+    - implementation note:
+      - `ColoredText` is intentionally a sibling of `StaticText`, not a
+        separate parser layer inside `StaticText`
+      - it is fully wired through `WidgetNode` as a passive non-focusable
+        control just like `StaticText`
+    - Rust extension added on top:
+      - `ColoredText` now supports both classic FV/DOS attributes and direct
+        explicit styles/colors
+      - DOS-attribute mode keeps the FV behavior:
+        exact VGA color mapping in color mode, fallback to static text in
+        monochrome/BW
+      - explicit-style / explicit-RGB mode always uses the provided colors,
+        which fits naturally with the Rust port's truecolor renderer
+    - `hello_window` now includes a small manual `ColoredText` sample on the
+      `File` tab showing both DOS-attribute rows and one explicit RGB row

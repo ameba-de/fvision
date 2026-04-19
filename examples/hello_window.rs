@@ -1,13 +1,12 @@
 use std::fs;
 
 use fvision::{
-    AnsiInputDriver, AnsiOutputDriver, Application, BrowseButton, BrowseInputLine, CM_CANCEL,
-    CM_SAVE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CommandCheckBoxes, CommandIcon, CommandId,
-    CommandRadioButtons, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON, FD_OPEN_BUTTON,
-    FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent, MF_INFORMATION,
-    MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect, SD_ALL_BUTTONS, StaticText,
-    StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode,
-    Theme, WidgetId,
+    AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_SAVE, CM_STATUS_PAUSE,
+    CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
+    FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
+    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, Rect,
+    SD_ALL_BUTTONS, StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab,
+    TabPage, TabRenderMode, Theme, WidgetId,
 };
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
@@ -57,6 +56,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         351 => Some("CommandRadioButtons: changing the selected item emits that row's command.".into()),
         352 => Some("CommandCheckBoxes: toggling an item emits that row's command and keeps the bit mask available to the app.".into()),
         353 => Some("CommandIcon: a clickable static-text helper that emits a command on mouse-down.".into()),
+        354 => Some("InputLong decimal field: blank is treated as zero and Tab is blocked while the value is outside its configured range.".into()),
+        355 => Some("InputLong hex field: accepts $-style hex input and keeps the FV-style numeric filtering rules.".into()),
+        356 => Some("ColoredText demo: the top rows use explicit DOS attributes, while the bottom row uses explicit RGB colors.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -289,69 +291,62 @@ fn main() -> std::io::Result<()> {
                     .into(),
                 ),
             TabPage::new("~F~ile")
-                .with_default_focus(WidgetId::new(56))
                 .with_child(
-                    BrowseInputLine::new(WidgetId::new(56), Rect::new(2, 1, 22, 1), 32, 12)
-                        .with_text("browse-target.txt")
-                        .with_help_ctx(349)
-                        .into(),
-                )
-                .with_child(
-                    BrowseButton::new(
-                        WidgetId::new(57),
-                        Rect::new(26, 1, 10, 2),
-                        "~B~rowse",
-                        CM_DEMO_BROWSE,
+                    StaticText::new(
                         WidgetId::new(56),
+                        Rect::new(2, 1, 40, 2),
+                        "ColoredText playground.\nThese rows use explicit DOS attributes.",
                     )
-                    .with_help_ctx(350)
+                    .with_help_ctx(356)
                     .into(),
                 )
                 .with_child(
-                    CommandRadioButtons::new(
-                        WidgetId::new(60),
-                        Rect::new(2, 4, 18, 3),
-                        [
-                            ("~A~NSI", CM_DEMO_RADIO_ANSI),
-                            ("~V~GA", CM_DEMO_RADIO_VGA),
-                            ("~D~ark", CM_DEMO_RADIO_DARK),
-                        ],
+                    StaticText::new(WidgetId::new(57), Rect::new(2, 4, 10, 1), "$1E:").into(),
+                )
+                .with_child(
+                    ColoredText::new(
+                        WidgetId::new(66),
+                        Rect::new(13, 4, 29, 1),
+                        "\u{3}Status / highlight sample",
+                        0x1E,
                     )
-                    .with_selected(0)
-                    .with_help_ctx(351)
+                    .with_help_ctx(356)
                     .into(),
                 )
                 .with_child(
-                    CommandCheckBoxes::new(
-                        WidgetId::new(61),
-                        Rect::new(24, 4, 18, 3),
-                        [
-                            ("~L~og", CM_DEMO_CHECK_LOG),
-                            ("~S~ync", CM_DEMO_CHECK_SYNC),
-                            ("~T~race", CM_DEMO_CHECK_TRACE),
-                        ],
+                    StaticText::new(WidgetId::new(60), Rect::new(2, 6, 10, 1), "$4F:").into(),
+                )
+                .with_child(
+                    ColoredText::new(
+                        WidgetId::new(68),
+                        Rect::new(13, 6, 29, 1),
+                        "\u{3}Warning / alert sample",
+                        0x4F,
                     )
-                    .with_checked_item(0)
-                    .with_help_ctx(352)
+                    .with_help_ctx(356)
                     .into(),
                 )
                 .with_child(
-                    CommandIcon::new(
-                        WidgetId::new(62),
-                        Rect::new(2, 8, 24, 1),
-                        "[ click status icon ]",
-                        CM_DEMO_ICON,
+                    StaticText::new(WidgetId::new(70), Rect::new(2, 8, 10, 1), "RGB:").into(),
+                )
+                .with_child(
+                    ColoredText::new_with_colors(
+                        WidgetId::new(71),
+                        Rect::new(13, 8, 29, 1),
+                        "\u{3}Custom RGB sample",
+                        fvision::Color::Rgb(0xFF, 0xF0, 0x80),
+                        fvision::Color::Rgb(0x20, 0x40, 0x90),
                     )
-                    .with_help_ctx(353)
+                    .with_help_ctx(356)
                     .into(),
                 )
                 .with_child(
                     StaticText::new(
-                        WidgetId::new(59),
-                        Rect::new(2, 10, 42, 2),
-                        "Browse helpers plus the remaining command helpers.\nCommands update the dialog status line above.",
+                        WidgetId::new(62),
+                        Rect::new(2, 10, 40, 1),
+                        "DOS rows follow FV; RGB row is an explicit Rust extension.",
                     )
-                    .with_help_ctx(353)
+                    .with_help_ctx(356)
                     .into(),
                 ),
             TabPage::new("~A~dvanced")
@@ -569,9 +564,18 @@ fn main() -> std::io::Result<()> {
             return Ok(true);
         }
         if command == CM_DEMO_ICON {
-            let _ = app
-                .root_mut()
-                .set_status_text(WidgetId::new(35), "CommandIcon fired from the File tab");
+            let decimal = app
+                .root()
+                .input_line_text_value(WidgetId::new(63))
+                .unwrap_or_default();
+            let hex = app
+                .root()
+                .input_line_text_value(WidgetId::new(64))
+                .unwrap_or_default();
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!("CommandIcon fired. InputLongs: dec={decimal}, hex={hex}"),
+            );
             return Ok(true);
         }
         if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {
