@@ -528,7 +528,12 @@ impl AnsiBackend {
         Ok(())
     }
 
-    fn render_row<W: Write>(&mut self, writer: &mut W, row_index: u16, row: &[crate::core::Cell]) -> io::Result<()> {
+    fn render_row<W: Write>(
+        &mut self,
+        writer: &mut W,
+        row_index: u16,
+        row: &[crate::core::Cell],
+    ) -> io::Result<()> {
         let mut x = 0usize;
         while x < row.len() {
             let cell = &row[x];

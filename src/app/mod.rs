@@ -8,8 +8,8 @@ use crate::{
     core::{CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode},
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
-        ChDirDialog, ColorDialog, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog,
-        HC_NO_CONTEXT, InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
+        ChDirDialog, ColorDialog, CommandPalette, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
+        FileDialog, HC_NO_CONTEXT, InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
         MF_OK_CANCEL, MenuBar, MessageBox, Root, SpecialCharDialog, StatusLine,
         TimedMessageBox, WidgetId, WidgetNode,
     },
@@ -373,6 +373,40 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.list_dialog_with_drivers(list_dialog, &mut input, &mut output)
+    }
+
+    /// Displays a live-filtered command palette and returns the selected
+    /// command on `OK`.
+    pub fn command_palette_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        command_palette: CommandPalette,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<Option<CommandId>> {
+        let dialog_id = command_palette.id();
+        let child: WidgetNode = command_palette.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                "a modal dialog is already active",
+            ));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let selected = self.root.command_palette_selected_value(dialog_id);
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok((result == Some(CM_OK)).then_some(selected).flatten())
+    }
+
+    /// Displays a command palette with the built-in ANSI drivers.
+    pub fn command_palette(
+        &mut self,
+        command_palette: CommandPalette,
+    ) -> io::Result<Option<CommandId>> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.command_palette_with_drivers(command_palette, &mut input, &mut output)
     }
 
     /// Displays an FV-style color dialog and returns the terminating command
@@ -1257,6 +1291,36 @@ mod tests {
     }
 
     #[test]
+    fn command_palette_returns_selected_command_on_enter() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .command_palette_with_drivers(
+                CommandPalette::new(
+                    WidgetId::new(708),
+                    "Commands",
+                    [
+                        crate::CommandPaletteEntry::new("Open", CommandId::new(900)),
+                        crate::CommandPaletteEntry::new("Save", CommandId::new(901)),
+                    ],
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("command_palette succeeds");
+
+        assert_eq!(result, Some(CommandId::new(900)));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
     fn special_char_dialog_returns_first_character_on_enter() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
         let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
@@ -1307,9 +1371,8 @@ mod tests {
     fn insert_special_character_injects_into_focused_input_line() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
         let input_id = WidgetId::new(900);
-        app.root_mut().push_child(
-            crate::InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10).into(),
-        );
+        app.root_mut()
+            .push_child(crate::InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10).into());
         app.root_mut().set_focus(input_id);
 
         let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(

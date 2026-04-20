@@ -1,14 +1,38 @@
 use std::fs;
+use std::path::Path;
 
 use fvision::{
-    AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_SAVE, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON,
-    FD_OPEN_BUTTON, FileDialog, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
-    LD_NEW_EDIT_DELETE, ListDlg, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox,
-    Modifiers, ParamText, ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog,
-    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage,
-    TabRenderMode, Theme, TimedMessageBox, WidgetId,
+    AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_FILTER_CHANGED, CM_SAVE,
+    CM_STATUS_PAUSE, CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor,
+    CommandPalette, CommandPaletteEntry, FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, FilterInput,
+    HelpContext, InputBox, InputValidator, KeyCode, KeyEvent, LD_NEW_EDIT_DELETE, ListDlg,
+    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, ParamText,
+    ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog, StaticText, StatusDef,
+    StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme,
+    TimedMessageBox, WidgetId,
 };
+
+const CM_QUIT: CommandId = CommandId::new(2);
+const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
+const CM_DEMO_MESSAGE_BOX: CommandId = CommandId::new(42);
+const CM_DEMO_INPUT_BOX: CommandId = CommandId::new(43);
+const CM_DEMO_FILE_DIALOG: CommandId = CommandId::new(44);
+const CM_DEMO_SAVE_AS: CommandId = CommandId::new(45);
+const CM_DEMO_CHANGE_DIR: CommandId = CommandId::new(46);
+const CM_DEMO_INSPECT_FILE: CommandId = CommandId::new(47);
+const CM_DEMO_BROWSE: CommandId = CommandId::new(48);
+const CM_DEMO_RADIO_ANSI: CommandId = CommandId::new(49);
+const CM_DEMO_RADIO_VGA: CommandId = CommandId::new(50);
+const CM_DEMO_RADIO_DARK: CommandId = CommandId::new(51);
+const CM_DEMO_CHECK_LOG: CommandId = CommandId::new(52);
+const CM_DEMO_CHECK_SYNC: CommandId = CommandId::new(53);
+const CM_DEMO_ICON: CommandId = CommandId::new(54);
+const CM_DEMO_CHECK_TRACE: CommandId = CommandId::new(55);
+const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
+const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
+const CM_DEMO_COLORS: CommandId = CommandId::new(58);
+const CM_DEMO_SPECIAL_CHARS: CommandId = CommandId::new(59);
+const CM_DEMO_COMMAND_PALETTE: CommandId = CommandId::new(63);
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
@@ -26,6 +50,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         234 => Some("Open the FV-style editable list dialog helper.".into()),
         235 => Some("Open the FV-style color dialog and apply a custom palette/theme.".into()),
         236 => Some("Open the special-character picker and insert a curated Unicode character.".into()),
+        237 => Some("Open the live-filtered command palette and execute one of the demo commands.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -64,6 +89,8 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         354 => Some("InputLong decimal field: blank is treated as zero and Tab is blocked while the value is outside its configured range.".into()),
         355 => Some("InputLong hex field: accepts $-style hex input and keeps the FV-style numeric filtering rules.".into()),
         356 => Some("ColoredText demo: the top rows use explicit DOS attributes, while the bottom row uses explicit RGB colors.".into()),
+        357 => Some("Search/FilterInput prototype: every text change emits a live filter command, and Esc clears the field while it is non-empty.".into()),
+        358 => Some("Command palette: type to filter demo commands, then press Enter to execute the selected one.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -75,28 +102,358 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
     }
 }
 
-fn main() -> std::io::Result<()> {
-    const CM_QUIT: CommandId = CommandId::new(2);
-    const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
-    const CM_DEMO_MESSAGE_BOX: CommandId = CommandId::new(42);
-    const CM_DEMO_INPUT_BOX: CommandId = CommandId::new(43);
-    const CM_DEMO_FILE_DIALOG: CommandId = CommandId::new(44);
-    const CM_DEMO_SAVE_AS: CommandId = CommandId::new(45);
-    const CM_DEMO_CHANGE_DIR: CommandId = CommandId::new(46);
-    const CM_DEMO_INSPECT_FILE: CommandId = CommandId::new(47);
-    const CM_DEMO_BROWSE: CommandId = CommandId::new(48);
-    const CM_DEMO_RADIO_ANSI: CommandId = CommandId::new(49);
-    const CM_DEMO_RADIO_VGA: CommandId = CommandId::new(50);
-    const CM_DEMO_RADIO_DARK: CommandId = CommandId::new(51);
-    const CM_DEMO_CHECK_LOG: CommandId = CommandId::new(52);
-    const CM_DEMO_CHECK_SYNC: CommandId = CommandId::new(53);
-    const CM_DEMO_ICON: CommandId = CommandId::new(54);
-    const CM_DEMO_CHECK_TRACE: CommandId = CommandId::new(55);
-    const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
-    const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
-    const CM_DEMO_COLORS: CommandId = CommandId::new(58);
-    const CM_DEMO_SPECIAL_CHARS: CommandId = CommandId::new(59);
+fn demo_command_palette_entries() -> Vec<CommandPaletteEntry> {
+    vec![
+        CommandPaletteEntry::new("Message Box", CM_DEMO_MESSAGE_BOX)
+            .with_keywords(["dialog", "message", "info"]),
+        CommandPaletteEntry::new("Input Box", CM_DEMO_INPUT_BOX)
+            .with_keywords(["dialog", "prompt", "text"]),
+        CommandPaletteEntry::new("File Dialog", CM_DEMO_FILE_DIALOG)
+            .with_keywords(["open", "file", "chooser"]),
+        CommandPaletteEntry::new("Save As", CM_DEMO_SAVE_AS)
+            .with_keywords(["save", "file", "write"]),
+        CommandPaletteEntry::new("Change Dir", CM_DEMO_CHANGE_DIR)
+            .with_keywords(["directory", "folder", "cwd"]),
+        CommandPaletteEntry::new("List Dialog", CM_DEMO_LIST_DLG)
+            .with_keywords(["list", "edit", "items"]),
+        CommandPaletteEntry::new("Colors", CM_DEMO_COLORS)
+            .with_keywords(["palette", "theme", "rgb"]),
+        CommandPaletteEntry::new("Special Chars", CM_DEMO_SPECIAL_CHARS)
+            .with_keywords(["unicode", "emoji", "characters"]),
+        CommandPaletteEntry::new("Timed Message Box", CM_DEMO_TIMED_BOX)
+            .with_keywords(["timer", "countdown", "message"]),
+        CommandPaletteEntry::new("Inspect Saved Text", CM_DEMO_INSPECT_FILE)
+            .with_keywords(["file", "inspect", "preview"]),
+        CommandPaletteEntry::new("Quit", CM_QUIT).with_keywords(["exit", "close"]),
+    ]
+}
 
+fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDriver + ?Sized>(
+    app: &mut Application,
+    command: CommandId,
+    input: &mut I,
+    output: &mut O,
+    sample_file_path: &Path,
+) -> std::io::Result<bool> {
+    if command == CM_STATUS_PAUSE {
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            "Status dialog paused - editor windows still work",
+        );
+        return Ok(true);
+    }
+    if command == CM_STATUS_RESUME {
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!("File editor path: {}", sample_file_path.display()),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_COMMAND_PALETTE {
+        let selected = app.command_palette_with_drivers(
+            CommandPalette::new(
+                WidgetId::new(595),
+                "Command Palette",
+                demo_command_palette_entries(),
+            )
+            .with_help_ctx(358),
+            input,
+            output,
+        )?;
+        if let Some(selected) = selected {
+            return handle_demo_command(app, selected, input, output, sample_file_path);
+        }
+        let _ = app
+            .root_mut()
+            .set_status_text(WidgetId::new(35), "Command palette canceled");
+        return Ok(true);
+    }
+    if command == CM_DEMO_MESSAGE_BOX {
+        let result = app.message_box_with_drivers(
+            MessageBox::new(
+                WidgetId::new(500),
+                WidgetId::new(501),
+                WidgetId::new(510),
+                "This is the standard FV-style MessageBox helper.",
+                MF_INFORMATION | MF_OK_BUTTON,
+            ),
+            input,
+            output,
+        )?;
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!("MessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_INPUT_BOX {
+        let (result, text) = app.input_box_with_drivers(
+            InputBox::new(
+                WidgetId::new(520),
+                WidgetId::new(521),
+                WidgetId::new(522),
+                WidgetId::new(530),
+                "InputBox",
+                "~N~ame",
+                24,
+            )
+            .with_text("Turbo Vision"),
+            input,
+            output,
+        )?;
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!(
+                "InputBox returned {:?}: {}",
+                result.unwrap_or(CM_CANCEL),
+                if text.is_empty() { "<empty>" } else { &text }
+            ),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_FILE_DIALOG {
+        let (result, path) = app.file_dialog_with_drivers(
+            FileDialog::new(
+                WidgetId::new(540),
+                "*",
+                "Open",
+                "~N~ame",
+                FD_OPEN_BUTTON | FD_CLEAR_BUTTON,
+                9,
+            ),
+            input,
+            output,
+        )?;
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!(
+                "FileDialog returned {:?}: {}",
+                result.unwrap_or(CM_CANCEL),
+                if path.is_empty() { "<empty>" } else { &path }
+            ),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_SAVE_AS {
+        let (saved, path) = app.save_as_with_drivers("demo.txt", 9, input, output)?;
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!(
+                "SaveAs returned {}: {}",
+                saved,
+                if path.is_empty() { "<empty>" } else { &path }
+            ),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_CHANGE_DIR {
+        let (changed, directory) = app.select_dir_with_drivers(".", 10, input, output)?;
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!(
+                "SelectDir returned {}: {}",
+                changed,
+                if directory.is_empty() {
+                    "<empty>"
+                } else {
+                    &directory
+                }
+            ),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_LIST_DLG {
+        let (result, items, selected) = app.list_dialog_with_drivers(
+            ListDlg::new(
+                WidgetId::new(580),
+                "List Dialog",
+                "~I~tems",
+                ["Alpha", "Beta", "Gamma", "Delta"],
+                LD_NEW_EDIT_DELETE,
+            ),
+            input,
+            output,
+        )?;
+        let selected_text = selected
+            .and_then(|index| items.get(index))
+            .map(String::as_str)
+            .unwrap_or("<none>");
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!(
+                "ListDlg returned {:?}: {} items, selected {}",
+                result.unwrap_or(CM_CANCEL),
+                items.len(),
+                selected_text
+            ),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_COLORS {
+        let (accepted, _theme) = app.edit_colors_with_drivers(input, output)?;
+        if accepted {
+            let _ = app
+                .root_mut()
+                .set_status_text(WidgetId::new(35), "Color dialog applied the edited theme");
+        } else {
+            let _ = app
+                .root_mut()
+                .set_status_text(WidgetId::new(35), "Color dialog canceled");
+        }
+        return Ok(true);
+    }
+    if command == CM_DEMO_SPECIAL_CHARS {
+        let (accepted, inserted, selected) = app.insert_special_character_with_drivers(
+            SpecialCharDialog::new(WidgetId::new(590)).with_help_ctx(236),
+            input,
+            output,
+        )?;
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            match (accepted, inserted, selected) {
+                (true, true, Some(text)) => {
+                    let codepoints = text
+                        .chars()
+                        .map(|ch| format!("U+{:04X}", ch as u32))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!("Inserted special char: {} ({})", text, codepoints)
+                }
+                (true, false, Some(text)) => {
+                    let codepoints = text
+                        .chars()
+                        .map(|ch| format!("U+{:04X}", ch as u32))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!(
+                        "Picked special char but nothing accepted it: {} ({})",
+                        text, codepoints
+                    )
+                }
+                _ => "SpecialCharDialog canceled".to_string(),
+            },
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_TIMED_BOX {
+        let result = app.timed_message_box_with_drivers(
+            TimedMessageBox::new(
+                WidgetId::new(560),
+                WidgetId::new(561),
+                WidgetId::new(562),
+                WidgetId::new(570),
+                "This message box should cancel itself after the countdown reaches zero.",
+                MF_INFORMATION | MF_OK_BUTTON,
+                15,
+            ),
+            input,
+            output,
+        )?;
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!("TimedMessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
+        );
+        return Ok(true);
+    }
+    if command == CM_FILTER_CHANGED {
+        let query = app
+            .root()
+            .input_line_text_value(WidgetId::new(74))
+            .unwrap_or_default();
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!(
+                "FilterInput changed: {}",
+                if query.is_empty() { "<empty>" } else { &query }
+            ),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_INSPECT_FILE {
+        let preview = fs::read_to_string(sample_file_path)
+            .ok()
+            .and_then(|text| text.lines().next().map(str::to_string))
+            .unwrap_or_else(|| "<unreadable>".to_string());
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!("Saved file starts with: {}", preview),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_BROWSE {
+        let browse_text = app
+            .root()
+            .input_line_text_value(WidgetId::new(56))
+            .unwrap_or_default();
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!(
+                "BrowseButton fired with text: {}",
+                if browse_text.is_empty() {
+                    "<empty>"
+                } else {
+                    &browse_text
+                }
+            ),
+        );
+        return Ok(true);
+    }
+    if matches!(
+        command,
+        CM_DEMO_RADIO_ANSI | CM_DEMO_RADIO_VGA | CM_DEMO_RADIO_DARK
+    ) {
+        let selected = app
+            .root()
+            .radio_buttons_selected_value(WidgetId::new(60))
+            .unwrap_or(usize::MAX);
+        let label = match selected {
+            0 => "ANSI",
+            1 => "VGA",
+            2 => "Dark",
+            _ => "<unknown>",
+        };
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!("CommandRadioButtons changed to: {}", label),
+        );
+        return Ok(true);
+    }
+    if matches!(
+        command,
+        CM_DEMO_CHECK_LOG | CM_DEMO_CHECK_SYNC | CM_DEMO_CHECK_TRACE
+    ) {
+        let mask = app
+            .root()
+            .check_boxes_checked_mask_value(WidgetId::new(61))
+            .unwrap_or(0);
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!("CommandCheckBoxes mask is now: 0b{:03b}", mask),
+        );
+        return Ok(true);
+    }
+    if command == CM_DEMO_ICON {
+        let decimal = app
+            .root()
+            .input_line_text_value(WidgetId::new(63))
+            .unwrap_or_default();
+        let hex = app
+            .root()
+            .input_line_text_value(WidgetId::new(64))
+            .unwrap_or_default();
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            format!("CommandIcon fired. InputLongs: dec={decimal}, hex={hex}"),
+        );
+        return Ok(true);
+    }
+    if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn main() -> std::io::Result<()> {
     let sample_file_path = std::env::temp_dir().join("fvision_editor_demo_file.txt");
     fs::write(
         &sample_file_path,
@@ -125,6 +482,7 @@ fn main() -> std::io::Result<()> {
                         MenuItem::new("~L~ist Dialog", CM_DEMO_LIST_DLG, 234),
                         MenuItem::new("C~o~lors", CM_DEMO_COLORS, 235),
                         MenuItem::new("Special ~C~hars", CM_DEMO_SPECIAL_CHARS, 236),
+                        MenuItem::new("Command ~P~alette", CM_DEMO_COMMAND_PALETTE, 237),
                         MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
                             "F2",
                             KeyEvent {
@@ -167,19 +525,15 @@ fn main() -> std::io::Result<()> {
             .with_def(StatusDef::new(
                 0,
                 u16::MAX,
-                vec![StatusItem::new(
-                    "~Q~uit",
-                    KeyEvent {
-                        code: KeyCode::Char('q'),
-                        modifiers: Modifiers::default(),
-                    },
-                    CM_QUIT,
-                )],
-            ))
-            .with_def(StatusDef::new(
-                0,
-                u16::MAX,
                 vec![
+                    StatusItem::new(
+                        "~Q~uit",
+                        KeyEvent {
+                            code: KeyCode::Char('q'),
+                            modifiers: Modifiers::default(),
+                        },
+                        CM_QUIT,
+                    ),
                     StatusItem::new(
                         "~B~ox",
                         KeyEvent {
@@ -242,6 +596,17 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                         CM_DEMO_LIST_DLG,
+                    ),
+                    StatusItem::new(
+                        "Pale~t~te",
+                        KeyEvent {
+                            code: KeyCode::Char('t'),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_DEMO_COMMAND_PALETTE,
                     ),
                     StatusItem::new(
                         "Ch~a~rs",
@@ -422,6 +787,22 @@ fn main() -> std::io::Result<()> {
                     )
                     .into(),
                 ),
+            TabPage::new("~S~earch")
+                .with_default_focus(WidgetId::new(74))
+                .with_child(
+                    StaticText::new(
+                        WidgetId::new(75),
+                        Rect::new(2, 1, 40, 2),
+                        "Prototype live filter field.\nType to emit CM_FILTER_CHANGED. Esc clears it.",
+                    )
+                    .with_help_ctx(357)
+                    .into(),
+                )
+                .with_child(
+                    FilterInput::new(WidgetId::new(74), Rect::new(2, 4, 42, 1), 32)
+                        .with_help_ctx(357)
+                        .into(),
+                ),
         ],
     )
     .with_render_mode(TabRenderMode::Compact)
@@ -455,291 +836,7 @@ fn main() -> std::io::Result<()> {
     let mut input = AnsiInputDriver::new();
     let mut output = AnsiOutputDriver::new();
     app.run_command_loop_with_drivers(&mut input, &mut output, |app, command, input, output| {
-        if command == CM_STATUS_PAUSE {
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                "Status dialog paused - editor windows still work",
-            );
-            return Ok(true);
-        }
-        if command == CM_STATUS_RESUME {
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!("File editor path: {}", sample_file_path.display()),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_MESSAGE_BOX {
-            let result = app.message_box_with_drivers(
-                MessageBox::new(
-                    WidgetId::new(500),
-                    WidgetId::new(501),
-                    WidgetId::new(510),
-                    "This is the standard FV-style MessageBox helper.",
-                    MF_INFORMATION | MF_OK_BUTTON,
-                ),
-                input,
-                output,
-            )?;
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!("MessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_INPUT_BOX {
-            let (result, text) = app.input_box_with_drivers(
-                InputBox::new(
-                    WidgetId::new(520),
-                    WidgetId::new(521),
-                    WidgetId::new(522),
-                    WidgetId::new(530),
-                    "InputBox",
-                    "~N~ame",
-                    24,
-                )
-                .with_text("Turbo Vision"),
-                input,
-                output,
-            )?;
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!(
-                    "InputBox returned {:?}: {}",
-                    result.unwrap_or(CM_CANCEL),
-                    if text.is_empty() { "<empty>" } else { &text }
-                ),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_FILE_DIALOG {
-            let (result, path) = app.file_dialog_with_drivers(
-                FileDialog::new(
-                    WidgetId::new(540),
-                    "*",
-                    "Open",
-                    "~N~ame",
-                    FD_OPEN_BUTTON | FD_CLEAR_BUTTON,
-                    9,
-                ),
-                input,
-                output,
-            )?;
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!(
-                    "FileDialog returned {:?}: {}",
-                    result.unwrap_or(CM_CANCEL),
-                    if path.is_empty() { "<empty>" } else { &path }
-                ),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_SAVE_AS {
-            let (saved, path) = app.save_as_with_drivers("demo.txt", 9, input, output)?;
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!(
-                    "SaveAs returned {}: {}",
-                    saved,
-                    if path.is_empty() { "<empty>" } else { &path }
-                ),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_CHANGE_DIR {
-            let (changed, directory) = app.select_dir_with_drivers(".", 10, input, output)?;
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!(
-                    "SelectDir returned {}: {}",
-                    changed,
-                    if directory.is_empty() {
-                        "<empty>"
-                    } else {
-                        &directory
-                    }
-                ),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_LIST_DLG {
-            let (result, items, selected) = app.list_dialog_with_drivers(
-                ListDlg::new(
-                    WidgetId::new(580),
-                    "List Dialog",
-                    "~I~tems",
-                    ["Alpha", "Beta", "Gamma", "Delta"],
-                    LD_NEW_EDIT_DELETE,
-                ),
-                input,
-                output,
-            )?;
-            let selected_text = selected
-                .and_then(|index| items.get(index))
-                .map(String::as_str)
-                .unwrap_or("<none>");
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!(
-                    "ListDlg returned {:?}: {} items, selected {}",
-                    result.unwrap_or(CM_CANCEL),
-                    items.len(),
-                    selected_text
-                ),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_COLORS {
-            let (accepted, _theme) = app.edit_colors_with_drivers(input, output)?;
-            if accepted {
-                let _ = app.root_mut().set_status_text(
-                    WidgetId::new(35),
-                    "Color dialog applied the edited theme",
-                );
-            } else {
-                let _ = app.root_mut().set_status_text(
-                    WidgetId::new(35),
-                    "Color dialog canceled",
-                );
-            }
-            return Ok(true);
-        }
-        if command == CM_DEMO_SPECIAL_CHARS {
-            let (accepted, inserted, selected) = app.insert_special_character_with_drivers(
-                SpecialCharDialog::new(WidgetId::new(590)).with_help_ctx(236),
-                input,
-                output,
-            )?;
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                match (accepted, inserted, selected) {
-                    (true, true, Some(text)) => {
-                        let codepoints = text
-                            .chars()
-                            .map(|ch| format!("U+{:04X}", ch as u32))
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        format!("Inserted special char: {} ({})", text, codepoints)
-                    }
-                    (true, false, Some(text)) => {
-                        let codepoints = text
-                            .chars()
-                            .map(|ch| format!("U+{:04X}", ch as u32))
-                            .collect::<Vec<_>>()
-                            .join(" ");
-                        format!(
-                            "Picked special char but nothing accepted it: {} ({})",
-                            text, codepoints
-                        )
-                    }
-                    _ => "SpecialCharDialog canceled".to_string(),
-                },
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_TIMED_BOX {
-            let result = app.timed_message_box_with_drivers(
-                TimedMessageBox::new(
-                    WidgetId::new(560),
-                    WidgetId::new(561),
-                    WidgetId::new(562),
-                    WidgetId::new(570),
-                    "This message box should cancel itself after the countdown reaches zero.",
-                    MF_INFORMATION | MF_OK_BUTTON,
-                    15,
-                ),
-                input,
-                output,
-            )?;
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!("TimedMessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_INSPECT_FILE {
-            let preview = fs::read_to_string(&sample_file_path)
-                .ok()
-                .and_then(|text| text.lines().next().map(str::to_string))
-                .unwrap_or_else(|| "<unreadable>".to_string());
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!("Saved file starts with: {}", preview),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_BROWSE {
-            let browse_text = app
-                .root()
-                .input_line_text_value(WidgetId::new(56))
-                .unwrap_or_default();
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!(
-                    "BrowseButton fired with text: {}",
-                    if browse_text.is_empty() {
-                        "<empty>"
-                    } else {
-                        &browse_text
-                    }
-                ),
-            );
-            return Ok(true);
-        }
-        if matches!(
-            command,
-            CM_DEMO_RADIO_ANSI | CM_DEMO_RADIO_VGA | CM_DEMO_RADIO_DARK
-        ) {
-            let selected = app
-                .root()
-                .radio_buttons_selected_value(WidgetId::new(60))
-                .unwrap_or(usize::MAX);
-            let label = match selected {
-                0 => "ANSI",
-                1 => "VGA",
-                2 => "Dark",
-                _ => "<unknown>",
-            };
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!("CommandRadioButtons changed to: {}", label),
-            );
-            return Ok(true);
-        }
-        if matches!(
-            command,
-            CM_DEMO_CHECK_LOG | CM_DEMO_CHECK_SYNC | CM_DEMO_CHECK_TRACE
-        ) {
-            let mask = app
-                .root()
-                .check_boxes_checked_mask_value(WidgetId::new(61))
-                .unwrap_or(0);
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!("CommandCheckBoxes mask is now: 0b{:03b}", mask),
-            );
-            return Ok(true);
-        }
-        if command == CM_DEMO_ICON {
-            let decimal = app
-                .root()
-                .input_line_text_value(WidgetId::new(63))
-                .unwrap_or_default();
-            let hex = app
-                .root()
-                .input_line_text_value(WidgetId::new(64))
-                .unwrap_or_default();
-            let _ = app.root_mut().set_status_text(
-                WidgetId::new(35),
-                format!("CommandIcon fired. InputLongs: dec={decimal}, hex={hex}"),
-            );
-            return Ok(true);
-        }
-        if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {
-            return Ok(false);
-        }
-        Ok(true)
+        handle_demo_command(app, command, input, output, &sample_file_path)
     })?;
 
     Ok(())

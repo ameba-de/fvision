@@ -57,6 +57,7 @@ pub const CM_LIST_ITEM_SELECTED: CommandId = CommandId::new(56);
 pub const CM_QUIT_APP: CommandId = CommandId::new(57);
 pub const CM_RECORD_HISTORY: CommandId = CommandId::new(60);
 pub const CM_OPEN_DROP_DOWN: CommandId = CommandId::new(61);
+pub const CM_FILTER_CHANGED: CommandId = CommandId::new(62);
 
 /// FV status-view commands.
 pub const CM_STATUS_UPDATE: CommandId = CommandId::new(300);
