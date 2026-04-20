@@ -13574,29 +13574,34 @@ impl ColoredText {
 /// These intentionally mirror the Pascal constants so higher-level helpers can
 /// stay close to the original API shape even though the Rust runtime uses a
 /// different internal event model.
-pub const SD_CANCEL_BUTTON: u16 = 0x0001;
-pub const SD_PAUSE_BUTTON: u16 = 0x0002;
-pub const SD_RESUME_BUTTON: u16 = 0x0004;
-pub const SD_ALL_BUTTONS: u16 = SD_CANCEL_BUTTON | SD_PAUSE_BUTTON | SD_RESUME_BUTTON;
+pub type StatusDialogFlags = u32;
+
+pub const SD_CANCEL_BUTTON: StatusDialogFlags = 0x0001;
+pub const SD_PAUSE_BUTTON: StatusDialogFlags = 0x0002;
+pub const SD_RESUME_BUTTON: StatusDialogFlags = 0x0004;
+pub const SD_ALL_BUTTONS: StatusDialogFlags =
+    SD_CANCEL_BUTTON | SD_PAUSE_BUTTON | SD_RESUME_BUTTON;
 
 /// Standard FV message-box class flags.
 ///
 /// These mirror `MsgBox` closely enough that classic Free Vision code reads
 /// naturally in Rust as well.
-pub const MF_WARNING: u16 = 0x0000;
-pub const MF_ERROR: u16 = 0x0001;
-pub const MF_INFORMATION: u16 = 0x0002;
-pub const MF_CONFIRMATION: u16 = 0x0003;
+pub type MessageBoxOptions = u32;
+
+pub const MF_WARNING: MessageBoxOptions = 0x0000;
+pub const MF_ERROR: MessageBoxOptions = 0x0001;
+pub const MF_INFORMATION: MessageBoxOptions = 0x0002;
+pub const MF_CONFIRMATION: MessageBoxOptions = 0x0003;
 
 /// Standard FV message-box button flags.
-pub const MF_YES_BUTTON: u16 = 0x0100;
-pub const MF_NO_BUTTON: u16 = 0x0200;
-pub const MF_OK_BUTTON: u16 = 0x0400;
-pub const MF_CANCEL_BUTTON: u16 = 0x0800;
-pub const MF_YES_NO_CANCEL: u16 = MF_YES_BUTTON | MF_NO_BUTTON | MF_CANCEL_BUTTON;
-pub const MF_OK_CANCEL: u16 = MF_OK_BUTTON | MF_CANCEL_BUTTON;
+pub const MF_YES_BUTTON: MessageBoxOptions = 0x0100;
+pub const MF_NO_BUTTON: MessageBoxOptions = 0x0200;
+pub const MF_OK_BUTTON: MessageBoxOptions = 0x0400;
+pub const MF_CANCEL_BUTTON: MessageBoxOptions = 0x0800;
+pub const MF_YES_NO_CANCEL: MessageBoxOptions = MF_YES_BUTTON | MF_NO_BUTTON | MF_CANCEL_BUTTON;
+pub const MF_OK_CANCEL: MessageBoxOptions = MF_OK_BUTTON | MF_CANCEL_BUTTON;
 
-fn message_box_title(options: u16) -> &'static str {
+fn message_box_title(options: MessageBoxOptions) -> &'static str {
     match options & 0x0003 {
         MF_ERROR => "Error",
         MF_INFORMATION => "Information",
@@ -13605,7 +13610,7 @@ fn message_box_title(options: u16) -> &'static str {
     }
 }
 
-fn message_box_buttons(options: u16) -> Vec<(&'static str, CommandId, ButtonRole)> {
+fn message_box_buttons(options: MessageBoxOptions) -> Vec<(&'static str, CommandId, ButtonRole)> {
     let mut buttons = Vec::new();
     if (options & MF_YES_BUTTON) != 0 {
         buttons.push(("~Y~es", CM_YES, ButtonRole::Normal));
@@ -13644,7 +13649,7 @@ impl MessageBox {
         message_id: WidgetId,
         button_id_base: WidgetId,
         message: impl Into<String>,
-        options: u16,
+        options: MessageBoxOptions,
     ) -> Self {
         Self::with_bounds(
             id,
@@ -13663,7 +13668,7 @@ impl MessageBox {
         message_id: WidgetId,
         button_id_base: WidgetId,
         message: impl Into<String>,
-        options: u16,
+        options: MessageBoxOptions,
     ) -> Self {
         let mut dialog = Dialog::new(id, message_box_title(options), bounds);
         let message_bounds = Rect::new(
@@ -13864,13 +13869,15 @@ impl From<InputBox> for WidgetNode {
 }
 
 /// Standard FV list-dialog option flags.
-pub const LD_NEW: u16 = 0x0001;
-pub const LD_EDIT: u16 = 0x0002;
-pub const LD_DELETE: u16 = 0x0004;
-pub const LD_NEW_EDIT_DELETE: u16 = LD_NEW | LD_EDIT | LD_DELETE;
-pub const LD_HELP: u16 = 0x0008;
-pub const LD_ALL_BUTTONS: u16 = LD_NEW | LD_EDIT | LD_DELETE | LD_HELP;
-pub const LD_NO_SCROLLBAR: u16 = 0x0100;
+pub type ListDialogOptions = u32;
+
+pub const LD_NEW: ListDialogOptions = 0x0001;
+pub const LD_EDIT: ListDialogOptions = 0x0002;
+pub const LD_DELETE: ListDialogOptions = 0x0004;
+pub const LD_NEW_EDIT_DELETE: ListDialogOptions = LD_NEW | LD_EDIT | LD_DELETE;
+pub const LD_HELP: ListDialogOptions = 0x0008;
+pub const LD_ALL_BUTTONS: ListDialogOptions = LD_NEW | LD_EDIT | LD_DELETE | LD_HELP;
+pub const LD_NO_SCROLLBAR: ListDialogOptions = 0x0100;
 
 const HC_LIST_DLG: HelpContext = 0xFF0A;
 
@@ -13902,7 +13909,7 @@ impl ListDlg {
         title: impl Into<String>,
         items_label: impl Into<String>,
         items: impl IntoIterator<Item = impl Into<String>>,
-        options: u16,
+        options: ListDialogOptions,
     ) -> Self {
         let list_box = EditListBox::new(
             WidgetId::new(id.0 + Self::LIST_BOX_OFFSET),
@@ -13918,7 +13925,7 @@ impl ListDlg {
         id: WidgetId,
         title: impl Into<String>,
         items_label: impl Into<String>,
-        options: u16,
+        options: ListDialogOptions,
         mut list_box: EditListBox,
     ) -> Self {
         let title = title.into();
@@ -14630,7 +14637,7 @@ impl ListDlg {
 
 fn build_list_dlg_buttons(
     id: WidgetId,
-    options: u16,
+    options: ListDialogOptions,
     dialog_width: i32,
     dialog_height: i32,
 ) -> Vec<Button> {
@@ -17268,12 +17275,14 @@ fn build_special_char_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<But
 }
 
 /// Standard FV file-dialog button flags.
-pub const FD_OK_BUTTON: u16 = 0x0001;
-pub const FD_OPEN_BUTTON: u16 = 0x0002;
-pub const FD_REPLACE_BUTTON: u16 = 0x0004;
-pub const FD_CLEAR_BUTTON: u16 = 0x0008;
-pub const FD_HELP_BUTTON: u16 = 0x0010;
-pub const FD_NO_LOAD_DIR: u16 = 0x0100;
+pub type FileDialogOptions = u32;
+
+pub const FD_OK_BUTTON: FileDialogOptions = 0x0001;
+pub const FD_OPEN_BUTTON: FileDialogOptions = 0x0002;
+pub const FD_REPLACE_BUTTON: FileDialogOptions = 0x0004;
+pub const FD_CLEAR_BUTTON: FileDialogOptions = 0x0008;
+pub const FD_HELP_BUTTON: FileDialogOptions = 0x0010;
+pub const FD_NO_LOAD_DIR: FileDialogOptions = 0x0100;
 
 #[derive(Debug, Clone)]
 struct FileDialogEntry {
@@ -17449,7 +17458,7 @@ impl FileDialog {
         wildcard: impl Into<String>,
         title: impl Into<String>,
         input_name: impl Into<String>,
-        options: u16,
+        options: FileDialogOptions,
         history_id: HistoryId,
     ) -> Self {
         Self::with_bounds(
@@ -17470,7 +17479,7 @@ impl FileDialog {
         wildcard: impl Into<String>,
         title: impl Into<String>,
         input_name: impl Into<String>,
-        options: u16,
+        options: FileDialogOptions,
         history_id: HistoryId,
     ) -> Self {
         let wildcard = wildcard.into();
@@ -18318,7 +18327,7 @@ impl FileDialog {
     }
 }
 
-fn build_file_dialog_buttons(id: WidgetId, options: u16) -> Vec<Button> {
+fn build_file_dialog_buttons(id: WidgetId, options: FileDialogOptions) -> Vec<Button> {
     let mut buttons = Vec::new();
     let mut y = 2;
     let mut role = ButtonRole::Default;
@@ -30560,7 +30569,7 @@ impl TimedMessageBox {
         timed_text_id: WidgetId,
         button_id_base: WidgetId,
         message: impl Into<String>,
-        options: u16,
+        options: MessageBoxOptions,
         secs: u16,
     ) -> Self {
         Self::with_bounds(
@@ -30584,7 +30593,7 @@ impl TimedMessageBox {
         timed_text_id: WidgetId,
         button_id_base: WidgetId,
         message: impl Into<String>,
-        options: u16,
+        options: MessageBoxOptions,
         secs: u16,
     ) -> Self {
         let mut dialog = TimedDialog::new(id, message_box_title(options), bounds, secs);
@@ -30650,14 +30659,18 @@ impl StatusDialog {
         title: impl Into<String>,
         bounds: Rect,
         button_id_base: WidgetId,
-        flags: u16,
+        flags: StatusDialogFlags,
     ) -> Self {
         let mut dialog = Dialog::new(id, title, bounds);
         Self::insert_standard_buttons(&mut dialog, button_id_base, flags);
         Self { dialog }
     }
 
-    fn insert_standard_buttons(dialog: &mut Dialog, button_id_base: WidgetId, flags: u16) {
+    fn insert_standard_buttons(
+        dialog: &mut Dialog,
+        button_id_base: WidgetId,
+        flags: StatusDialogFlags,
+    ) {
         let mut labels = Vec::new();
         if (flags & SD_CANCEL_BUTTON) != 0 {
             labels.push(("Cancel", CM_CANCEL, ButtonRole::Cancel));
@@ -30727,7 +30740,7 @@ impl StatusMessageDialog {
         title: impl Into<String>,
         bounds: Rect,
         button_id_base: WidgetId,
-        flags: u16,
+        flags: StatusDialogFlags,
         message_id: WidgetId,
         message: impl Into<String>,
     ) -> Self {
