@@ -16,8 +16,9 @@ use unicode_width::UnicodeWidthStr;
 use crate::core::{
     ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE, CM_EDIT,
     CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_FILTER_CHANGED, CM_HELP,
-    CM_NEW, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE,
-    CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO, CM_YES, CM_ZOOM,
+    CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_PREV, CM_RECORD_HISTORY,
+    CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE, CM_STATUS_RESUME,
+    CM_UNDO, CM_YES, CM_ZOOM,
     Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode,
     KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface,
     TextEmphasis, Theme, ThemeMode,
@@ -29,6 +30,57 @@ const MIN_WINDOW_WIDTH: u16 = 16;
 const MIN_WINDOW_HEIGHT: u16 = 6;
 const EMOJI_GRID_COMPACT_CELL_WIDTH: usize = 2;
 const EMOJI_GRID_WIDE_CELL_WIDTH: usize = 4;
+
+fn command_set_slot(command: CommandId) -> (usize, u32) {
+    let index = command.0 as usize;
+    (index / 32, 1u32 << (index % 32))
+}
+
+fn command_set_contains(command_set: &[u32], default_enabled: bool, command: CommandId) -> bool {
+    let (word, mask) = command_set_slot(command);
+    command_set
+        .get(word)
+        .is_some_and(|bits| (*bits & mask) != 0)
+        || (word >= command_set.len() && default_enabled)
+}
+
+fn ensure_command_capacity(command_set: &mut Vec<u32>, command: CommandId, default_enabled: bool) {
+    let (word, _) = command_set_slot(command);
+    if command_set.len() <= word {
+        command_set.resize(word + 1, if default_enabled { u32::MAX } else { 0 });
+    }
+}
+
+fn command_set_insert(command_set: &mut Vec<u32>, default_enabled: bool, command: CommandId) -> bool {
+    ensure_command_capacity(command_set, command, default_enabled);
+    let (word, mask) = command_set_slot(command);
+    let slot = &mut command_set[word];
+    let changed = (*slot & mask) == 0;
+    *slot |= mask;
+    changed
+}
+
+fn command_set_remove(command_set: &mut Vec<u32>, default_enabled: bool, command: CommandId) -> bool {
+    let (word, mask) = command_set_slot(command);
+    if command_set.len() <= word {
+        if !default_enabled {
+            return false;
+        }
+        ensure_command_capacity(command_set, command, default_enabled);
+    }
+    let slot = &mut command_set[word];
+    let changed = (*slot & mask) != 0;
+    *slot &= !mask;
+    changed
+}
+
+fn default_command_set() -> Vec<u32> {
+    let mut commands = Vec::new();
+    for disabled in [CM_ZOOM, CM_CLOSE, CM_RESIZE, CM_NEXT, CM_PREV] {
+        let _ = command_set_remove(&mut commands, true, disabled);
+    }
+    commands
+}
 
 const fn colored_text_palette_color(index: u8) -> Color {
     match index & 0x0F {
@@ -685,7 +737,10 @@ pub enum FeedbackLevel {
 /// Free Vision uses help-context ranges to switch status-line content and
 /// hints. Keeping that concept early gives us a stable hook for local command
 /// sets without coupling them to concrete widget ids.
-pub type HelpContext = u16;
+pub type HelpContext = u32;
+
+/// An FV-style history list identifier.
+pub type HistoryId = u32;
 
 /// The absence of a more specific help context.
 pub const HC_NO_CONTEXT: HelpContext = 0;
@@ -1424,7 +1479,7 @@ enum FeedbackUpdate {
 struct HistorySpec {
     widget_id: WidgetId,
     linked_input: WidgetId,
-    history_id: u16,
+    history_id: HistoryId,
     help_ctx: HelpContext,
 }
 
@@ -1450,7 +1505,7 @@ enum PopupTarget {
 /// public type now while still reusing the already-tested list mechanics.
 #[derive(Debug, Clone)]
 pub struct HistoryViewer {
-    history_id: u16,
+    history_id: HistoryId,
     list_box: ListBox,
 }
 
@@ -1460,7 +1515,7 @@ impl HistoryViewer {
     #[must_use]
     pub fn new(
         bounds: Rect,
-        history_id: u16,
+        history_id: HistoryId,
         items: Vec<String>,
         initial_selected: usize,
         theme: &Theme,
@@ -1493,7 +1548,7 @@ impl HistoryViewer {
     }
 
     #[must_use]
-    pub const fn history_id(&self) -> u16 {
+    pub const fn history_id(&self) -> HistoryId {
         self.history_id
     }
 
@@ -1582,7 +1637,7 @@ impl HistoryWindow {
     pub fn new(
         bounds: Rect,
         linked_input: WidgetId,
-        history_id: u16,
+        history_id: HistoryId,
         help_ctx: HelpContext,
         items: Vec<String>,
         initial_selected: usize,
@@ -1777,8 +1832,18 @@ pub struct StatusDef {
 
 impl StatusDef {
     #[must_use]
-    pub fn new(min: HelpContext, max: HelpContext, items: Vec<StatusItem>) -> Self {
-        Self { min, max, items }
+    pub fn new<MN, MX>(min: MN, max: MX, items: Vec<StatusItem>) -> Self
+    where
+        MN: TryInto<HelpContext>,
+        MX: TryInto<HelpContext>,
+        MN::Error: core::fmt::Debug,
+        MX::Error: core::fmt::Debug,
+    {
+        Self {
+            min: min.try_into().expect("status def min must fit in HelpContext"),
+            max: max.try_into().expect("status def max must fit in HelpContext"),
+            items,
+        }
     }
 
     const fn matches(&self, help_ctx: HelpContext) -> bool {
@@ -7771,6 +7836,8 @@ pub struct Root {
     bounds: Rect,
     theme: Theme,
     children: Vec<WidgetNode>,
+    command_set: Vec<u32>,
+    command_set_default_enabled: bool,
     background: Cell,
     focused: Option<WidgetId>,
     modal_child: Option<WidgetId>,
@@ -7781,7 +7848,7 @@ pub struct Root {
     menu_bar: Option<MenuBar>,
     menu_popup: PopupStack,
     status_line: Option<StatusLine>,
-    history_store: BTreeMap<u16, Vec<String>>,
+    history_store: BTreeMap<HistoryId, Vec<String>>,
     history_popup: Option<HistoryWindow>,
     history_popup_target: Option<PopupTarget>,
     full_repaint_requested: FlagCell<bool>,
@@ -7795,6 +7862,8 @@ impl Root {
             bounds,
             theme,
             children: Vec::new(),
+            command_set: default_command_set(),
+            command_set_default_enabled: true,
             background: Cell::new(theme.background_pattern.to_string(), theme.background_style),
             focused: None,
             modal_child: None,
@@ -7969,11 +8038,69 @@ impl Root {
         }
     }
 
+    /// Replaces the FV-style shared command set.
+    pub fn set_commands<I>(&mut self, commands: I)
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        let mut next = Vec::new();
+        for command in commands {
+            let _ = command_set_insert(&mut next, false, command);
+        }
+        if self.command_set != next || self.command_set_default_enabled {
+            self.command_set = next;
+            self.command_set_default_enabled = false;
+            self.full_repaint_requested.set(true);
+        }
+    }
+
+    /// Enables one or more commands in the shared FV-style command set.
+    pub fn enable_commands<I>(&mut self, commands: I)
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        let mut changed = false;
+        for command in commands {
+            changed |=
+                command_set_insert(&mut self.command_set, self.command_set_default_enabled, command);
+        }
+        if changed {
+            self.full_repaint_requested.set(true);
+        }
+    }
+
+    /// Disables one or more commands in the shared FV-style command set.
+    pub fn disable_commands<I>(&mut self, commands: I)
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        let mut changed = false;
+        for command in commands {
+            changed |=
+                command_set_remove(&mut self.command_set, self.command_set_default_enabled, command);
+        }
+        if changed {
+            self.full_repaint_requested.set(true);
+        }
+    }
+
+    /// Convenience wrapper matching FV's `SetCmdState`.
+    pub fn set_cmd_state<I>(&mut self, commands: I, enable: bool)
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        if enable {
+            self.enable_commands(commands);
+        } else {
+            self.disable_commands(commands);
+        }
+    }
+
     /// Adds one entry to an FV-style history list.
     ///
     /// This is useful for examples, tests, and applications that want to seed
     /// known history values before the user opens a linked history chooser.
-    pub fn add_history_entry(&mut self, history_id: u16, text: &str) {
+    pub fn add_history_entry(&mut self, history_id: HistoryId, text: &str) {
         self.history_add(history_id, text);
     }
 
@@ -8050,6 +8177,20 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.command_palette_selected_command_owned(target))
+    }
+
+    /// Reports whether a command is currently enabled according to the same
+    /// root-level availability logic used by menus and the status line.
+    #[must_use]
+    pub fn is_command_enabled(&self, command: CommandId) -> bool {
+        Self::is_command_enabled_for_children(
+            &self.command_set,
+            self.command_set_default_enabled,
+            &self.children,
+            self.focused,
+            self.clipboard.is_some(),
+            command,
+        )
     }
 
     /// Reads the currently selected character from a special-character dialog
@@ -8313,6 +8454,8 @@ impl Root {
         let content_bounds = self.content_bounds();
 
         if let Some(menu_bar) = &self.menu_bar {
+            let command_set = self.command_set.clone();
+            let command_set_default_enabled = self.command_set_default_enabled;
             let focused = self.focused;
             let clipboard_available = self.clipboard.is_some();
             let children = &self.children;
@@ -8322,6 +8465,8 @@ impl Root {
                 self.bounds.origin,
                 &|command| {
                     Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
                         children,
                         focused,
                         clipboard_available,
@@ -8351,6 +8496,8 @@ impl Root {
         }
 
         for menu_popup in self.menu_popup.iter() {
+            let command_set = self.command_set.clone();
+            let command_set_default_enabled = self.command_set_default_enabled;
             let focused = self.focused;
             let clipboard_available = self.clipboard.is_some();
             let children = &self.children;
@@ -8360,6 +8507,8 @@ impl Root {
                 self.content_bounds(),
                 &|command| {
                     Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
                         children,
                         focused,
                         clipboard_available,
@@ -8370,6 +8519,8 @@ impl Root {
         }
 
         if let Some(status_line) = &self.status_line {
+            let command_set = self.command_set.clone();
+            let command_set_default_enabled = self.command_set_default_enabled;
             let focused = self.focused;
             let clipboard_available = self.clipboard.is_some();
             let children = &self.children;
@@ -8381,6 +8532,8 @@ impl Root {
                 self.feedback.as_ref(),
                 &|command| {
                     Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
                         children,
                         focused,
                         clipboard_available,
@@ -8729,11 +8882,17 @@ impl Root {
     }
 
     fn is_command_enabled_for_children(
+        command_set: &[u32],
+        command_set_default_enabled: bool,
         children: &[WidgetNode],
         focused: Option<WidgetId>,
         clipboard_available: bool,
         command: CommandId,
     ) -> bool {
+        if !command_set_contains(command_set, command_set_default_enabled, command) {
+            return false;
+        }
+
         match command {
             CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO => focused
                 .and_then(|target| {
@@ -8754,6 +8913,17 @@ impl Root {
         // the menu chrome should disappear whether the command is consumed
         // internally or bubbles out to the application.
         self.reset_menu_state();
+
+        if !Self::is_command_enabled_for_children(
+            &self.command_set,
+            self.command_set_default_enabled,
+            &self.children,
+            self.focused,
+            self.clipboard.is_some(),
+            command,
+        ) {
+            return None;
+        }
 
         if command == CM_RECORD_HISTORY {
             self.record_all_history_inputs();
@@ -9131,7 +9301,7 @@ impl Root {
         }
     }
 
-    fn history_add(&mut self, history_id: u16, text: &str) {
+    fn history_add(&mut self, history_id: HistoryId, text: &str) {
         if text.is_empty() {
             return;
         }
@@ -9226,6 +9396,8 @@ impl Root {
     fn handle_status_line_event(&mut self, event: &Event) -> Option<CommandId> {
         let help_ctx = self.current_help_ctx();
         let bounds = self.status_line_bounds();
+        let command_set = self.command_set.clone();
+        let command_set_default_enabled = self.command_set_default_enabled;
         let focused = self.focused;
         let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
@@ -9236,6 +9408,8 @@ impl Root {
         let result = match event {
             Event::Key(key) => status_line.handle_key_event(*key, help_ctx, &|command| {
                 Self::is_command_enabled_for_children(
+                    &command_set,
+                    command_set_default_enabled,
                     children,
                     focused,
                     clipboard_available,
@@ -9245,6 +9419,8 @@ impl Root {
             Event::Mouse(mouse) => {
                 status_line.handle_mouse_event(*mouse, bounds, help_ctx, &|command| {
                     Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
                         children,
                         focused,
                         clipboard_available,
@@ -9264,6 +9440,8 @@ impl Root {
 
     fn handle_menu_bar_event(&mut self, event: &Event) -> EventDispatch {
         let bounds = self.menu_bar_bounds();
+        let command_set = self.command_set.clone();
+        let command_set_default_enabled = self.command_set_default_enabled;
         let focused = self.focused;
         let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
@@ -9274,6 +9452,8 @@ impl Root {
         let result = match event {
             Event::Key(key) => menu_bar.handle_key_event(*key, &|command| {
                 Self::is_command_enabled_for_children(
+                    &command_set,
+                    command_set_default_enabled,
                     children,
                     focused,
                     clipboard_available,
@@ -9282,6 +9462,8 @@ impl Root {
             }),
             Event::Mouse(mouse) => menu_bar.handle_mouse_event(*mouse, bounds, &|command| {
                 Self::is_command_enabled_for_children(
+                    &command_set,
+                    command_set_default_enabled,
                     children,
                     focused,
                     clipboard_available,
@@ -9321,6 +9503,8 @@ impl Root {
         };
 
         let focused = self.focused;
+        let command_set = self.command_set.clone();
+        let command_set_default_enabled = self.command_set_default_enabled;
         let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
 
@@ -9331,6 +9515,8 @@ impl Root {
             match event {
                 Event::Key(key) => menu_popup.handle_key_event(*key, &|command| {
                     Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
                         children,
                         focused,
                         clipboard_available,
@@ -9339,6 +9525,8 @@ impl Root {
                 }),
                 Event::Mouse(mouse) => menu_popup.handle_mouse_event(*mouse, &|command| {
                     Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
                         children,
                         focused,
                         clipboard_available,
@@ -9445,11 +9633,15 @@ impl Root {
                 if popup_index == 0 {
                     let bounds = self.menu_bar_bounds();
                     if let Some(menu_bar) = self.menu_bar.as_mut() {
+                        let command_set = self.command_set.clone();
+                        let command_set_default_enabled = self.command_set_default_enabled;
                         let focused = self.focused;
                         let clipboard_available = self.clipboard.is_some();
                         let children = &self.children;
                         menu_bar.activate_relative(-1, &|command| {
                             Self::is_command_enabled_for_children(
+                                &command_set,
+                                command_set_default_enabled,
                                 children,
                                 focused,
                                 clipboard_available,
@@ -9475,11 +9667,15 @@ impl Root {
                 } else if popup_index == 0 {
                     let bounds = self.menu_bar_bounds();
                     if let Some(menu_bar) = self.menu_bar.as_mut() {
+                        let command_set = self.command_set.clone();
+                        let command_set_default_enabled = self.command_set_default_enabled;
                         let focused = self.focused;
                         let clipboard_available = self.clipboard.is_some();
                         let children = &self.children;
                         menu_bar.activate_relative(1, &|command| {
                             Self::is_command_enabled_for_children(
+                                &command_set,
+                                command_set_default_enabled,
                                 children,
                                 focused,
                                 clipboard_available,
@@ -17254,7 +17450,7 @@ impl FileDialog {
         title: impl Into<String>,
         input_name: impl Into<String>,
         options: u16,
-        history_id: u16,
+        history_id: HistoryId,
     ) -> Self {
         Self::with_bounds(
             id,
@@ -17275,7 +17471,7 @@ impl FileDialog {
         title: impl Into<String>,
         input_name: impl Into<String>,
         options: u16,
-        history_id: u16,
+        history_id: HistoryId,
     ) -> Self {
         let wildcard = wildcard.into();
         let title = title.into();
@@ -18901,12 +19097,12 @@ impl ChDirDialog {
     const BUTTON_BASE_OFFSET: u64 = 20;
 
     #[must_use]
-    pub fn new(id: WidgetId, history_id: u16) -> Self {
+    pub fn new(id: WidgetId, history_id: HistoryId) -> Self {
         Self::with_bounds(id, Rect::new(0, 0, 48, 18), history_id)
     }
 
     #[must_use]
-    pub fn with_bounds(id: WidgetId, bounds: Rect, history_id: u16) -> Self {
+    pub fn with_bounds(id: WidgetId, bounds: Rect, history_id: HistoryId) -> Self {
         let theme = Theme::default();
         let mut window = Window::new(id, "Change Directory", bounds);
         window.apply_frame_theme(&theme.dialog);
@@ -19616,7 +19812,7 @@ pub struct EditChDirDialog {
 
 impl EditChDirDialog {
     #[must_use]
-    pub fn new(id: WidgetId, history_id: u16) -> Self {
+    pub fn new(id: WidgetId, history_id: HistoryId) -> Self {
         Self {
             inner: ChDirDialog::new(id, history_id),
         }
@@ -21022,7 +21218,7 @@ pub struct History {
     bounds: Rect,
     help_ctx: HelpContext,
     linked_to: WidgetId,
-    history_id: u16,
+    history_id: HistoryId,
     pressed: bool,
     side_style: Themed<Style>,
     arrow_style: Themed<Style>,
@@ -21030,7 +21226,7 @@ pub struct History {
 
 impl History {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, linked_to: WidgetId, history_id: u16) -> Self {
+    pub fn new(id: WidgetId, bounds: Rect, linked_to: WidgetId, history_id: HistoryId) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -21065,7 +21261,7 @@ impl History {
     }
 
     #[must_use]
-    pub const fn history_id(&self) -> u16 {
+    pub const fn history_id(&self) -> HistoryId {
         self.history_id
     }
 
@@ -22890,12 +23086,12 @@ impl ModalInputLine {
 #[derive(Debug, Clone)]
 pub struct BrowseInputLine {
     input_line: InputLine,
-    history_id: u16,
+    history_id: HistoryId,
 }
 
 impl BrowseInputLine {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, max_len: usize, history_id: u16) -> Self {
+    pub fn new(id: WidgetId, bounds: Rect, max_len: usize, history_id: HistoryId) -> Self {
         Self {
             input_line: InputLine::new(id, bounds, max_len),
             history_id,
@@ -22923,7 +23119,7 @@ impl BrowseInputLine {
     }
 
     #[must_use]
-    pub const fn history_id(&self) -> u16 {
+    pub const fn history_id(&self) -> HistoryId {
         self.history_id
     }
 
@@ -23336,6 +23532,16 @@ impl CommandPalette {
         let visible_index = self.list.selected()?;
         let entry_index = *self.visible_entries.get(visible_index)?;
         self.entries.get(entry_index).map(CommandPaletteEntry::command)
+    }
+
+    #[must_use]
+    pub fn with_command_filter<F>(mut self, mut is_enabled: F) -> Self
+    where
+        F: FnMut(CommandId) -> bool,
+    {
+        self.entries.retain(|entry| is_enabled(entry.command()));
+        self.sync_visible_entries(None);
+        self
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
@@ -33028,6 +33234,34 @@ mod tests {
             root.handle_event(&Event::Mouse(MouseEvent::Up {
                 button: MouseButton::Left,
                 position: Point::new(1, 5),
+            })),
+            None
+        );
+    }
+
+    #[test]
+    fn root_command_set_disables_status_line_command() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 6));
+        let command = CommandId::new(77);
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "~Q~uit",
+                KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                },
+                command,
+            )],
+        )));
+        root.disable_commands([command]);
+
+        assert!(!root.is_command_enabled(command));
+        assert_eq!(
+            root.handle_event(&Event::Key(KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: Modifiers::default(),
             })),
             None
         );

@@ -7,11 +7,11 @@ use crate::core::{Point, Size};
 /// Free Vision is strongly command-oriented, so commands stay first-class in
 /// the Rust design instead of being hidden behind widget-local callbacks only.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct CommandId(pub u16);
+pub struct CommandId(pub u32);
 
 impl CommandId {
     #[must_use]
-    pub const fn new(value: u16) -> Self {
+    pub const fn new(value: u32) -> Self {
         Self(value)
     }
 }

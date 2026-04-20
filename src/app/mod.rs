@@ -5,18 +5,20 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    core::{CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode},
+    core::{
+        CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
+    },
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
         ChDirDialog, ColorDialog, CommandPalette, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
-        FileDialog, HC_NO_CONTEXT, InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
-        MF_OK_CANCEL, MenuBar, MessageBox, Root, SpecialCharDialog, StatusLine,
+        FileDialog, HC_NO_CONTEXT, HistoryId, InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR,
+        MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox, Root, SpecialCharDialog, StatusLine,
         TimedMessageBox, WidgetId, WidgetNode,
     },
 };
 
-const HC_SAVE_AS: u16 = 0xFF04;
-const HC_CHANGE_DIR: u16 = 0xFF06;
+const HC_SAVE_AS: u32 = 0xFF04;
+const HC_CHANGE_DIR: u32 = 0xFF06;
 const SAVE_AS_DIALOG_ID: u64 = u64::MAX - 100;
 const SAVE_AS_MESSAGE_BOX_ID: u64 = u64::MAX - 200;
 const CHANGE_DIR_DIALOG_ID: u64 = u64::MAX - 300;
@@ -383,6 +385,8 @@ impl Application {
         input: &mut I,
         output: &mut O,
     ) -> io::Result<Option<CommandId>> {
+        let command_palette =
+            command_palette.with_command_filter(|command| self.root.is_command_enabled(command));
         let dialog_id = command_palette.id();
         let child: WidgetNode = command_palette.into();
         let child_id = child.id();
@@ -566,7 +570,7 @@ impl Application {
     pub fn save_as_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         initial_path: impl Into<String>,
-        history_id: u16,
+        history_id: HistoryId,
         input: &mut I,
         output: &mut O,
     ) -> io::Result<(bool, String)> {
@@ -610,7 +614,7 @@ impl Application {
     pub fn save_as(
         &mut self,
         initial_path: impl Into<String>,
-        history_id: u16,
+        history_id: HistoryId,
     ) -> io::Result<(bool, String)> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
@@ -622,7 +626,7 @@ impl Application {
     pub fn select_dir_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         initial_directory: impl Into<String>,
-        history_id: u16,
+        history_id: HistoryId,
         input: &mut I,
         output: &mut O,
     ) -> io::Result<(bool, String)> {
@@ -681,7 +685,7 @@ impl Application {
     pub fn select_dir(
         &mut self,
         initial_directory: impl Into<String>,
-        history_id: u16,
+        history_id: HistoryId,
     ) -> io::Result<(bool, String)> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
@@ -1317,6 +1321,37 @@ mod tests {
             .expect("command_palette succeeds");
 
         assert_eq!(result, Some(CommandId::new(900)));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn command_palette_filters_out_disabled_commands_automatically() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.root_mut().disable_commands([CommandId::new(900)]);
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .command_palette_with_drivers(
+                CommandPalette::new(
+                    WidgetId::new(709),
+                    "Commands",
+                    [
+                        crate::CommandPaletteEntry::new("Open", CommandId::new(900)),
+                        crate::CommandPaletteEntry::new("Save", CommandId::new(901)),
+                    ],
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("command_palette succeeds");
+
+        assert_eq!(result, Some(CommandId::new(901)));
         assert_eq!(app.root().modal_child(), None);
     }
 
