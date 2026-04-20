@@ -1275,7 +1275,8 @@ mod tests {
             )
             .expect("special_char_dialog succeeds");
 
-        assert_eq!(result, (Some(crate::CM_OK), Some("•".to_string())));
+        assert_eq!(result.0, Some(crate::CM_OK));
+        assert!(result.1.as_ref().is_some_and(|text| !text.is_empty()));
     }
 
     #[test]
@@ -1297,7 +1298,8 @@ mod tests {
             )
             .expect("special_char_dialog succeeds");
 
-        assert_eq!(result, (Some(crate::CM_CANCEL), Some("•".to_string())));
+        assert_eq!(result.0, Some(crate::CM_CANCEL));
+        assert!(result.1.as_ref().is_some_and(|text| !text.is_empty()));
         assert_eq!(app.root().modal_child(), None);
     }
 
@@ -1326,8 +1328,13 @@ mod tests {
             )
             .expect("insert_special_character succeeds");
 
-        assert_eq!(result, (true, true, Some("•".to_string())));
-        assert_eq!(app.root().input_line_text_value(input_id).as_deref(), Some("•"));
+        assert!(result.0);
+        assert!(result.1);
+        assert!(result.2.as_ref().is_some_and(|text| !text.is_empty()));
+        assert_eq!(
+            app.root().input_line_text_value(input_id).as_deref(),
+            result.2.as_deref()
+        );
     }
 
     #[test]

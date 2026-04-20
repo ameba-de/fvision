@@ -15214,381 +15214,191 @@ fn build_color_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct SpecialCharEntry {
-    ch: char,
-    name: &'static str,
+    text: String,
+    name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SpecialCharGroup {
+    name: String,
+    entries: Vec<SpecialCharEntry>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct SpecialCharGroup {
-    name: &'static str,
-    entries: &'static [SpecialCharEntry],
+struct SpecialCharBlockSpec {
+    unicode_name: &'static str,
+    display_name: &'static str,
+    allowed_categories: &'static [char],
 }
 
-const SPECIAL_CHAR_PUNCTUATION: &[SpecialCharEntry] = &[
-    SpecialCharEntry {
-        ch: '•',
-        name: "Bullet",
+const SPECIAL_CHAR_BLOCKS: &[SpecialCharBlockSpec] = &[
+    SpecialCharBlockSpec {
+        unicode_name: "General Punctuation",
+        display_name: "Punctuation",
+        allowed_categories: &['P', 'S'],
     },
-    SpecialCharEntry {
-        ch: '·',
-        name: "Middle dot",
+    SpecialCharBlockSpec {
+        unicode_name: "Arrows",
+        display_name: "Arrows",
+        allowed_categories: &['S'],
     },
-    SpecialCharEntry {
-        ch: '…',
-        name: "Ellipsis",
+    SpecialCharBlockSpec {
+        unicode_name: "Box Drawing",
+        display_name: "Box Drawing",
+        allowed_categories: &['S'],
     },
-    SpecialCharEntry {
-        ch: '§',
-        name: "Section sign",
+    SpecialCharBlockSpec {
+        unicode_name: "Block Elements",
+        display_name: "Block Elements",
+        allowed_categories: &['S'],
     },
-    SpecialCharEntry {
-        ch: '¶',
-        name: "Pilcrow",
+    SpecialCharBlockSpec {
+        unicode_name: "Mathematical Operators",
+        display_name: "Math",
+        allowed_categories: &['S'],
     },
-    SpecialCharEntry {
-        ch: '°',
-        name: "Degree sign",
+    SpecialCharBlockSpec {
+        unicode_name: "Currency Symbols",
+        display_name: "Currency",
+        allowed_categories: &['S'],
     },
-    SpecialCharEntry {
-        ch: '†',
-        name: "Dagger",
+    SpecialCharBlockSpec {
+        unicode_name: "Latin-1 Supplement",
+        display_name: "Latin-1 Letters",
+        allowed_categories: &['L'],
     },
-    SpecialCharEntry {
-        ch: '‡',
-        name: "Double dagger",
+    SpecialCharBlockSpec {
+        unicode_name: "Latin Extended-A",
+        display_name: "Latin Extended-A",
+        allowed_categories: &['L'],
     },
-    SpecialCharEntry {
-        ch: '©',
-        name: "Copyright sign",
+    SpecialCharBlockSpec {
+        unicode_name: "Geometric Shapes",
+        display_name: "Geometric Shapes",
+        allowed_categories: &['S'],
     },
-    SpecialCharEntry {
-        ch: '®',
-        name: "Registered sign",
+    SpecialCharBlockSpec {
+        unicode_name: "Miscellaneous Symbols",
+        display_name: "Symbols",
+        allowed_categories: &['S'],
     },
-    SpecialCharEntry {
-        ch: '™',
-        name: "Trademark sign",
+    SpecialCharBlockSpec {
+        unicode_name: "Dingbats",
+        display_name: "Dingbats",
+        allowed_categories: &['S'],
     },
-];
-
-const SPECIAL_CHAR_ARROWS: &[SpecialCharEntry] = &[
-    SpecialCharEntry {
-        ch: '←',
-        name: "Left arrow",
+    SpecialCharBlockSpec {
+        unicode_name: "Letterlike Symbols",
+        display_name: "Letterlike Symbols",
+        allowed_categories: &['L', 'S'],
     },
-    SpecialCharEntry {
-        ch: '↑',
-        name: "Up arrow",
-    },
-    SpecialCharEntry {
-        ch: '→',
-        name: "Right arrow",
-    },
-    SpecialCharEntry {
-        ch: '↓',
-        name: "Down arrow",
-    },
-    SpecialCharEntry {
-        ch: '↔',
-        name: "Left right arrow",
-    },
-    SpecialCharEntry {
-        ch: '↕',
-        name: "Up down arrow",
-    },
-    SpecialCharEntry {
-        ch: '⇐',
-        name: "Left double arrow",
-    },
-    SpecialCharEntry {
-        ch: '⇒',
-        name: "Right double arrow",
-    },
-    SpecialCharEntry {
-        ch: '⇑',
-        name: "Up double arrow",
-    },
-    SpecialCharEntry {
-        ch: '⇓',
-        name: "Down double arrow",
+    SpecialCharBlockSpec {
+        unicode_name: "Miscellaneous Technical",
+        display_name: "Technical",
+        allowed_categories: &['S'],
     },
 ];
 
-const SPECIAL_CHAR_BOX_DRAWING: &[SpecialCharEntry] = &[
-    SpecialCharEntry {
-        ch: '│',
-        name: "Box vertical",
-    },
-    SpecialCharEntry {
-        ch: '─',
-        name: "Box horizontal",
-    },
-    SpecialCharEntry {
-        ch: '┌',
-        name: "Box top left",
-    },
-    SpecialCharEntry {
-        ch: '┐',
-        name: "Box top right",
-    },
-    SpecialCharEntry {
-        ch: '└',
-        name: "Box bottom left",
-    },
-    SpecialCharEntry {
-        ch: '┘',
-        name: "Box bottom right",
-    },
-    SpecialCharEntry {
-        ch: '├',
-        name: "Box tee left",
-    },
-    SpecialCharEntry {
-        ch: '┤',
-        name: "Box tee right",
-    },
-    SpecialCharEntry {
-        ch: '┬',
-        name: "Box tee up",
-    },
-    SpecialCharEntry {
-        ch: '┴',
-        name: "Box tee down",
-    },
-    SpecialCharEntry {
-        ch: '┼',
-        name: "Box cross",
-    },
-    SpecialCharEntry {
-        ch: '█',
-        name: "Full block",
-    },
-    SpecialCharEntry {
-        ch: '▄',
-        name: "Lower half block",
-    },
-    SpecialCharEntry {
-        ch: '▀',
-        name: "Upper half block",
-    },
-];
+fn official_special_char_groups() -> &'static [SpecialCharGroup] {
+    static GROUPS: OnceLock<Vec<SpecialCharGroup>> = OnceLock::new();
+    GROUPS.get_or_init(parse_official_special_char_groups).as_slice()
+}
 
-const SPECIAL_CHAR_MATH: &[SpecialCharEntry] = &[
-    SpecialCharEntry {
-        ch: '±',
-        name: "Plus minus",
-    },
-    SpecialCharEntry {
-        ch: '×',
-        name: "Multiplication",
-    },
-    SpecialCharEntry {
-        ch: '÷',
-        name: "Division",
-    },
-    SpecialCharEntry {
-        ch: '≠',
-        name: "Not equal",
-    },
-    SpecialCharEntry {
-        ch: '≤',
-        name: "Less or equal",
-    },
-    SpecialCharEntry {
-        ch: '≥',
-        name: "Greater or equal",
-    },
-    SpecialCharEntry {
-        ch: '≈',
-        name: "Almost equal",
-    },
-    SpecialCharEntry {
-        ch: '∞',
-        name: "Infinity",
-    },
-    SpecialCharEntry {
-        ch: '√',
-        name: "Square root",
-    },
-    SpecialCharEntry {
-        ch: '∑',
-        name: "Summation",
-    },
-    SpecialCharEntry {
-        ch: '∏',
-        name: "Product",
-    },
-    SpecialCharEntry {
-        ch: '∫',
-        name: "Integral",
-    },
-];
+fn parse_official_special_char_groups() -> Vec<SpecialCharGroup> {
+    const UNICODE_DATA: &str = include_str!("../../data/unicode/UnicodeData.txt");
+    const BLOCKS: &str = include_str!("../../data/unicode/Blocks.txt");
 
-const SPECIAL_CHAR_CURRENCY: &[SpecialCharEntry] = &[
-    SpecialCharEntry {
-        ch: '€',
-        name: "Euro sign",
-    },
-    SpecialCharEntry {
-        ch: '£',
-        name: "Pound sign",
-    },
-    SpecialCharEntry {
-        ch: '¥',
-        name: "Yen sign",
-    },
-    SpecialCharEntry {
-        ch: '¢',
-        name: "Cent sign",
-    },
-    SpecialCharEntry {
-        ch: '₿',
-        name: "Bitcoin sign",
-    },
-    SpecialCharEntry {
-        ch: '₽',
-        name: "Ruble sign",
-    },
-];
+    let mut ranges = Vec::new();
+    for line in BLOCKS.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((range, name)) = line.split_once(';') else {
+            continue;
+        };
+        let name = name.trim();
+        let Some((spec_index, _)) = SPECIAL_CHAR_BLOCKS
+            .iter()
+            .enumerate()
+            .find(|(_, spec)| spec.unicode_name == name)
+        else {
+            continue;
+        };
+        let Some((start, end)) = range.trim().split_once("..") else {
+            continue;
+        };
+        let Ok(start) = u32::from_str_radix(start, 16) else {
+            continue;
+        };
+        let Ok(end) = u32::from_str_radix(end, 16) else {
+            continue;
+        };
+        ranges.push((start, end, spec_index));
+    }
 
-const SPECIAL_CHAR_LATIN: &[SpecialCharEntry] = &[
-    SpecialCharEntry {
-        ch: 'Ä',
-        name: "A umlaut",
-    },
-    SpecialCharEntry {
-        ch: 'Ö',
-        name: "O umlaut",
-    },
-    SpecialCharEntry {
-        ch: 'Ü',
-        name: "U umlaut",
-    },
-    SpecialCharEntry {
-        ch: 'ä',
-        name: "a umlaut",
-    },
-    SpecialCharEntry {
-        ch: 'ö',
-        name: "o umlaut",
-    },
-    SpecialCharEntry {
-        ch: 'ü',
-        name: "u umlaut",
-    },
-    SpecialCharEntry {
-        ch: 'ß',
-        name: "Sharp s",
-    },
-    SpecialCharEntry {
-        ch: 'É',
-        name: "E acute",
-    },
-    SpecialCharEntry {
-        ch: 'é',
-        name: "e acute",
-    },
-    SpecialCharEntry {
-        ch: 'Ç',
-        name: "C cedilla",
-    },
-    SpecialCharEntry {
-        ch: 'ç',
-        name: "c cedilla",
-    },
-    SpecialCharEntry {
-        ch: 'Ñ',
-        name: "N tilde",
-    },
-    SpecialCharEntry {
-        ch: 'ñ',
-        name: "n tilde",
-    },
-];
+    let mut groups: Vec<SpecialCharGroup> = SPECIAL_CHAR_BLOCKS
+        .iter()
+        .map(|spec| SpecialCharGroup {
+            name: spec.display_name.to_string(),
+            entries: Vec::new(),
+        })
+        .collect();
 
-const SPECIAL_CHAR_MISC: &[SpecialCharEntry] = &[
-    SpecialCharEntry {
-        ch: '★',
-        name: "Black star",
-    },
-    SpecialCharEntry {
-        ch: '☆',
-        name: "White star",
-    },
-    SpecialCharEntry {
-        ch: '♥',
-        name: "Black heart",
-    },
-    SpecialCharEntry {
-        ch: '♦',
-        name: "Black diamond",
-    },
-    SpecialCharEntry {
-        ch: '♣',
-        name: "Black club",
-    },
-    SpecialCharEntry {
-        ch: '♠',
-        name: "Black spade",
-    },
-    SpecialCharEntry {
-        ch: '♪',
-        name: "Eighth note",
-    },
-    SpecialCharEntry {
-        ch: '✓',
-        name: "Check mark",
-    },
-    SpecialCharEntry {
-        ch: '✗',
-        name: "Ballot x",
-    },
-    SpecialCharEntry {
-        ch: '⚠',
-        name: "Warning sign",
-    },
-    SpecialCharEntry {
-        ch: '☀',
-        name: "Sun",
-    },
-    SpecialCharEntry {
-        ch: '☁',
-        name: "Cloud",
-    },
-];
+    for line in UNICODE_DATA.lines() {
+        let mut fields = line.split(';');
+        let Some(code_str) = fields.next() else {
+            continue;
+        };
+        let Some(name) = fields.next() else {
+            continue;
+        };
+        let Some(category) = fields.next() else {
+            continue;
+        };
+        if name.starts_with('<') {
+            continue;
+        }
+        let Ok(codepoint) = u32::from_str_radix(code_str, 16) else {
+            continue;
+        };
+        let Some((_, _, spec_index)) = ranges
+            .iter()
+            .find(|(start, end, _)| (*start..=*end).contains(&codepoint))
+        else {
+            continue;
+        };
+        let spec = &SPECIAL_CHAR_BLOCKS[*spec_index];
+        if !spec
+            .allowed_categories
+            .iter()
+            .any(|prefix| category.starts_with(*prefix))
+        {
+            continue;
+        }
+        let Some(ch) = char::from_u32(codepoint) else {
+            continue;
+        };
+        groups[*spec_index].entries.push(SpecialCharEntry {
+            text: ch.to_string(),
+            name: humanize_unicode_name(name),
+        });
+    }
 
-const SPECIAL_CHAR_GROUPS: &[SpecialCharGroup] = &[
-    SpecialCharGroup {
-        name: "Punctuation",
-        entries: SPECIAL_CHAR_PUNCTUATION,
-    },
-    SpecialCharGroup {
-        name: "Arrows",
-        entries: SPECIAL_CHAR_ARROWS,
-    },
-    SpecialCharGroup {
-        name: "Box Drawing",
-        entries: SPECIAL_CHAR_BOX_DRAWING,
-    },
-    SpecialCharGroup {
-        name: "Math",
-        entries: SPECIAL_CHAR_MATH,
-    },
-    SpecialCharGroup {
-        name: "Currency",
-        entries: SPECIAL_CHAR_CURRENCY,
-    },
-    SpecialCharGroup {
-        name: "Latin",
-        entries: SPECIAL_CHAR_LATIN,
-    },
-    SpecialCharGroup {
-        name: "Symbols",
-        entries: SPECIAL_CHAR_MISC,
-    },
-];
+    groups.retain(|group| !group.entries.is_empty());
+    groups
+}
+
+fn humanize_unicode_name(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    let mut chars = lower.chars();
+    match chars.next() {
+        Some(first) => first.to_ascii_uppercase().to_string() + chars.as_str(),
+        None => String::new(),
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct EmojiEntry {
@@ -16127,7 +15937,9 @@ impl SpecialCharDialog {
             groups: ListBox::new(
                 WidgetId::new(id.0 + Self::GROUPS_OFFSET),
                 Rect::new(0, 1, 19, 10),
-                SPECIAL_CHAR_GROUPS.iter().map(|group| group.name),
+                official_special_char_groups()
+                    .iter()
+                    .map(|group| group.name.as_str()),
             )
             .without_divider()
             .with_vertical_scrollbar(),
@@ -16187,7 +15999,7 @@ impl SpecialCharDialog {
         self.groups
             .selected()
             .unwrap_or(0)
-            .min(SPECIAL_CHAR_GROUPS.len().saturating_sub(1))
+            .min(official_special_char_groups().len().saturating_sub(1))
     }
 
     fn current_emoji_topic_index(&self) -> usize {
@@ -16198,20 +16010,20 @@ impl SpecialCharDialog {
     }
 
     fn current_special_entry(&self) -> Option<SpecialCharEntry> {
-        let group = SPECIAL_CHAR_GROUPS.get(self.current_group_index())?;
+        let group = official_special_char_groups().get(self.current_group_index())?;
         let index = self
             .items
             .selected()
             .unwrap_or(0)
             .min(group.entries.len().saturating_sub(1));
-        group.entries.get(index).copied()
+        group.entries.get(index).cloned()
     }
 
     fn current_selection(&self) -> Option<(String, String)> {
         match self.active_page {
             SpecialCharPage::Special => self
                 .current_special_entry()
-                .map(|entry| (entry.ch.to_string(), entry.name.to_string())),
+                .map(|entry| (entry.text, entry.name)),
             SpecialCharPage::Emoji => self
                 .emoji_grid
                 .current_entry()
@@ -16225,11 +16037,11 @@ impl SpecialCharDialog {
     }
 
     fn sync_items_from_group(&mut self) {
-        let group = &SPECIAL_CHAR_GROUPS[self.current_group_index()];
+        let group = &official_special_char_groups()[self.current_group_index()];
         self.items.items = group
             .entries
             .iter()
-            .map(|entry| format!("{}  {}", entry.ch, entry.name))
+            .map(|entry| format!("{}  {}", entry.text, entry.name))
             .collect();
         self.items.focused_item = 0;
         self.items.top_item = 0;
@@ -34658,6 +34470,26 @@ mod tests {
         let surface = root.render();
         assert_eq!(surface.get(1, 1).unwrap().symbol, emoji);
         assert_eq!(root.text_cursor_position(), Some(Point::new(3, 1)));
+    }
+
+    #[test]
+    fn official_special_char_groups_include_expected_unicode_blocks() {
+        let groups = official_special_char_groups();
+        assert!(groups.iter().any(|group| group.name == "Arrows"));
+        assert!(groups.iter().any(|group| group.name == "Box Drawing"));
+        assert!(groups.iter().any(|group| group.name == "Latin Extended-A"));
+
+        let arrows = groups
+            .iter()
+            .find(|group| group.name == "Arrows")
+            .expect("arrows group present");
+        assert!(arrows.entries.iter().any(|entry| entry.text == "←"));
+
+        let box_drawing = groups
+            .iter()
+            .find(|group| group.name == "Box Drawing")
+            .expect("box drawing group present");
+        assert!(box_drawing.entries.iter().any(|entry| entry.text == "│"));
     }
 
     #[test]

@@ -2761,3 +2761,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
       rather than the generic list-viewer focus style
       - in dialog color mode this intentionally uses a black background so the
         highlighted emoji stays readable against colorful glyphs
+    - the special-character side no longer uses a hand-written table
+      - it now parses vendored official Unicode data:
+        - `data/unicode/UnicodeData.txt`
+        - `data/unicode/Blocks.txt`
+      - current block set is intentionally selective rather than "all Unicode":
+        punctuation, arrows, box drawing, block elements, math, currency,
+        Latin letter extensions, geometric shapes, miscellaneous symbols,
+        dingbats, letterlike symbols, and technical symbols
