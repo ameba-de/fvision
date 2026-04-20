@@ -2753,6 +2753,10 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `data/unicode/emoji-test-17.0.txt`
       - filtered to fully-qualified entries
       - current build skips skin-tone variants to keep the picker size sane
+      - current build keeps the full official emoji coverage except for
+        skin-tone variants
+        - keycaps and all flag families are intentionally present again so we
+          can study terminal-specific rendering differences directly
     - picker selection/insertion now works on full text sequences, not just a
       single `char`
     - terminal-wide emoji redraw is handled by row-level repaint for rows that

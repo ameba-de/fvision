@@ -27,7 +27,8 @@ const SHADOW_OFFSET_X: i32 = 2;
 const SHADOW_OFFSET_Y: i32 = 1;
 const MIN_WINDOW_WIDTH: u16 = 16;
 const MIN_WINDOW_HEIGHT: u16 = 6;
-const EMOJI_GRID_CELL_WIDTH: usize = 2;
+const EMOJI_GRID_COMPACT_CELL_WIDTH: usize = 2;
+const EMOJI_GRID_WIDE_CELL_WIDTH: usize = 4;
 
 const fn colored_text_palette_color(index: u8) -> Color {
     match index & 0x0F {
@@ -15441,6 +15442,10 @@ fn parse_official_emoji_topics() -> Vec<EmojiTopic> {
             continue;
         }
 
+        if trimmed.starts_with("# subgroup: ") {
+            continue;
+        }
+
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
@@ -15466,7 +15471,6 @@ fn parse_official_emoji_topics() -> Vec<EmojiTopic> {
         {
             continue;
         }
-
         let mut right_parts = right.split_whitespace();
         let Some(symbol) = right_parts.next() else {
             continue;
@@ -15514,11 +15518,16 @@ struct EmojiGrid {
     normal_style: Style,
     focused_style: Style,
     scrollbar: StandardScrollBar,
+    wide_rendering: bool,
 }
 
 impl EmojiGrid {
-    fn cell_width() -> usize {
-        EMOJI_GRID_CELL_WIDTH
+    fn cell_width(&self) -> usize {
+        if self.wide_rendering {
+            EMOJI_GRID_WIDE_CELL_WIDTH
+        } else {
+            EMOJI_GRID_COMPACT_CELL_WIDTH
+        }
     }
 
     fn new(id: WidgetId, bounds: Rect) -> Self {
@@ -15534,6 +15543,7 @@ impl EmojiGrid {
             normal_style: controls.emoji_grid.normal_style,
             focused_style: controls.emoji_grid.focused_style,
             scrollbar: StandardScrollBar::new(StandardScrollBarOptions::vertical(), &theme),
+            wide_rendering: false,
         };
         grid.sync_scrollbar();
         grid
@@ -15545,6 +15555,12 @@ impl EmojiGrid {
 
     fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
+        self
+    }
+
+    fn with_wide_rendering(mut self, wide_rendering: bool) -> Self {
+        self.wide_rendering = wide_rendering;
+        self.sync_scrollbar();
         self
     }
 
@@ -15565,13 +15581,9 @@ impl EmojiGrid {
         self.entries.get(self.selected)
     }
 
-    fn columns_for_width(width: usize) -> usize {
-        (width / Self::cell_width()).max(1)
-    }
-
     fn layout(&self) -> (usize, usize, usize, bool) {
         let width_without_scrollbar = self.bounds.size.width as usize;
-        let columns_without_scrollbar = Self::columns_for_width(width_without_scrollbar);
+        let columns_without_scrollbar = (width_without_scrollbar / self.cell_width()).max(1);
         let rows_without_scrollbar = if self.entries.is_empty() {
             0
         } else {
@@ -15579,7 +15591,7 @@ impl EmojiGrid {
         };
         if rows_without_scrollbar > self.visible_rows() {
             let width_with_scrollbar = self.bounds.size.width.saturating_sub(1) as usize;
-            let columns_with_scrollbar = Self::columns_for_width(width_with_scrollbar);
+            let columns_with_scrollbar = (width_with_scrollbar / self.cell_width()).max(1);
             let rows_with_scrollbar = if self.entries.is_empty() {
                 0
             } else {
@@ -15665,7 +15677,7 @@ impl EmojiGrid {
         }
         let local_x = point.x - content_bounds.left();
         let local_y = point.y - content_bounds.top();
-        let column = (local_x / Self::cell_width() as i32) as usize;
+        let column = (local_x / self.cell_width() as i32) as usize;
         let row = local_y as usize + self.top_row;
         let index = row * self.columns() + column;
         (index < self.entries.len()).then_some(index)
@@ -15827,7 +15839,7 @@ impl EmojiGrid {
         for row in 0..self.visible_rows() {
             for col in 0..self.columns() {
                 let index = (self.top_row + row) * self.columns() + col;
-                let cell_x = content_bounds.left() + (col as i32 * Self::cell_width() as i32);
+                let cell_x = content_bounds.left() + (col as i32 * self.cell_width() as i32);
                 let cell_y = content_bounds.top() + row as i32;
                 let selected = index == self.selected;
                 let style = if selected && focused == Some(self.id) {
@@ -15835,7 +15847,7 @@ impl EmojiGrid {
                 } else {
                     self.normal_style
                 };
-                for fill in 0..Self::cell_width() as i32 {
+                for fill in 0..self.cell_width() as i32 {
                     let _ = surface.write_cell(
                         Point::new(cell_x + fill, cell_y),
                         Cell::new(" ", style),
@@ -15845,11 +15857,25 @@ impl EmojiGrid {
                 }
                 if let Some(entry) = self.entries.get(index) {
                     let _ = surface.write_cell(
-                        Point::new(cell_x, cell_y),
+                        Point::new(cell_x + if self.wide_rendering { 1 } else { 0 }, cell_y),
                         Cell::new(entry.text.clone(), style),
                         surface_origin,
                         content_clip,
                     );
+                    if self.wide_rendering && selected && focused == Some(self.id) {
+                        let _ = surface.write_cell(
+                            Point::new(cell_x, cell_y),
+                            Cell::new("[", style),
+                            surface_origin,
+                            content_clip,
+                        );
+                        let _ = surface.write_cell(
+                            Point::new(cell_x + 3, cell_y),
+                            Cell::new("]", style),
+                            surface_origin,
+                            content_clip,
+                        );
+                    }
                 }
             }
         }
@@ -15893,6 +15919,7 @@ pub struct SpecialCharDialog {
     items: ListBox,
     emoji_topics: ListBox,
     emoji_grid: EmojiGrid,
+    wide_emoji_rendering: bool,
     buttons: Vec<Button>,
 }
 
@@ -15961,6 +15988,7 @@ impl SpecialCharDialog {
                 WidgetId::new(id.0 + Self::EMOJI_GRID_OFFSET),
                 Rect::new(21, 1, 37, 10),
             ),
+            wide_emoji_rendering: false,
             buttons: build_special_char_dialog_buttons(id, bounds.size.width as i32),
         };
         dialog.sync_items_from_group();
@@ -15992,6 +16020,13 @@ impl SpecialCharDialog {
         self.items.help_ctx = help_ctx;
         self.emoji_topics.help_ctx = help_ctx;
         self.emoji_grid = self.emoji_grid.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_wide_emoji_rendering(mut self, wide_emoji_rendering: bool) -> Self {
+        self.wide_emoji_rendering = wide_emoji_rendering;
+        self.emoji_grid = self.emoji_grid.with_wide_rendering(wide_emoji_rendering);
         self
     }
 
@@ -16239,14 +16274,20 @@ impl SpecialCharDialog {
                 preview_clip,
             );
             surface.write_text(
-                Point::new(glyph_x + 4, preview_bounds.top() + 1),
+                Point::new(
+                    glyph_x + if self.wide_emoji_rendering { 4 } else { 3 },
+                    preview_bounds.top() + 1,
+                ),
                 &name,
                 label_style,
                 surface_origin,
                 preview_clip,
             );
             surface.write_text(
-                Point::new(glyph_x + 4, preview_bounds.top() + 2),
+                Point::new(
+                    glyph_x + if self.wide_emoji_rendering { 4 } else { 3 },
+                    preview_bounds.top() + 2,
+                ),
                 &codepoint,
                 label_style,
                 surface_origin,
@@ -16663,8 +16704,8 @@ impl SpecialCharDialog {
 
 fn build_special_char_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
     [
-        ("~I~nsert", CM_OK, ButtonRole::Default, 3),
-        ("Cancel", CM_CANCEL, ButtonRole::Cancel, 6),
+        ("~I~nsert", CM_OK, ButtonRole::Default, 4),
+        ("Cancel", CM_CANCEL, ButtonRole::Cancel, 7),
     ]
     .into_iter()
     .enumerate()
@@ -16953,6 +16994,8 @@ impl FileDialog {
         dialog.apply_theme(&theme);
         if (options & FD_NO_LOAD_DIR) == 0 {
             dialog.read_directory();
+            let _ = dialog.file_name.set_text_content(&wildcard);
+            dialog.sync_info_pane();
         } else {
             dialog.sync_info_pane();
         }
@@ -34490,6 +34533,31 @@ mod tests {
             .find(|group| group.name == "Box Drawing")
             .expect("box drawing group present");
         assert!(box_drawing.entries.iter().any(|entry| entry.text == "│"));
+    }
+
+    #[test]
+    fn official_emoji_topics_keep_keycaps_and_flags() {
+        let topics = official_emoji_topics();
+        let symbols = topics
+            .iter()
+            .flat_map(|topic| topic.entries.iter().map(|entry| entry.text.as_str()))
+            .collect::<Vec<_>>();
+        let names = topics
+            .iter()
+            .flat_map(|topic| topic.entries.iter().map(|entry| entry.name.as_str()))
+            .collect::<Vec<_>>();
+
+        assert!(symbols.contains(&"#️⃣"));
+        assert!(names.iter().any(|name| name.starts_with("keycap: ")));
+        assert!(symbols.contains(&"🇺🇸"));
+        assert!(names.contains(&"flag: England"));
+        assert!(symbols.contains(&"🏳️‍🌈"));
+        assert!(symbols.contains(&"🏳️‍⚧️"));
+        assert!(symbols.contains(&"🏴‍☠️"));
+        assert!(symbols.contains(&"🏴"));
+        assert!(symbols.contains(&"🏳️"));
+        assert!(symbols.contains(&"😀"));
+        assert!(symbols.contains(&"☠️"));
     }
 
     #[test]

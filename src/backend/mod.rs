@@ -532,10 +532,11 @@ impl AnsiBackend {
         let mut x = 0usize;
         while x < row.len() {
             let cell = &row[x];
+            let width = cell_display_width(&cell.symbol).max(1);
             self.write_style(writer, cell.style)?;
             self.write_cursor_position(writer, row_index, x as u16)?;
             writer.write_all(cell.symbol.as_bytes())?;
-            x += cell_display_width(&cell.symbol).max(1);
+            x += width;
         }
         Ok(())
     }
