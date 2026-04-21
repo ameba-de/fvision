@@ -20,8 +20,8 @@ use crate::core::{
     CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE, CM_STATUS_RESUME,
     CM_UNDO, CM_YES, CM_ZOOM,
     Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode,
-    KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface,
-    TextEmphasis, Theme, ThemeMode,
+    KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect,
+    Style, Surface, TextEmphasis, Theme, ThemeMode,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -76,10 +76,14 @@ fn command_set_remove(command_set: &mut Vec<u32>, default_enabled: bool, command
 
 fn default_command_set() -> Vec<u32> {
     let mut commands = Vec::new();
-    for disabled in [CM_ZOOM, CM_CLOSE, CM_RESIZE, CM_NEXT, CM_PREV] {
+    for disabled in [CM_NEXT, CM_PREV] {
         let _ = command_set_remove(&mut commands, true, disabled);
     }
     commands
+}
+
+const fn is_window_shell_command(command: CommandId) -> bool {
+    matches!(command, CM_CLOSE | CM_ZOOM | CM_RESIZE)
 }
 
 const fn colored_text_palette_color(index: u8) -> Color {
@@ -439,6 +443,7 @@ enum ScrollBarDrag {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct StandardScrollBar {
+    context: ControlThemeContext,
     orientation: ScrollBarOrientation,
     handle_keyboard: bool,
     value: i32,
@@ -461,8 +466,14 @@ struct StandardScrollBar {
 }
 
 impl StandardScrollBar {
-    fn new(options: StandardScrollBarOptions, theme: &Theme) -> Self {
+    fn new(
+        options: StandardScrollBarOptions,
+        theme: &Theme,
+        context: ControlThemeContext,
+    ) -> Self {
+        let palette = theme.scrollbar_theme(context);
         let mut scrollbar = Self {
+            context,
             orientation: options.orientation,
             handle_keyboard: options.handle_keyboard,
             value: 0,
@@ -470,17 +481,17 @@ impl StandardScrollBar {
             max: 0,
             page_step: 1,
             arrow_step: 1,
-            track_style: theme.scrollbar.track_style,
-            arrow_style: theme.scrollbar.arrow_style,
-            thumb_style: theme.scrollbar.thumb_style,
-            disabled_track_style: theme.scrollbar.disabled_track_style,
-            horizontal_left_arrow: theme.scrollbar.horizontal_left_arrow,
-            horizontal_right_arrow: theme.scrollbar.horizontal_right_arrow,
-            vertical_up_arrow: theme.scrollbar.vertical_up_arrow,
-            vertical_down_arrow: theme.scrollbar.vertical_down_arrow,
-            track_char: theme.scrollbar.track_char,
-            thumb_char: theme.scrollbar.thumb_char,
-            disabled_track_char: theme.scrollbar.disabled_track_char,
+            track_style: palette.track_style,
+            arrow_style: palette.arrow_style,
+            thumb_style: palette.thumb_style,
+            disabled_track_style: palette.disabled_track_style,
+            horizontal_left_arrow: palette.horizontal_left_arrow,
+            horizontal_right_arrow: palette.horizontal_right_arrow,
+            vertical_up_arrow: palette.vertical_up_arrow,
+            vertical_down_arrow: palette.vertical_down_arrow,
+            track_char: palette.track_char,
+            thumb_char: palette.thumb_char,
+            disabled_track_char: palette.disabled_track_char,
             drag: None,
         };
         scrollbar.apply_theme(theme);
@@ -488,17 +499,23 @@ impl StandardScrollBar {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.track_style = theme.scrollbar.track_style;
-        self.arrow_style = theme.scrollbar.arrow_style;
-        self.thumb_style = theme.scrollbar.thumb_style;
-        self.disabled_track_style = theme.scrollbar.disabled_track_style;
-        self.horizontal_left_arrow = theme.scrollbar.horizontal_left_arrow;
-        self.horizontal_right_arrow = theme.scrollbar.horizontal_right_arrow;
-        self.vertical_up_arrow = theme.scrollbar.vertical_up_arrow;
-        self.vertical_down_arrow = theme.scrollbar.vertical_down_arrow;
-        self.track_char = theme.scrollbar.track_char;
-        self.thumb_char = theme.scrollbar.thumb_char;
-        self.disabled_track_char = theme.scrollbar.disabled_track_char;
+        let palette = theme.scrollbar_theme(self.context);
+        self.track_style = palette.track_style;
+        self.arrow_style = palette.arrow_style;
+        self.thumb_style = palette.thumb_style;
+        self.disabled_track_style = palette.disabled_track_style;
+        self.horizontal_left_arrow = palette.horizontal_left_arrow;
+        self.horizontal_right_arrow = palette.horizontal_right_arrow;
+        self.vertical_up_arrow = palette.vertical_up_arrow;
+        self.vertical_down_arrow = palette.vertical_down_arrow;
+        self.track_char = palette.track_char;
+        self.thumb_char = palette.thumb_char;
+        self.disabled_track_char = palette.disabled_track_char;
+    }
+
+    fn apply_theme_in_context(&mut self, theme: &Theme, context: ControlThemeContext) {
+        self.context = context;
+        self.apply_theme(theme);
     }
 
     fn set_params(&mut self, value: i32, min: i32, max: i32, page_step: i32, arrow_step: i32) {
@@ -1573,19 +1590,25 @@ impl HistoryViewer {
     }
 
     fn apply_list_box_theme(list_box: &mut ListBox, theme: &Theme) {
-        list_box.apply_theme(theme, theme.control_themes(ControlThemeContext::Dialog));
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let controls = theme.control_themes(context);
+        list_box.apply_theme_in_context(
+            theme,
+            context,
+            &controls,
+        );
         list_box
             .normal_style
-            .apply_theme(theme.dialog_controls.input_line.normal_style);
+            .apply_theme(controls.input_line.normal_style);
         list_box
             .focused_style
-            .apply_theme(theme.dialog_controls.input_line.selection_style);
+            .apply_theme(controls.input_line.selection_style);
         list_box
             .selected_style
-            .apply_theme(theme.dialog_controls.input_line.selection_style);
+            .apply_theme(controls.input_line.selection_style);
         list_box
             .divider_style
-            .apply_theme(theme.dialog_controls.input_line.normal_style);
+            .apply_theme(controls.input_line.normal_style);
     }
 
     fn draw(&self, surface: &mut Surface, parent_origin: Point, clip: Rect, surface_origin: Point) {
@@ -4088,16 +4111,23 @@ impl WidgetNode {
         self.apply_theme_in_context(theme, ControlThemeContext::Desktop);
     }
 
-    fn apply_theme_in_context(&mut self, theme: &Theme, context: ControlThemeContext) {
+    fn apply_theme_with_controls(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
         match self {
             Self::Window(window) => window.apply_theme(theme),
             Self::Dialog(dialog) => dialog.apply_theme(theme),
             Self::TimedDialog(dialog) => dialog.apply_theme(theme),
-            Self::Tab(tab) => tab.apply_theme(theme, context),
-            Self::ScrollArea(scroll_area) => scroll_area.apply_theme(theme, context),
-            Self::Editor(editor) => editor.apply_theme(theme, theme.control_themes(context)),
+            Self::Tab(tab) => tab.apply_theme_with_controls(theme, context, *controls),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.apply_theme_with_controls(theme, context, *controls)
+            }
+            Self::Editor(editor) => editor.apply_theme_in_context(theme, context, controls),
             Self::FileEditor(file_editor) => {
-                file_editor.apply_theme(theme, theme.control_themes(context))
+                file_editor.apply_theme_in_context(theme, context, controls)
             }
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
             Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
@@ -4106,65 +4136,102 @@ impl WidgetNode {
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
             Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
-            Self::Scroller(scroller) => scroller.apply_control_theme(theme.control_themes(context)),
-            Self::StaticText(text) => text.apply_control_theme(theme.control_themes(context)),
-            Self::ParamText(text) => text.apply_control_theme(theme.control_themes(context)),
-            Self::TimedDialogText(text) => text.apply_control_theme(theme.control_themes(context)),
-            Self::ColoredText(text) => text.apply_theme(theme, theme.control_themes(context)),
-            Self::FileInfoPane(pane) => pane.apply_theme(theme.control_themes(context)),
-            Self::StatusText(text) => text.apply_control_theme(theme.control_themes(context)),
-            Self::ClockView(clock) => clock.apply_control_theme(theme.control_themes(context)),
-            Self::Label(label) => label.apply_control_theme(theme.control_themes(context)),
-            Self::History(history) => history.apply_control_theme(theme.control_themes(context)),
-            Self::BrowseInputLine(input_line) => {
-                input_line.apply_control_theme(theme.control_themes(context))
-            }
-            Self::FilterInput(input_line) => {
-                input_line.apply_control_theme(theme.control_themes(context))
-            }
-            Self::BrowseButton(button) => button.apply_control_theme(theme.control_themes(context)),
-            Self::DropDown(drop_down) => {
-                drop_down.apply_control_theme(theme.control_themes(context))
-            }
-            Self::ProgressBar(progress_bar) => {
-                progress_bar.apply_control_theme(theme.control_themes(context))
-            }
-            Self::Gauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
-            Self::PercentGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
-            Self::BarGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
-            Self::ArrowGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
-            Self::SpinnerGauge(gauge) => gauge.apply_control_theme(theme.control_themes(context)),
-            Self::InputLong(input_long) => {
-                input_long.apply_control_theme(theme.control_themes(context))
-            }
-            Self::InputLine(input_line) => {
-                input_line.apply_control_theme(theme.control_themes(context))
-            }
-            Self::ModalInputLine(input_line) => {
-                input_line.apply_control_theme(theme.control_themes(context))
-            }
-            Self::ListBox(list_box) => list_box.apply_theme(theme, theme.control_themes(context)),
+            Self::Scroller(scroller) => scroller.apply_control_theme(controls),
+            Self::StaticText(text) => text.apply_control_theme(controls),
+            Self::ParamText(text) => text.apply_control_theme(controls),
+            Self::TimedDialogText(text) => text.apply_control_theme(controls),
+            Self::ColoredText(text) => text.apply_theme(theme, controls),
+            Self::FileInfoPane(pane) => pane.apply_theme(controls),
+            Self::StatusText(text) => text.apply_control_theme(controls),
+            Self::ClockView(clock) => clock.apply_control_theme(controls),
+            Self::Label(label) => label.apply_control_theme(controls),
+            Self::History(history) => history.apply_control_theme(controls),
+            Self::BrowseInputLine(input_line) => input_line.apply_control_theme(controls),
+            Self::FilterInput(input_line) => input_line.apply_control_theme(controls),
+            Self::BrowseButton(button) => button.apply_control_theme(controls),
+            Self::DropDown(drop_down) => drop_down.apply_control_theme(controls),
+            Self::ProgressBar(progress_bar) => progress_bar.apply_control_theme(controls),
+            Self::Gauge(gauge) => gauge.apply_control_theme(controls),
+            Self::PercentGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::BarGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::ArrowGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::SpinnerGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::InputLong(input_long) => input_long.apply_control_theme(controls),
+            Self::InputLine(input_line) => input_line.apply_control_theme(controls),
+            Self::ModalInputLine(input_line) => input_line.apply_control_theme(controls),
+            Self::ListBox(list_box) => list_box.apply_theme_in_context(theme, context, controls),
             Self::EditListBox(edit_list_box) => {
-                edit_list_box.apply_theme(theme, theme.control_themes(context))
+                edit_list_box.apply_theme_in_context(theme, context, controls)
             }
-            Self::TreeView(outline) => outline.apply_theme(theme, theme.control_themes(context)),
-            Self::CommandRadioButtons(radio_buttons) => {
-                radio_buttons.apply_control_theme(theme.control_themes(context))
-            }
-            Self::CommandCheckBoxes(check_boxes) => {
-                check_boxes.apply_control_theme(theme.control_themes(context))
-            }
-            Self::CommandIcon(icon) => icon.apply_control_theme(theme.control_themes(context)),
-            Self::RadioButtons(radio_buttons) => {
-                radio_buttons.apply_control_theme(theme.control_themes(context))
-            }
-            Self::CheckBoxes(check_boxes) => {
-                check_boxes.apply_control_theme(theme.control_themes(context))
-            }
+            Self::TreeView(outline) => outline.apply_theme_in_context(theme, context, controls),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.apply_control_theme(controls),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.apply_control_theme(controls),
+            Self::CommandIcon(icon) => icon.apply_control_theme(controls),
+            Self::RadioButtons(radio_buttons) => radio_buttons.apply_control_theme(controls),
+            Self::CheckBoxes(check_boxes) => check_boxes.apply_control_theme(controls),
             Self::MultiCheckBoxes(multi_check_boxes) => {
-                multi_check_boxes.apply_control_theme(theme.control_themes(context))
+                multi_check_boxes.apply_control_theme(controls)
             }
-            Self::Button(button) => button.apply_control_theme(theme.control_themes(context)),
+            Self::Button(button) => button.apply_control_theme(controls),
+        }
+    }
+
+    fn apply_theme_in_context(&mut self, theme: &Theme, context: ControlThemeContext) {
+        let controls = theme.control_themes(context);
+        match self {
+            Self::Window(window) => window.apply_theme(theme),
+            Self::Dialog(dialog) => dialog.apply_theme(theme),
+            Self::TimedDialog(dialog) => dialog.apply_theme(theme),
+            Self::Tab(tab) => tab.apply_theme(theme, context),
+            Self::ScrollArea(scroll_area) => scroll_area.apply_theme(theme, context),
+            Self::Editor(editor) => editor.apply_theme_in_context(theme, context, &controls),
+            Self::FileEditor(file_editor) => {
+                file_editor.apply_theme_in_context(theme, context, &controls)
+            }
+            Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
+            Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
+            Self::CommandPalette(command_palette) => command_palette.apply_theme(theme),
+            Self::ColorDialog(color_dialog) => color_dialog.apply_theme(theme),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.apply_theme(theme),
+            Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
+            Self::Scroller(scroller) => scroller.apply_control_theme(&controls),
+            Self::StaticText(text) => text.apply_control_theme(&controls),
+            Self::ParamText(text) => text.apply_control_theme(&controls),
+            Self::TimedDialogText(text) => text.apply_control_theme(&controls),
+            Self::ColoredText(text) => text.apply_theme(theme, &controls),
+            Self::FileInfoPane(pane) => pane.apply_theme(&controls),
+            Self::StatusText(text) => text.apply_control_theme(&controls),
+            Self::ClockView(clock) => clock.apply_control_theme(&controls),
+            Self::Label(label) => label.apply_control_theme(&controls),
+            Self::History(history) => history.apply_control_theme(&controls),
+            Self::BrowseInputLine(input_line) => input_line.apply_control_theme(&controls),
+            Self::FilterInput(input_line) => input_line.apply_control_theme(&controls),
+            Self::BrowseButton(button) => button.apply_control_theme(&controls),
+            Self::DropDown(drop_down) => drop_down.apply_control_theme(&controls),
+            Self::ProgressBar(progress_bar) => progress_bar.apply_control_theme(&controls),
+            Self::Gauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::PercentGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::BarGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::ArrowGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::SpinnerGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::InputLong(input_long) => input_long.apply_control_theme(&controls),
+            Self::InputLine(input_line) => input_line.apply_control_theme(&controls),
+            Self::ModalInputLine(input_line) => input_line.apply_control_theme(&controls),
+            Self::ListBox(list_box) => list_box.apply_theme_in_context(theme, context, &controls),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.apply_theme_in_context(theme, context, &controls)
+            }
+            Self::TreeView(outline) => outline.apply_theme_in_context(theme, context, &controls),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.apply_control_theme(&controls),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.apply_control_theme(&controls),
+            Self::CommandIcon(icon) => icon.apply_control_theme(&controls),
+            Self::RadioButtons(radio_buttons) => radio_buttons.apply_control_theme(&controls),
+            Self::CheckBoxes(check_boxes) => check_boxes.apply_control_theme(&controls),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.apply_control_theme(&controls)
+            }
+            Self::Button(button) => button.apply_control_theme(&controls),
         }
     }
 
@@ -7063,6 +7130,91 @@ impl WidgetNode {
         }
     }
 
+    fn set_editor_tab_input(&mut self, target: WidgetId, tab_input: EditorTabInput) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_editor_tab_input(target, tab_input))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::Editor(editor) if editor.id() == target => {
+                editor.set_tab_input(tab_input);
+                true
+            }
+            Self::FileEditor(file_editor) if file_editor.id() == target => {
+                file_editor.set_tab_input(tab_input);
+                true
+            }
+            Self::EditWindow(edit_window)
+                if edit_window.id() == target || edit_window.editor_id() == target =>
+            {
+                edit_window.set_tab_input(tab_input);
+                true
+            }
+            Self::ListDlg(_)
+            | Self::CommandPalette(_)
+            | Self::ColorDialog(_)
+            | Self::SpecialCharDialog(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_)
+            | Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => false,
+        }
+    }
+
     fn set_drop_down_selected(&mut self, target: WidgetId, index: usize) -> bool {
         match self {
             Self::Window(window) => window
@@ -7942,6 +8094,7 @@ impl Root {
         let mut child = child;
         child.update_desktop_bounds(self.content_bounds());
         child.apply_theme(&self.theme);
+        child.sync_button_disabled_states(&self.command_set, self.command_set_default_enabled);
         self.children.push(child);
         self.ensure_focus();
     }
@@ -8050,6 +8203,7 @@ impl Root {
         if self.command_set != next || self.command_set_default_enabled {
             self.command_set = next;
             self.command_set_default_enabled = false;
+            self.sync_button_disabled_states();
             self.full_repaint_requested.set(true);
         }
     }
@@ -8065,6 +8219,7 @@ impl Root {
                 command_set_insert(&mut self.command_set, self.command_set_default_enabled, command);
         }
         if changed {
+            self.sync_button_disabled_states();
             self.full_repaint_requested.set(true);
         }
     }
@@ -8080,6 +8235,7 @@ impl Root {
                 command_set_remove(&mut self.command_set, self.command_set_default_enabled, command);
         }
         if changed {
+            self.sync_button_disabled_states();
             self.full_repaint_requested.set(true);
         }
     }
@@ -8202,6 +8358,12 @@ impl Root {
             .find_map(|child| child.special_char_dialog_selected_owned(target))
     }
 
+    fn sync_button_disabled_states(&mut self) {
+        for child in &mut self.children {
+            child.sync_button_disabled_states(&self.command_set, self.command_set_default_enabled);
+        }
+    }
+
     /// Updates an FV-style status text view by id.
     pub fn set_status_text(&mut self, target: WidgetId, text: impl Into<String>) -> bool {
         let text = text.into();
@@ -8251,6 +8413,26 @@ impl Root {
             }
         }
         false
+    }
+
+    /// Updates the tab insertion mode of an editor-family widget by id.
+    ///
+    /// This works for standalone `Editor`, `FileEditor`, and `EditWindow`
+    /// widgets. For `EditWindow`, callers may pass either the window id or the
+    /// hosted editor id.
+    pub fn set_editor_tab_input(&mut self, target: WidgetId, tab_input: EditorTabInput) -> bool {
+        for child in &mut self.children {
+            if child.set_editor_tab_input(target, tab_input) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Convenience wrapper that switches an editor-family widget to insert a
+    /// fixed number of spaces on `Tab`.
+    pub fn set_editor_tab_width(&mut self, target: WidgetId, width: u16) -> bool {
+        self.set_editor_tab_input(target, EditorTabInput::Spaces(width))
     }
 
     #[must_use]
@@ -8375,9 +8557,11 @@ impl Root {
         }
 
         if let Some(focused) = self.focused {
-            let focused_result = self.route_event_to(focused, event);
-            if focused_result.is_handled() {
-                return EventDispatch::Consumed(self.apply_event_result(focused_result));
+            if self.is_target_command_enabled(focused) {
+                let focused_result = self.route_event_to(focused, event);
+                if focused_result.is_handled() {
+                    return EventDispatch::Consumed(self.apply_event_result(focused_result));
+                }
             }
         }
 
@@ -8574,6 +8758,21 @@ impl Root {
         ids
     }
 
+    fn focusable_ids_for_current_top_level(&self) -> Vec<WidgetId> {
+        let Some(focused) = self.focused else {
+            return self.focusable_ids();
+        };
+
+        self.iter_active_children()
+            .find(|child| child.contains_id(focused))
+            .map(|child| {
+                let mut ids = Vec::new();
+                child.collect_focusable_ids(&mut ids);
+                ids
+            })
+            .unwrap_or_else(|| self.focusable_ids())
+    }
+
     fn handle_label_hotkey(&self, event: &Event) -> Option<WidgetId> {
         let Event::Key(key) = event else {
             return None;
@@ -8618,7 +8817,7 @@ impl Root {
     }
 
     fn move_focus(&mut self, direction: i32) {
-        let ids = self.focusable_ids();
+        let ids = self.focusable_ids_for_current_top_level();
         if ids.is_empty() {
             self.change_focus(None);
             return;
@@ -8690,11 +8889,17 @@ impl Root {
 
                 self.cancel_pointer_interaction();
 
-                if let Some(focus_target) = self.resolve_focus_target(position) {
+                if let Some(focus_target) = self
+                    .resolve_focus_target(position)
+                    .filter(|target| self.is_target_command_enabled(*target))
+                {
                     self.change_focus(Some(focus_target));
                 }
 
                 let target = self.hit_test(position)?;
+                if !self.is_target_command_enabled(target) {
+                    return None;
+                }
                 self.pointer_capture = Some(target);
                 let result = self.route_mouse_event_to(target, mouse);
                 self.apply_event_result(result)
@@ -8720,10 +8925,16 @@ impl Root {
                 None
             }
             MouseEvent::ScrollUp { position } | MouseEvent::ScrollDown { position } => {
-                if let Some(focus_target) = self.resolve_focus_target(position) {
+                if let Some(focus_target) = self
+                    .resolve_focus_target(position)
+                    .filter(|target| self.is_target_command_enabled(*target))
+                {
                     self.change_focus(Some(focus_target));
                 }
                 let target = self.hit_test(position)?;
+                if !self.is_target_command_enabled(target) {
+                    return None;
+                }
                 let result = self.route_mouse_event_to(target, mouse);
                 self.apply_event_result(result)
             }
@@ -8806,7 +9017,7 @@ impl Root {
         let target_index = self
             .children
             .iter()
-            .position(|child| child.contains_id(focused));
+            .position(|child| child.id() == focused || child.contains_id(focused));
 
         let Some(target_index) = target_index else {
             return false;
@@ -8870,6 +9081,21 @@ impl Root {
             .find_map(|child| child.command_for(target))
     }
 
+    fn is_target_command_enabled(&self, target: WidgetId) -> bool {
+        let Some(command) = self.command_source_for(target) else {
+            return true;
+        };
+
+        Self::is_command_enabled_for_children(
+            &self.command_set,
+            self.command_set_default_enabled,
+            &self.children,
+            Some(target),
+            self.clipboard.is_some(),
+            command,
+        )
+    }
+
     fn command_enabled_for_children(
         children: &[WidgetNode],
         target: WidgetId,
@@ -8894,6 +9120,16 @@ impl Root {
         }
 
         match command {
+            CM_CLOSE | CM_ZOOM | CM_RESIZE => focused
+                .and_then(|target| {
+                    Self::command_enabled_for_children(
+                        children,
+                        target,
+                        command,
+                        clipboard_available,
+                    )
+                })
+                .unwrap_or(false),
             CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO => focused
                 .and_then(|target| {
                     Self::command_enabled_for_children(
@@ -9845,10 +10081,12 @@ impl ScrollArea {
             horizontal_scrollbar: StandardScrollBar::new(
                 StandardScrollBarOptions::horizontal(),
                 &theme,
+                ControlThemeContext::Desktop,
             ),
             vertical_scrollbar: StandardScrollBar::new(
                 StandardScrollBarOptions::vertical(),
                 &theme,
+                ControlThemeContext::Desktop,
             ),
             background_style: Themed::new(theme.dialog_controls.static_text_style),
         }
@@ -9887,12 +10125,23 @@ impl ScrollArea {
     }
 
     fn apply_theme(&mut self, theme: &Theme, context: ControlThemeContext) {
+        self.apply_theme_with_controls(theme, context, theme.control_themes(context));
+    }
+
+    fn apply_theme_with_controls(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: ControlThemeSet,
+    ) {
         self.background_style
-            .apply_theme(theme.control_themes(context).static_text_style);
-        self.horizontal_scrollbar.apply_theme(theme);
-        self.vertical_scrollbar.apply_theme(theme);
+            .apply_theme(controls.static_text_style);
+        self.horizontal_scrollbar
+            .apply_theme_in_context(theme, context);
+        self.vertical_scrollbar
+            .apply_theme_in_context(theme, context);
         for child in &mut self.children {
-            child.apply_theme_in_context(theme, context);
+            child.apply_theme_with_controls(theme, context, &controls);
         }
     }
 
@@ -10842,6 +11091,7 @@ pub struct Editor {
     modified: bool,
     auto_indent: bool,
     word_wrap: bool,
+    tab_input: EditorTabInput,
     horizontal_scrollbar: Option<StandardScrollBar>,
     vertical_scrollbar: Option<StandardScrollBar>,
     style: Themed<Style>,
@@ -10856,6 +11106,13 @@ struct EditorSnapshot {
     selection_anchor: Option<Point>,
     delta: Point,
     modified: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EditorTabInput {
+    FocusTraversal,
+    LiteralTab,
+    Spaces(u16),
 }
 
 impl Editor {
@@ -10877,6 +11134,7 @@ impl Editor {
             modified: false,
             auto_indent: false,
             word_wrap: false,
+            tab_input: EditorTabInput::FocusTraversal,
             horizontal_scrollbar: None,
             vertical_scrollbar: None,
             style: Themed::new(theme.window_controls.editor.normal_style),
@@ -10913,6 +11171,7 @@ impl Editor {
         self.horizontal_scrollbar = Some(StandardScrollBar::new(
             StandardScrollBarOptions::horizontal(),
             &Theme::default(),
+            ControlThemeContext::Desktop,
         ));
         self.sync_scrollbars();
         self
@@ -10923,8 +11182,33 @@ impl Editor {
         self.vertical_scrollbar = Some(StandardScrollBar::new(
             StandardScrollBarOptions::vertical(),
             &Theme::default(),
+            ControlThemeContext::Desktop,
         ));
         self.sync_scrollbars();
+        self
+    }
+
+    #[must_use]
+    pub fn with_focused_style(mut self, style: Style) -> Self {
+        self.focused_style.set_override(style);
+        self
+    }
+
+    #[must_use]
+    pub fn with_selection_style(mut self, style: Style) -> Self {
+        self.selection_style.set_override(style);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_tab_input(mut self, tab_input: EditorTabInput) -> Self {
+        self.tab_input = tab_input;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_tab_width(mut self, width: u16) -> Self {
+        self.tab_input = EditorTabInput::Spaces(width);
         self
     }
 
@@ -10937,6 +11221,14 @@ impl Editor {
         self.set_text(text);
     }
 
+    pub fn set_tab_input(&mut self, tab_input: EditorTabInput) {
+        self.tab_input = tab_input;
+    }
+
+    pub fn set_tab_width(&mut self, width: u16) {
+        self.tab_input = EditorTabInput::Spaces(width);
+    }
+
     fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
         self.style.apply_theme(controls.editor.normal_style);
         self.focused_style
@@ -10945,13 +11237,18 @@ impl Editor {
             .apply_theme(controls.editor.selection_style);
     }
 
-    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+    fn apply_theme_in_context(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
         self.apply_control_theme(controls);
         if let Some(scrollbar) = &mut self.horizontal_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, context);
         }
         if let Some(scrollbar) = &mut self.vertical_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, context);
         }
     }
 
@@ -11258,10 +11555,18 @@ impl Editor {
             Event::Key(KeyEvent {
                 code: KeyCode::Tab,
                 modifiers,
-            }) if *modifiers == Modifiers::default() => {
-                self.insert_text("    ");
-                EventResult::handled()
-            }
+            }) if *modifiers == Modifiers::default() => match self.tab_input {
+                EditorTabInput::FocusTraversal => EventResult::ignored(),
+                EditorTabInput::LiteralTab => {
+                    self.insert_text("\t");
+                    EventResult::handled()
+                }
+                EditorTabInput::Spaces(count) if count > 0 => {
+                    self.insert_text(&" ".repeat(count as usize));
+                    EventResult::handled()
+                }
+                EditorTabInput::Spaces(_) => EventResult::ignored(),
+            },
             Event::Key(KeyEvent {
                 code: KeyCode::Char(ch),
                 modifiers,
@@ -12108,6 +12413,18 @@ impl FileEditor {
     }
 
     #[must_use]
+    pub fn with_tab_input(mut self, tab_input: EditorTabInput) -> Self {
+        self.editor = self.editor.with_tab_input(tab_input);
+        self
+    }
+
+    #[must_use]
+    pub fn with_tab_width(mut self, width: u16) -> Self {
+        self.editor = self.editor.with_tab_width(width);
+        self
+    }
+
+    #[must_use]
     pub fn file_name(&self) -> Option<&Path> {
         self.file_name.as_deref()
     }
@@ -12132,6 +12449,14 @@ impl FileEditor {
 
     pub fn set_text_content(&mut self, text: impl Into<String>) {
         self.editor.set_text_content(text);
+    }
+
+    pub fn set_tab_input(&mut self, tab_input: EditorTabInput) {
+        self.editor.set_tab_input(tab_input);
+    }
+
+    pub fn set_tab_width(&mut self, width: u16) {
+        self.editor.set_tab_width(width);
     }
 
     #[must_use]
@@ -12163,8 +12488,13 @@ impl FileEditor {
         self.editor.apply_control_theme(controls);
     }
 
-    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
-        self.editor.apply_theme(theme, controls);
+    fn apply_theme_in_context(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
+        self.editor.apply_theme_in_context(theme, context, controls);
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
@@ -12402,6 +12732,13 @@ impl EditWindowBody {
             Self::FileEditor(file_editor) => file_editor.editor.word_wrap(),
         }
     }
+
+    fn set_tab_input(&mut self, tab_input: EditorTabInput) {
+        match self {
+            Self::Editor(editor) => editor.tab_input = tab_input,
+            Self::FileEditor(file_editor) => file_editor.editor.tab_input = tab_input,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -12425,9 +12762,17 @@ impl EditWindow {
         let theme = Theme::default();
         let window = Window::new(id, title, bounds);
         let horizontal_scrollbar =
-            StandardScrollBar::new(StandardScrollBarOptions::horizontal(), &theme);
+            StandardScrollBar::new(
+                StandardScrollBarOptions::horizontal(),
+                &theme,
+                ControlThemeContext::Window(PaletteFamily::Primary),
+            );
         let vertical_scrollbar =
-            StandardScrollBar::new(StandardScrollBarOptions::vertical(), &theme);
+            StandardScrollBar::new(
+                StandardScrollBarOptions::vertical(),
+                &theme,
+                ControlThemeContext::Window(PaletteFamily::Primary),
+            );
         let indicator = Indicator::new();
         let mut edit_window = Self {
             window,
@@ -12438,6 +12783,7 @@ impl EditWindow {
             indicator_style: Themed::new(theme.window_controls.editor.indicator_style),
             indicator_drag_style: Themed::new(theme.window_controls.editor.indicator_drag_style),
         };
+        edit_window.body.set_tab_input(EditorTabInput::LiteralTab);
         edit_window.sync_editor_scrollbars();
         edit_window
     }
@@ -12481,6 +12827,30 @@ impl EditWindow {
     }
 
     #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.window = self.window.with_palette_family(family);
+        self
+    }
+
+    #[must_use]
+    pub fn with_custom_frame_theme(mut self, theme: crate::core::FrameTheme) -> Self {
+        self.window = self.window.with_custom_frame_theme(theme);
+        self
+    }
+
+    #[must_use]
+    pub fn with_tab_input(mut self, tab_input: EditorTabInput) -> Self {
+        self.body.set_tab_input(tab_input);
+        self
+    }
+
+    #[must_use]
+    pub fn with_tab_width(mut self, width: u16) -> Self {
+        self.body.set_tab_input(EditorTabInput::Spaces(width));
+        self
+    }
+
+    #[must_use]
     pub const fn editor_id(&self) -> WidgetId {
         self.body.id()
     }
@@ -12488,6 +12858,14 @@ impl EditWindow {
     #[must_use]
     pub const fn indicator(&self) -> &Indicator {
         &self.indicator
+    }
+
+    pub fn set_tab_input(&mut self, tab_input: EditorTabInput) {
+        self.body.set_tab_input(tab_input);
+    }
+
+    pub fn set_tab_width(&mut self, width: u16) {
+        self.body.set_tab_input(EditorTabInput::Spaces(width));
     }
 
     const fn id(&self) -> WidgetId {
@@ -12518,14 +12896,17 @@ impl EditWindow {
 
     fn apply_theme(&mut self, theme: &Theme) {
         self.window.apply_theme(theme);
+        let controls = theme.window_control_themes(self.window.palette_family);
         self.body
-            .apply_control_theme(theme.control_themes(ControlThemeContext::Window));
-        self.horizontal_scrollbar.apply_theme(theme);
-        self.vertical_scrollbar.apply_theme(theme);
+            .apply_control_theme(&controls);
+        self.horizontal_scrollbar
+            .apply_theme_in_context(theme, ControlThemeContext::Window(self.window.palette_family));
+        self.vertical_scrollbar
+            .apply_theme_in_context(theme, ControlThemeContext::Window(self.window.palette_family));
         self.indicator_style
-            .apply_theme(theme.window_controls.editor.indicator_style);
+            .apply_theme(controls.editor.indicator_style);
         self.indicator_drag_style
-            .apply_theme(theme.window_controls.editor.indicator_drag_style);
+            .apply_theme(controls.editor.indicator_drag_style);
     }
 
     fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
@@ -12599,6 +12980,10 @@ impl EditWindow {
     ) -> Option<bool> {
         if !self.contains_id(target) && self.id() != target {
             return None;
+        }
+
+        if is_window_shell_command(command) {
+            return Some(self.window.command_enabled_here(command));
         }
 
         if target == self.body.id() {
@@ -13719,6 +14104,12 @@ impl MessageBox {
         self.dialog = self.dialog.with_help_ctx(help_ctx);
         self
     }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.dialog = self.dialog.with_palette_family(family);
+        self
+    }
 }
 
 impl From<MessageBox> for WidgetNode {
@@ -13858,6 +14249,12 @@ impl InputBox {
     #[must_use]
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.dialog = self.dialog.with_palette_family(family);
         self
     }
 }
@@ -14040,14 +14437,17 @@ impl ListDlg {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.window.apply_frame_theme(&theme.dialog);
-        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        self.window
+            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+        let controls = theme.control_themes(context);
         if let Some(label) = &mut self.list_label {
-            label.apply_control_theme(controls);
+            label.apply_control_theme(&controls);
         }
-        self.list_box.apply_theme(theme, controls);
+        self.list_box
+            .apply_theme_in_context(theme, context, &controls);
         for button in &mut self.buttons {
-            button.apply_control_theme(controls);
+            button.apply_control_theme(&controls);
         }
     }
 
@@ -14925,18 +15325,22 @@ impl ColorDialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.window.apply_frame_theme(&theme.dialog);
-        let controls = theme.control_themes(ControlThemeContext::Dialog);
-        self.groups.apply_theme(theme, controls);
-        self.items.apply_theme(theme, controls);
-        self.fg_r.apply_control_theme(controls);
-        self.fg_g.apply_control_theme(controls);
-        self.fg_b.apply_control_theme(controls);
-        self.bg_r.apply_control_theme(controls);
-        self.bg_g.apply_control_theme(controls);
-        self.bg_b.apply_control_theme(controls);
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        self.window
+            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+        let controls = theme.control_themes(context);
+        self.groups
+            .apply_theme_in_context(theme, context, &controls);
+        self.items
+            .apply_theme_in_context(theme, context, &controls);
+        self.fg_r.apply_control_theme(&controls);
+        self.fg_g.apply_control_theme(&controls);
+        self.fg_b.apply_control_theme(&controls);
+        self.bg_r.apply_control_theme(&controls);
+        self.bg_g.apply_control_theme(&controls);
+        self.bg_b.apply_control_theme(&controls);
         for button in &mut self.buttons {
-            button.apply_control_theme(controls);
+            button.apply_control_theme(&controls);
         }
     }
 
@@ -16009,7 +16413,8 @@ impl EmojiGrid {
 
     fn new(id: WidgetId, bounds: Rect) -> Self {
         let theme = Theme::default();
-        let controls = theme.control_themes(ControlThemeContext::Dialog);
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let controls = theme.control_themes(context);
         let mut grid = Self {
             id,
             bounds,
@@ -16019,7 +16424,11 @@ impl EmojiGrid {
             top_row: 0,
             normal_style: controls.emoji_grid.normal_style,
             focused_style: controls.emoji_grid.focused_style,
-            scrollbar: StandardScrollBar::new(StandardScrollBarOptions::vertical(), &theme),
+            scrollbar: StandardScrollBar::new(
+                StandardScrollBarOptions::vertical(),
+                &theme,
+                context,
+            ),
             wide_rendering: false,
         };
         grid.sync_scrollbar();
@@ -16044,7 +16453,8 @@ impl EmojiGrid {
     fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
         self.normal_style = controls.emoji_grid.normal_style;
         self.focused_style = controls.emoji_grid.focused_style;
-        self.scrollbar.apply_theme(theme);
+        self.scrollbar
+            .apply_theme_in_context(theme, ControlThemeContext::Dialog(PaletteFamily::Primary));
     }
 
     fn set_entries(&mut self, entries: Vec<EmojiEntry>) {
@@ -16604,15 +17014,20 @@ impl SpecialCharDialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.window.apply_frame_theme(&theme.dialog);
-        self.tab.apply_theme(theme, ControlThemeContext::Dialog);
-        let controls = theme.control_themes(ControlThemeContext::Dialog);
-        self.groups.apply_theme(theme, controls);
-        self.items.apply_theme(theme, controls);
-        self.emoji_topics.apply_theme(theme, controls);
-        self.emoji_grid.apply_theme(theme, controls);
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        self.window
+            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+        self.tab.apply_theme(theme, context);
+        let controls = theme.control_themes(context);
+        self.groups
+            .apply_theme_in_context(theme, context, &controls);
+        self.items
+            .apply_theme_in_context(theme, context, &controls);
+        self.emoji_topics
+            .apply_theme_in_context(theme, context, &controls);
+        self.emoji_grid.apply_theme(theme, &controls);
         for button in &mut self.buttons {
-            button.apply_control_theme(controls);
+            button.apply_control_theme(&controls);
         }
     }
 
@@ -17608,17 +18023,20 @@ impl FileDialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.window.apply_frame_theme(&theme.dialog);
-        let controls = theme.control_themes(ControlThemeContext::Dialog);
-        self.file_name.apply_control_theme(controls);
-        self.input_label.apply_control_theme(controls);
-        self.file_history.apply_control_theme(controls);
-        self.file_list.apply_theme(theme, controls);
-        self.files_label.apply_control_theme(controls);
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        self.window
+            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+        let controls = theme.control_themes(context);
+        self.file_name.apply_control_theme(&controls);
+        self.input_label.apply_control_theme(&controls);
+        self.file_history.apply_control_theme(&controls);
+        self.file_list
+            .apply_theme_in_context(theme, context, &controls);
+        self.files_label.apply_control_theme(&controls);
         for button in &mut self.buttons {
-            button.apply_control_theme(controls);
+            button.apply_control_theme(&controls);
         }
-        self.info_pane.apply_theme(controls);
+        self.info_pane.apply_theme(&controls);
     }
 
     fn recenter_within(&mut self, desktop_bounds: Rect) {
@@ -18878,8 +19296,14 @@ impl DirListBox {
         self
     }
 
-    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
-        self.outline.apply_theme(theme, controls);
+    fn apply_theme_in_context(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
+        self.outline
+            .apply_theme_in_context(theme, context, controls);
     }
 
     fn is_focusable(&self) -> bool {
@@ -19191,15 +19615,18 @@ impl ChDirDialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.window.apply_frame_theme(&theme.dialog);
-        let controls = theme.control_themes(ControlThemeContext::Dialog);
-        self.dir_input.apply_control_theme(controls);
-        self.input_label.apply_control_theme(controls);
-        self.dir_history.apply_control_theme(controls);
-        self.dir_list.apply_theme(theme, controls);
-        self.dir_list_label.apply_control_theme(controls);
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        self.window
+            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+        let controls = theme.control_themes(context);
+        self.dir_input.apply_control_theme(&controls);
+        self.input_label.apply_control_theme(&controls);
+        self.dir_history.apply_control_theme(&controls);
+        self.dir_list
+            .apply_theme_in_context(theme, context, &controls);
+        self.dir_list_label.apply_control_theme(&controls);
         for button in &mut self.buttons {
-            button.apply_control_theme(controls);
+            button.apply_control_theme(&controls);
         }
     }
 
@@ -19978,19 +20405,19 @@ impl Tab {
     #[must_use]
     pub fn new(id: WidgetId, bounds: Rect, pages: Vec<TabPage>) -> Self {
         let theme = Theme::default();
-        let controls = theme.dialog_controls;
+        let controls = theme.dialog_control_themes(PaletteFamily::Primary);
         let mut tab = Self {
             id,
             bounds,
             help_ctx: HC_NO_CONTEXT,
             pages,
             active_page: 0,
-            frame_style: Themed::new(theme.dialog.active_frame_style),
+            frame_style: Themed::new(theme.dialog_frame_theme(PaletteFamily::Primary).active_frame_style),
             content_style: Themed::new(controls.static_text_style),
             inactive_tab_style: Themed::new(controls.static_text_style),
             inactive_hotkey_style: Themed::new(controls.label.hotkey_style),
-            active_tab_style: Themed::new(theme.dialog.active_frame_style),
-            active_hotkey_style: Themed::new(theme.dialog.active_frame_style),
+            active_tab_style: Themed::new(theme.dialog_frame_theme(PaletteFamily::Primary).active_frame_style),
+            active_hotkey_style: Themed::new(theme.dialog_frame_theme(PaletteFamily::Primary).active_frame_style),
             disabled_tab_style: Themed::new(Self::disabled_label_style(controls)),
             render_mode: TabRenderMode::Wide,
         };
@@ -20089,12 +20516,24 @@ impl Tab {
     }
 
     fn apply_theme(&mut self, theme: &Theme, context: ControlThemeContext) {
-        let controls = theme.control_themes(context);
+        self.apply_theme_with_controls(theme, context, theme.control_themes(context));
+    }
+
+    fn apply_theme_with_controls(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: ControlThemeSet,
+    ) {
+        let window_frame_style = match context {
+            ControlThemeContext::Desktop => theme.window.active_frame_style,
+            ControlThemeContext::Window(family) => theme.window_frame_theme(family).active_frame_style,
+            ControlThemeContext::Dialog(family) => theme.dialog_frame_theme(family).active_frame_style,
+        };
         self.frame_style.apply_theme(match context {
-            ControlThemeContext::Desktop | ControlThemeContext::Window => {
-                theme.window.active_frame_style
-            }
-            ControlThemeContext::Dialog => theme.dialog.active_frame_style,
+            ControlThemeContext::Desktop => theme.window.active_frame_style,
+            ControlThemeContext::Window(_) => window_frame_style,
+            ControlThemeContext::Dialog(_) => window_frame_style,
         });
         self.content_style.apply_theme(controls.static_text_style);
         self.inactive_tab_style
@@ -20102,23 +20541,21 @@ impl Tab {
         self.inactive_hotkey_style
             .apply_theme(controls.label.hotkey_style);
         self.active_tab_style.apply_theme(match context {
-            ControlThemeContext::Desktop | ControlThemeContext::Window => {
-                theme.window.active_frame_style
-            }
-            ControlThemeContext::Dialog => theme.dialog.active_frame_style,
+            ControlThemeContext::Desktop => theme.window.active_frame_style,
+            ControlThemeContext::Window(_) => window_frame_style,
+            ControlThemeContext::Dialog(_) => window_frame_style,
         });
         self.active_hotkey_style.apply_theme(match context {
-            ControlThemeContext::Desktop | ControlThemeContext::Window => {
-                theme.window.active_frame_style
-            }
-            ControlThemeContext::Dialog => theme.dialog.active_frame_style,
+            ControlThemeContext::Desktop => theme.window.active_frame_style,
+            ControlThemeContext::Window(_) => window_frame_style,
+            ControlThemeContext::Dialog(_) => window_frame_style,
         });
         self.disabled_tab_style
-            .apply_theme(Self::disabled_label_style(*controls));
+            .apply_theme(Self::disabled_label_style(controls));
 
         for page in &mut self.pages {
             for child in &mut page.children {
-                child.apply_theme_in_context(theme, context);
+                child.apply_theme_with_controls(theme, context, &controls);
             }
         }
     }
@@ -23554,12 +23991,15 @@ impl CommandPalette {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.window.apply_frame_theme(&theme.dialog);
-        let controls = theme.control_themes(ControlThemeContext::Dialog);
-        self.filter.apply_control_theme(controls);
-        self.list.apply_theme(theme, controls);
+        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        self.window
+            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+        let controls = theme.control_themes(context);
+        self.filter.apply_control_theme(&controls);
+        self.list
+            .apply_theme_in_context(theme, context, &controls);
         for button in &mut self.buttons {
-            button.apply_control_theme(controls);
+            button.apply_control_theme(&controls);
         }
     }
 
@@ -24559,6 +24999,7 @@ impl ListBox {
         self.horizontal_scrollbar = Some(StandardScrollBar::new(
             StandardScrollBarOptions::horizontal(),
             &Theme::default(),
+            ControlThemeContext::Desktop,
         ));
         self.sync_horizontal_scrollbar();
         self
@@ -24569,6 +25010,7 @@ impl ListBox {
         self.vertical_scrollbar = Some(StandardScrollBar::new(
             StandardScrollBarOptions::vertical(),
             &Theme::default(),
+            ControlThemeContext::Desktop,
         ));
         self.sync_vertical_scrollbar();
         self
@@ -24578,7 +25020,12 @@ impl ListBox {
         !self.items.is_empty() && !self.bounds.size.is_empty()
     }
 
-    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+    fn apply_theme_in_context(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
         self.normal_style
             .apply_theme(controls.list_viewer.normal_style);
         self.focused_style
@@ -24588,10 +25035,10 @@ impl ListBox {
         self.divider_style
             .apply_theme(controls.list_viewer.divider_style);
         if let Some(scrollbar) = &mut self.horizontal_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, context);
         }
         if let Some(scrollbar) = &mut self.vertical_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, context);
         }
     }
 
@@ -25140,8 +25587,13 @@ impl EditListBox {
         self.list_box.is_focusable()
     }
 
-    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
-        self.list_box.apply_theme(theme, controls);
+    fn apply_theme_in_context(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
+        self.list_box.apply_theme_in_context(theme, context, controls);
         if let Some(editor) = &mut self.editor {
             editor.apply_control_theme(controls);
         }
@@ -25537,6 +25989,7 @@ impl TreeView {
         self.vertical_scrollbar = Some(StandardScrollBar::new(
             StandardScrollBarOptions::vertical(),
             &Theme::default(),
+            ControlThemeContext::Desktop,
         ));
         self.sync_vertical_scrollbar();
         self
@@ -25547,12 +26000,18 @@ impl TreeView {
         self.horizontal_scrollbar = Some(StandardScrollBar::new(
             StandardScrollBarOptions::horizontal(),
             &Theme::default(),
+            ControlThemeContext::Desktop,
         ));
         self.sync_horizontal_scrollbar();
         self
     }
 
-    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+    fn apply_theme_in_context(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
         self.normal_style.apply_theme(controls.outline.normal_style);
         self.expanded_style
             .apply_theme(controls.outline.expanded_style);
@@ -25561,10 +26020,10 @@ impl TreeView {
         self.selected_style
             .apply_theme(controls.outline.selected_style);
         if let Some(scrollbar) = &mut self.vertical_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, context);
         }
         if let Some(scrollbar) = &mut self.horizontal_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, context);
         }
     }
 
@@ -27370,6 +27829,7 @@ pub struct Button {
     style: Themed<Style>,
     default_style: Themed<Style>,
     focused_style: Themed<Style>,
+    disabled_style: Themed<Style>,
     pressed_style: Themed<Style>,
     shadow_style: Themed<Style>,
     chrome: Themed<ButtonChrome>,
@@ -27377,6 +27837,7 @@ pub struct Button {
     hotkey_style: Themed<Style>,
     hotkey_emphasis: Themed<TextEmphasis>,
     shadows_enabled: Themed<bool>,
+    disabled: bool,
     pressed: bool,
 }
 
@@ -27394,6 +27855,7 @@ impl Button {
             style: Themed::new(theme.desktop_controls.button.normal_style),
             default_style: Themed::new(theme.desktop_controls.button.default_style),
             focused_style: Themed::new(theme.desktop_controls.button.focused_style),
+            disabled_style: Themed::new(theme.desktop_controls.button.disabled_style),
             pressed_style: Themed::new(theme.desktop_controls.button.pressed_style),
             shadow_style: Themed::new(theme.desktop_controls.button.shadow_style),
             chrome: Themed::new(theme.desktop_controls.button.chrome),
@@ -27401,6 +27863,7 @@ impl Button {
             hotkey_style: Themed::new(theme.desktop_controls.button.hotkey_style),
             hotkey_emphasis: Themed::new(theme.desktop_controls.button.hotkey_emphasis),
             shadows_enabled: Themed::new(theme.desktop_controls.button.shadows_enabled),
+            disabled: false,
             pressed: false,
         }
     }
@@ -27498,6 +27961,8 @@ impl Button {
             .apply_theme(controls.button.default_style);
         self.focused_style
             .apply_theme(controls.button.focused_style);
+        self.disabled_style
+            .apply_theme(controls.button.disabled_style);
         self.pressed_style
             .apply_theme(controls.button.pressed_style);
         self.shadow_style.apply_theme(controls.button.shadow_style);
@@ -27512,6 +27977,9 @@ impl Button {
     }
 
     fn resolved_hotkey_style(&self, base_style: Style) -> Style {
+        if self.disabled {
+            return base_style;
+        }
         let hotkey = self.hotkey_style.resolve();
         self.hotkey_emphasis.resolve().apply(Style {
             foreground: hotkey.foreground,
@@ -27535,7 +28003,9 @@ impl Button {
             return;
         };
 
-        let style = if focused == Some(self.id) {
+        let style = if self.disabled {
+            self.disabled_style.resolve()
+        } else if focused == Some(self.id) {
             self.focused_style.resolve()
         } else if self.role == ButtonRole::Default {
             self.default_emphasis
@@ -27582,7 +28052,7 @@ impl Button {
 
         let mut text_left = absolute_bounds.left();
         let mut text_right = absolute_bounds.right();
-        if self.pressed && text_left < text_right {
+        if self.pressed && !self.disabled && text_left < text_right {
             let _ = surface.write_cell(
                 Point::new(text_left, absolute_bounds.top()),
                 Cell::new(" ", self.shadow_style.resolve()),
@@ -27642,7 +28112,7 @@ impl Button {
         // FV color buttons are not bracketed. They are a filled title row with
         // a right/bottom half-block shadow that disappears into a lower-right
         // pressed offset while the button is down.
-        if self.pressed {
+        if self.pressed && !self.disabled {
             if height > 1 {
                 for x in (absolute_bounds.left() + 1)..absolute_bounds.right() {
                     let _ = surface.write_cell(
@@ -27726,6 +28196,10 @@ impl Button {
         if self.id != target {
             return EventResult::ignored();
         }
+        if self.disabled {
+            self.pressed = false;
+            return EventResult::ignored();
+        }
 
         match event {
             Event::Mouse(MouseEvent::Down {
@@ -27763,6 +28237,10 @@ impl Button {
         clip: Rect,
     ) -> EventResult {
         if self.id != target {
+            return EventResult::ignored();
+        }
+        if self.disabled {
+            self.pressed = false;
             return EventResult::ignored();
         }
 
@@ -27819,6 +28297,13 @@ impl Button {
 
         self.pressed = false;
         true
+    }
+
+    fn set_disabled(&mut self, disabled: bool) {
+        self.disabled = disabled;
+        if disabled {
+            self.pressed = false;
+        }
     }
 }
 
@@ -27882,6 +28367,10 @@ impl BrowseButton {
 
     fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
         self.button.apply_control_theme(controls);
+    }
+
+    fn set_disabled(&mut self, disabled: bool) {
+        self.button.set_disabled(disabled);
     }
 
     fn draw(
@@ -28375,6 +28864,8 @@ pub struct Window {
     bounds: Rect,
     desktop_bounds: Rect,
     help_ctx: HelpContext,
+    palette_family: PaletteFamily,
+    control_theme_override: Option<ControlThemeSet>,
     active_frame_style: Themed<Style>,
     inactive_frame_style: Themed<Style>,
     dragging_frame_style: Themed<Style>,
@@ -28408,6 +28899,15 @@ pub struct Window {
 }
 
 impl Window {
+    const fn command_enabled_here(&self, command: CommandId) -> bool {
+        match command {
+            CM_CLOSE => self.show_close,
+            CM_ZOOM => self.show_zoom,
+            CM_RESIZE => self.show_grow,
+            _ => false,
+        }
+    }
+
     #[must_use]
     pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
         let theme = Theme::default();
@@ -28417,24 +28917,26 @@ impl Window {
             bounds,
             desktop_bounds: bounds,
             help_ctx: HC_NO_CONTEXT,
-            active_frame_style: Themed::new(theme.window.active_frame_style),
-            inactive_frame_style: Themed::new(theme.window.inactive_frame_style),
-            dragging_frame_style: Themed::new(theme.window.dragging_frame_style),
-            active_icon_style: Themed::new(theme.window.active_icon_style),
-            inactive_icon_style: Themed::new(theme.window.inactive_icon_style),
-            dragging_icon_style: Themed::new(theme.window.dragging_icon_style),
-            timed_icon_style: Themed::new(theme.window.timed_icon_style),
-            active_title_style: Themed::new(theme.window.active_title_style),
-            inactive_title_style: Themed::new(theme.window.inactive_title_style),
-            dragging_title_style: Themed::new(theme.window.dragging_title_style),
-            active_content_style: Themed::new(theme.window.active_content_style),
-            inactive_content_style: Themed::new(theme.window.inactive_content_style),
-            dragging_content_style: Themed::new(theme.window.dragging_content_style),
-            shadow_style: Themed::new(theme.window.shadow_style),
-            active_glyphs: Themed::new(theme.window.active_glyphs),
-            inactive_glyphs: Themed::new(theme.window.inactive_glyphs),
-            dragging_glyphs: Themed::new(theme.window.dragging_glyphs),
-            has_shadow: Themed::new(theme.window.shadows_enabled),
+            palette_family: PaletteFamily::Primary,
+            control_theme_override: None,
+            active_frame_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_frame_style),
+            inactive_frame_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_frame_style),
+            dragging_frame_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_frame_style),
+            active_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_icon_style),
+            inactive_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_icon_style),
+            dragging_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_icon_style),
+            timed_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).timed_icon_style),
+            active_title_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_title_style),
+            inactive_title_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_title_style),
+            dragging_title_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_title_style),
+            active_content_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_content_style),
+            inactive_content_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_content_style),
+            dragging_content_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_content_style),
+            shadow_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).shadow_style),
+            active_glyphs: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_glyphs),
+            inactive_glyphs: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_glyphs),
+            dragging_glyphs: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_glyphs),
+            has_shadow: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).shadows_enabled),
             is_dragging: false,
             drag_interaction: None,
             close_pressed: false,
@@ -28516,13 +29018,66 @@ impl Window {
     }
 
     #[must_use]
+    pub fn with_custom_frame_theme(mut self, theme: crate::core::FrameTheme) -> Self {
+        self.active_frame_style
+            .set_override(theme.active_frame_style);
+        self.inactive_frame_style
+            .set_override(theme.inactive_frame_style);
+        self.dragging_frame_style
+            .set_override(theme.dragging_frame_style);
+        self.active_icon_style
+            .set_override(theme.active_icon_style);
+        self.inactive_icon_style
+            .set_override(theme.inactive_icon_style);
+        self.dragging_icon_style
+            .set_override(theme.dragging_icon_style);
+        self.timed_icon_style
+            .set_override(theme.timed_icon_style);
+        self.active_title_style
+            .set_override(theme.active_title_style);
+        self.inactive_title_style
+            .set_override(theme.inactive_title_style);
+        self.dragging_title_style
+            .set_override(theme.dragging_title_style);
+        self.active_content_style
+            .set_override(theme.active_content_style);
+        self.inactive_content_style
+            .set_override(theme.inactive_content_style);
+        self.dragging_content_style
+            .set_override(theme.dragging_content_style);
+        self.shadow_style.set_override(theme.shadow_style);
+        self.active_glyphs.set_override(theme.active_glyphs);
+        self.inactive_glyphs.set_override(theme.inactive_glyphs);
+        self.dragging_glyphs.set_override(theme.dragging_glyphs);
+        self.has_shadow.set_override(theme.shadows_enabled);
+        self
+    }
+
+    #[must_use]
     pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
     }
 
+    #[must_use]
+    pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_custom_control_theme(mut self, controls: ControlThemeSet) -> Self {
+        self.control_theme_override = Some(controls);
+        self
+    }
+
     pub fn set_standard_scrollbar(&mut self, options: StandardScrollBarOptions) {
-        let scrollbar = StandardScrollBar::new(options, &Theme::default());
+        let scrollbar =
+            StandardScrollBar::new(
+                options,
+                &Theme::default(),
+                ControlThemeContext::Window(self.palette_family),
+            );
         match options.orientation {
             ScrollBarOrientation::Horizontal => self.horizontal_scrollbar = Some(scrollbar),
             ScrollBarOrientation::Vertical => self.vertical_scrollbar = Some(scrollbar),
@@ -28582,15 +29137,22 @@ impl Window {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.apply_frame_theme(&theme.window);
+        self.apply_frame_theme(&theme.window_frame_theme(self.palette_family));
+        let controls = self
+            .control_theme_override
+            .unwrap_or(theme.window_control_themes(self.palette_family));
         if let Some(scrollbar) = &mut self.horizontal_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, ControlThemeContext::Window(self.palette_family));
         }
         if let Some(scrollbar) = &mut self.vertical_scrollbar {
-            scrollbar.apply_theme(theme);
+            scrollbar.apply_theme_in_context(theme, ControlThemeContext::Window(self.palette_family));
         }
         for child in &mut self.children {
-            child.apply_theme_in_context(theme, ControlThemeContext::Window);
+            child.apply_theme_with_controls(
+                theme,
+                ControlThemeContext::Window(self.palette_family),
+                &controls,
+            );
         }
         self.sync_standard_scrollbar_bindings();
     }
@@ -28709,6 +29271,13 @@ impl Window {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
+        if is_window_shell_command(command) {
+            return (target == self.id || self.contains_id(target))
+                .then_some(self.command_enabled_here(command));
+        }
+        if !self.contains_id(target) {
+            return None;
+        }
         if target == self.id {
             return None;
         }
@@ -29766,17 +30335,21 @@ impl Window {
 #[derive(Debug, Clone)]
 pub struct Dialog {
     window: Window,
+    palette_family: PaletteFamily,
 }
 
 impl Dialog {
     #[must_use]
     pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
         let mut window = Window::new(id, title, bounds);
-        window.apply_frame_theme(&Theme::default().dialog);
+        window.apply_frame_theme(&Theme::default().dialog_frame_theme(PaletteFamily::Primary));
         window.show_zoom = false;
         window.show_grow = false;
 
-        Self { window }
+        Self {
+            window,
+            palette_family: PaletteFamily::Primary,
+        }
     }
 
     #[must_use]
@@ -29815,6 +30388,18 @@ impl Dialog {
         self
     }
 
+    #[must_use]
+    pub fn with_custom_frame_theme(mut self, theme: crate::core::FrameTheme) -> Self {
+        self.window = self.window.with_custom_frame_theme(theme);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
+        self
+    }
+
     fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
         let width = self.window.bounds.size.width as i32;
@@ -29835,9 +30420,13 @@ impl Dialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        self.window.apply_frame_theme(&theme.dialog);
+        self.window
+            .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         for child in &mut self.window.children {
-            child.apply_theme_in_context(theme, ControlThemeContext::Dialog);
+            child.apply_theme_in_context(
+                theme,
+                ControlThemeContext::Dialog(self.palette_family),
+            );
         }
     }
 
@@ -30686,7 +31275,10 @@ impl StatusDialog {
         }
 
         let width = dialog.bounds().size.width as i32;
-        let y = dialog.bounds().size.height as i32 - 3;
+        // Child coordinates are relative to the inner dialog content area, so
+        // the FV helper row needs to sit one line higher than the raw
+        // `Size.Y - 3` formula to keep the full button body and shadow visible.
+        let y = dialog.bounds().size.height as i32 - 4;
         let count = labels.len() as i32;
         let mut gap = (width - (count * 10) - 2) / (count + 1);
         if gap < 2 {
@@ -30713,6 +31305,12 @@ impl StatusDialog {
     #[must_use]
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.dialog = self.dialog.with_palette_family(family);
         self
     }
 }
@@ -30774,6 +31372,136 @@ impl From<StatusMessageDialog> for WidgetNode {
 }
 
 impl WidgetNode {
+    fn sync_button_disabled_states(&mut self, command_set: &[u32], default_enabled: bool) {
+        match self {
+            Self::Window(window) => {
+                for child in &mut window.children {
+                    child.sync_button_disabled_states(command_set, default_enabled);
+                }
+            }
+            Self::Dialog(dialog) => {
+                for child in &mut dialog.window.children {
+                    child.sync_button_disabled_states(command_set, default_enabled);
+                }
+            }
+            Self::TimedDialog(dialog) => {
+                for child in &mut dialog.dialog.window.children {
+                    child.sync_button_disabled_states(command_set, default_enabled);
+                }
+            }
+            Self::Tab(tab) => {
+                for page in &mut tab.pages {
+                    for child in &mut page.children {
+                        child.sync_button_disabled_states(command_set, default_enabled);
+                    }
+                }
+            }
+            Self::ScrollArea(scroll_area) => {
+                for child in &mut scroll_area.children {
+                    child.sync_button_disabled_states(command_set, default_enabled);
+                }
+            }
+            Self::ListDlg(list_dlg) => {
+                for button in &mut list_dlg.buttons {
+                    button.set_disabled(!command_set_contains(
+                        command_set,
+                        default_enabled,
+                        button.command(),
+                    ));
+                }
+            }
+            Self::CommandPalette(command_palette) => {
+                for button in &mut command_palette.buttons {
+                    button.set_disabled(!command_set_contains(
+                        command_set,
+                        default_enabled,
+                        button.command(),
+                    ));
+                }
+            }
+            Self::ColorDialog(color_dialog) => {
+                for button in &mut color_dialog.buttons {
+                    button.set_disabled(!command_set_contains(
+                        command_set,
+                        default_enabled,
+                        button.command(),
+                    ));
+                }
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                for button in &mut special_char_dialog.buttons {
+                    button.set_disabled(!command_set_contains(
+                        command_set,
+                        default_enabled,
+                        button.command(),
+                    ));
+                }
+            }
+            Self::FileDialog(file_dialog) => {
+                for button in &mut file_dialog.buttons {
+                    button.set_disabled(!command_set_contains(
+                        command_set,
+                        default_enabled,
+                        button.command(),
+                    ));
+                }
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                for button in &mut ch_dir_dialog.buttons {
+                    button.set_disabled(!command_set_contains(
+                        command_set,
+                        default_enabled,
+                        button.command(),
+                    ));
+                }
+            }
+            Self::BrowseButton(button) => button.set_disabled(!command_set_contains(
+                command_set,
+                default_enabled,
+                button.command(),
+            )),
+            Self::Button(button) => button.set_disabled(!command_set_contains(
+                command_set,
+                default_enabled,
+                button.command(),
+            )),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => {}
+        }
+    }
+
     fn contains_clock_view(&self) -> bool {
         match self {
             Self::ClockView(_) => true,
@@ -31289,7 +32017,7 @@ mod tests {
                     WidgetId::new(3),
                     Rect::new(1, 2, 6, 1),
                     "Two",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .into(),
             );
@@ -31308,6 +32036,146 @@ mod tests {
             modifiers: Modifiers::default(),
         }));
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn embedded_editor_uses_tab_for_focus_traversal() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Editor", Rect::new(2, 1, 24, 8))
+            .with_child(
+                Editor::new(WidgetId::new(2), Rect::new(2, 2, 12, 3), "")
+                    .with_help_ctx(10)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(2, 5, 8, 2),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::Dialog(dialog) => match &dialog.window.children[0] {
+                WidgetNode::Editor(editor) => editor.text(),
+                _ => panic!("expected embedded editor as first dialog child"),
+            },
+            _ => panic!("expected dialog as first child"),
+        };
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+        assert_eq!(editor_text(&root), "");
+    }
+
+    #[test]
+    fn tab_navigation_stays_within_current_top_level_view() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        let dialog = Dialog::new(WidgetId::new(1), "Editor", Rect::new(2, 1, 24, 8))
+            .with_child(
+                Editor::new(WidgetId::new(2), Rect::new(2, 2, 12, 3), "")
+                    .with_help_ctx(10)
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(3),
+                    Rect::new(2, 5, 8, 2),
+                    "OK",
+                    CommandId::new(10),
+                )
+                .default()
+                .into(),
+            );
+        let secondary = Window::new(WidgetId::new(10), "Secondary", Rect::new(30, 2, 18, 6))
+            .with_child(
+                Button::new(
+                    WidgetId::new(11),
+                    Rect::new(1, 1, 8, 2),
+                    "Other",
+                    CommandId::new(11),
+                )
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        root.push_child(secondary.into());
+        root.set_focus(WidgetId::new(2));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+    }
+
+    #[test]
+    fn edit_window_can_insert_configured_spaces_on_tab() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha",
+        )
+        .with_tab_input(EditorTabInput::Spaces(4));
+        root.push_child(edit_window.into());
+
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.debug_text(),
+            _ => panic!("expected edit window as first child"),
+        };
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Home,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(editor_text(&root), "    alpha");
+    }
+
+    #[test]
+    fn root_can_change_edit_window_tab_width_after_insertion() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "demo.txt",
+            Rect::new(1, 1, 24, 8),
+            "alpha",
+        );
+        root.push_child(edit_window.into());
+
+        assert!(root.set_editor_tab_width(WidgetId::new(1), 2));
+
+        let editor_text = |root: &Root| match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => edit_window.debug_text(),
+            _ => panic!("expected edit window as first child"),
+        };
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Home,
+            modifiers: Modifiers::default(),
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Tab,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(editor_text(&root), "  alpha");
     }
 
     #[test]
@@ -31462,7 +32330,7 @@ mod tests {
         let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Color", 0x1E);
         text.apply_theme(
             &Theme::default(),
-            Theme::default().control_themes(ControlThemeContext::Desktop),
+            &Theme::default().control_themes(ControlThemeContext::Desktop),
         );
 
         let mut surface = Surface::new(Size::new(12, 1));
@@ -31482,7 +32350,7 @@ mod tests {
     fn colored_text_falls_back_to_static_text_style_in_monochrome() {
         let theme = Theme::monochrome();
         let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Mono", 0x1E);
-        text.apply_theme(&theme, theme.control_themes(ControlThemeContext::Desktop));
+        text.apply_theme(&theme, &theme.control_themes(ControlThemeContext::Desktop));
 
         let mut surface = Surface::new(Size::new(12, 1));
         text.draw(
@@ -31501,7 +32369,7 @@ mod tests {
         let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "\u{3}Hi", 0x1E);
         text.apply_theme(
             &Theme::default(),
-            Theme::default().control_themes(ControlThemeContext::Desktop),
+            &Theme::default().control_themes(ControlThemeContext::Desktop),
         );
 
         let mut surface = Surface::new(Size::new(12, 1));
@@ -31526,7 +32394,7 @@ mod tests {
             Color::Rgb(0x65, 0x43, 0x21),
         );
         let theme = Theme::monochrome();
-        text.apply_theme(&theme, theme.control_themes(ControlThemeContext::Desktop));
+        text.apply_theme(&theme, &theme.control_themes(ControlThemeContext::Desktop));
 
         let mut surface = Surface::new(Size::new(12, 1));
         text.draw(
@@ -32167,7 +33035,7 @@ mod tests {
         let mut dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(0, 0, 24, 8))
             .with_child(EditListBox::new(list_id, Rect::new(1, 1, 12, 4), ["Alpha", "Beta"]).into())
             .with_child(
-                Button::new(WidgetId::new(3), Rect::new(14, 1, 8, 2), "~O~k", ok_command)
+                Button::new(WidgetId::new(3), Rect::new(14, 1, 8, 2), "~O~K", ok_command)
                     .default()
                     .into(),
             );
@@ -33008,6 +33876,76 @@ mod tests {
             test_palette_color(7)
         );
         assert_eq!(repressed_surface.get(11, 6).unwrap().symbol, "O");
+    }
+
+    #[test]
+    fn disabled_button_does_not_take_focus_or_press_on_mouse_click() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        let command = CommandId::new(120);
+        let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 8, 2),
+                "OK",
+                command,
+            )
+            .default()
+            .into(),
+        );
+        root.push_child(dialog.into());
+        root.disable_commands([command]);
+
+        let before = root.render();
+        let before_focus = root.focused();
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(7, 5),
+            })),
+            None
+        );
+        assert_eq!(root.focused(), before_focus);
+
+        let after_down = root.render();
+        assert_eq!(after_down.get(6, 5).unwrap().symbol, before.get(6, 5).unwrap().symbol);
+        assert_eq!(after_down.get(6, 5).unwrap().style, before.get(6, 5).unwrap().style);
+        assert_eq!(after_down.get(11, 6).unwrap().symbol, before.get(11, 6).unwrap().symbol);
+
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(7, 5),
+            })),
+            None
+        );
+    }
+
+    #[test]
+    fn disabled_button_renders_with_disabled_button_style() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 12));
+        let command = CommandId::new(121);
+        let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 8, 2),
+                "~O~K",
+                command,
+            )
+            .default()
+            .into(),
+        );
+        root.push_child(dialog.into());
+        root.disable_commands([command]);
+
+        let surface = root.render();
+        let text = surface.get(11, 5).unwrap();
+        let hotkey = surface.get(10, 5).unwrap();
+
+        assert_eq!(text.style.foreground, test_palette_color(0));
+        assert_eq!(text.style.background, test_palette_color(8));
+        assert_eq!(hotkey.style.foreground, test_palette_color(0));
+        assert_eq!(hotkey.style.background, test_palette_color(8));
     }
 
     #[test]
@@ -34684,7 +35622,7 @@ mod tests {
                     WidgetId::new(3),
                     Rect::new(1, 2, 6, 1),
                     "Two",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .into(),
             );
@@ -34703,7 +35641,7 @@ mod tests {
             button: MouseButton::Left,
             position: Point::new(3, 4),
         });
-        assert_eq!(root.handle_event(&release), Some(CommandId::new(20)));
+        assert_eq!(root.handle_event(&release), Some(CommandId::new(120)));
     }
 
     #[test]
@@ -34755,7 +35693,7 @@ mod tests {
                     WidgetId::new(3),
                     Rect::new(1, 2, 6, 1),
                     "Two",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .into(),
             );
@@ -34793,7 +35731,7 @@ mod tests {
                     WidgetId::new(3),
                     Rect::new(10, 1, 10, 1),
                     "Cancel",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .cancel()
                 .into(),
@@ -34810,7 +35748,7 @@ mod tests {
             code: KeyCode::Enter,
             modifiers: Modifiers::default(),
         }));
-        assert_eq!(command, Some(CommandId::new(20)));
+        assert_eq!(command, Some(CommandId::new(120)));
     }
 
     #[test]
@@ -34832,7 +35770,7 @@ mod tests {
                     WidgetId::new(4),
                     Rect::new(10, 3, 10, 1),
                     "Cancel",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .cancel()
                 .into(),
@@ -34874,7 +35812,7 @@ mod tests {
                     WidgetId::new(4),
                     Rect::new(10, 3, 10, 1),
                     "Cancel",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .cancel()
                 .into(),
@@ -34915,7 +35853,7 @@ mod tests {
                     WidgetId::new(4),
                     Rect::new(10, 3, 10, 1),
                     "Cancel",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .cancel()
                 .into(),
@@ -34958,7 +35896,7 @@ mod tests {
                     WidgetId::new(4),
                     Rect::new(10, 3, 10, 1),
                     "Cancel",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .cancel()
                 .into(),
@@ -35088,7 +36026,7 @@ mod tests {
                     WidgetId::new(4),
                     Rect::new(10, 3, 10, 1),
                     "Cancel",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .cancel()
                 .into(),
@@ -35101,7 +36039,7 @@ mod tests {
             modifiers: Modifiers::default(),
         }));
 
-        assert_eq!(command, Some(CommandId::new(20)));
+        assert_eq!(command, Some(CommandId::new(120)));
     }
 
     #[test]
@@ -35123,7 +36061,7 @@ mod tests {
                     WidgetId::new(3),
                     Rect::new(10, 1, 10, 1),
                     "Cancel",
-                    CommandId::new(20),
+                    CommandId::new(120),
                 )
                 .cancel()
                 .into(),
@@ -35135,7 +36073,7 @@ mod tests {
             modifiers: Modifiers::default(),
         }));
 
-        assert_eq!(command, Some(CommandId::new(20)));
+        assert_eq!(command, Some(CommandId::new(120)));
     }
 
     #[test]
@@ -36007,11 +36945,11 @@ mod tests {
             code: KeyCode::Tab,
             modifiers: Modifiers::default(),
         }));
-        assert_eq!(editor_text(&root), "    alpha");
+        assert_eq!(editor_text(&root), "\talpha");
         assert_eq!(root.handle_event(&ctrl('z')), None);
         assert_eq!(editor_text(&root), "alpha");
         assert_eq!(root.handle_event(&ctrl('y')), None);
-        assert_eq!(editor_text(&root), "    alpha");
+        assert_eq!(editor_text(&root), "\talpha");
 
         let _ = root.handle_event(&Event::Key(KeyEvent {
             code: KeyCode::End,
@@ -36021,11 +36959,11 @@ mod tests {
             code: KeyCode::Enter,
             modifiers: Modifiers::default(),
         }));
-        assert_eq!(editor_text(&root), "    alpha\n");
+        assert_eq!(editor_text(&root), "\talpha\n");
         assert_eq!(root.handle_event(&ctrl('z')), None);
-        assert_eq!(editor_text(&root), "    alpha");
+        assert_eq!(editor_text(&root), "\talpha");
         assert_eq!(root.handle_event(&ctrl('y')), None);
-        assert_eq!(editor_text(&root), "    alpha\n");
+        assert_eq!(editor_text(&root), "\talpha\n");
     }
 
     #[test]
@@ -36651,6 +37589,96 @@ mod tests {
         assert_eq!(
             surface.get(3, 5).unwrap().style.background,
             test_palette_color(2)
+        );
+    }
+
+    #[test]
+    fn dialog_children_use_selected_dialog_palette_family() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let theme = Theme::default();
+        let dialog = Dialog::new(WidgetId::new(1), "Palette", Rect::new(1, 1, 20, 6))
+            .with_palette_family(PaletteFamily::Secondary)
+            .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "Label").into())
+            .with_child(
+                InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8)
+                    .with_text("text")
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(1, 3, 4, 1),
+                    "OK",
+                    CommandId::new(1),
+                )
+                .default()
+                .into(),
+            );
+
+        root.push_child(dialog.into());
+        let surface = root.render();
+        let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
+
+        assert_eq!(
+            surface.get(3, 3).unwrap().style,
+            controls.label.normal_style
+        );
+        assert_eq!(
+            surface.get(3, 4).unwrap().style,
+            controls.input_line.normal_style
+        );
+        assert_eq!(
+            surface.get(3, 5).unwrap().style,
+            Style {
+                foreground: controls.button.default_style.foreground,
+                background: controls.button.default_style.background,
+                ..surface.get(3, 5).unwrap().style
+            }
+        );
+    }
+
+    #[test]
+    fn window_children_use_selected_window_palette_family() {
+        let mut root = Root::new(Rect::new(0, 0, 30, 10));
+        let theme = Theme::default();
+        let window = Window::new(WidgetId::new(1), "Palette", Rect::new(1, 1, 20, 6))
+            .with_palette_family(PaletteFamily::Secondary)
+            .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "Label").into())
+            .with_child(
+                InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8)
+                    .with_text("text")
+                    .into(),
+            )
+            .with_child(
+                Button::new(
+                    WidgetId::new(4),
+                    Rect::new(1, 3, 4, 1),
+                    "OK",
+                    CommandId::new(1),
+                )
+                .default()
+                .into(),
+            );
+
+        root.push_child(window.into());
+        let surface = root.render();
+        let controls = theme.window_control_themes(PaletteFamily::Secondary);
+
+        assert_eq!(
+            surface.get(3, 3).unwrap().style,
+            controls.label.normal_style
+        );
+        assert_eq!(
+            surface.get(3, 4).unwrap().style,
+            controls.input_line.normal_style
+        );
+        assert_eq!(
+            surface.get(3, 5).unwrap().style,
+            Style {
+                foreground: controls.button.default_style.foreground,
+                background: controls.button.default_style.background,
+                ..surface.get(3, 5).unwrap().style
+            }
         );
     }
 
@@ -38080,7 +39108,7 @@ mod tests {
         root.push_child(
             Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 6))
                 .with_child(
-                    Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~k", CM_OK)
+                    Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK)
                         .default()
                         .into(),
                 )

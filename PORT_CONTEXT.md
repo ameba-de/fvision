@@ -548,9 +548,9 @@ Built-in application palette modes:
 
 Built-in sub-palettes:
 
-- windows choose among built-in blue/cyan/gray window palettes in
+- windows choose among built-in primary/secondary/tertiary window palette families in
   `views.pas`
-- dialogs choose among built-in blue/cyan/gray dialog palettes in
+- dialogs choose among built-in primary/secondary/tertiary dialog palette families in
   `dialogs.pas`
 - controls like buttons, labels, input lines, menus, and status lines each
   expose their own short palette maps that resolve through owner/application
@@ -812,6 +812,19 @@ Current built-in visual-mode behavior:
   - dialog input lines use a dialog-specific field palette
   - dialog buttons use dialog-button colors instead of the previous generic
     control defaults
+- palette-family selection is now a first-class concept for both windows and
+  dialogs, under one neutral `PaletteFamily` enum:
+  - `Primary`
+  - `Secondary`
+  - `Tertiary`
+- windows map those families to the old FV-style primary/secondary/tertiary
+  window palettes
+- dialogs now map them as:
+  - `Primary` = normal gray dialog family
+  - `Secondary` = warning red dialog family (Rust extension)
+  - `Tertiary` = original FV blue dialog family
+- `Dialog::with_palette_family(...)` propagates the chosen family through the
+  frame, child controls, and owner-context scrollbar theming
 - button theming now has a dedicated `default_style`, because in FV the
   default-button look is not just "normal button plus bold"
 - button theming now also carries:

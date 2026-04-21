@@ -3,13 +3,13 @@ use std::path::Path;
 
 use fvision::{
     AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_FILTER_CHANGED, CM_SAVE,
-    CM_STATUS_PAUSE, CM_STATUS_RESUME, ColoredText, CommandId, EditListBox, EditWindow, Editor,
-    CommandPalette, CommandPaletteEntry, FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, FilterInput,
-    HelpContext, InputBox, InputValidator, KeyCode, KeyEvent, LD_NEW_EDIT_DELETE, ListDlg,
-    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, ParamText,
-    ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog, StaticText, StatusDef,
-    StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme,
-    TimedMessageBox, WidgetId,
+    CM_STATUS_PAUSE, CM_STATUS_RESUME, ColoredText, CommandId, CommandPalette,
+    CommandPaletteEntry, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON, FD_OPEN_BUTTON,
+    FileDialog, FilterInput, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
+    LD_NEW_EDIT_DELETE, ListDlg, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox,
+    Modifiers, ParamText, ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog,
+    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab,
+    TabPage, TabRenderMode, Theme, TimedMessageBox, WidgetId, Window,
 };
 
 const CM_QUIT: CommandId = CommandId::new(2);
@@ -635,14 +635,19 @@ fn main() -> std::io::Result<()> {
             .with_hint_provider(hint_for_context),
     );
 
-    let first_window = EditWindow::new(
-        WidgetId::new(1),
-        "Scratch Editor",
-        Rect::new(4, 2, 32, 10),
-        "This is EditWindow.\nWatch the bottom indicator.\nTry typing, selection, and undo.\n",
-    )
-    .with_number(1)
-    .with_help_ctx(346);
+    let first_window =
+        Window::new(WidgetId::new(1), "Secondary Window", Rect::new(4, 2, 32, 10))
+            .with_palette_family(fvision::PaletteFamily::Secondary)
+        .with_child(
+            StaticText::new(
+                WidgetId::new(2),
+                Rect::new(2, 2, 24, 2),
+                "FV-style secondary window probe.\nPalette-driven passive text.",
+            )
+            .into(),
+        )
+        .with_number(1)
+        .with_help_ctx(346);
 
     let second_window = EditWindow::from_path(
         WidgetId::new(3),
@@ -811,10 +816,11 @@ fn main() -> std::io::Result<()> {
     let dialog = StatusDialog::new(
         WidgetId::new(5),
         "Editor Family Demo",
-        Rect::new(10, 3, 60, 21),
+        Rect::new(0, 0, 60, 23),
         WidgetId::new(100),
         SD_ALL_BUTTONS,
     )
+    .with_palette_family(fvision::PaletteFamily::Primary)
     .with_help_ctx(320)
     .with_child(
         StatusText::new(
@@ -831,6 +837,7 @@ fn main() -> std::io::Result<()> {
     app.root_mut().push_child(first_window.into());
     app.root_mut().push_child(second_window.into());
     app.root_mut().push_child(dialog.into());
+    app.root_mut().disable_commands([CM_STATUS_RESUME]);
     app.root_mut().set_focus(WidgetId::new(52));
 
     let mut input = AnsiInputDriver::new();

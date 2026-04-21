@@ -14,5 +14,5 @@ pub use theme::{
     ButtonChrome, ButtonTheme, ControlThemeContext, ControlThemeSet, EditorTheme, FrameGlyphs,
     FrameTheme, GaugeTheme, HistoryTheme, InputLineTheme, LabelTheme, ListViewerTheme,
     MenuBarTheme, MenuPopupGlyphs, MenuPopupTheme, ProgressBarTheme, ScrollBarTheme,
-    StatusLineTheme, TextEmphasis, Theme, ThemeMode,
+    PaletteFamily, StatusLineTheme, TextEmphasis, Theme, ThemeMode,
 };

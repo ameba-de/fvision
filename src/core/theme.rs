@@ -81,6 +81,14 @@ pub enum ThemeMode {
     Dark,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PaletteFamily {
+    #[default]
+    Primary,
+    Secondary,
+    Tertiary,
+}
+
 /// A style modifier used for mnemonics and other highlighted text spans.
 ///
 /// Widgets apply this on top of their current base style so highlighted text
@@ -331,6 +339,7 @@ pub struct ButtonTheme {
     pub normal_style: Style,
     pub default_style: Style,
     pub focused_style: Style,
+    pub disabled_style: Style,
     pub pressed_style: Style,
     pub shadow_style: Style,
     pub hotkey_style: Style,
@@ -548,6 +557,7 @@ impl Theme {
                     normal_style: Style::new(Color::Default, Color::Default),
                     default_style: Style::new(Color::Default, Color::Default),
                     focused_style: Style::new(Color::Default, Color::Default).with_reverse(true),
+                    disabled_style: Style::new(palette_color(8), Color::Default),
                     pressed_style: Style::new(Color::Default, Color::Default)
                         .with_reverse(true)
                         .with_bold(true),
@@ -647,6 +657,7 @@ impl Theme {
                     normal_style: dos_style(0x17),
                     default_style: dos_style(0x17).with_bold(true),
                     focused_style: dos_style(0x1F),
+                    disabled_style: dos_style(0x18),
                     pressed_style: dos_style(0x1F).with_bold(true),
                     shadow_style: dos_style(0x08),
                     // FV button mnemonics stay yellow across normal and
@@ -778,6 +789,7 @@ impl Theme {
                     normal_style: dos_style(0x20),
                     default_style: dos_style(0x2B),
                     focused_style: dos_style(0x2F),
+                    disabled_style: Style::new(palette_color(0), palette_color(8)),
                     pressed_style: Style::new(palette_color(0), palette_color(7)).with_bold(true),
                     shadow_style: Style::new(palette_color(0), palette_color(7)),
                     // FV keeps the button hotkey itself yellow, even on the
@@ -1132,10 +1144,16 @@ impl Theme {
         theme.scrollbar.vertical_down_arrow = 'v';
         theme.desktop_controls.button.focused_style =
             theme.desktop_controls.button.focused_style.with_bold(true);
+        theme.desktop_controls.button.disabled_style =
+            Style::new(palette_color(7), palette_color(0));
         theme.window_controls.button.focused_style =
             theme.window_controls.button.focused_style.with_bold(true);
+        theme.window_controls.button.disabled_style =
+            Style::new(palette_color(7), palette_color(0));
         theme.dialog_controls.button.focused_style =
             theme.dialog_controls.button.focused_style.with_bold(true);
+        theme.dialog_controls.button.disabled_style =
+            Style::new(palette_color(7), palette_color(0));
         theme.desktop_controls.button.hotkey_emphasis = TextEmphasis {
             bold: true,
             underline: false,
@@ -1427,12 +1445,417 @@ impl Theme {
     }
 
     #[must_use]
-    pub const fn control_themes(&self, context: ControlThemeContext) -> &ControlThemeSet {
+    pub fn control_themes(&self, context: ControlThemeContext) -> ControlThemeSet {
         match context {
-            ControlThemeContext::Desktop => &self.desktop_controls,
-            ControlThemeContext::Window => &self.window_controls,
-            ControlThemeContext::Dialog => &self.dialog_controls,
+            ControlThemeContext::Desktop => self.desktop_controls,
+            ControlThemeContext::Window(PaletteFamily::Primary) => self.window_controls,
+            ControlThemeContext::Window(PaletteFamily::Secondary) => {
+                Theme::fv_secondary_window_controls()
+            }
+            ControlThemeContext::Window(PaletteFamily::Tertiary) => {
+                Theme::fv_tertiary_window_controls()
+            }
+            ControlThemeContext::Dialog(PaletteFamily::Primary) => self.dialog_controls,
+            ControlThemeContext::Dialog(PaletteFamily::Secondary) => {
+                self.dialog_control_themes(PaletteFamily::Secondary)
+            }
+            ControlThemeContext::Dialog(PaletteFamily::Tertiary) => {
+                self.dialog_control_themes(PaletteFamily::Tertiary)
+            }
         }
+    }
+
+    #[must_use]
+    pub fn scrollbar_theme(&self, context: ControlThemeContext) -> ScrollBarTheme {
+        match (self.mode, context) {
+            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Primary)) => ScrollBarTheme {
+                track_style: dos_style(0x31),
+                arrow_style: dos_style(0x31),
+                thumb_style: dos_style(0x31),
+                disabled_track_style: dos_style(0x31),
+                ..self.scrollbar
+            },
+            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Secondary)) => ScrollBarTheme {
+                track_style: dos_style(0x13),
+                arrow_style: dos_style(0x13),
+                thumb_style: dos_style(0x13),
+                disabled_track_style: dos_style(0x13),
+                ..self.scrollbar
+            },
+            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Tertiary)) => ScrollBarTheme {
+                track_style: dos_style(0x13),
+                arrow_style: dos_style(0x13),
+                thumb_style: dos_style(0x13),
+                disabled_track_style: dos_style(0x13),
+                ..self.scrollbar
+            },
+            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Primary)) => ScrollBarTheme {
+                track_style: dos_style(0x13),
+                arrow_style: dos_style(0x13),
+                thumb_style: dos_style(0x13),
+                disabled_track_style: dos_style(0x13),
+                ..self.scrollbar
+            },
+            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Secondary)) => ScrollBarTheme {
+                track_style: dos_style(0x43),
+                arrow_style: dos_style(0x43),
+                thumb_style: dos_style(0x43),
+                disabled_track_style: dos_style(0x43),
+                ..self.scrollbar
+            },
+            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Tertiary)) => ScrollBarTheme {
+                track_style: dos_style(0x13),
+                arrow_style: dos_style(0x13),
+                thumb_style: dos_style(0x13),
+                disabled_track_style: dos_style(0x13),
+                ..self.scrollbar
+            },
+            (ThemeMode::BlackWhite, ControlThemeContext::Window(_)) => ScrollBarTheme {
+                track_style: dos_style(0x70),
+                arrow_style: dos_style(0x70),
+                thumb_style: dos_style(0x70),
+                disabled_track_style: dos_style(0x70),
+                ..self.scrollbar
+            },
+            (ThemeMode::BlackWhite, ControlThemeContext::Dialog(_)) => ScrollBarTheme {
+                track_style: dos_style(0x70),
+                arrow_style: dos_style(0x07),
+                thumb_style: dos_style(0x07),
+                disabled_track_style: dos_style(0x70),
+                ..self.scrollbar
+            },
+            (ThemeMode::Monochrome, ControlThemeContext::Window(_)) => ScrollBarTheme {
+                track_style: dos_style(0x70),
+                arrow_style: dos_style(0x70),
+                thumb_style: dos_style(0x70),
+                disabled_track_style: dos_style(0x70),
+                ..self.scrollbar
+            },
+            (ThemeMode::Monochrome, ControlThemeContext::Dialog(_)) => ScrollBarTheme {
+                track_style: dos_style(0x07),
+                arrow_style: dos_style(0x07),
+                thumb_style: dos_style(0x07),
+                disabled_track_style: dos_style(0x07),
+                ..self.scrollbar
+            },
+            _ => self.scrollbar,
+        }
+    }
+
+    #[must_use]
+    pub fn window_frame_theme(&self, family: PaletteFamily) -> FrameTheme {
+        match family {
+            PaletteFamily::Primary => self.window,
+            PaletteFamily::Secondary => Theme::fv_secondary_window_frame(),
+            PaletteFamily::Tertiary => Theme::fv_tertiary_window_frame(),
+        }
+    }
+
+    #[must_use]
+    pub fn window_control_themes(&self, family: PaletteFamily) -> ControlThemeSet {
+        match family {
+            PaletteFamily::Primary => self.window_controls,
+            PaletteFamily::Secondary => Theme::fv_secondary_window_controls(),
+            PaletteFamily::Tertiary => Theme::fv_tertiary_window_controls(),
+        }
+    }
+
+    #[must_use]
+    pub fn dialog_frame_theme(&self, family: PaletteFamily) -> FrameTheme {
+        match (self.mode, family) {
+            (_, PaletteFamily::Primary) => self.dialog,
+            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_dialog_frame(),
+            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_dialog_frame(),
+            _ => self.dialog,
+        }
+    }
+
+    #[must_use]
+    pub fn dialog_control_themes(&self, family: PaletteFamily) -> ControlThemeSet {
+        match (self.mode, family) {
+            (_, PaletteFamily::Primary) => self.dialog_controls,
+            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_dialog_controls(),
+            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_dialog_controls(),
+            _ => self.dialog_controls,
+        }
+    }
+
+    #[must_use]
+    pub fn fv_secondary_window_frame() -> FrameTheme {
+        FrameTheme {
+            active_frame_style: dos_style(0x3F),
+            inactive_frame_style: dos_style(0x37),
+            dragging_frame_style: dos_style(0x3A),
+            active_icon_style: dos_style(0x3A),
+            inactive_icon_style: dos_style(0x37),
+            dragging_icon_style: dos_style(0x3A),
+            timed_icon_style: dos_style(0x3A),
+            active_title_style: dos_style(0x3F),
+            inactive_title_style: dos_style(0x37),
+            dragging_title_style: dos_style(0x3A),
+            active_content_style: dos_style(0x37),
+            inactive_content_style: dos_style(0x37),
+            dragging_content_style: dos_style(0x37),
+            shadow_style: dos_style(0x08),
+            active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
+            inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            shadows_enabled: true,
+        }
+    }
+
+    #[must_use]
+    pub fn fv_secondary_window_controls() -> ControlThemeSet {
+        let mut controls = Self::color().window_controls;
+        controls.static_text_style = dos_style(0x3E);
+        controls.file_info_pane_style = dos_style(0x3E);
+        controls.label.normal_style = dos_style(0x37);
+        controls.label.light_style = dos_style(0x3F);
+        controls.label.hotkey_style = dos_style(0x3F);
+        controls.input_line.normal_style = dos_style(0x37);
+        controls.input_line.focused_style = dos_style(0x37);
+        controls.input_line.selection_style = dos_style(0x21);
+        controls.input_line.cursor_style = dos_style(0x37).with_reverse(true);
+        controls.history.arrow_style = dos_style(0x13);
+        controls.history.side_style = dos_style(0x13);
+        controls.drop_down.normal_style = dos_style(0x37);
+        controls.drop_down.focused_style = dos_style(0x3F);
+        controls.drop_down.divider_style = dos_style(0x37);
+        controls.drop_down.arrow_style = dos_style(0x37);
+        controls.gauge.normal_style = dos_style(0x3E);
+        controls.gauge.other_style = dos_style(0x37);
+        controls.gauge.highlight_style = dos_style(0x3F);
+        controls.editor.normal_style = dos_style(0x3E);
+        controls.editor.focused_style = dos_style(0x3E);
+        controls.editor.selection_style = dos_style(0x21);
+        controls.editor.indicator_style = dos_style(0x3F);
+        controls.editor.indicator_drag_style = dos_style(0x3A);
+        controls.list_viewer.normal_style = dos_style(0x37);
+        controls.list_viewer.focused_style = dos_style(0x3F);
+        controls.list_viewer.selected_style = dos_style(0x37);
+        controls.list_viewer.divider_style = dos_style(0x37);
+        controls.emoji_grid.normal_style = dos_style(0x37);
+        controls.emoji_grid.focused_style = dos_style(0x0F);
+        controls.outline.expanded_style = dos_style(0x37);
+        controls.outline.focused_style = dos_style(0x3F);
+        controls.outline.selected_style = dos_style(0x37);
+        controls.outline.normal_style = dos_style(0x37);
+        controls.cluster.normal_style = dos_style(0x37);
+        controls.cluster.normal_hotkey_style = dos_style(0x3F);
+        controls.cluster.selected_style = dos_style(0x3F);
+        controls.cluster.selected_hotkey_style = dos_style(0x3F);
+        controls.button.normal_style = dos_style(0x37);
+        controls.button.default_style = dos_style(0x3F);
+        controls.button.focused_style = dos_style(0x3F);
+        controls.button.pressed_style = dos_style(0x3F).with_bold(true);
+        controls.button.hotkey_style = dos_style(0x3F);
+        controls
+    }
+
+    #[must_use]
+    pub fn fv_tertiary_window_frame() -> FrameTheme {
+        FrameTheme {
+            active_frame_style: dos_style(0x7F),
+            inactive_frame_style: dos_style(0x70),
+            dragging_frame_style: dos_style(0x7A),
+            active_icon_style: dos_style(0x7A),
+            inactive_icon_style: dos_style(0x70),
+            dragging_icon_style: dos_style(0x7A),
+            timed_icon_style: dos_style(0x7A),
+            active_title_style: dos_style(0x7F),
+            inactive_title_style: dos_style(0x70),
+            dragging_title_style: dos_style(0x7A),
+            active_content_style: dos_style(0x70),
+            inactive_content_style: dos_style(0x70),
+            dragging_content_style: dos_style(0x70),
+            shadow_style: dos_style(0x08),
+            active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
+            inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            shadows_enabled: true,
+        }
+    }
+
+    #[must_use]
+    pub fn fv_tertiary_window_controls() -> ControlThemeSet {
+        let mut controls = Self::color().window_controls;
+        controls.static_text_style = dos_style(0x70);
+        controls.file_info_pane_style = dos_style(0x70);
+        controls.label.normal_style = dos_style(0x70);
+        controls.label.light_style = dos_style(0x7F);
+        controls.label.hotkey_style = dos_style(0x7F);
+        controls.input_line.normal_style = dos_style(0x70);
+        controls.input_line.focused_style = dos_style(0x70);
+        controls.input_line.selection_style = dos_style(0x7F);
+        controls.input_line.cursor_style = dos_style(0x70).with_reverse(true);
+        controls.history.arrow_style = dos_style(0x13);
+        controls.history.side_style = dos_style(0x13);
+        controls.drop_down.normal_style = dos_style(0x70);
+        controls.drop_down.focused_style = dos_style(0x7F);
+        controls.drop_down.divider_style = dos_style(0x70);
+        controls.drop_down.arrow_style = dos_style(0x70);
+        controls.gauge.normal_style = dos_style(0x70);
+        controls.gauge.other_style = dos_style(0x70);
+        controls.gauge.highlight_style = dos_style(0x7F);
+        controls.editor.normal_style = dos_style(0x70);
+        controls.editor.focused_style = dos_style(0x70);
+        controls.editor.selection_style = dos_style(0x7F);
+        controls.editor.indicator_style = dos_style(0x7F);
+        controls.editor.indicator_drag_style = dos_style(0x7A);
+        controls.list_viewer.normal_style = dos_style(0x70);
+        controls.list_viewer.focused_style = dos_style(0x7F);
+        controls.list_viewer.selected_style = dos_style(0x70);
+        controls.list_viewer.divider_style = dos_style(0x70);
+        controls.emoji_grid.normal_style = dos_style(0x70);
+        controls.emoji_grid.focused_style = dos_style(0x0F);
+        controls.outline.expanded_style = dos_style(0x70);
+        controls.outline.focused_style = dos_style(0x7F);
+        controls.outline.selected_style = dos_style(0x70);
+        controls.outline.normal_style = dos_style(0x70);
+        controls.cluster.normal_style = dos_style(0x70);
+        controls.cluster.normal_hotkey_style = dos_style(0x7F);
+        controls.cluster.selected_style = dos_style(0x7F);
+        controls.cluster.selected_hotkey_style = dos_style(0x7F);
+        controls.button.normal_style = dos_style(0x70);
+        controls.button.default_style = dos_style(0x7F);
+        controls.button.focused_style = dos_style(0x7F);
+        controls.button.pressed_style = dos_style(0x7F).with_bold(true);
+        controls.button.hotkey_style = dos_style(0x7F);
+        controls
+    }
+
+    #[must_use]
+    pub fn fv_secondary_dialog_frame() -> FrameTheme {
+        FrameTheme {
+            active_frame_style: dos_style(0x4F),
+            inactive_frame_style: dos_style(0x40),
+            dragging_frame_style: dos_style(0x4A),
+            active_icon_style: dos_style(0x4E),
+            inactive_icon_style: dos_style(0x40),
+            dragging_icon_style: dos_style(0x4A),
+            timed_icon_style: dos_style(0x4E),
+            active_title_style: dos_style(0x4F),
+            inactive_title_style: dos_style(0x40),
+            dragging_title_style: dos_style(0x4A),
+            active_content_style: dos_style(0x40),
+            inactive_content_style: dos_style(0x40),
+            dragging_content_style: dos_style(0x40),
+            shadow_style: dos_style(0x08),
+            active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
+            inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            shadows_enabled: true,
+        }
+    }
+
+    #[must_use]
+    pub fn fv_secondary_dialog_controls() -> ControlThemeSet {
+        let mut controls = Self::color().dialog_controls;
+        controls.static_text_style = dos_style(0x40);
+        controls.file_info_pane_style = dos_style(0x43);
+        controls.label.normal_style = dos_style(0x40);
+        controls.label.light_style = dos_style(0x4F);
+        controls.label.hotkey_style = dos_style(0x4E);
+        controls.input_line.selection_style = dos_style(0x4F);
+        controls.history.side_style = dos_style(0x43);
+        controls.history.arrow_style = dos_style(0x40);
+        controls.drop_down.arrow_style = dos_style(0x43);
+        controls.gauge.normal_style = dos_style(0x40);
+        controls.gauge.other_style = dos_style(0x40);
+        controls.gauge.highlight_style = dos_style(0x4F);
+        controls.list_viewer.normal_style = dos_style(0x40);
+        controls.list_viewer.focused_style = dos_style(0x4F);
+        controls.list_viewer.selected_style = dos_style(0x4E);
+        controls.list_viewer.divider_style = dos_style(0x43);
+        controls.emoji_grid.normal_style = dos_style(0x40);
+        controls.emoji_grid.focused_style = dos_style(0x0F);
+        controls.outline.expanded_style = dos_style(0x40);
+        controls.outline.focused_style = dos_style(0x4F);
+        controls.outline.selected_style = dos_style(0x4E);
+        controls.outline.normal_style = dos_style(0x40);
+        controls.cluster.normal_style = dos_style(0x40);
+        controls.cluster.normal_hotkey_style = dos_style(0x4E);
+        controls.cluster.selected_style = dos_style(0x4F);
+        controls.cluster.selected_hotkey_style = dos_style(0x4E);
+        controls.button.normal_style = Style::new(palette_color(0), palette_color(7));
+        controls.button.default_style =
+            Style::new(palette_color(0), palette_color(7)).with_bold(true);
+        controls.button.focused_style =
+            Style::new(palette_color(15), palette_color(7)).with_bold(true);
+        controls.button.disabled_style = Style::new(palette_color(0), palette_color(8));
+        controls.button.pressed_style =
+            Style::new(palette_color(0), palette_color(7)).with_bold(true);
+        controls.button.shadow_style = Style::new(palette_color(0), palette_color(1));
+        controls.button.hotkey_style = dos_style(0x4E);
+        controls
+    }
+
+    #[must_use]
+    pub fn fv_tertiary_dialog_frame() -> FrameTheme {
+        FrameTheme {
+            active_frame_style: dos_style(0x1F),
+            inactive_frame_style: dos_style(0x10),
+            dragging_frame_style: dos_style(0x1A),
+            active_icon_style: dos_style(0x12),
+            inactive_icon_style: dos_style(0x10),
+            dragging_icon_style: dos_style(0x1A),
+            timed_icon_style: dos_style(0x14),
+            active_title_style: dos_style(0x1F),
+            inactive_title_style: dos_style(0x10),
+            dragging_title_style: dos_style(0x1A),
+            active_content_style: dos_style(0x10),
+            inactive_content_style: dos_style(0x10),
+            dragging_content_style: dos_style(0x10),
+            shadow_style: dos_style(0x08),
+            active_glyphs: FrameGlyphs::WINDOW_ACTIVE,
+            inactive_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
+            shadows_enabled: true,
+        }
+    }
+
+    #[must_use]
+    pub fn fv_tertiary_dialog_controls() -> ControlThemeSet {
+        let mut controls = Self::color().dialog_controls;
+        controls.static_text_style = dos_style(0x10);
+        controls.file_info_pane_style = dos_style(0x13);
+        controls.label.normal_style = dos_style(0x10);
+        controls.label.light_style = dos_style(0x1F);
+        controls.label.hotkey_style = dos_style(0x1E);
+        controls.input_line.normal_style = dos_style(0x70);
+        controls.input_line.focused_style = dos_style(0x70);
+        controls.input_line.selection_style = dos_style(0x2F);
+        controls.input_line.cursor_style = dos_style(0x70).with_reverse(true);
+        controls.history.side_style = dos_style(0x12);
+        controls.history.arrow_style = dos_style(0x20);
+        controls.drop_down.normal_style = dos_style(0x70);
+        controls.drop_down.focused_style = dos_style(0x70);
+        controls.drop_down.divider_style = dos_style(0x70);
+        controls.drop_down.arrow_style = dos_style(0x12);
+        controls.gauge.normal_style = dos_style(0x10);
+        controls.gauge.other_style = dos_style(0x10);
+        controls.gauge.highlight_style = dos_style(0x1F);
+        controls.list_viewer.normal_style = dos_style(0x30);
+        controls.list_viewer.focused_style = dos_style(0x2F);
+        controls.list_viewer.selected_style = dos_style(0x3E);
+        controls.list_viewer.divider_style = dos_style(0x31);
+        controls.emoji_grid.normal_style = dos_style(0x30);
+        controls.emoji_grid.focused_style = dos_style(0x0F);
+        controls.outline.expanded_style = dos_style(0x30);
+        controls.outline.focused_style = dos_style(0x2F);
+        controls.outline.selected_style = dos_style(0x3E);
+        controls.outline.normal_style = dos_style(0x30);
+        controls.cluster.normal_style = dos_style(0x30);
+        controls.cluster.normal_hotkey_style = dos_style(0x3E);
+        controls.cluster.selected_style = dos_style(0x3F);
+        controls.cluster.selected_hotkey_style = dos_style(0x3E);
+        controls.button.disabled_style = Style::new(palette_color(0), palette_color(8));
+        controls.button.normal_style = dos_style(0x20);
+        controls.button.default_style = dos_style(0x2B);
+        controls.button.focused_style = dos_style(0x2F);
+        controls.button.pressed_style = dos_style(0x70).with_bold(true);
+        controls.button.hotkey_style = dos_style(0x0E);
+        controls
     }
 }
 
@@ -1440,8 +1863,8 @@ impl Theme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ControlThemeContext {
     Desktop,
-    Window,
-    Dialog,
+    Window(PaletteFamily),
+    Dialog(PaletteFamily),
 }
 
 impl Default for Theme {
@@ -1452,7 +1875,7 @@ impl Default for Theme {
 
 #[cfg(test)]
 mod tests {
-    use super::{Theme, dos_style};
+    use super::{ControlThemeContext, PaletteFamily, Theme, dos_style, palette_color};
 
     #[test]
     fn color_dialog_input_line_and_cluster_match_fv_palette_chain() {
@@ -1680,5 +2103,63 @@ mod tests {
             theme.dialog_controls.editor.selection_style,
             dos_style(0x70)
         );
+    }
+
+    #[test]
+    fn color_scrollbars_follow_owner_palette_family() {
+        let theme = Theme::color();
+
+        let window_scrollbar =
+            theme.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Primary));
+        assert_eq!(window_scrollbar.track_style, dos_style(0x31));
+        assert_eq!(window_scrollbar.arrow_style, dos_style(0x31));
+        assert_eq!(window_scrollbar.thumb_style, dos_style(0x31));
+
+        let dialog_scrollbar =
+            theme.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));
+        assert_eq!(dialog_scrollbar.track_style, dos_style(0x13));
+        assert_eq!(dialog_scrollbar.arrow_style, dos_style(0x13));
+        assert_eq!(dialog_scrollbar.thumb_style, dos_style(0x13));
+    }
+
+    #[test]
+    fn monochrome_and_bw_scrollbars_follow_owner_palette_family() {
+        let black_white = Theme::black_white();
+        let bw_window_scrollbar =
+            black_white.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Primary));
+        assert_eq!(bw_window_scrollbar.track_style, dos_style(0x70));
+        assert_eq!(bw_window_scrollbar.arrow_style, dos_style(0x70));
+        let bw_dialog_scrollbar =
+            black_white.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));
+        assert_eq!(bw_dialog_scrollbar.track_style, dos_style(0x70));
+        assert_eq!(bw_dialog_scrollbar.arrow_style, dos_style(0x07));
+
+        let mono = Theme::monochrome();
+        let mono_window_scrollbar =
+            mono.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Primary));
+        assert_eq!(mono_window_scrollbar.track_style, dos_style(0x70));
+        assert_eq!(mono_window_scrollbar.arrow_style, dos_style(0x70));
+        let mono_dialog_scrollbar =
+            mono.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));
+        assert_eq!(mono_dialog_scrollbar.track_style, dos_style(0x07));
+        assert_eq!(mono_dialog_scrollbar.arrow_style, dos_style(0x07));
+    }
+
+    #[test]
+    fn primary_dialog_buttons_use_dark_gray_disabled_face() {
+        let controls = Theme::color().dialog_control_themes(PaletteFamily::Primary);
+
+        assert_eq!(controls.button.disabled_style.foreground, palette_color(0));
+        assert_eq!(controls.button.disabled_style.background, palette_color(8));
+    }
+
+    #[test]
+    fn secondary_dialog_buttons_use_gray_faces_and_red_shadow() {
+        let controls = Theme::fv_secondary_dialog_controls();
+
+        assert_eq!(controls.button.normal_style.background, palette_color(7));
+        assert_eq!(controls.button.focused_style.foreground, palette_color(15));
+        assert_eq!(controls.button.disabled_style.background, palette_color(8));
+        assert_eq!(controls.button.shadow_style.background, palette_color(1));
     }
 }

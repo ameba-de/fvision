@@ -57,7 +57,7 @@ pub use widgets::{
     ChDirDialog, CheckBoxes, ClockView, ColorDialog, ColorGroupList, ColoredText,
     CommandCheckBoxes, CommandIcon, CommandPalette, CommandPaletteEntry, CommandRadioButtons,
     Dialog, DirListBox, DropDown,
-    EditChDirDialog, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON, FD_HELP_BUTTON,
+    EditChDirDialog, EditListBox, EditWindow, Editor, EditorTabInput, FD_CLEAR_BUTTON, FD_HELP_BUTTON,
     FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON, FD_REPLACE_BUTTON, Feedback, FeedbackLevel,
     FileDialog, FileDialogOptions, FileEditor, FileHistory, FileInfoPane, FileInputLine,
     FileList, FilterInput, FilterValidator, Gauge, HC_NO_CONTEXT, HelpContext, History,
