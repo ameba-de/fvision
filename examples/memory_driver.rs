@@ -1,7 +1,4 @@
-use fvision::{
-    Application, Button, CommandId, Dialog, Event, InputLine, KeyCode, KeyEvent, MemoryInputDriver,
-    MemoryOutputDriver, Modifiers, Rect, Size, StaticText, Theme, WidgetId,
-};
+use fvision::prelude::*;
 
 fn surface_to_text(surface: &fvision::Surface) -> String {
     let mut rendered = String::new();

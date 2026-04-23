@@ -5,13 +5,17 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    core::{CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode},
+    core::{
+        CM_CANCEL, CM_FILE_OPEN, CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size,
+        Theme, ThemeMode,
+    },
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
-        ChDirDialog, ColorDialog, CommandPalette, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
-        FileDialog, HC_NO_CONTEXT, HistoryId, InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR,
-        MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox, Root, SpecialCharDialog, StatusLine,
-        TimedMessageBox, WidgetId, WidgetNode,
+        ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette, EventDispatch,
+        FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, FileDialogCaptions, HC_NO_CONTEXT, HistoryId,
+        InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar,
+        MessageBox, MessageBoxCaptions, Root, SpecialCharDialog, StatusLine, TimedMessageBox,
+        WidgetId, WidgetNode,
     },
 };
 
@@ -23,6 +27,96 @@ const CHANGE_DIR_DIALOG_ID: u64 = u64::MAX - 300;
 const CHANGE_DIR_MESSAGE_BOX_ID: u64 = u64::MAX - 400;
 const COLOR_DIALOG_ID: u64 = u64::MAX - 500;
 const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveAsCaptions {
+    pub dialog_title: String,
+    pub file_name_label: String,
+    pub file_dialog: FileDialogCaptions,
+    pub replace_prompt: String,
+    pub replace_message_box: MessageBoxCaptions,
+}
+
+impl Default for SaveAsCaptions {
+    fn default() -> Self {
+        Self {
+            dialog_title: "Save As".into(),
+            file_name_label: "S~a~ve as...".into(),
+            file_dialog: FileDialogCaptions::default(),
+            replace_prompt: "Replace file?".into(),
+            replace_message_box: MessageBoxCaptions::default(),
+        }
+    }
+}
+
+impl SaveAsCaptions {
+    #[must_use]
+    pub fn with_dialog_title(mut self, title: impl Into<String>) -> Self {
+        self.dialog_title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_file_name_label(mut self, label: impl Into<String>) -> Self {
+        self.file_name_label = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_file_dialog(mut self, captions: FileDialogCaptions) -> Self {
+        self.file_dialog = captions;
+        self
+    }
+
+    #[must_use]
+    pub fn with_replace_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.replace_prompt = prompt.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_replace_message_box(mut self, captions: MessageBoxCaptions) -> Self {
+        self.replace_message_box = captions;
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectDirCaptions {
+    pub dialog: ChDirDialogCaptions,
+    pub invalid_directory_message: String,
+    pub invalid_directory_message_box: MessageBoxCaptions,
+}
+
+impl Default for SelectDirCaptions {
+    fn default() -> Self {
+        Self {
+            dialog: ChDirDialogCaptions::default(),
+            invalid_directory_message: "Invalid directory.".into(),
+            invalid_directory_message_box: MessageBoxCaptions::default(),
+        }
+    }
+}
+
+impl SelectDirCaptions {
+    #[must_use]
+    pub fn with_dialog(mut self, captions: ChDirDialogCaptions) -> Self {
+        self.dialog = captions;
+        self
+    }
+
+    #[must_use]
+    pub fn with_invalid_directory_message(mut self, message: impl Into<String>) -> Self {
+        self.invalid_directory_message = message.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_invalid_directory_message_box(mut self, captions: MessageBoxCaptions) -> Self {
+        self.invalid_directory_message_box = captions;
+        self
+    }
+}
 
 /// The root application object.
 ///
@@ -572,26 +666,50 @@ impl Application {
         input: &mut I,
         output: &mut O,
     ) -> io::Result<(bool, String)> {
+        self.save_as_with_drivers_and_captions(
+            initial_path,
+            history_id,
+            SaveAsCaptions::default(),
+            input,
+            output,
+        )
+    }
+
+    /// Displays the standard FV-style `SaveAs` helper with translatable
+    /// built-in dialog and message-box captions.
+    pub fn save_as_with_drivers_and_captions<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        initial_path: impl Into<String>,
+        history_id: HistoryId,
+        captions: SaveAsCaptions,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, String)> {
         let initial_path = initial_path.into();
         let dialog = FileDialog::new(
             WidgetId::new(SAVE_AS_DIALOG_ID),
             "*",
-            "Save As",
-            "S~a~ve as...",
+            captions.dialog_title.clone(),
+            captions.file_name_label.clone(),
             FD_OK_BUTTON | FD_HELP_BUTTON,
             history_id,
         )
+        .with_captions(captions.file_dialog.clone())
         .with_file_name_text(initial_path.clone())
         .with_help_ctx(HC_SAVE_AS);
         let (result, path) = self.file_dialog_with_drivers(dialog, input, output)?;
-        if result != Some(crate::CM_FILE_OPEN) {
+        if result != Some(CM_FILE_OPEN) {
             return Ok((false, path));
         }
         if !Path::new(&path).exists() {
             return Ok((true, path));
         }
 
-        let replace_prompt = format!("Replace file?\n\n{}", shrink_path_for_prompt(&path, 33));
+        let replace_prompt = format!(
+            "{}\n\n{}",
+            captions.replace_prompt,
+            shrink_path_for_prompt(&path, 33)
+        );
         let confirmation = self.message_box_with_drivers(
             MessageBox::new(
                 WidgetId::new(SAVE_AS_MESSAGE_BOX_ID),
@@ -600,11 +718,28 @@ impl Application {
                 replace_prompt,
                 MF_CONFIRMATION | MF_OK_CANCEL,
             )
+            .with_captions(captions.replace_message_box)
             .with_help_ctx(HC_NO_CONTEXT),
             input,
             output,
         )?;
         Ok((confirmation == Some(CM_OK), path))
+    }
+
+    /// Displays the standard FV-style `SaveAs` helper with translatable
+    /// built-in dialog and message-box captions.
+    ///
+    /// Prefer [`Application::save_as_with_drivers_and_captions`]; this alias is
+    /// retained for compatibility with the initial localization API.
+    pub fn save_as_with_captions_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        initial_path: impl Into<String>,
+        history_id: HistoryId,
+        captions: SaveAsCaptions,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, String)> {
+        self.save_as_with_drivers_and_captions(initial_path, history_id, captions, input, output)
     }
 
     /// Displays the standard FV-style `SaveAs` helper with the built-in ANSI
@@ -619,12 +754,53 @@ impl Application {
         self.save_as_with_drivers(initial_path, history_id, &mut input, &mut output)
     }
 
+    /// Displays the standard FV-style `SaveAs` helper with the built-in ANSI
+    /// drivers and translatable built-in captions.
+    pub fn save_as_with_captions(
+        &mut self,
+        initial_path: impl Into<String>,
+        history_id: HistoryId,
+        captions: SaveAsCaptions,
+    ) -> io::Result<(bool, String)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.save_as_with_drivers_and_captions(
+            initial_path,
+            history_id,
+            captions,
+            &mut input,
+            &mut output,
+        )
+    }
+
     /// Displays the standard FV-style `SelectDir` helper and returns whether
     /// the user completed it successfully plus the resulting directory.
     pub fn select_dir_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         initial_directory: impl Into<String>,
         history_id: HistoryId,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, String)> {
+        self.select_dir_with_drivers_and_captions(
+            initial_directory,
+            history_id,
+            SelectDirCaptions::default(),
+            input,
+            output,
+        )
+    }
+
+    /// Displays the standard FV-style `SelectDir` helper with translatable
+    /// built-in dialog and message-box captions.
+    pub fn select_dir_with_drivers_and_captions<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        initial_directory: impl Into<String>,
+        history_id: HistoryId,
+        captions: SelectDirCaptions,
         input: &mut I,
         output: &mut O,
     ) -> io::Result<(bool, String)> {
@@ -637,6 +813,7 @@ impl Application {
 
         loop {
             let dialog = ChDirDialog::new(WidgetId::new(CHANGE_DIR_DIALOG_ID), history_id)
+                .with_captions(captions.dialog.clone())
                 .with_help_ctx(HC_CHANGE_DIR)
                 .with_directory(&seed);
             let (result, directory) = self.ch_dir_dialog_with_drivers(dialog, input, output)?;
@@ -666,9 +843,10 @@ impl Application {
                     WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID),
                     WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID + 1),
                     WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID + 10),
-                    "Invalid directory.",
+                    captions.invalid_directory_message.clone(),
                     MF_ERROR | MF_OK_BUTTON,
                 )
+                .with_captions(captions.invalid_directory_message_box.clone())
                 .with_help_ctx(HC_NO_CONTEXT),
                 input,
                 output,
@@ -676,6 +854,31 @@ impl Application {
             seed = directory;
             let _ = std::env::set_current_dir(&old_directory);
         }
+    }
+
+    /// Displays the standard FV-style `SelectDir` helper with translatable
+    /// built-in dialog and message-box captions.
+    ///
+    /// Prefer [`Application::select_dir_with_drivers_and_captions`]; this alias
+    /// is retained for compatibility with the initial localization API.
+    pub fn select_dir_with_captions_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        initial_directory: impl Into<String>,
+        history_id: HistoryId,
+        captions: SelectDirCaptions,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<(bool, String)> {
+        self.select_dir_with_drivers_and_captions(
+            initial_directory,
+            history_id,
+            captions,
+            input,
+            output,
+        )
     }
 
     /// Displays the standard FV-style `SelectDir` helper with the built-in
@@ -688,6 +891,25 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.select_dir_with_drivers(initial_directory, history_id, &mut input, &mut output)
+    }
+
+    /// Displays the standard FV-style `SelectDir` helper with the built-in
+    /// ANSI drivers and translatable built-in captions.
+    pub fn select_dir_with_captions(
+        &mut self,
+        initial_directory: impl Into<String>,
+        history_id: HistoryId,
+        captions: SelectDirCaptions,
+    ) -> io::Result<(bool, String)> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.select_dir_with_drivers_and_captions(
+            initial_directory,
+            history_id,
+            captions,
+            &mut input,
+            &mut output,
+        )
     }
 
     /// Opens the standard FV-style color dialog seeded from the current app
@@ -732,7 +954,7 @@ impl Application {
                     self.set_theme(theme.clone());
                     return Ok((true, theme));
                 }
-                Some(crate::CM_CANCEL) | None => {
+                Some(CM_CANCEL) | None => {
                     let _ = self.root.end_modal(child_id);
                     self.set_theme(original_theme.clone());
                     return Ok((false, original_theme));
@@ -903,8 +1125,11 @@ mod tests {
     };
 
     use crate::{
-        ClockView, MF_OK_BUTTON, MemoryInputDriver, MemoryOutputDriver, MenuBar, MessageBox,
-        TimedDialog, WidgetId,
+        driver::{MemoryInputDriver, MemoryOutputDriver},
+        widgets::{
+            ClockView, CommandPaletteEntry, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar,
+            MessageBox, TimedDialog, WidgetId,
+        },
     };
 
     fn cwd_test_lock() -> &'static Mutex<()> {
@@ -916,6 +1141,17 @@ mod tests {
         cwd_test_lock()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn output_contains(output: &MemoryOutputDriver, needle: &str) -> bool {
+        output.surface().is_some_and(|surface| {
+            surface.rows().any(|row| {
+                row.iter()
+                    .map(|cell| cell.symbol.as_str())
+                    .collect::<String>()
+                    .contains(needle)
+            })
+        })
     }
 
     fn normalized_expected_path(path: &Path) -> String {
@@ -1056,7 +1292,7 @@ mod tests {
             )
             .expect("expired timed dialog executes");
 
-        assert_eq!(result, Some(crate::CM_CANCEL));
+        assert_eq!(result, Some(CM_CANCEL));
     }
 
     #[test]
@@ -1084,7 +1320,7 @@ mod tests {
             )
             .expect("modal message box executes");
 
-        assert_eq!(result, Some(crate::CM_OK));
+        assert_eq!(result, Some(CM_OK));
         assert_eq!(app.root().modal_child(), None);
     }
 
@@ -1146,6 +1382,41 @@ mod tests {
     }
 
     #[test]
+    fn save_as_helper_accepts_translated_dialog_captions() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let path = unique_test_path("save-as-translated");
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .save_as_with_drivers_and_captions(
+                path.to_string_lossy().to_string(),
+                9,
+                SaveAsCaptions::default()
+                    .with_dialog_title("Speichern unter")
+                    .with_file_name_label("Datei~n~ame")
+                    .with_file_dialog(
+                        FileDialogCaptions::default()
+                            .with_ok("~S~peichern")
+                            .with_help("~H~ilfe"),
+                    ),
+                &mut input,
+                &mut output,
+            )
+            .expect("save_as succeeds");
+
+        assert_eq!(result, (true, normalized_expected_path(&path)));
+        assert!(output_contains(&output, "Speichern unter"));
+        assert!(output_contains(&output, "Dateiname"));
+        assert!(output_contains(&output, "Speichern"));
+    }
+
+    #[test]
     fn file_dialog_ok_button_returns_selected_path() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
         let path = unique_test_path("file-dialog-ok");
@@ -1176,7 +1447,7 @@ mod tests {
 
         assert_eq!(
             result,
-            (Some(crate::CM_FILE_OPEN), normalized_expected_path(&path))
+            (Some(CM_FILE_OPEN), normalized_expected_path(&path))
         );
     }
 
@@ -1275,7 +1546,7 @@ mod tests {
                     "List",
                     "~I~tems",
                     ["Alpha", "Beta"],
-                    crate::LD_NEW_EDIT_DELETE,
+                    LD_NEW_EDIT_DELETE,
                 ),
                 &mut input,
                 &mut output,
@@ -1285,7 +1556,7 @@ mod tests {
         assert_eq!(
             result,
             (
-                Some(crate::CM_OK),
+                Some(CM_OK),
                 vec!["Alpha".to_string(), "Beta".to_string()],
                 Some(0),
             )
@@ -1309,8 +1580,8 @@ mod tests {
                     WidgetId::new(708),
                     "Commands",
                     [
-                        crate::CommandPaletteEntry::new("Open", CommandId::new(900)),
-                        crate::CommandPaletteEntry::new("Save", CommandId::new(901)),
+                        CommandPaletteEntry::new("Open", CommandId::new(900)),
+                        CommandPaletteEntry::new("Save", CommandId::new(901)),
                     ],
                 ),
                 &mut input,
@@ -1340,8 +1611,8 @@ mod tests {
                     WidgetId::new(709),
                     "Commands",
                     [
-                        crate::CommandPaletteEntry::new("Open", CommandId::new(900)),
-                        crate::CommandPaletteEntry::new("Save", CommandId::new(901)),
+                        CommandPaletteEntry::new("Open", CommandId::new(900)),
+                        CommandPaletteEntry::new("Save", CommandId::new(901)),
                     ],
                 ),
                 &mut input,
@@ -1372,7 +1643,7 @@ mod tests {
             )
             .expect("special_char_dialog succeeds");
 
-        assert_eq!(result.0, Some(crate::CM_OK));
+        assert_eq!(result.0, Some(CM_OK));
         assert!(result.1.as_ref().is_some_and(|text| !text.is_empty()));
     }
 
@@ -1395,7 +1666,7 @@ mod tests {
             )
             .expect("special_char_dialog succeeds");
 
-        assert_eq!(result.0, Some(crate::CM_CANCEL));
+        assert_eq!(result.0, Some(CM_CANCEL));
         assert!(result.1.as_ref().is_some_and(|text| !text.is_empty()));
         assert_eq!(app.root().modal_child(), None);
     }
@@ -1405,7 +1676,7 @@ mod tests {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
         let input_id = WidgetId::new(900);
         app.root_mut()
-            .push_child(crate::InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10).into());
+            .push_child(InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10).into());
         app.root_mut().set_focus(input_id);
 
         let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
@@ -1477,7 +1748,7 @@ mod tests {
         let _ = std::env::set_current_dir(&old_directory);
         let _ = fs::remove_dir_all(&directory);
 
-        assert_eq!(result, (Some(crate::CM_FILE_OPEN), expected_path));
+        assert_eq!(result, (Some(CM_FILE_OPEN), expected_path));
     }
 
     #[test]
@@ -1507,6 +1778,47 @@ mod tests {
             .expect("save_as succeeds");
 
         assert_eq!(result, (false, normalized_expected_path(&path)));
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn save_as_helper_accepts_translated_replace_confirmation() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let path = unique_test_path("save-as-confirm-translated");
+        fs::write(&path, b"existing").expect("create test file");
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .save_as_with_drivers_and_captions(
+                path.to_string_lossy().to_string(),
+                9,
+                SaveAsCaptions::default()
+                    .with_replace_prompt("Datei ersetzen?")
+                    .with_replace_message_box(
+                        MessageBoxCaptions::default()
+                            .with_confirmation_title("Bestaetigen")
+                            .with_ok("~J~a")
+                            .with_cancel("~N~ein"),
+                    ),
+                &mut input,
+                &mut output,
+            )
+            .expect("save_as succeeds");
+
+        assert_eq!(result, (false, normalized_expected_path(&path)));
+        assert!(output_contains(&output, "Bestaetigen"));
+        assert!(output_contains(&output, "Datei ersetzen?"));
+        assert!(output_contains(&output, "Nein"));
         let _ = fs::remove_file(&path);
     }
 
@@ -1553,6 +1865,56 @@ mod tests {
                 )
             )
         );
+        assert_eq!(
+            std::env::current_dir().expect("cwd restored"),
+            old_directory
+        );
+        let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn select_dir_helper_accepts_translated_dialog_captions() {
+        let _cwd_guard = lock_cwd();
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let old_directory = std::env::current_dir().expect("current dir");
+        let directory = unique_test_directory("select-dir-translated");
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .select_dir_with_drivers_and_captions(
+                directory.to_string_lossy().to_string(),
+                9,
+                SelectDirCaptions::default().with_dialog(
+                    ChDirDialogCaptions::default()
+                        .with_title("Ordnerwahl")
+                        .with_directory_name("Ordner~n~ame")
+                        .with_directory_tree("Ordner~b~aum")
+                        .with_chdir("~W~echseln")
+                        .with_revert("~R~uecksetzen"),
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("select_dir succeeds");
+
+        assert!(result.0);
+        assert!(output_contains(&output, "Ordnerwahl"));
+        assert!(output_contains(&output, "Ordnername"));
+        assert!(output_contains(&output, "Ordnerbaum"));
         assert_eq!(
             std::env::current_dir().expect("cwd restored"),
             old_directory

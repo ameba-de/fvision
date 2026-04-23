@@ -13998,33 +13998,113 @@ pub const MF_CANCEL_BUTTON: MessageBoxOptions = 0x0800;
 pub const MF_YES_NO_CANCEL: MessageBoxOptions = MF_YES_BUTTON | MF_NO_BUTTON | MF_CANCEL_BUTTON;
 pub const MF_OK_CANCEL: MessageBoxOptions = MF_OK_BUTTON | MF_CANCEL_BUTTON;
 
-fn message_box_title(options: MessageBoxOptions) -> &'static str {
-    match options & 0x0003 {
-        MF_ERROR => "Error",
-        MF_INFORMATION => "Information",
-        MF_CONFIRMATION => "Confirm",
-        _ => "Warning",
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageBoxCaptions {
+    pub warning_title: String,
+    pub error_title: String,
+    pub information_title: String,
+    pub confirmation_title: String,
+    pub yes: String,
+    pub no: String,
+    pub ok: String,
+    pub cancel: String,
+}
+
+impl Default for MessageBoxCaptions {
+    fn default() -> Self {
+        Self {
+            warning_title: "Warning".into(),
+            error_title: "Error".into(),
+            information_title: "Information".into(),
+            confirmation_title: "Confirm".into(),
+            yes: "~Y~es".into(),
+            no: "~N~o".into(),
+            ok: "~O~K".into(),
+            cancel: "Cancel".into(),
+        }
     }
 }
 
-fn message_box_buttons(options: MessageBoxOptions) -> Vec<(&'static str, CommandId, ButtonRole)> {
+impl MessageBoxCaptions {
+    #[must_use]
+    pub fn with_warning_title(mut self, title: impl Into<String>) -> Self {
+        self.warning_title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_error_title(mut self, title: impl Into<String>) -> Self {
+        self.error_title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_information_title(mut self, title: impl Into<String>) -> Self {
+        self.information_title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_confirmation_title(mut self, title: impl Into<String>) -> Self {
+        self.confirmation_title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_yes(mut self, label: impl Into<String>) -> Self {
+        self.yes = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_no(mut self, label: impl Into<String>) -> Self {
+        self.no = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_ok(mut self, label: impl Into<String>) -> Self {
+        self.ok = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+
+    fn title_for(&self, options: MessageBoxOptions) -> &str {
+        match options & 0x0003 {
+            MF_ERROR => &self.error_title,
+            MF_INFORMATION => &self.information_title,
+            MF_CONFIRMATION => &self.confirmation_title,
+            _ => &self.warning_title,
+        }
+    }
+}
+
+fn message_box_buttons(
+    options: MessageBoxOptions,
+    captions: &MessageBoxCaptions,
+) -> Vec<(String, CommandId, ButtonRole)> {
     let mut buttons = Vec::new();
     if (options & MF_YES_BUTTON) != 0 {
-        buttons.push(("~Y~es", CM_YES, ButtonRole::Normal));
+        buttons.push((captions.yes.clone(), CM_YES, ButtonRole::Normal));
     }
     if (options & MF_NO_BUTTON) != 0 {
-        buttons.push(("~N~o", CM_NO, ButtonRole::Normal));
+        buttons.push((captions.no.clone(), CM_NO, ButtonRole::Normal));
     }
     if (options & MF_OK_BUTTON) != 0 {
-        buttons.push(("~O~K", CM_OK, ButtonRole::Normal));
+        buttons.push((captions.ok.clone(), CM_OK, ButtonRole::Normal));
     }
     if (options & MF_CANCEL_BUTTON) != 0 {
-        buttons.push(("Cancel", CM_CANCEL, ButtonRole::Cancel));
+        buttons.push((captions.cancel.clone(), CM_CANCEL, ButtonRole::Cancel));
     }
     buttons
 }
 
-fn centered_button_row_start(dialog_width: u16, button_labels: &[&str]) -> i32 {
+fn centered_button_row_start<T>(dialog_width: u16, button_labels: &[T]) -> i32 {
     let total_width = button_labels.iter().map(|_| 10_i32).sum::<i32>()
         + ((button_labels.len().saturating_sub(1)) as i32 * 2);
     (dialog_width as i32 - total_width).max(0) / 2
@@ -14038,6 +14118,7 @@ fn centered_button_row_start(dialog_width: u16, button_labels: &[&str]) -> i32 {
 #[derive(Debug, Clone)]
 pub struct MessageBox {
     dialog: Dialog,
+    options: MessageBoxOptions,
 }
 
 impl MessageBox {
@@ -14068,7 +14149,8 @@ impl MessageBox {
         message: impl Into<String>,
         options: MessageBoxOptions,
     ) -> Self {
-        let mut dialog = Dialog::new(id, message_box_title(options), bounds);
+        let captions = MessageBoxCaptions::default();
+        let mut dialog = Dialog::new(id, captions.title_for(options), bounds);
         let message_bounds = Rect::new(
             3,
             2,
@@ -14077,14 +14159,14 @@ impl MessageBox {
         );
         dialog.push_child(StaticText::new(message_id, message_bounds, message).into());
 
-        let buttons = message_box_buttons(options);
+        let buttons = message_box_buttons(options, &captions);
         // Child coordinates are relative to the inner dialog content area, so
         // the FV helper row must sit one line higher than the raw Pascal
         // `Size.Y - 3` formula to keep the full button body and shadow visible.
         let button_y = bounds.size.height as i32 - 4;
         let button_labels = buttons
             .iter()
-            .map(|(label, _, _)| *label)
+            .map(|(label, _, _)| label.as_str())
             .collect::<Vec<_>>();
         let mut button_x = centered_button_row_start(bounds.size.width, &button_labels);
         for (index, (label, command, role)) in buttons.into_iter().enumerate() {
@@ -14098,7 +14180,7 @@ impl MessageBox {
             button_x += 12;
         }
 
-        Self { dialog }
+        Self { dialog, options }
     }
 
     #[must_use]
@@ -14114,6 +14196,23 @@ impl MessageBox {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: MessageBoxCaptions) -> Self {
+        self.dialog = self.dialog.with_title(captions.title_for(self.options));
+        for child in &mut self.dialog.window.children {
+            if let WidgetNode::Button(button) = child {
+                match button.command() {
+                    CM_YES => button.label = captions.yes.clone(),
+                    CM_NO => button.label = captions.no.clone(),
+                    CM_OK => button.label = captions.ok.clone(),
+                    CM_CANCEL => button.label = captions.cancel.clone(),
+                    _ => {}
+                }
+            }
+        }
         self
     }
 
@@ -14149,6 +14248,35 @@ impl From<MessageBox> for WidgetNode {
 pub struct InputBox {
     dialog: Dialog,
     input_id: WidgetId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputBoxCaptions {
+    pub ok: String,
+    pub cancel: String,
+}
+
+impl Default for InputBoxCaptions {
+    fn default() -> Self {
+        Self {
+            ok: "~O~K".into(),
+            cancel: "Cancel".into(),
+        }
+    }
+}
+
+impl InputBoxCaptions {
+    #[must_use]
+    pub fn with_ok(mut self, label: impl Into<String>) -> Self {
+        self.ok = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
 }
 
 impl InputBox {
@@ -14216,11 +14344,12 @@ impl InputBox {
         );
 
         let button_y = bounds.size.height as i32 - 4;
+        let captions = InputBoxCaptions::default();
         dialog.push_child(
             Button::new(
                 button_id_base,
                 Rect::new(bounds.size.width as i32 - 24, button_y, 10, 2),
-                "~O~K",
+                captions.ok.clone(),
                 CM_OK,
             )
             .default()
@@ -14230,7 +14359,7 @@ impl InputBox {
             Button::new(
                 WidgetId::new(button_id_base.0 + 1),
                 Rect::new(bounds.size.width as i32 - 12, button_y, 10, 2),
-                "Cancel",
+                captions.cancel.clone(),
                 CM_CANCEL,
             )
             .cancel()
@@ -14258,6 +14387,20 @@ impl InputBox {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: InputBoxCaptions) -> Self {
+        for child in &mut self.dialog.window.children {
+            if let WidgetNode::Button(button) = child {
+                match button.command() {
+                    CM_OK => button.label = captions.ok.clone(),
+                    CM_CANCEL => button.label = captions.cancel.clone(),
+                    _ => {}
+                }
+            }
+        }
         self
     }
 
@@ -14306,6 +14449,67 @@ pub const LD_ALL_BUTTONS: ListDialogOptions = LD_NEW | LD_EDIT | LD_DELETE | LD_
 pub const LD_NO_SCROLLBAR: ListDialogOptions = 0x0100;
 
 const HC_LIST_DLG: HelpContext = 0xFF0A;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListDialogCaptions {
+    pub new: String,
+    pub edit: String,
+    pub delete: String,
+    pub ok: String,
+    pub cancel: String,
+    pub help: String,
+}
+
+impl Default for ListDialogCaptions {
+    fn default() -> Self {
+        Self {
+            new: "~N~ew".into(),
+            edit: "~E~dit".into(),
+            delete: "~D~elete".into(),
+            ok: "~O~K".into(),
+            cancel: "Cancel".into(),
+            help: "~H~elp".into(),
+        }
+    }
+}
+
+impl ListDialogCaptions {
+    #[must_use]
+    pub fn with_new(mut self, label: impl Into<String>) -> Self {
+        self.new = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_edit(mut self, label: impl Into<String>) -> Self {
+        self.edit = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_delete(mut self, label: impl Into<String>) -> Self {
+        self.delete = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_ok(mut self, label: impl Into<String>) -> Self {
+        self.ok = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_help(mut self, label: impl Into<String>) -> Self {
+        self.help = label.into();
+        self
+    }
+}
 
 /// A first-pass FV-style editable list dialog.
 ///
@@ -14409,7 +14613,13 @@ impl ListDlg {
         });
 
         let buttons = if has_buttons {
-            build_list_dlg_buttons(id, options, dialog_width as i32, dialog_height as i32)
+            build_list_dlg_buttons(
+                id,
+                options,
+                dialog_width as i32,
+                dialog_height as i32,
+                &ListDialogCaptions::default(),
+            )
         } else {
             Vec::new()
         };
@@ -14483,6 +14693,17 @@ impl ListDlg {
     #[must_use]
     pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
         self.palette_family = family;
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: ListDialogCaptions) -> Self {
+        set_button_label(&mut self.buttons, CM_NEW, &captions.new);
+        set_button_label(&mut self.buttons, CM_EDIT, &captions.edit);
+        set_button_label(&mut self.buttons, CM_DELETE, &captions.delete);
+        set_button_label(&mut self.buttons, CM_OK, &captions.ok);
+        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        set_button_label(&mut self.buttons, CM_HELP, &captions.help);
         self
     }
 
@@ -15100,6 +15321,7 @@ fn build_list_dlg_buttons(
     options: ListDialogOptions,
     dialog_width: i32,
     dialog_height: i32,
+    captions: &ListDialogCaptions,
 ) -> Vec<Button> {
     let optional_count = usize::from((options & LD_NEW) != 0)
         + usize::from((options & LD_EDIT) != 0)
@@ -15133,29 +15355,53 @@ fn build_list_dlg_buttons(
     };
 
     if (options & LD_NEW) != 0 {
-        push_button(&mut buttons, line, "~N~ew", CM_NEW, ButtonRole::Normal);
+        push_button(
+            &mut buttons,
+            line,
+            &captions.new,
+            CM_NEW,
+            ButtonRole::Normal,
+        );
         line += gap;
     }
     if (options & LD_EDIT) != 0 {
-        push_button(&mut buttons, line, "~E~dit", CM_EDIT, ButtonRole::Normal);
+        push_button(
+            &mut buttons,
+            line,
+            &captions.edit,
+            CM_EDIT,
+            ButtonRole::Normal,
+        );
         line += gap;
     }
     if (options & LD_DELETE) != 0 {
         push_button(
             &mut buttons,
             line,
-            "~D~elete",
+            &captions.delete,
             CM_DELETE,
             ButtonRole::Normal,
         );
         line += gap;
     }
-    push_button(&mut buttons, line, "~O~K", CM_OK, ButtonRole::Default);
+    push_button(&mut buttons, line, &captions.ok, CM_OK, ButtonRole::Default);
     line += gap;
-    push_button(&mut buttons, line, "Cancel", CM_CANCEL, ButtonRole::Cancel);
+    push_button(
+        &mut buttons,
+        line,
+        &captions.cancel,
+        CM_CANCEL,
+        ButtonRole::Cancel,
+    );
     if (options & LD_HELP) != 0 {
         line += gap;
-        push_button(&mut buttons, line, "~H~elp", CM_HELP, ButtonRole::Normal);
+        push_button(
+            &mut buttons,
+            line,
+            &captions.help,
+            CM_HELP,
+            ButtonRole::Normal,
+        );
     }
     buttons
 }
@@ -15164,6 +15410,115 @@ fn build_list_dlg_buttons(
 pub type ColorGroupList = ListBox;
 
 const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColorDialogCaptions {
+    pub title: String,
+    pub groups: String,
+    pub items: String,
+    pub preview: String,
+    pub foreground: String,
+    pub background: String,
+    pub red: String,
+    pub green: String,
+    pub blue: String,
+    pub apply: String,
+    pub ok: String,
+    pub cancel: String,
+}
+
+impl Default for ColorDialogCaptions {
+    fn default() -> Self {
+        Self {
+            title: "Colors".into(),
+            groups: "Groups".into(),
+            items: "Items".into(),
+            preview: "Preview".into(),
+            foreground: "FG".into(),
+            background: "BG".into(),
+            red: "R:".into(),
+            green: "G:".into(),
+            blue: "B:".into(),
+            apply: "~A~pply".into(),
+            ok: "~O~K".into(),
+            cancel: "Cancel".into(),
+        }
+    }
+}
+
+impl ColorDialogCaptions {
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_groups(mut self, label: impl Into<String>) -> Self {
+        self.groups = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_items(mut self, label: impl Into<String>) -> Self {
+        self.items = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_preview(mut self, label: impl Into<String>) -> Self {
+        self.preview = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_foreground(mut self, label: impl Into<String>) -> Self {
+        self.foreground = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_background(mut self, label: impl Into<String>) -> Self {
+        self.background = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_red(mut self, label: impl Into<String>) -> Self {
+        self.red = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_green(mut self, label: impl Into<String>) -> Self {
+        self.green = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_blue(mut self, label: impl Into<String>) -> Self {
+        self.blue = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_apply(mut self, label: impl Into<String>) -> Self {
+        self.apply = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_ok(mut self, label: impl Into<String>) -> Self {
+        self.ok = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+}
 
 /// A practical palette/theme editor dialog.
 ///
@@ -15187,6 +15542,7 @@ pub struct ColorDialog {
     bg_b: InputLong,
     buttons: Vec<Button>,
     edited_theme: Theme,
+    captions: ColorDialogCaptions,
 }
 
 impl ColorDialog {
@@ -15207,7 +15563,8 @@ impl ColorDialog {
 
     #[must_use]
     pub fn with_bounds(id: WidgetId, bounds: Rect, theme: Theme) -> Self {
-        let mut window = Window::new(id, "Colors", bounds);
+        let captions = ColorDialogCaptions::default();
+        let mut window = Window::new(id, captions.title.clone(), bounds);
         window.apply_frame_theme(&theme.dialog);
         window.show_zoom = false;
         window.show_grow = false;
@@ -15273,8 +15630,9 @@ impl ColorDialog {
                 0,
                 255,
             ),
-            buttons: build_color_dialog_buttons(id, bounds.size.width as i32),
+            buttons: build_color_dialog_buttons(id, bounds.size.width as i32, &captions),
             edited_theme: theme,
+            captions,
         };
         let edited_theme = dialog.edited_theme.clone();
         dialog.apply_theme(&edited_theme);
@@ -15301,6 +15659,16 @@ impl ColorDialog {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: ColorDialogCaptions) -> Self {
+        self.window = self.window.with_title(captions.title.clone());
+        set_button_label(&mut self.buttons, CM_COLOR_APPLY, &captions.apply);
+        set_button_label(&mut self.buttons, CM_OK, &captions.ok);
+        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        self.captions = captions;
         self
     }
 
@@ -15610,77 +15978,77 @@ impl ColorDialog {
         let label_style = self.label_style.resolve();
         surface.write_text(
             content_origin.offset(1, 1),
-            "Groups",
+            &self.captions.groups,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(19, 1),
-            "Items",
+            &self.captions.items,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(1, 11),
-            "Preview",
+            &self.captions.preview,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(1, 15),
-            "FG",
+            &self.captions.foreground,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(4, 15),
-            "R:",
+            &self.captions.red,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(13, 15),
-            "G:",
+            &self.captions.green,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(22, 15),
-            "B:",
+            &self.captions.blue,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(1, 16),
-            "BG",
+            &self.captions.background,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(4, 16),
-            "R:",
+            &self.captions.red,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(13, 16),
-            "G:",
+            &self.captions.green,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(22, 16),
-            "B:",
+            &self.captions.blue,
             label_style,
             surface_origin,
             content_clip,
@@ -16154,11 +16522,20 @@ impl ColorDialog {
     }
 }
 
-fn build_color_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
+fn build_color_dialog_buttons(
+    id: WidgetId,
+    dialog_width: i32,
+    captions: &ColorDialogCaptions,
+) -> Vec<Button> {
     let button_defs = [
-        ("~A~pply", CM_COLOR_APPLY, ButtonRole::Normal, 2),
-        ("~O~K", CM_OK, ButtonRole::Default, 5),
-        ("Cancel", CM_CANCEL, ButtonRole::Cancel, 8),
+        (
+            captions.apply.as_str(),
+            CM_COLOR_APPLY,
+            ButtonRole::Normal,
+            2,
+        ),
+        (captions.ok.as_str(), CM_OK, ButtonRole::Default, 5),
+        (captions.cancel.as_str(), CM_CANCEL, ButtonRole::Cancel, 8),
     ];
     button_defs
         .into_iter()
@@ -16471,6 +16848,99 @@ enum SpecialCharPage {
 }
 
 impl SpecialCharPage {}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpecialCharDialogCaptions {
+    pub title: String,
+    pub special_tab: String,
+    pub emoji_tab: String,
+    pub preview: String,
+    pub groups: String,
+    pub characters: String,
+    pub topics: String,
+    pub emoji: String,
+    pub insert: String,
+    pub cancel: String,
+}
+
+impl Default for SpecialCharDialogCaptions {
+    fn default() -> Self {
+        Self {
+            title: "Insert Character".into(),
+            special_tab: " ~S~pecial characters ".into(),
+            emoji_tab: " ~E~moji ".into(),
+            preview: "Preview".into(),
+            groups: "Groups".into(),
+            characters: "Characters".into(),
+            topics: "Topics".into(),
+            emoji: "Emoji".into(),
+            insert: "~I~nsert".into(),
+            cancel: "Cancel".into(),
+        }
+    }
+}
+
+impl SpecialCharDialogCaptions {
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_special_tab(mut self, label: impl Into<String>) -> Self {
+        self.special_tab = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_emoji_tab(mut self, label: impl Into<String>) -> Self {
+        self.emoji_tab = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_preview(mut self, label: impl Into<String>) -> Self {
+        self.preview = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_groups(mut self, label: impl Into<String>) -> Self {
+        self.groups = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_characters(mut self, label: impl Into<String>) -> Self {
+        self.characters = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_topics(mut self, label: impl Into<String>) -> Self {
+        self.topics = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_emoji(mut self, label: impl Into<String>) -> Self {
+        self.emoji = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_insert(mut self, label: impl Into<String>) -> Self {
+        self.insert = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+}
 
 #[derive(Debug, Clone)]
 struct EmojiGrid {
@@ -16922,6 +17392,7 @@ pub struct SpecialCharDialog {
     emoji_grid: EmojiGrid,
     wide_emoji_rendering: bool,
     buttons: Vec<Button>,
+    captions: SpecialCharDialogCaptions,
 }
 
 impl SpecialCharDialog {
@@ -16939,7 +17410,8 @@ impl SpecialCharDialog {
 
     #[must_use]
     pub fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
-        let mut window = Window::new(id, "Insert Character", bounds);
+        let captions = SpecialCharDialogCaptions::default();
+        let mut window = Window::new(id, captions.title.clone(), bounds);
         window.apply_frame_theme(&Theme::default().dialog);
         window.show_zoom = false;
         window.show_grow = false;
@@ -16957,8 +17429,8 @@ impl SpecialCharDialog {
                     bounds.size.height.saturating_sub(7),
                 ),
                 vec![
-                    TabPage::new(" ~S~pecial characters "),
-                    TabPage::new(" ~E~moji "),
+                    TabPage::new(captions.special_tab.clone()),
+                    TabPage::new(captions.emoji_tab.clone()),
                 ],
             )
             .with_render_mode(TabRenderMode::Compact),
@@ -16993,7 +17465,8 @@ impl SpecialCharDialog {
                 Rect::new(21, 1, 37, 10),
             ),
             wide_emoji_rendering: false,
-            buttons: build_special_char_dialog_buttons(id, bounds.size.width as i32),
+            buttons: build_special_char_dialog_buttons(id, bounds.size.width as i32, &captions),
+            captions,
         };
         dialog.sync_items_from_group();
         dialog.sync_emoji_from_topic();
@@ -17018,6 +17491,23 @@ impl SpecialCharDialog {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: SpecialCharDialogCaptions) -> Self {
+        self.window = self.window.with_title(captions.title.clone());
+        if let Some(page) = self.tab.pages.get_mut(0) {
+            page.title = captions.special_tab.clone();
+            page.shortcut = text_mnemonic(&page.title);
+        }
+        if let Some(page) = self.tab.pages.get_mut(1) {
+            page.title = captions.emoji_tab.clone();
+            page.shortcut = text_mnemonic(&page.title);
+        }
+        set_button_label(&mut self.buttons, CM_OK, &captions.insert);
+        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        self.captions = captions;
         self
     }
 
@@ -17283,7 +17773,7 @@ impl SpecialCharDialog {
         let label_style = self.window.active_content_style.resolve();
         surface.write_text(
             preview_bounds.origin.offset(1, 0),
-            "Preview",
+            &self.captions.preview,
             label_style,
             surface_origin,
             preview_clip,
@@ -17378,14 +17868,14 @@ impl SpecialCharDialog {
             SpecialCharPage::Special => {
                 surface.write_text(
                     body_origin.offset(0, 0),
-                    "Groups",
+                    &self.captions.groups,
                     label_style,
                     surface_origin,
                     body_clip,
                 );
                 surface.write_text(
                     body_origin.offset(21, 0),
-                    "Characters",
+                    &self.captions.characters,
                     label_style,
                     surface_origin,
                     body_clip,
@@ -17398,14 +17888,14 @@ impl SpecialCharDialog {
             SpecialCharPage::Emoji => {
                 surface.write_text(
                     body_origin.offset(0, 0),
-                    "Topics",
+                    &self.captions.topics,
                     label_style,
                     surface_origin,
                     body_clip,
                 );
                 surface.write_text(
                     body_origin.offset(21, 0),
-                    "Emoji",
+                    &self.captions.emoji,
                     label_style,
                     surface_origin,
                     body_clip,
@@ -17775,10 +18265,14 @@ impl SpecialCharDialog {
     fn apply_focus_change(&mut self, _previous: Option<WidgetId>, _current: Option<WidgetId>) {}
 }
 
-fn build_special_char_dialog_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
+fn build_special_char_dialog_buttons(
+    id: WidgetId,
+    dialog_width: i32,
+    captions: &SpecialCharDialogCaptions,
+) -> Vec<Button> {
     [
-        ("~I~nsert", CM_OK, ButtonRole::Default, 4),
-        ("Cancel", CM_CANCEL, ButtonRole::Cancel, 7),
+        (captions.insert.as_str(), CM_OK, ButtonRole::Default, 4),
+        (captions.cancel.as_str(), CM_CANCEL, ButtonRole::Cancel, 7),
     ]
     .into_iter()
     .enumerate()
@@ -17809,6 +18303,75 @@ pub const FD_REPLACE_BUTTON: FileDialogOptions = 0x0004;
 pub const FD_CLEAR_BUTTON: FileDialogOptions = 0x0008;
 pub const FD_HELP_BUTTON: FileDialogOptions = 0x0010;
 pub const FD_NO_LOAD_DIR: FileDialogOptions = 0x0100;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileDialogCaptions {
+    pub files: String,
+    pub open: String,
+    pub ok: String,
+    pub replace: String,
+    pub clear: String,
+    pub cancel: String,
+    pub help: String,
+}
+
+impl Default for FileDialogCaptions {
+    fn default() -> Self {
+        Self {
+            files: "~F~iles".into(),
+            open: "~O~pen".into(),
+            ok: "~O~K".into(),
+            replace: "~R~eplace".into(),
+            clear: "~C~lear".into(),
+            cancel: "Cancel".into(),
+            help: "~H~elp".into(),
+        }
+    }
+}
+
+impl FileDialogCaptions {
+    #[must_use]
+    pub fn with_files(mut self, label: impl Into<String>) -> Self {
+        self.files = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_open(mut self, label: impl Into<String>) -> Self {
+        self.open = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_ok(mut self, label: impl Into<String>) -> Self {
+        self.ok = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_replace(mut self, label: impl Into<String>) -> Self {
+        self.replace = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_clear(mut self, label: impl Into<String>) -> Self {
+        self.clear = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_help(mut self, label: impl Into<String>) -> Self {
+        self.help = label.into();
+        self
+    }
+}
 
 #[derive(Debug, Clone)]
 struct FileDialogEntry {
@@ -17968,6 +18531,7 @@ pub struct FileDialog {
     last_clicked_item: Option<usize>,
     wildcard: String,
     directory: PathBuf,
+    captions: FileDialogCaptions,
 }
 
 impl FileDialog {
@@ -18014,6 +18578,7 @@ impl FileDialog {
         let input_name = input_name.into();
         let (directory, wildcard_mask) = parse_wildcard_spec(&wildcard);
         let theme = Theme::default();
+        let captions = FileDialogCaptions::default();
 
         let mut window = Window::new(id, title, bounds);
         window.apply_frame_theme(&theme.dialog);
@@ -18054,11 +18619,11 @@ impl FileDialog {
             .with_vertical_scrollbar(),
             files_label: Label::new(
                 WidgetId::new(id.0 + Self::FILES_LABEL_OFFSET),
-                Rect::new(1, 4, 6, 1),
-                "~F~iles",
+                Rect::new(1, 4, (marked_text_width(&captions.files) + 1) as u16, 1),
+                captions.files.clone(),
             )
             .with_link(file_list_id),
-            buttons: build_file_dialog_buttons(id, options),
+            buttons: build_file_dialog_buttons(id, options, &captions),
             info_pane: FileInfoPane::new(
                 WidgetId::new(id.0 + Self::INFO_PANE_OFFSET),
                 Rect::new(0, 15, 47, 2),
@@ -18067,6 +18632,7 @@ impl FileDialog {
             last_clicked_item: None,
             wildcard: wildcard_mask,
             directory,
+            captions,
         };
         dialog.apply_theme(&theme);
         if (options & FD_NO_LOAD_DIR) == 0 {
@@ -18155,6 +18721,25 @@ impl FileDialog {
     #[must_use]
     pub fn with_text(self, text: impl Into<String>) -> Self {
         self.with_file_name_text(text)
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: FileDialogCaptions) -> Self {
+        self.files_label = self.files_label.with_text(captions.files.clone());
+        self.files_label.bounds.size.width = (marked_text_width(&captions.files) + 1) as u16;
+        for button in &mut self.buttons {
+            if button.label() == self.captions.open {
+                button.label = captions.open.clone();
+            } else if button.label() == self.captions.ok {
+                button.label = captions.ok.clone();
+            }
+        }
+        set_button_label(&mut self.buttons, CM_FILE_REPLACE, &captions.replace);
+        set_button_label(&mut self.buttons, CM_FILE_CLEAR, &captions.clear);
+        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        set_button_label(&mut self.buttons, CM_HELP, &captions.help);
+        self.captions = captions;
+        self
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
@@ -18891,19 +19476,35 @@ impl FileDialog {
     }
 }
 
-fn build_file_dialog_buttons(id: WidgetId, options: FileDialogOptions) -> Vec<Button> {
+fn build_file_dialog_buttons(
+    id: WidgetId,
+    options: FileDialogOptions,
+    captions: &FileDialogCaptions,
+) -> Vec<Button> {
     let mut buttons = Vec::new();
     let mut y = 2;
     let mut role = ButtonRole::Default;
     for (label, command, enabled) in [
-        ("~O~pen", CM_FILE_OPEN, (options & FD_OPEN_BUTTON) != 0),
-        ("~O~K", CM_FILE_OPEN, (options & FD_OK_BUTTON) != 0),
         (
-            "~R~eplace",
+            captions.open.as_str(),
+            CM_FILE_OPEN,
+            (options & FD_OPEN_BUTTON) != 0,
+        ),
+        (
+            captions.ok.as_str(),
+            CM_FILE_OPEN,
+            (options & FD_OK_BUTTON) != 0,
+        ),
+        (
+            captions.replace.as_str(),
             CM_FILE_REPLACE,
             (options & FD_REPLACE_BUTTON) != 0,
         ),
-        ("~C~lear", CM_FILE_CLEAR, (options & FD_CLEAR_BUTTON) != 0),
+        (
+            captions.clear.as_str(),
+            CM_FILE_CLEAR,
+            (options & FD_CLEAR_BUTTON) != 0,
+        ),
     ] {
         if !enabled {
             continue;
@@ -18926,21 +19527,91 @@ fn build_file_dialog_buttons(id: WidgetId, options: FileDialogOptions) -> Vec<Bu
         Button::new(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
             Rect::new(34, y, 11, 2),
-            "Cancel",
+            captions.cancel.as_str(),
             CM_CANCEL,
         )
         .cancel(),
     );
+    y += 3;
+    if (options & FD_HELP_BUTTON) != 0 {
+        buttons.push(Button::new(
+            WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
+            Rect::new(34, y, 11, 2),
+            captions.help.as_str(),
+            CM_HELP,
+        ));
+    }
     buttons
 }
 
-fn build_ch_dir_dialog_buttons(id: WidgetId) -> Vec<Button> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChDirDialogCaptions {
+    pub title: String,
+    pub directory_name: String,
+    pub directory_tree: String,
+    pub ok: String,
+    pub chdir: String,
+    pub revert: String,
+}
+
+impl Default for ChDirDialogCaptions {
+    fn default() -> Self {
+        Self {
+            title: "Change Directory".into(),
+            directory_name: "Directory ~n~ame".into(),
+            directory_tree: "Directory ~t~ree".into(),
+            ok: "~O~K".into(),
+            chdir: "~C~hdir".into(),
+            revert: "~R~evert".into(),
+        }
+    }
+}
+
+impl ChDirDialogCaptions {
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_directory_name(mut self, label: impl Into<String>) -> Self {
+        self.directory_name = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_directory_tree(mut self, label: impl Into<String>) -> Self {
+        self.directory_tree = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_ok(mut self, label: impl Into<String>) -> Self {
+        self.ok = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_chdir(mut self, label: impl Into<String>) -> Self {
+        self.chdir = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_revert(mut self, label: impl Into<String>) -> Self {
+        self.revert = label.into();
+        self
+    }
+}
+
+fn build_ch_dir_dialog_buttons(id: WidgetId, captions: &ChDirDialogCaptions) -> Vec<Button> {
     let mut buttons = Vec::new();
     let mut y = 5;
     for (index, (label, command, role)) in [
-        ("~O~K", CM_OK, ButtonRole::Default),
-        ("~C~hdir", CM_CHANGE_DIR, ButtonRole::Normal),
-        ("~R~evert", CM_REVERT, ButtonRole::Normal),
+        (captions.ok.as_str(), CM_OK, ButtonRole::Default),
+        (captions.chdir.as_str(), CM_CHANGE_DIR, ButtonRole::Normal),
+        (captions.revert.as_str(), CM_REVERT, ButtonRole::Normal),
     ]
     .into_iter()
     .enumerate()
@@ -19666,6 +20337,7 @@ pub struct ChDirDialog {
     dir_list: DirListBox,
     dir_list_label: Label,
     buttons: Vec<Button>,
+    captions: ChDirDialogCaptions,
 }
 
 impl ChDirDialog {
@@ -19684,7 +20356,8 @@ impl ChDirDialog {
     #[must_use]
     pub fn with_bounds(id: WidgetId, bounds: Rect, history_id: HistoryId) -> Self {
         let theme = Theme::default();
-        let mut window = Window::new(id, "Change Directory", bounds);
+        let captions = ChDirDialogCaptions::default();
+        let mut window = Window::new(id, captions.title.clone(), bounds);
         window.apply_frame_theme(&theme.dialog);
         window.show_zoom = false;
         window.show_grow = false;
@@ -19699,8 +20372,13 @@ impl ChDirDialog {
             dir_input: InputLine::new(dir_input_id, Rect::new(2, 2, 27, 1), 259),
             input_label: Label::new(
                 WidgetId::new(id.0 + Self::INPUT_LABEL_OFFSET),
-                Rect::new(1, 1, 15, 1),
-                "Directory ~n~ame",
+                Rect::new(
+                    1,
+                    1,
+                    (marked_text_width(&captions.directory_name) + 1) as u16,
+                    1,
+                ),
+                captions.directory_name.clone(),
             )
             .with_link(dir_input_id),
             dir_history: History::new(
@@ -19715,11 +20393,17 @@ impl ChDirDialog {
             ),
             dir_list_label: Label::new(
                 WidgetId::new(id.0 + Self::DIR_LIST_LABEL_OFFSET),
-                Rect::new(1, 4, 15, 1),
-                "Directory ~t~ree",
+                Rect::new(
+                    1,
+                    4,
+                    (marked_text_width(&captions.directory_tree) + 1) as u16,
+                    1,
+                ),
+                captions.directory_tree.clone(),
             )
             .with_link(dir_list_id),
-            buttons: build_ch_dir_dialog_buttons(id),
+            buttons: build_ch_dir_dialog_buttons(id, &captions),
+            captions,
         };
         dialog.apply_theme(&theme);
         dialog.reload_from_system_directory();
@@ -19769,6 +20453,24 @@ impl ChDirDialog {
     #[must_use]
     pub fn with_directory(mut self, directory: impl AsRef<Path>) -> Self {
         self.set_directory(directory.as_ref());
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: ChDirDialogCaptions) -> Self {
+        self.window = self.window.with_title(captions.title.clone());
+        self.input_label = self.input_label.with_text(captions.directory_name.clone());
+        self.input_label.bounds.size.width =
+            (marked_text_width(&captions.directory_name) + 1) as u16;
+        self.dir_list_label = self
+            .dir_list_label
+            .with_text(captions.directory_tree.clone());
+        self.dir_list_label.bounds.size.width =
+            (marked_text_width(&captions.directory_tree) + 1) as u16;
+        set_button_label(&mut self.buttons, CM_OK, &captions.ok);
+        set_button_label(&mut self.buttons, CM_CHANGE_DIR, &captions.chdir);
+        set_button_label(&mut self.buttons, CM_REVERT, &captions.revert);
+        self.captions = captions;
         self
     }
 
@@ -20440,6 +21142,12 @@ impl EditChDirDialog {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.inner = self.inner.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: ChDirDialogCaptions) -> Self {
+        self.inner = self.inner.with_captions(captions);
         self
     }
 
@@ -21725,6 +22433,12 @@ impl Label {
     #[must_use]
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    #[must_use]
+    pub fn with_text(mut self, text: impl Into<String>) -> Self {
+        self.text = text.into();
+        self
     }
 
     #[must_use]
@@ -24088,6 +24802,51 @@ impl CommandPaletteEntry {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandPaletteCaptions {
+    pub filter: String,
+    pub commands: String,
+    pub open: String,
+    pub cancel: String,
+}
+
+impl Default for CommandPaletteCaptions {
+    fn default() -> Self {
+        Self {
+            filter: "Filter".into(),
+            commands: "Commands".into(),
+            open: "~O~pen".into(),
+            cancel: "Cancel".into(),
+        }
+    }
+}
+
+impl CommandPaletteCaptions {
+    #[must_use]
+    pub fn with_filter(mut self, label: impl Into<String>) -> Self {
+        self.filter = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_commands(mut self, label: impl Into<String>) -> Self {
+        self.commands = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_open(mut self, label: impl Into<String>) -> Self {
+        self.open = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+}
+
 /// A reusable modal command palette with live filtering.
 #[derive(Debug, Clone)]
 pub struct CommandPalette {
@@ -24099,6 +24858,7 @@ pub struct CommandPalette {
     buttons: Vec<Button>,
     entries: Vec<CommandPaletteEntry>,
     visible_entries: Vec<usize>,
+    captions: CommandPaletteCaptions,
 }
 
 impl CommandPalette {
@@ -24126,6 +24886,7 @@ impl CommandPalette {
         window.apply_frame_theme(&Theme::default().dialog);
         window.show_zoom = false;
         window.show_grow = false;
+        let captions = CommandPaletteCaptions::default();
 
         let mut palette = Self {
             window,
@@ -24143,9 +24904,10 @@ impl CommandPalette {
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            buttons: build_command_palette_buttons(id, bounds.size.width as i32),
+            buttons: build_command_palette_buttons(id, bounds.size.width as i32, &captions),
             entries: entries.into_iter().collect(),
             visible_entries: Vec::new(),
+            captions,
         };
         palette.sync_visible_entries(None);
         palette
@@ -24215,6 +24977,14 @@ impl CommandPalette {
     pub fn with_filter_text(mut self, text: impl Into<String>) -> Self {
         self.filter = self.filter.with_text(text);
         self.sync_visible_entries(None);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: CommandPaletteCaptions) -> Self {
+        set_button_label(&mut self.buttons, CM_OK, &captions.open);
+        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        self.captions = captions;
         self
     }
 
@@ -24336,14 +25106,14 @@ impl CommandPalette {
         let label_style = self.window.active_content_style.resolve();
         surface.write_text(
             content_origin.offset(1, 1),
-            "Filter",
+            &self.captions.filter,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
             content_origin.offset(1, 4),
-            "Commands",
+            &self.captions.commands,
             label_style,
             surface_origin,
             content_clip,
@@ -24769,19 +25539,23 @@ impl CommandPalette {
     }
 }
 
-fn build_command_palette_buttons(id: WidgetId, dialog_width: i32) -> Vec<Button> {
+fn build_command_palette_buttons(
+    id: WidgetId,
+    dialog_width: i32,
+    captions: &CommandPaletteCaptions,
+) -> Vec<Button> {
     vec![
         Button::new(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET),
             Rect::new((dialog_width - 13) as i32, 2, 10, 2),
-            "~O~pen",
+            captions.open.as_str(),
             CM_OK,
         )
         .default(),
         Button::new(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET + 1),
             Rect::new((dialog_width - 13) as i32, 5, 10, 2),
-            "Cancel",
+            captions.cancel.as_str(),
             CM_CANCEL,
         )
         .cancel(),
@@ -28109,6 +28883,12 @@ impl Button {
     }
 
     #[must_use]
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = label.into();
+        self
+    }
+
+    #[must_use]
     pub const fn id(&self) -> WidgetId {
         self.id
     }
@@ -28538,6 +29318,14 @@ impl Button {
         self.disabled = disabled;
         if disabled {
             self.pressed = false;
+        }
+    }
+}
+
+fn set_button_label(buttons: &mut [Button], command: CommandId, label: &str) {
+    for button in buttons {
+        if button.command() == command {
+            button.label = label.to_string();
         }
     }
 }
@@ -31475,6 +32263,7 @@ impl TimedDialog {
 #[derive(Debug, Clone)]
 pub struct TimedMessageBox {
     dialog: TimedDialog,
+    options: MessageBoxOptions,
 }
 
 impl TimedMessageBox {
@@ -31512,7 +32301,8 @@ impl TimedMessageBox {
         options: MessageBoxOptions,
         secs: u16,
     ) -> Self {
-        let mut dialog = TimedDialog::new(id, message_box_title(options), bounds, secs);
+        let captions = MessageBoxCaptions::default();
+        let mut dialog = TimedDialog::new(id, captions.title_for(options), bounds, secs);
         let _ = timed_text_id;
         dialog.push_child(
             StaticText::new(
@@ -31528,11 +32318,11 @@ impl TimedMessageBox {
             .into(),
         );
 
-        let buttons = message_box_buttons(options);
+        let buttons = message_box_buttons(options, &captions);
         let button_y = bounds.size.height as i32 - 4;
         let button_labels = buttons
             .iter()
-            .map(|(label, _, _)| *label)
+            .map(|(label, _, _)| label.as_str())
             .collect::<Vec<_>>();
         let mut button_x = centered_button_row_start(bounds.size.width, &button_labels);
         for (index, (label, command, role)) in buttons.into_iter().enumerate() {
@@ -31546,7 +32336,7 @@ impl TimedMessageBox {
             button_x += 12;
         }
 
-        Self { dialog }
+        Self { dialog, options }
     }
 
     #[must_use]
@@ -31566,6 +32356,23 @@ impl TimedMessageBox {
     }
 
     #[must_use]
+    pub fn with_captions(mut self, captions: MessageBoxCaptions) -> Self {
+        self.dialog = self.dialog.with_title(captions.title_for(self.options));
+        for child in &mut self.dialog.dialog.window.children {
+            if let WidgetNode::Button(button) = child {
+                match button.command() {
+                    CM_YES => button.label = captions.yes.clone(),
+                    CM_NO => button.label = captions.no.clone(),
+                    CM_OK => button.label = captions.ok.clone(),
+                    CM_CANCEL => button.label = captions.cancel.clone(),
+                    _ => {}
+                }
+            }
+        }
+        self
+    }
+
+    #[must_use]
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.dialog = self.dialog.with_help_ctx(help_ctx);
         self
@@ -31574,6 +32381,44 @@ impl TimedMessageBox {
     #[must_use]
     pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
         self.dialog = self.dialog.with_palette_family(family);
+        self
+    }
+}
+
+/// Translatable built-in button captions for FV status dialogs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatusDialogCaptions {
+    pub cancel: String,
+    pub pause: String,
+    pub resume: String,
+}
+
+impl Default for StatusDialogCaptions {
+    fn default() -> Self {
+        Self {
+            cancel: "Cancel".into(),
+            pause: "~P~ause".into(),
+            resume: "~R~esume".into(),
+        }
+    }
+}
+
+impl StatusDialogCaptions {
+    #[must_use]
+    pub fn with_cancel(mut self, label: impl Into<String>) -> Self {
+        self.cancel = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_pause(mut self, label: impl Into<String>) -> Self {
+        self.pause = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_resume(mut self, label: impl Into<String>) -> Self {
+        self.resume = label.into();
         self
     }
 }
@@ -31599,7 +32444,12 @@ impl StatusDialog {
         flags: StatusDialogFlags,
     ) -> Self {
         let mut dialog = Dialog::new(id, title, bounds);
-        Self::insert_standard_buttons(&mut dialog, button_id_base, flags);
+        Self::insert_standard_buttons(
+            &mut dialog,
+            button_id_base,
+            flags,
+            &StatusDialogCaptions::default(),
+        );
         Self { dialog }
     }
 
@@ -31607,16 +32457,21 @@ impl StatusDialog {
         dialog: &mut Dialog,
         button_id_base: WidgetId,
         flags: StatusDialogFlags,
+        captions: &StatusDialogCaptions,
     ) {
         let mut labels = Vec::new();
         if (flags & SD_CANCEL_BUTTON) != 0 {
-            labels.push(("Cancel", CM_CANCEL, ButtonRole::Cancel));
+            labels.push((captions.cancel.as_str(), CM_CANCEL, ButtonRole::Cancel));
         }
         if (flags & SD_PAUSE_BUTTON) != 0 {
-            labels.push(("~P~ause", CM_STATUS_PAUSE, ButtonRole::Normal));
+            labels.push((captions.pause.as_str(), CM_STATUS_PAUSE, ButtonRole::Normal));
         }
         if (flags & SD_RESUME_BUTTON) != 0 {
-            labels.push(("~R~esume", CM_STATUS_RESUME, ButtonRole::Normal));
+            labels.push((
+                captions.resume.as_str(),
+                CM_STATUS_RESUME,
+                ButtonRole::Normal,
+            ));
         }
         if labels.is_empty() {
             return;
@@ -31658,6 +32513,21 @@ impl StatusDialog {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: StatusDialogCaptions) -> Self {
+        for child in &mut self.dialog.window.children {
+            if let WidgetNode::Button(button) = child {
+                match button.command() {
+                    CM_CANCEL => button.label = captions.cancel.clone(),
+                    CM_STATUS_PAUSE => button.label = captions.pause.clone(),
+                    CM_STATUS_RESUME => button.label = captions.resume.clone(),
+                    _ => {}
+                }
+            }
+        }
         self
     }
 
@@ -31731,6 +32601,12 @@ impl StatusMessageDialog {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_captions(mut self, captions: StatusDialogCaptions) -> Self {
+        self.dialog = self.dialog.with_captions(captions);
         self
     }
 
@@ -38286,6 +39162,266 @@ mod tests {
         )
         .with_title("Translated Open");
         assert_eq!(file_dialog.title(), "Translated Open");
+    }
+
+    #[test]
+    fn standard_dialog_captions_translate_built_in_text() {
+        fn button_label(children: &[WidgetNode], command: CommandId) -> &str {
+            children
+                .iter()
+                .find_map(|child| match child {
+                    WidgetNode::Button(button) if button.command() == command => {
+                        Some(button.label())
+                    }
+                    _ => None,
+                })
+                .expect("button")
+        }
+
+        let message_captions = MessageBoxCaptions {
+            information_title: "Hinweis".into(),
+            ok: "~J~a".into(),
+            cancel: "~A~bbruch".into(),
+            ..MessageBoxCaptions::default()
+        };
+        let WidgetNode::Dialog(message_box) = WidgetNode::from(
+            MessageBox::new(
+                WidgetId::new(1),
+                WidgetId::new(2),
+                WidgetId::new(10),
+                "Info",
+                MF_INFORMATION | MF_OK_CANCEL,
+            )
+            .with_captions(message_captions),
+        ) else {
+            panic!("expected message box dialog");
+        };
+        assert_eq!(message_box.title(), "Hinweis");
+        assert_eq!(button_label(&message_box.window.children, CM_OK), "~J~a");
+        assert_eq!(
+            button_label(&message_box.window.children, CM_CANCEL),
+            "~A~bbruch"
+        );
+
+        let WidgetNode::TimedDialog(timed_message_box) = WidgetNode::from(
+            TimedMessageBox::new(
+                WidgetId::new(20),
+                WidgetId::new(21),
+                WidgetId::new(22),
+                WidgetId::new(30),
+                "Info",
+                MF_INFORMATION | MF_OK_CANCEL,
+                15,
+            )
+            .with_captions(MessageBoxCaptions {
+                information_title: "Zeitmeldung".into(),
+                ok: "~W~eiter".into(),
+                cancel: "~S~topp".into(),
+                ..MessageBoxCaptions::default()
+            }),
+        ) else {
+            panic!("expected timed message box dialog");
+        };
+        assert_eq!(timed_message_box.title(), "Zeitmeldung");
+        assert_eq!(
+            button_label(&timed_message_box.dialog.window.children, CM_OK),
+            "~W~eiter"
+        );
+        assert_eq!(
+            button_label(&timed_message_box.dialog.window.children, CM_CANCEL),
+            "~S~topp"
+        );
+
+        let WidgetNode::Dialog(input_box) = WidgetNode::from(
+            InputBox::new(
+                WidgetId::new(40),
+                WidgetId::new(41),
+                WidgetId::new(42),
+                WidgetId::new(50),
+                "Prompt",
+                "~N~ame",
+                16,
+            )
+            .with_captions(InputBoxCaptions {
+                ok: "~O~KAY".into(),
+                cancel: "~Z~urueck".into(),
+            }),
+        ) else {
+            panic!("expected input box dialog");
+        };
+        assert_eq!(button_label(&input_box.window.children, CM_OK), "~O~KAY");
+        assert_eq!(
+            button_label(&input_box.window.children, CM_CANCEL),
+            "~Z~urueck"
+        );
+
+        let list_dialog = ListDlg::new(
+            WidgetId::new(55),
+            "Items",
+            "Eintraege",
+            ["A", "B"],
+            LD_ALL_BUTTONS,
+        )
+        .with_captions(ListDialogCaptions {
+            new: "~N~eu".into(),
+            edit: "~B~earbeiten".into(),
+            delete: "~L~oeschen".into(),
+            ok: "~J~a".into(),
+            cancel: "~A~bbruch".into(),
+            help: "~H~ilfe".into(),
+        });
+        assert_eq!(
+            list_dialog
+                .buttons
+                .iter()
+                .find(|button| button.command() == CM_DELETE)
+                .map(Button::label),
+            Some("~L~oeschen")
+        );
+
+        let file_dialog = FileDialog::new(
+            WidgetId::new(60),
+            "*",
+            "Open",
+            "~N~ame",
+            FD_OPEN_BUTTON | FD_HELP_BUTTON,
+            1,
+        )
+        .with_captions(FileDialogCaptions {
+            files: "~D~ateien".into(),
+            open: "~O~effnen".into(),
+            cancel: "~A~bbruch".into(),
+            help: "~H~ilfe".into(),
+            ..FileDialogCaptions::default()
+        });
+        assert_eq!(file_dialog.files_label.text(), "~D~ateien");
+        assert_eq!(
+            file_dialog
+                .buttons
+                .iter()
+                .find(|button| button.command() == CM_FILE_OPEN)
+                .map(Button::label),
+            Some("~O~effnen")
+        );
+        assert_eq!(
+            file_dialog
+                .buttons
+                .iter()
+                .find(|button| button.command() == CM_HELP)
+                .map(Button::label),
+            Some("~H~ilfe")
+        );
+
+        let chdir_dialog =
+            ChDirDialog::new(WidgetId::new(80), 1).with_captions(ChDirDialogCaptions {
+                title: "Ordner wechseln".into(),
+                directory_name: "Ordner~n~ame".into(),
+                directory_tree: "Ordner~b~aum".into(),
+                ok: "~J~a".into(),
+                chdir: "~W~echseln".into(),
+                revert: "~R~uecksetzen".into(),
+            });
+        assert_eq!(chdir_dialog.title(), "Ordner wechseln");
+        assert_eq!(chdir_dialog.input_label.text(), "Ordner~n~ame");
+        assert_eq!(chdir_dialog.dir_list_label.text(), "Ordner~b~aum");
+        assert_eq!(
+            chdir_dialog
+                .buttons
+                .iter()
+                .find(|button| button.command() == CM_CHANGE_DIR)
+                .map(Button::label),
+            Some("~W~echseln")
+        );
+
+        let color_dialog = ColorDialog::new(WidgetId::new(90), Theme::default()).with_captions(
+            ColorDialogCaptions {
+                title: "Farben".into(),
+                groups: "Gruppen".into(),
+                items: "Elemente".into(),
+                preview: "Vorschau".into(),
+                foreground: "VG".into(),
+                background: "HG".into(),
+                red: "Rot:".into(),
+                green: "Gruen:".into(),
+                blue: "Blau:".into(),
+                apply: "~A~nwenden".into(),
+                ok: "~J~a".into(),
+                cancel: "~A~bbruch".into(),
+            },
+        );
+        assert_eq!(color_dialog.title(), "Farben");
+        assert_eq!(color_dialog.captions.preview, "Vorschau");
+        assert_eq!(
+            color_dialog
+                .buttons
+                .iter()
+                .find(|button| button.command() == CM_COLOR_APPLY)
+                .map(Button::label),
+            Some("~A~nwenden")
+        );
+
+        let special_char_dialog =
+            SpecialCharDialog::new(WidgetId::new(95)).with_captions(SpecialCharDialogCaptions {
+                title: "Zeichen".into(),
+                special_tab: " Sonderzeichen ".into(),
+                emoji_tab: " Emoji ".into(),
+                preview: "Vorschau".into(),
+                groups: "Gruppen".into(),
+                characters: "Zeichen".into(),
+                topics: "Themen".into(),
+                emoji: "Emoji".into(),
+                insert: "~E~infuegen".into(),
+                cancel: "~A~bbruch".into(),
+            });
+        assert_eq!(special_char_dialog.title(), "Zeichen");
+        assert_eq!(special_char_dialog.tab.pages[0].title, " Sonderzeichen ");
+        assert_eq!(
+            special_char_dialog
+                .buttons
+                .iter()
+                .find(|button| button.command() == CM_OK)
+                .map(Button::label),
+            Some("~E~infuegen")
+        );
+
+        let command_palette = CommandPalette::new(
+            WidgetId::new(100),
+            "Commands",
+            [CommandPaletteEntry::new("Open", CommandId::new(901))],
+        )
+        .with_captions(CommandPaletteCaptions {
+            filter: "Suche".into(),
+            commands: "Befehle".into(),
+            open: "~O~effnen".into(),
+            cancel: "~A~bbruch".into(),
+        });
+        assert_eq!(command_palette.captions.filter, "Suche");
+        assert_eq!(command_palette.captions.commands, "Befehle");
+        assert_eq!(
+            command_palette
+                .buttons
+                .iter()
+                .find(|button| button.command() == CM_OK)
+                .map(Button::label),
+            Some("~O~effnen")
+        );
+
+        let status_dialog = StatusDialog::new(
+            WidgetId::new(120),
+            "Status",
+            Rect::new(0, 0, 36, 8),
+            WidgetId::new(130),
+            SD_ALL_BUTTONS,
+        )
+        .with_captions(StatusDialogCaptions {
+            cancel: "~A~bbruch".into(),
+            pause: "~P~ause".into(),
+            resume: "~F~ortsetzen".into(),
+        });
+        assert_eq!(
+            button_label(&status_dialog.dialog.window.children, CM_STATUS_RESUME),
+            "~F~ortsetzen"
+        );
     }
 
     #[test]

@@ -18,10 +18,10 @@
 //!
 //! The built-in drivers are:
 //! - [`AnsiInputDriver`] / [`AnsiOutputDriver`] for interactive terminals
-//! - [`MemoryInputDriver`] / [`MemoryOutputDriver`] for tests and scripted
-//!   non-terminal hosts
-//! - [`WindowsInputDriver`] / [`WindowsOutputDriver`] as the current public
-//!   Windows skeleton
+//! - [`driver::MemoryInputDriver`] / [`driver::MemoryOutputDriver`] for tests
+//!   and scripted non-terminal hosts
+//! - [`driver::WindowsInputDriver`] / [`driver::WindowsOutputDriver`] as the
+//!   current public Windows skeleton
 //!
 //! [`Application::run_with_drivers`] and
 //! [`Application::run_until_command_with_drivers`] are the main integration
@@ -46,30 +46,52 @@ pub mod core;
 pub mod declarative;
 pub mod widgets;
 
+/// Common imports for application code.
+///
+/// The prelude intentionally keeps the broad, convenient import style available
+/// without making the crate root an undifferentiated list of every control.
+pub mod prelude {
+    pub use crate::app::{Application, SaveAsCaptions, SelectDirCaptions};
+    pub use crate::core::*;
+    pub use crate::driver::{
+        AnsiInputDriver, AnsiOutputDriver, InputDriver, MemoryInputDriver, MemoryOutputDriver,
+        OutputDriver, WindowsInputDriver, WindowsOutputDriver,
+    };
+    pub use crate::widgets::{
+        AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button, ButtonRole,
+        ChDirDialog, ChDirDialogCaptions, CheckBoxes, ClockView, ColorDialog, ColorDialogCaptions,
+        ColorGroupList, ColoredText, CommandCheckBoxes, CommandIcon, CommandPalette,
+        CommandPaletteCaptions, CommandPaletteEntry, CommandRadioButtons, Dialog, DirListBox,
+        DropDown, EditChDirDialog, EditListBox, EditWindow, Editor, EditorTabInput,
+        FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
+        FD_REPLACE_BUTTON, Feedback, FeedbackLevel, FileDialog, FileDialogCaptions,
+        FileDialogOptions, FileEditor, FileHistory, FileInfoPane, FileInputLine, FileList,
+        FilterInput, FilterValidator, Gauge, HC_NO_CONTEXT, HelpContext, History, HistoryId,
+        HistoryViewer, HistoryWindow, Indicator, InputBox, InputBoxCaptions, InputLine, InputLong,
+        InputValidator, LD_ALL_BUTTONS, LD_DELETE, LD_EDIT, LD_HELP, LD_NEW, LD_NEW_EDIT_DELETE,
+        LD_NO_SCROLLBAR, Label, ListBox, ListDialogCaptions, ListDialogOptions, ListDlg,
+        MF_CANCEL_BUTTON, MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON,
+        MF_OK_CANCEL, MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, Memo, MenuBar, MenuItem,
+        MessageBox, MessageBoxCaptions, MessageBoxOptions, ModalInputLine, MultiCheckBoxes,
+        ParamText, ParamTextArg, PercentGauge, PictureValidator, ProgressBar, RadioButtons,
+        RangeValidator, Root, SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON,
+        ScrollArea, ScrollBarOrientation, Scroller, SortedListBox, SpecialCharDialog,
+        SpecialCharDialogCaptions, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef,
+        StatusDialog, StatusDialogCaptions, StatusDialogFlags, StatusItem, StatusLine,
+        StatusMessageDialog, StatusText, StringLookupValidator, Tab, TabPage, TabRenderMode,
+        TimedDialog, TimedDialogText, TimedMessageBox, TreeView, TreeViewNode, ValidationResult,
+        WidgetId, WidgetNode, Window,
+    };
+}
+
 pub use app::Application;
-pub use core::*;
-pub use driver::{
-    AnsiInputDriver, AnsiOutputDriver, InputDriver, MemoryInputDriver, MemoryOutputDriver,
-    OutputDriver, WindowsInputDriver, WindowsOutputDriver,
+pub use core::{
+    CM_CANCEL, CM_FILTER_CHANGED, CM_HELP, CM_OK, CM_OPEN, CM_QUIT, CM_SAVE, CM_SAVE_AS, Cell,
+    Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
+    Point, Rect, Size, Style, Surface, Theme, ThemeMode,
 };
+pub use driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver};
 pub use widgets::{
-    AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button, ButtonRole,
-    ChDirDialog, CheckBoxes, ClockView, ColorDialog, ColorGroupList, ColoredText,
-    CommandCheckBoxes, CommandIcon, CommandPalette, CommandPaletteEntry, CommandRadioButtons,
-    Dialog, DirListBox, DropDown, EditChDirDialog, EditListBox, EditWindow, Editor, EditorTabInput,
-    FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
-    FD_REPLACE_BUTTON, Feedback, FeedbackLevel, FileDialog, FileDialogOptions, FileEditor,
-    FileHistory, FileInfoPane, FileInputLine, FileList, FilterInput, FilterValidator, Gauge,
-    HC_NO_CONTEXT, HelpContext, History, HistoryId, HistoryViewer, HistoryWindow, Indicator,
-    InputBox, InputLine, InputLong, InputValidator, LD_ALL_BUTTONS, LD_DELETE, LD_EDIT, LD_HELP,
-    LD_NEW, LD_NEW_EDIT_DELETE, LD_NO_SCROLLBAR, Label, ListBox, ListDialogOptions, ListDlg,
-    MF_CANCEL_BUTTON, MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON,
-    MF_OK_CANCEL, MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, Memo, MenuBar, MenuItem, MessageBox,
-    MessageBoxOptions, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg, PercentGauge,
-    PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root, SD_ALL_BUTTONS,
-    SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollArea, ScrollBarOrientation,
-    Scroller, SortedListBox, SpecialCharDialog, SpinnerGauge, StandardScrollBarOptions, StaticText,
-    StatusDef, StatusDialog, StatusDialogFlags, StatusItem, StatusLine, StatusMessageDialog,
-    StatusText, StringLookupValidator, Tab, TabPage, TabRenderMode, TimedDialog, TimedDialogText,
-    TimedMessageBox, TreeView, TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
+    Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,
+    Root, StaticText, StatusDef, StatusItem, StatusLine, WidgetId, WidgetNode, Window,
 };

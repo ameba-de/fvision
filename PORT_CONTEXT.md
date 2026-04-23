@@ -2786,3 +2786,94 @@ That will turn the current analysis into a concrete, reviewable code structure.
         punctuation, arrows, box drawing, block elements, math, currency,
         Latin letter extensions, geometric shapes, miscellaneous symbols,
         dingbats, letterlike symbols, and technical symbols
+
+2026-04-24: standard-dialog localization/caption API added
+    - all built-in standard-dialog text is now translatable without changing
+      the default English labels:
+      - `MessageBoxCaptions`
+      - `InputBoxCaptions`
+      - `ListDialogCaptions`
+      - `FileDialogCaptions`
+      - `ChDirDialogCaptions`
+      - `ColorDialogCaptions`
+      - `SpecialCharDialogCaptions`
+      - `CommandPaletteCaptions`
+      - `StatusDialogCaptions`
+      - app-helper flow captions: `SaveAsCaptions`, `SelectDirCaptions`
+    - public API shape:
+      - caption structs derive `Debug`, `Clone`, `PartialEq`, `Eq`
+      - `Default` keeps existing English/FV-style text
+      - fluent `with_*` builders allow partial overrides without noisy struct
+        literals, e.g. `FileDialogCaptions::default().with_open("...")`
+      - standard dialogs expose `.with_captions(...)`
+      - `TimedMessageBox` reuses `MessageBoxCaptions`
+      - `StatusMessageDialog` forwards status-dialog captions
+      - `EditChDirDialog` forwards change-directory captions
+    - app-helper localization:
+      - `Application::save_as_with_captions(...)`
+      - `Application::save_as_with_drivers_and_captions(...)`
+      - `Application::select_dir_with_captions(...)`
+      - `Application::select_dir_with_drivers_and_captions(...)`
+      - older initial names
+        `save_as_with_captions_with_drivers` and
+        `select_dir_with_captions_with_drivers` remain as compatibility
+        aliases, but the preferred driver naming is
+        `*_with_drivers_and_captions`
+    - `Application::save_as[_with_drivers]` and
+      `Application::select_dir[_with_drivers]` still use default English text
+      by delegating through default caption structs
+    - `FileDialog` now actually creates a Help button when `FD_HELP_BUTTON` is
+      set; this fell out of the localization pass because the button label had
+      no live target before
+    - `hello_window` manual test:
+      - the explicit FileDialog sample is translated to German through
+        `FileDialogCaptions::default().with_*...`
+      - the defaults in the library remain English
+    - verification at the time of this note:
+      - `cargo fmt`
+      - `cargo test -q` -> 327 passing
+      - `cargo check --example hello_window`
+
+2026-04-24: public API usability review notes
+    - overall direction still makes sense:
+      - command-oriented core matches FV and is useful for menu/status/dialog
+        routing
+      - builder-style widgets are pleasant for incremental construction
+      - caption structs with English defaults + fluent `with_*` overrides are
+        the right localization shape for now
+    - highest-priority API polish before docs/stabilization:
+      - reduce/organize the huge crate-root flat re-export surface, likely via
+        curated modules and/or a `prelude`
+      - replace raw `u32` option aliases (`MessageBoxOptions`,
+        `FileDialogOptions`, `ListDialogOptions`, `StatusDialogFlags`) with a
+        small dependency-free typed flag wrapper or builder-style option structs
+      - add ID-light convenience constructors for standard dialogs/helpers so
+        application authors do not have to manually allocate child
+        `WidgetId`s for common cases
+      - decide whether compatibility aliases such as
+        `save_as_with_captions_with_drivers` should remain before the API is
+        treated as stable; preferred names are currently
+        `*_with_drivers_and_captions`
+      - consider typed modal result enums for high-level helpers instead of
+        exposing raw `Option<CommandId>` everywhere
+      - review FV compatibility type aliases like `FileInputLine = InputLine`
+        and `SortedListBox = ListBox`; they are convenient for porting but can
+        imply behavior that is not actually specialized
+
+2026-04-24: crate-root API surface cleanup started
+    - finding addressed: the crate root had become a flat export dump of
+      nearly every core/runtime/widget type
+    - new shape:
+      - `fvision::prelude::*` is the broad convenience import for examples and
+        application code that wants most common toolkit names in scope
+      - the crate root now exports a curated "start here" surface:
+        `Application`, common geometry/event/theme types, terminal driver
+        traits and ANSI drivers, and the most basic widgets
+      - specialized controls, standard dialogs, compatibility aliases, memory
+        drivers, and option constants remain reachable through their real
+        modules (`fvision::widgets`, `fvision::driver`, `fvision::core`) and
+        through the prelude
+    - intent for future ports:
+      - keep module paths as the canonical API organization
+      - use the prelude as an opt-in ergonomic layer rather than making the
+        root namespace carry every historical/FV-compatible name

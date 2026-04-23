@@ -1,16 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use fvision::{
-    AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_FILTER_CHANGED, CM_SAVE,
-    CM_STATUS_PAUSE, CM_STATUS_RESUME, ColoredText, CommandId, CommandPalette, CommandPaletteEntry,
-    EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, FilterInput,
-    HelpContext, InputBox, InputValidator, KeyCode, KeyEvent, LD_NEW_EDIT_DELETE, ListDlg,
-    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, ParamText,
-    ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog, StaticText, StatusDef,
-    StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme,
-    TimedMessageBox, WidgetId, Window,
-};
+use fvision::prelude::*;
 
 const CM_QUIT: CommandId = CommandId::new(2);
 const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
@@ -226,10 +217,19 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             FileDialog::new(
                 WidgetId::new(540),
                 "*",
-                "Open",
-                "~N~ame",
+                "Öffnen",
+                "Datei~n~ame",
                 FD_OPEN_BUTTON | FD_CLEAR_BUTTON,
                 9,
+            )
+            .with_captions(
+                FileDialogCaptions::default()
+                    .with_files("~D~ateien")
+                    .with_open("Ö~f~fnen")
+                    .with_replace("~E~rsetzen")
+                    .with_clear("~L~eeren")
+                    .with_cancel("~A~bbrechen")
+                    .with_help("~H~ilfe"),
             ),
             input,
             output,

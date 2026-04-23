@@ -1,10 +1,7 @@
 use std::collections::VecDeque;
 use std::io;
 
-use fvision::{
-    Application, Button, CommandId, Dialog, Event, InputDriver, KeyCode, KeyEvent, Modifiers,
-    OutputDriver, Point, Rect, Size, StaticText, Surface, WidgetId,
-};
+use fvision::prelude::*;
 
 #[derive(Debug)]
 struct ScriptedInputDriver {
