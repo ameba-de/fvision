@@ -160,7 +160,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
-        if let Some(selected) = selected {
+        if let CommandPaletteResult::Selected(selected) = selected {
             return handle_demo_command(app, selected, input, output, sample_file_path);
         }
         let _ = app
@@ -172,8 +172,6 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         let result = app.message_box_with_drivers(
             MessageBox::new(
                 WidgetId::new(500),
-                WidgetId::new(501),
-                WidgetId::new(510),
                 "This is the standard FV-style MessageBox helper.",
                 MF_INFORMATION | MF_OK_BUTTON,
             )
@@ -183,37 +181,23 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         )?;
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
-            format!("MessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
+            format!("MessageBox returned {:?}", result),
         );
         return Ok(true);
     }
     if command == CM_DEMO_INPUT_BOX {
-        let (result, text) = app.input_box_with_drivers(
-            InputBox::new(
-                WidgetId::new(520),
-                WidgetId::new(521),
-                WidgetId::new(522),
-                WidgetId::new(530),
-                "InputBox",
-                "~N~ame",
-                24,
-            )
-            .with_text("Turbo Vision"),
+        let result = app.input_box_with_drivers(
+            InputBox::new(WidgetId::new(520), "InputBox", "~N~ame", 24).with_text("Turbo Vision"),
             input,
             output,
         )?;
-        let _ = app.root_mut().set_status_text(
-            WidgetId::new(35),
-            format!(
-                "InputBox returned {:?}: {}",
-                result.unwrap_or(CM_CANCEL),
-                if text.is_empty() { "<empty>" } else { &text }
-            ),
-        );
+        let _ = app
+            .root_mut()
+            .set_status_text(WidgetId::new(35), format!("InputBox returned {:?}", result));
         return Ok(true);
     }
     if command == CM_DEMO_FILE_DIALOG {
-        let (result, path) = app.file_dialog_with_drivers(
+        let result = app.file_dialog_with_drivers(
             FileDialog::new(
                 WidgetId::new(540),
                 "*",
@@ -234,35 +218,38 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
+        let path = result.path();
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!(
                 "FileDialog returned {:?}: {}",
-                result.unwrap_or(CM_CANCEL),
+                result,
                 if path.is_empty() { "<empty>" } else { &path }
             ),
         );
         return Ok(true);
     }
     if command == CM_DEMO_SAVE_AS {
-        let (saved, path) = app.save_as_with_drivers("demo.txt", 9, input, output)?;
+        let result = app.save_as_with_drivers("demo.txt", 9, input, output)?;
+        let path = result.path();
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!(
                 "SaveAs returned {}: {}",
-                saved,
+                result.saved(),
                 if path.is_empty() { "<empty>" } else { &path }
             ),
         );
         return Ok(true);
     }
     if command == CM_DEMO_CHANGE_DIR {
-        let (changed, directory) = app.select_dir_with_drivers(".", 10, input, output)?;
+        let result = app.select_dir_with_drivers(".", 10, input, output)?;
+        let directory = result.directory();
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!(
                 "SelectDir returned {}: {}",
-                changed,
+                result.selected(),
                 if directory.is_empty() {
                     "<empty>"
                 } else {
@@ -273,7 +260,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         return Ok(true);
     }
     if command == CM_DEMO_LIST_DLG {
-        let (result, items, selected) = app.list_dialog_with_drivers(
+        let result = app.list_dialog_with_drivers(
             ListDlg::new(
                 WidgetId::new(580),
                 "List Dialog",
@@ -284,24 +271,26 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
-        let selected_text = selected
-            .and_then(|index| items.get(index))
+        let state = result.state();
+        let selected_text = state
+            .selected
+            .and_then(|index| state.items.get(index))
             .map(String::as_str)
             .unwrap_or("<none>");
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!(
                 "ListDlg returned {:?}: {} items, selected {}",
-                result.unwrap_or(CM_CANCEL),
-                items.len(),
+                result,
+                state.items.len(),
                 selected_text
             ),
         );
         return Ok(true);
     }
     if command == CM_DEMO_COLORS {
-        let (accepted, _theme) = app.edit_colors_with_drivers(input, output)?;
-        if accepted {
+        let result = app.edit_colors_with_drivers(input, output)?;
+        if result.accepted() {
             let _ = app
                 .root_mut()
                 .set_status_text(WidgetId::new(35), "Color dialog applied the edited theme");
@@ -313,15 +302,15 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         return Ok(true);
     }
     if command == CM_DEMO_SPECIAL_CHARS {
-        let (accepted, inserted, selected) = app.insert_special_character_with_drivers(
+        let result = app.insert_special_character_with_drivers(
             SpecialCharDialog::new(WidgetId::new(590)).with_help_ctx(236),
             input,
             output,
         )?;
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
-            match (accepted, inserted, selected) {
-                (true, true, Some(text)) => {
+            match result {
+                InsertSpecialCharacterResult::Inserted(text) => {
                     let codepoints = text
                         .chars()
                         .map(|ch| format!("U+{:04X}", ch as u32))
@@ -329,7 +318,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
                         .join(" ");
                     format!("Inserted special char: {} ({})", text, codepoints)
                 }
-                (true, false, Some(text)) => {
+                InsertSpecialCharacterResult::AcceptedNotInserted(text) => {
                     let codepoints = text
                         .chars()
                         .map(|ch| format!("U+{:04X}", ch as u32))
@@ -349,9 +338,6 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         let result = app.timed_message_box_with_drivers(
             TimedMessageBox::new(
                 WidgetId::new(560),
-                WidgetId::new(561),
-                WidgetId::new(562),
-                WidgetId::new(570),
                 "This message box should cancel itself after the countdown reaches zero.",
                 MF_INFORMATION | MF_OK_BUTTON,
                 15,
@@ -362,7 +348,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         )?;
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
-            format!("TimedMessageBox returned {:?}", result.unwrap_or(CM_CANCEL)),
+            format!("TimedMessageBox returned {:?}", result),
         );
         return Ok(true);
     }
@@ -831,7 +817,6 @@ fn main() -> std::io::Result<()> {
         WidgetId::new(5),
         "Editor Family Demo",
         Rect::new(0, 0, 60, 23),
-        WidgetId::new(100),
         SD_ALL_BUTTONS,
     )
     .with_palette_family(fvision::PaletteFamily::Primary)

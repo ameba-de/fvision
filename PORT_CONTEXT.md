@@ -2149,12 +2149,8 @@ That will turn the current analysis into a concrete, reviewable code structure.
         `Dialog` wrapper because it owns coordinated state:
         `InputLine`, linked `Label`, `History` button, `ListBox`, info pane,
         and the standard file-dialog button column
-      - public surface currently includes:
+      - public surface includes:
         - `FileDialog`
-        - `FileInputLine` (public alias of the underlying input-line control)
-        - `FileHistory` (public alias of the underlying history button)
-        - `FileList` (public alias of the underlying list-box control)
-        - `SortedListBox` (public alias of the underlying list-box control)
         - `FileInfoPane` as a real standalone passive widget for FV-style
           path/summary display
         - `FileDialog::{file_name_id,file_history_id,file_list_id,info_pane_id}`
@@ -2814,11 +2810,7 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `Application::save_as_with_drivers_and_captions(...)`
       - `Application::select_dir_with_captions(...)`
       - `Application::select_dir_with_drivers_and_captions(...)`
-      - older initial names
-        `save_as_with_captions_with_drivers` and
-        `select_dir_with_captions_with_drivers` remain as compatibility
-        aliases, but the preferred driver naming is
-        `*_with_drivers_and_captions`
+      - preferred driver naming is `*_with_drivers_and_captions`
     - `Application::save_as[_with_drivers]` and
       `Application::select_dir[_with_drivers]` still use default English text
       by delegating through default caption structs
@@ -2850,15 +2842,12 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - add ID-light convenience constructors for standard dialogs/helpers so
         application authors do not have to manually allocate child
         `WidgetId`s for common cases
-      - decide whether compatibility aliases such as
-        `save_as_with_captions_with_drivers` should remain before the API is
-        treated as stable; preferred names are currently
-        `*_with_drivers_and_captions`
+      - remove compatibility aliases before the API is treated as stable when
+        they only duplicate preferred names
       - consider typed modal result enums for high-level helpers instead of
         exposing raw `Option<CommandId>` everywhere
-      - review FV compatibility type aliases like `FileInputLine = InputLine`
-        and `SortedListBox = ListBox`; they are convenient for porting but can
-        imply behavior that is not actually specialized
+      - remove FV vocabulary aliases that only existed to aid the port; the
+        Rust-facing API should use canonical Rust widget names
 
 2026-04-24: crate-root API surface cleanup started
     - finding addressed: the crate root had become a flat export dump of
@@ -2869,11 +2858,110 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - the crate root now exports a curated "start here" surface:
         `Application`, common geometry/event/theme types, terminal driver
         traits and ANSI drivers, and the most basic widgets
-      - specialized controls, standard dialogs, compatibility aliases, memory
-        drivers, and option constants remain reachable through their real
-        modules (`fvision::widgets`, `fvision::driver`, `fvision::core`) and
-        through the prelude
+      - specialized controls, standard dialogs, memory drivers, and option
+        constants remain reachable through their real modules
+        (`fvision::widgets`, `fvision::driver`, `fvision::core`) and through
+        the prelude
     - intent for future ports:
       - keep module paths as the canonical API organization
       - use the prelude as an opt-in ergonomic layer rather than making the
         root namespace carry every historical/FV-compatible name
+
+2026-04-24: standard-dialog widget ID ergonomics improved
+    - finding addressed: early standard-dialog constructors leaked too much
+      retained-tree child-ID plumbing into normal application code
+    - `WidgetId` now has `child(offset)` for explicit, readable derived IDs
+    - simplified constructors now derive child IDs from the dialog root ID:
+      - `MessageBox::new(id, message, options)`
+      - `MessageBox::with_bounds(id, bounds, message, options)`
+      - `InputBox::new(id, title, label, limit)`
+      - `InputBox::with_bounds(id, bounds, title, label, limit)`
+      - `TimedMessageBox::new(id, message, options, secs)`
+      - `TimedMessageBox::with_bounds(id, bounds, message, options, secs)`
+      - `StatusDialog::new(id, title, bounds, flags)`
+      - `StatusMessageDialog::new(id, title, bounds, flags, message)`
+    - explicit ID escape hatches remain for advanced retained-tree control:
+      - `MessageBox::new_with_widget_ids(...)`
+      - `MessageBox::with_widget_ids(...)`
+      - `InputBox::new_with_widget_ids(...)`
+      - `InputBox::with_widget_ids(...)`
+      - `TimedMessageBox::new_with_widget_ids(...)`
+      - `TimedMessageBox::with_widget_ids(...)`
+      - `StatusDialog::with_widget_ids(...)`
+      - `StatusMessageDialog::with_widget_ids(...)`
+    - demo and internal helper call sites were migrated to the simpler style
+      so the public examples show the intended Rust-facing API
+
+2026-04-24: standard-dialog option flags are now typed
+    - finding addressed: FV-compatible `u32` option aliases allowed callers to
+      accidentally pass arbitrary integers into standard-dialog constructors
+    - replaced the raw aliases with small dependency-free flag newtypes:
+      - `MessageBoxOptions`
+      - `FileDialogOptions`
+      - `ListDialogOptions`
+      - `StatusDialogFlags`
+    - existing FV-style constants and composition remain ergonomic:
+      - `MF_INFORMATION | MF_OK_BUTTON`
+      - `FD_OPEN_BUTTON | FD_CLEAR_BUTTON`
+      - `LD_NEW_EDIT_DELETE`
+      - `SD_ALL_BUTTONS`
+    - each flag type exposes explicit raw-bit escape hatches/helpers:
+      - `empty()`
+      - `from_bits_retain(bits)`
+      - `bits()`
+      - `contains(flag)`
+      - `intersects(flag)`
+    - intent: keep the port familiar for FV readers while making accidental
+      Rust API misuse harder
+
+2026-04-24: temporary caption-helper aliases removed
+    - finding addressed: duplicate app-helper names added noise before the API
+      has stabilized
+    - removed:
+      - `Application::save_as_with_captions_with_drivers`
+      - `Application::select_dir_with_captions_with_drivers`
+    - kept the clearer preferred names:
+      - `Application::save_as_with_drivers_and_captions`
+      - `Application::select_dir_with_drivers_and_captions`
+
+2026-04-24: FV compatibility type aliases removed from public API
+    - finding addressed: aliases like `FileInputLine = InputLine` and
+      `SortedListBox = ListBox` looked like specialized controls in docs even
+      though they added no behavior
+    - canonical Rust-facing names are now used internally and in the prelude:
+      `InputLine`, `History`, and `ListBox`
+    - removed the public aliases entirely:
+      - `FileInputLine`
+      - `FileHistory`
+      - `FileList`
+      - `SortedListBox`
+    - rationale: FV vocabulary was useful during the port, but application
+      developers should see a clean standalone Rust toolkit API rather than a
+      compatibility layer for a library almost nobody uses directly today
+
+2026-04-24: high-level modal helpers now return typed result enums
+    - low-level modal execution remains command-oriented:
+      - `Application::execute_modal[_with_drivers]` still returns
+        `Option<CommandId>` for custom modal workflows
+    - standard application-facing helpers now expose intent-bearing result
+      types instead of raw `Option<CommandId>` tuples:
+      - `MessageBoxResult`
+      - `InputBoxResult`
+      - `FileDialogResult`
+      - `ListDialogResult` plus `ListDialogState`
+      - `CommandPaletteResult`
+      - `ColorDialogResult`
+      - `SpecialCharDialogResult`
+      - `InsertSpecialCharacterResult`
+      - `ChDirDialogResult`
+      - `SaveAsResult`
+      - `SelectDirResult`
+      - `EditColorsResult`
+    - examples:
+      - `FileDialogResult::Open(path)`
+      - `SaveAsResult::Saved(path)`
+      - `CommandPaletteResult::Selected(command)`
+      - `InputBoxResult::Ok(text)`
+    - helper result enums expose small convenience accessors where useful,
+      e.g. `path()`, `directory()`, `text()`, `selected()`, `saved()`,
+      `accepted()`, and `command()` for bridging back to command routing

@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
     core::{
-        CM_CANCEL, CM_FILE_OPEN, CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size,
-        Theme, ThemeMode,
+        CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
+        CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
@@ -115,6 +115,376 @@ impl SelectDirCaptions {
     pub fn with_invalid_directory_message_box(mut self, captions: MessageBoxCaptions) -> Self {
         self.invalid_directory_message_box = captions;
         self
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessageBoxResult {
+    Yes,
+    No,
+    Ok,
+    Cancel,
+    Dismissed,
+    Command(CommandId),
+}
+
+impl MessageBoxResult {
+    #[must_use]
+    pub const fn from_command(command: Option<CommandId>) -> Self {
+        match command {
+            Some(CM_YES) => Self::Yes,
+            Some(CM_NO) => Self::No,
+            Some(CM_OK) => Self::Ok,
+            Some(CM_CANCEL) => Self::Cancel,
+            Some(command) => Self::Command(command),
+            None => Self::Dismissed,
+        }
+    }
+
+    #[must_use]
+    pub const fn command(self) -> Option<CommandId> {
+        match self {
+            Self::Yes => Some(CM_YES),
+            Self::No => Some(CM_NO),
+            Self::Ok => Some(CM_OK),
+            Self::Cancel => Some(CM_CANCEL),
+            Self::Command(command) => Some(command),
+            Self::Dismissed => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn accepted(self) -> bool {
+        matches!(self, Self::Yes | Self::Ok)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputBoxResult {
+    Ok(String),
+    Cancel(String),
+    Dismissed(String),
+    Command { command: CommandId, text: String },
+}
+
+impl InputBoxResult {
+    #[must_use]
+    pub fn from_command(command: Option<CommandId>, text: String) -> Self {
+        match command {
+            Some(CM_OK) => Self::Ok(text),
+            Some(CM_CANCEL) => Self::Cancel(text),
+            Some(command) => Self::Command { command, text },
+            None => Self::Dismissed(text),
+        }
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Ok(text) | Self::Cancel(text) | Self::Dismissed(text) => text,
+            Self::Command { text, .. } => text,
+        }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Ok(_) => Some(CM_OK),
+            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Command { command, .. } => Some(*command),
+            Self::Dismissed(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileDialogResult {
+    Open(String),
+    Replace(String),
+    Clear(String),
+    Cancel(String),
+    Help(String),
+    Dismissed(String),
+    Command { command: CommandId, path: String },
+}
+
+impl FileDialogResult {
+    #[must_use]
+    pub fn from_command(command: Option<CommandId>, path: String) -> Self {
+        match command {
+            Some(CM_FILE_OPEN) => Self::Open(path),
+            Some(CM_FILE_REPLACE) => Self::Replace(path),
+            Some(CM_FILE_CLEAR) => Self::Clear(path),
+            Some(CM_CANCEL) => Self::Cancel(path),
+            Some(CM_HELP) => Self::Help(path),
+            Some(command) => Self::Command { command, path },
+            None => Self::Dismissed(path),
+        }
+    }
+
+    #[must_use]
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Open(path)
+            | Self::Replace(path)
+            | Self::Clear(path)
+            | Self::Cancel(path)
+            | Self::Help(path)
+            | Self::Dismissed(path) => path,
+            Self::Command { path, .. } => path,
+        }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Open(_) => Some(CM_FILE_OPEN),
+            Self::Replace(_) => Some(CM_FILE_REPLACE),
+            Self::Clear(_) => Some(CM_FILE_CLEAR),
+            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Help(_) => Some(CM_HELP),
+            Self::Command { command, .. } => Some(*command),
+            Self::Dismissed(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListDialogState {
+    pub items: Vec<String>,
+    pub selected: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListDialogResult {
+    Ok(ListDialogState),
+    Cancel(ListDialogState),
+    Help(ListDialogState),
+    Dismissed(ListDialogState),
+    Command {
+        command: CommandId,
+        state: ListDialogState,
+    },
+}
+
+impl ListDialogResult {
+    #[must_use]
+    pub fn from_command(
+        command: Option<CommandId>,
+        items: Vec<String>,
+        selected: Option<usize>,
+    ) -> Self {
+        let state = ListDialogState { items, selected };
+        match command {
+            Some(CM_OK) => Self::Ok(state),
+            Some(CM_CANCEL) => Self::Cancel(state),
+            Some(CM_HELP) => Self::Help(state),
+            Some(command) => Self::Command { command, state },
+            None => Self::Dismissed(state),
+        }
+    }
+
+    #[must_use]
+    pub const fn state(&self) -> &ListDialogState {
+        match self {
+            Self::Ok(state) | Self::Cancel(state) | Self::Help(state) | Self::Dismissed(state) => {
+                state
+            }
+            Self::Command { state, .. } => state,
+        }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Ok(_) => Some(CM_OK),
+            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Help(_) => Some(CM_HELP),
+            Self::Command { command, .. } => Some(*command),
+            Self::Dismissed(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandPaletteResult {
+    Selected(CommandId),
+    Cancel,
+    Dismissed,
+    Command(CommandId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ColorDialogResult {
+    Ok(Theme),
+    Cancel(Theme),
+    Dismissed(Theme),
+    Command { command: CommandId, theme: Theme },
+}
+
+impl ColorDialogResult {
+    #[must_use]
+    pub fn from_command(command: Option<CommandId>, theme: Theme) -> Self {
+        match command {
+            Some(CM_OK) => Self::Ok(theme),
+            Some(CM_CANCEL) => Self::Cancel(theme),
+            Some(command) => Self::Command { command, theme },
+            None => Self::Dismissed(theme),
+        }
+    }
+
+    #[must_use]
+    pub const fn theme(&self) -> &Theme {
+        match self {
+            Self::Ok(theme) | Self::Cancel(theme) | Self::Dismissed(theme) => theme,
+            Self::Command { theme, .. } => theme,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpecialCharDialogResult {
+    Ok(Option<String>),
+    Cancel(Option<String>),
+    Dismissed(Option<String>),
+    Command {
+        command: CommandId,
+        selected: Option<String>,
+    },
+}
+
+impl SpecialCharDialogResult {
+    #[must_use]
+    pub fn from_command(command: Option<CommandId>, selected: Option<String>) -> Self {
+        match command {
+            Some(CM_OK) => Self::Ok(selected),
+            Some(CM_CANCEL) => Self::Cancel(selected),
+            Some(command) => Self::Command { command, selected },
+            None => Self::Dismissed(selected),
+        }
+    }
+
+    #[must_use]
+    pub fn selected(&self) -> Option<&str> {
+        match self {
+            Self::Ok(selected) | Self::Cancel(selected) | Self::Dismissed(selected) => {
+                selected.as_deref()
+            }
+            Self::Command { selected, .. } => selected.as_deref(),
+        }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Ok(_) => Some(CM_OK),
+            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Command { command, .. } => Some(*command),
+            Self::Dismissed(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsertSpecialCharacterResult {
+    Inserted(String),
+    AcceptedNotInserted(String),
+    Cancel(Option<String>),
+    Dismissed(Option<String>),
+    Command {
+        command: CommandId,
+        selected: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChDirDialogResult {
+    Ok(String),
+    Cancel(String),
+    Dismissed(String),
+    Command {
+        command: CommandId,
+        directory: String,
+    },
+}
+
+impl ChDirDialogResult {
+    #[must_use]
+    pub fn from_command(command: Option<CommandId>, directory: String) -> Self {
+        match command {
+            Some(CM_OK) => Self::Ok(directory),
+            Some(CM_CANCEL) => Self::Cancel(directory),
+            Some(command) => Self::Command { command, directory },
+            None => Self::Dismissed(directory),
+        }
+    }
+
+    #[must_use]
+    pub fn directory(&self) -> &str {
+        match self {
+            Self::Ok(directory) | Self::Cancel(directory) | Self::Dismissed(directory) => directory,
+            Self::Command { directory, .. } => directory,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SaveAsResult {
+    Saved(String),
+    Cancel(String),
+}
+
+impl SaveAsResult {
+    #[must_use]
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Saved(path) | Self::Cancel(path) => path,
+        }
+    }
+
+    #[must_use]
+    pub const fn saved(&self) -> bool {
+        matches!(self, Self::Saved(_))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SelectDirResult {
+    Selected(String),
+    Cancel(String),
+}
+
+impl SelectDirResult {
+    #[must_use]
+    pub fn directory(&self) -> &str {
+        match self {
+            Self::Selected(directory) | Self::Cancel(directory) => directory,
+        }
+    }
+
+    #[must_use]
+    pub const fn selected(&self) -> bool {
+        matches!(self, Self::Selected(_))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EditColorsResult {
+    Accepted(Theme),
+    Cancel(Theme),
+}
+
+impl EditColorsResult {
+    #[must_use]
+    pub const fn theme(&self) -> &Theme {
+        match self {
+            Self::Accepted(theme) | Self::Cancel(theme) => theme,
+        }
+    }
+
+    #[must_use]
+    pub const fn accepted(&self) -> bool {
+        matches!(self, Self::Accepted(_))
     }
 }
 
@@ -325,30 +695,33 @@ impl Application {
         self.execute_modal_with_drivers(child, &mut input, &mut output)
     }
 
-    /// Displays a standard FV-style message box and returns its command.
+    /// Displays a standard FV-style message box and returns a typed result.
     pub fn message_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         message_box: MessageBox,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<Option<CommandId>> {
+    ) -> io::Result<MessageBoxResult> {
         self.execute_modal_with_drivers(message_box, input, output)
+            .map(MessageBoxResult::from_command)
     }
 
     /// Displays a standard FV-style message box with the built-in ANSI
     /// drivers.
-    pub fn message_box(&mut self, message_box: MessageBox) -> io::Result<Option<CommandId>> {
+    pub fn message_box(&mut self, message_box: MessageBox) -> io::Result<MessageBoxResult> {
         self.execute_modal(message_box)
+            .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style timed message box and returns its command.
+    /// Displays a standard FV-style timed message box and returns a typed result.
     pub fn timed_message_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         message_box: TimedMessageBox,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<Option<CommandId>> {
+    ) -> io::Result<MessageBoxResult> {
         self.execute_modal_with_drivers(message_box, input, output)
+            .map(MessageBoxResult::from_command)
     }
 
     /// Displays a standard FV-style timed message box with the built-in ANSI
@@ -356,18 +729,19 @@ impl Application {
     pub fn timed_message_box(
         &mut self,
         message_box: TimedMessageBox,
-    ) -> io::Result<Option<CommandId>> {
+    ) -> io::Result<MessageBoxResult> {
         self.execute_modal(message_box)
+            .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style input box and returns both the dialog
-    /// command and the resulting text.
+    /// Displays a standard FV-style input box and returns a typed result with
+    /// the final text.
     pub fn input_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         input_box: InputBox,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(Option<CommandId>, String)> {
+    ) -> io::Result<InputBoxResult> {
         let input_id = input_box.input_id();
         let child: WidgetNode = input_box.into();
         let child_id = child.id();
@@ -384,24 +758,24 @@ impl Application {
             .unwrap_or_default();
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok((result, value))
+        Ok(InputBoxResult::from_command(result, value))
     }
 
     /// Displays a standard FV-style input box with the built-in ANSI drivers.
-    pub fn input_box(&mut self, input_box: InputBox) -> io::Result<(Option<CommandId>, String)> {
+    pub fn input_box(&mut self, input_box: InputBox) -> io::Result<InputBoxResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.input_box_with_drivers(input_box, &mut input, &mut output)
     }
 
-    /// Displays an FV-style file dialog and returns both the terminating
-    /// command and the resolved selected path.
+    /// Displays an FV-style file dialog and returns a typed result with the
+    /// resolved selected path.
     pub fn file_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         file_dialog: FileDialog,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(Option<CommandId>, String)> {
+    ) -> io::Result<FileDialogResult> {
         let dialog_id = file_dialog.id();
         let child: WidgetNode = file_dialog.into();
         let child_id = child.id();
@@ -418,27 +792,24 @@ impl Application {
             .unwrap_or_default();
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok((result, value))
+        Ok(FileDialogResult::from_command(result, value))
     }
 
     /// Displays an FV-style file dialog with the built-in ANSI drivers.
-    pub fn file_dialog(
-        &mut self,
-        file_dialog: FileDialog,
-    ) -> io::Result<(Option<CommandId>, String)> {
+    pub fn file_dialog(&mut self, file_dialog: FileDialog) -> io::Result<FileDialogResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.file_dialog_with_drivers(file_dialog, &mut input, &mut output)
     }
 
-    /// Displays an FV-style list dialog and returns the terminating command,
-    /// final item set, and currently selected row.
+    /// Displays an FV-style list dialog and returns a typed result with the
+    /// final item set and currently selected row.
     pub fn list_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         list_dialog: ListDlg,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(Option<CommandId>, Vec<String>, Option<usize>)> {
+    ) -> io::Result<ListDialogResult> {
         let dialog_id = list_dialog.id();
         let child: WidgetNode = list_dialog.into();
         let child_id = child.id();
@@ -456,14 +827,11 @@ impl Application {
         let selected = self.root.list_dlg_selected_value(dialog_id);
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok((result, items, selected))
+        Ok(ListDialogResult::from_command(result, items, selected))
     }
 
     /// Displays an FV-style list dialog with the built-in ANSI drivers.
-    pub fn list_dialog(
-        &mut self,
-        list_dialog: ListDlg,
-    ) -> io::Result<(Option<CommandId>, Vec<String>, Option<usize>)> {
+    pub fn list_dialog(&mut self, list_dialog: ListDlg) -> io::Result<ListDialogResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.list_dialog_with_drivers(list_dialog, &mut input, &mut output)
@@ -476,7 +844,7 @@ impl Application {
         command_palette: CommandPalette,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<Option<CommandId>> {
+    ) -> io::Result<CommandPaletteResult> {
         let command_palette =
             command_palette.with_command_filter(|command| self.root.is_command_enabled(command));
         let dialog_id = command_palette.id();
@@ -492,27 +860,34 @@ impl Application {
         let selected = self.root.command_palette_selected_value(dialog_id);
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok((result == Some(CM_OK)).then_some(selected).flatten())
+        Ok(match result {
+            Some(CM_OK) => selected
+                .map(CommandPaletteResult::Selected)
+                .unwrap_or(CommandPaletteResult::Dismissed),
+            Some(CM_CANCEL) => CommandPaletteResult::Cancel,
+            Some(command) => CommandPaletteResult::Command(command),
+            None => CommandPaletteResult::Dismissed,
+        })
     }
 
     /// Displays a command palette with the built-in ANSI drivers.
     pub fn command_palette(
         &mut self,
         command_palette: CommandPalette,
-    ) -> io::Result<Option<CommandId>> {
+    ) -> io::Result<CommandPaletteResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.command_palette_with_drivers(command_palette, &mut input, &mut output)
     }
 
-    /// Displays an FV-style color dialog and returns the terminating command
-    /// plus the currently edited theme.
+    /// Displays an FV-style color dialog and returns a typed result with the
+    /// currently edited theme.
     pub fn color_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         color_dialog: ColorDialog,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(Option<CommandId>, Theme)> {
+    ) -> io::Result<ColorDialogResult> {
         if color_dialog.theme().mode != ThemeMode::Color {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -535,27 +910,24 @@ impl Application {
             .unwrap_or_else(|| self.root.theme().clone());
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok((result, theme))
+        Ok(ColorDialogResult::from_command(result, theme))
     }
 
     /// Displays an FV-style color dialog with the built-in ANSI drivers.
-    pub fn color_dialog(
-        &mut self,
-        color_dialog: ColorDialog,
-    ) -> io::Result<(Option<CommandId>, Theme)> {
+    pub fn color_dialog(&mut self, color_dialog: ColorDialog) -> io::Result<ColorDialogResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.color_dialog_with_drivers(color_dialog, &mut input, &mut output)
     }
 
-    /// Displays a special-character picker dialog and returns the terminating
-    /// command plus the currently selected character snapshot.
+    /// Displays a special-character picker dialog and returns a typed result
+    /// with the currently selected character snapshot.
     pub fn special_char_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         special_char_dialog: SpecialCharDialog,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(Option<CommandId>, Option<String>)> {
+    ) -> io::Result<SpecialCharDialogResult> {
         let dialog_id = special_char_dialog.id();
         let child: WidgetNode = special_char_dialog.into();
         let child_id = child.id();
@@ -569,7 +941,7 @@ impl Application {
         let selected = self.root.special_char_dialog_selected_value(dialog_id);
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok((result, selected))
+        Ok(SpecialCharDialogResult::from_command(result, selected))
     }
 
     /// Displays a special-character picker dialog with the built-in ANSI
@@ -577,7 +949,7 @@ impl Application {
     pub fn special_char_dialog(
         &mut self,
         special_char_dialog: SpecialCharDialog,
-    ) -> io::Result<(Option<CommandId>, Option<String>)> {
+    ) -> io::Result<SpecialCharDialogResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.special_char_dialog_with_drivers(special_char_dialog, &mut input, &mut output)
@@ -593,18 +965,27 @@ impl Application {
         special_char_dialog: SpecialCharDialog,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(bool, bool, Option<String>)> {
-        let (result, selected) =
-            self.special_char_dialog_with_drivers(special_char_dialog, input, output)?;
-        let accepted = result == Some(CM_OK);
-        let inserted = if accepted {
-            selected
-                .as_deref()
-                .is_some_and(|text| self.inject_typed_text(text))
-        } else {
-            false
-        };
-        Ok((accepted, inserted, selected))
+    ) -> io::Result<InsertSpecialCharacterResult> {
+        let result = self.special_char_dialog_with_drivers(special_char_dialog, input, output)?;
+        Ok(match result {
+            SpecialCharDialogResult::Ok(Some(text)) => {
+                if self.inject_typed_text(&text) {
+                    InsertSpecialCharacterResult::Inserted(text)
+                } else {
+                    InsertSpecialCharacterResult::AcceptedNotInserted(text)
+                }
+            }
+            SpecialCharDialogResult::Ok(None) => InsertSpecialCharacterResult::Dismissed(None),
+            SpecialCharDialogResult::Cancel(selected) => {
+                InsertSpecialCharacterResult::Cancel(selected)
+            }
+            SpecialCharDialogResult::Dismissed(selected) => {
+                InsertSpecialCharacterResult::Dismissed(selected)
+            }
+            SpecialCharDialogResult::Command { command, selected } => {
+                InsertSpecialCharacterResult::Command { command, selected }
+            }
+        })
     }
 
     /// Displays a special-character picker with the built-in ANSI drivers and,
@@ -613,20 +994,20 @@ impl Application {
     pub fn insert_special_character(
         &mut self,
         special_char_dialog: SpecialCharDialog,
-    ) -> io::Result<(bool, bool, Option<String>)> {
+    ) -> io::Result<InsertSpecialCharacterResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.insert_special_character_with_drivers(special_char_dialog, &mut input, &mut output)
     }
 
-    /// Displays an FV-style change-directory dialog and returns both the
-    /// terminating command and the selected directory string.
+    /// Displays an FV-style change-directory dialog and returns a typed result
+    /// with the selected directory string.
     pub fn ch_dir_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         ch_dir_dialog: ChDirDialog,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(Option<CommandId>, String)> {
+    ) -> io::Result<ChDirDialogResult> {
         let dialog_id = ch_dir_dialog.id();
         let child: WidgetNode = ch_dir_dialog.into();
         let child_id = child.id();
@@ -643,15 +1024,12 @@ impl Application {
             .unwrap_or_default();
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok((result, value))
+        Ok(ChDirDialogResult::from_command(result, value))
     }
 
     /// Displays an FV-style change-directory dialog with the built-in ANSI
     /// drivers.
-    pub fn ch_dir_dialog(
-        &mut self,
-        ch_dir_dialog: ChDirDialog,
-    ) -> io::Result<(Option<CommandId>, String)> {
+    pub fn ch_dir_dialog(&mut self, ch_dir_dialog: ChDirDialog) -> io::Result<ChDirDialogResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.ch_dir_dialog_with_drivers(ch_dir_dialog, &mut input, &mut output)
@@ -665,7 +1043,7 @@ impl Application {
         history_id: HistoryId,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SaveAsResult> {
         self.save_as_with_drivers_and_captions(
             initial_path,
             history_id,
@@ -684,7 +1062,7 @@ impl Application {
         captions: SaveAsCaptions,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SaveAsResult> {
         let initial_path = initial_path.into();
         let dialog = FileDialog::new(
             WidgetId::new(SAVE_AS_DIALOG_ID),
@@ -697,12 +1075,12 @@ impl Application {
         .with_captions(captions.file_dialog.clone())
         .with_file_name_text(initial_path.clone())
         .with_help_ctx(HC_SAVE_AS);
-        let (result, path) = self.file_dialog_with_drivers(dialog, input, output)?;
-        if result != Some(CM_FILE_OPEN) {
-            return Ok((false, path));
-        }
+        let path = match self.file_dialog_with_drivers(dialog, input, output)? {
+            FileDialogResult::Open(path) => path,
+            result => return Ok(SaveAsResult::Cancel(result.path().to_string())),
+        };
         if !Path::new(&path).exists() {
-            return Ok((true, path));
+            return Ok(SaveAsResult::Saved(path));
         }
 
         let replace_prompt = format!(
@@ -713,8 +1091,6 @@ impl Application {
         let confirmation = self.message_box_with_drivers(
             MessageBox::new(
                 WidgetId::new(SAVE_AS_MESSAGE_BOX_ID),
-                WidgetId::new(SAVE_AS_MESSAGE_BOX_ID + 1),
-                WidgetId::new(SAVE_AS_MESSAGE_BOX_ID + 10),
                 replace_prompt,
                 MF_CONFIRMATION | MF_OK_CANCEL,
             )
@@ -723,23 +1099,11 @@ impl Application {
             input,
             output,
         )?;
-        Ok((confirmation == Some(CM_OK), path))
-    }
-
-    /// Displays the standard FV-style `SaveAs` helper with translatable
-    /// built-in dialog and message-box captions.
-    ///
-    /// Prefer [`Application::save_as_with_drivers_and_captions`]; this alias is
-    /// retained for compatibility with the initial localization API.
-    pub fn save_as_with_captions_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
-        &mut self,
-        initial_path: impl Into<String>,
-        history_id: HistoryId,
-        captions: SaveAsCaptions,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<(bool, String)> {
-        self.save_as_with_drivers_and_captions(initial_path, history_id, captions, input, output)
+        if confirmation == MessageBoxResult::Ok {
+            Ok(SaveAsResult::Saved(path))
+        } else {
+            Ok(SaveAsResult::Cancel(path))
+        }
     }
 
     /// Displays the standard FV-style `SaveAs` helper with the built-in ANSI
@@ -748,7 +1112,7 @@ impl Application {
         &mut self,
         initial_path: impl Into<String>,
         history_id: HistoryId,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SaveAsResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.save_as_with_drivers(initial_path, history_id, &mut input, &mut output)
@@ -761,7 +1125,7 @@ impl Application {
         initial_path: impl Into<String>,
         history_id: HistoryId,
         captions: SaveAsCaptions,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SaveAsResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.save_as_with_drivers_and_captions(
@@ -781,7 +1145,7 @@ impl Application {
         history_id: HistoryId,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SelectDirResult> {
         self.select_dir_with_drivers_and_captions(
             initial_directory,
             history_id,
@@ -803,7 +1167,7 @@ impl Application {
         captions: SelectDirCaptions,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SelectDirResult> {
         let old_directory =
             std::env::current_dir().unwrap_or_else(|_| Path::new("/").to_path_buf());
         let mut seed = initial_directory.into();
@@ -816,11 +1180,13 @@ impl Application {
                 .with_captions(captions.dialog.clone())
                 .with_help_ctx(HC_CHANGE_DIR)
                 .with_directory(&seed);
-            let (result, directory) = self.ch_dir_dialog_with_drivers(dialog, input, output)?;
-            if result != Some(CM_OK) {
-                let _ = std::env::set_current_dir(&old_directory);
-                return Ok((false, directory));
-            }
+            let directory = match self.ch_dir_dialog_with_drivers(dialog, input, output)? {
+                ChDirDialogResult::Ok(directory) => directory,
+                result => {
+                    let _ = std::env::set_current_dir(&old_directory);
+                    return Ok(SelectDirResult::Cancel(result.directory().to_string()));
+                }
+            };
 
             if std::env::set_current_dir(Path::new(&directory)).is_ok() {
                 let selected = std::env::current_dir()
@@ -828,8 +1194,7 @@ impl Application {
                     .display()
                     .to_string();
                 let _ = std::env::set_current_dir(&old_directory);
-                return Ok((
-                    true,
+                return Ok(SelectDirResult::Selected(
                     if selected.ends_with(std::path::MAIN_SEPARATOR) {
                         selected
                     } else {
@@ -841,8 +1206,6 @@ impl Application {
             let _ = self.message_box_with_drivers(
                 MessageBox::new(
                     WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID),
-                    WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID + 1),
-                    WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID + 10),
                     captions.invalid_directory_message.clone(),
                     MF_ERROR | MF_OK_BUTTON,
                 )
@@ -856,38 +1219,13 @@ impl Application {
         }
     }
 
-    /// Displays the standard FV-style `SelectDir` helper with translatable
-    /// built-in dialog and message-box captions.
-    ///
-    /// Prefer [`Application::select_dir_with_drivers_and_captions`]; this alias
-    /// is retained for compatibility with the initial localization API.
-    pub fn select_dir_with_captions_with_drivers<
-        I: InputDriver + ?Sized,
-        O: OutputDriver + ?Sized,
-    >(
-        &mut self,
-        initial_directory: impl Into<String>,
-        history_id: HistoryId,
-        captions: SelectDirCaptions,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<(bool, String)> {
-        self.select_dir_with_drivers_and_captions(
-            initial_directory,
-            history_id,
-            captions,
-            input,
-            output,
-        )
-    }
-
     /// Displays the standard FV-style `SelectDir` helper with the built-in
     /// ANSI drivers.
     pub fn select_dir(
         &mut self,
         initial_directory: impl Into<String>,
         history_id: HistoryId,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SelectDirResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.select_dir_with_drivers(initial_directory, history_id, &mut input, &mut output)
@@ -900,7 +1238,7 @@ impl Application {
         initial_directory: impl Into<String>,
         history_id: HistoryId,
         captions: SelectDirCaptions,
-    ) -> io::Result<(bool, String)> {
+    ) -> io::Result<SelectDirResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.select_dir_with_drivers_and_captions(
@@ -913,13 +1251,12 @@ impl Application {
     }
 
     /// Opens the standard FV-style color dialog seeded from the current app
-    /// theme and returns whether the user accepted it plus the resulting
-    /// theme.
+    /// theme and returns a typed result with the accepted or restored theme.
     pub fn edit_colors_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<(bool, Theme)> {
+    ) -> io::Result<EditColorsResult> {
         let original_theme = self.root.theme().clone();
         if original_theme.mode != ThemeMode::Color {
             return Err(io::Error::new(
@@ -952,12 +1289,12 @@ impl Application {
                 Some(CM_OK) => {
                     let _ = self.root.end_modal(child_id);
                     self.set_theme(theme.clone());
-                    return Ok((true, theme));
+                    return Ok(EditColorsResult::Accepted(theme));
                 }
                 Some(CM_CANCEL) | None => {
                     let _ = self.root.end_modal(child_id);
                     self.set_theme(original_theme.clone());
-                    return Ok((false, original_theme));
+                    return Ok(EditColorsResult::Cancel(original_theme));
                 }
                 Some(_) => {}
             }
@@ -966,7 +1303,7 @@ impl Application {
 
     /// Opens the standard FV-style color dialog with the built-in ANSI
     /// drivers.
-    pub fn edit_colors(&mut self) -> io::Result<(bool, Theme)> {
+    pub fn edit_colors(&mut self) -> io::Result<EditColorsResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.edit_colors_with_drivers(&mut input, &mut output)
@@ -1308,13 +1645,7 @@ mod tests {
 
         let result = app
             .execute_modal_with_drivers(
-                MessageBox::new(
-                    WidgetId::new(1),
-                    WidgetId::new(2),
-                    WidgetId::new(10),
-                    "Hi",
-                    MF_OK_BUTTON,
-                ),
+                MessageBox::new(WidgetId::new(1), "Hi", MF_OK_BUTTON),
                 &mut input,
                 &mut output,
             )
@@ -1345,7 +1676,7 @@ mod tests {
             )
             .expect("save_as succeeds");
 
-        assert_eq!(result, (true, normalized_expected_path(&path)));
+        assert_eq!(result, SaveAsResult::Saved(normalized_expected_path(&path)));
     }
 
     #[test]
@@ -1378,7 +1709,7 @@ mod tests {
         let _ = std::env::set_current_dir(&old_directory);
         let _ = fs::remove_dir_all(&directory);
 
-        assert_eq!(result, (true, expected_result_path));
+        assert_eq!(result, SaveAsResult::Saved(expected_result_path));
     }
 
     #[test]
@@ -1410,7 +1741,7 @@ mod tests {
             )
             .expect("save_as succeeds");
 
-        assert_eq!(result, (true, normalized_expected_path(&path)));
+        assert_eq!(result, SaveAsResult::Saved(normalized_expected_path(&path)));
         assert!(output_contains(&output, "Speichern unter"));
         assert!(output_contains(&output, "Dateiname"));
         assert!(output_contains(&output, "Speichern"));
@@ -1447,7 +1778,7 @@ mod tests {
 
         assert_eq!(
             result,
-            (Some(CM_FILE_OPEN), normalized_expected_path(&path))
+            FileDialogResult::Open(normalized_expected_path(&path))
         );
     }
 
@@ -1467,7 +1798,7 @@ mod tests {
             .edit_colors_with_drivers(&mut input, &mut output)
             .expect("edit_colors succeeds");
 
-        assert_eq!(result, (false, original.clone()));
+        assert_eq!(result, EditColorsResult::Cancel(original.clone()));
         assert_eq!(app.root().theme(), &original);
         assert_eq!(app.root().modal_child(), None);
     }
@@ -1484,12 +1815,11 @@ mod tests {
         )]));
         let mut output = MemoryOutputDriver::new(Size::new(80, 25));
 
-        let (accepted, theme) = app
+        let result = app
             .edit_colors_with_drivers(&mut input, &mut output)
             .expect("edit_colors succeeds");
 
-        assert!(accepted);
-        assert_eq!(theme, original);
+        assert_eq!(result, EditColorsResult::Accepted(original.clone()));
         assert_eq!(app.root().theme(), &original);
         assert_eq!(app.root().modal_child(), None);
     }
@@ -1555,11 +1885,10 @@ mod tests {
 
         assert_eq!(
             result,
-            (
-                Some(CM_OK),
-                vec!["Alpha".to_string(), "Beta".to_string()],
-                Some(0),
-            )
+            ListDialogResult::Ok(ListDialogState {
+                items: vec!["Alpha".to_string(), "Beta".to_string()],
+                selected: Some(0),
+            })
         );
     }
 
@@ -1589,7 +1918,7 @@ mod tests {
             )
             .expect("command_palette succeeds");
 
-        assert_eq!(result, Some(CommandId::new(900)));
+        assert_eq!(result, CommandPaletteResult::Selected(CommandId::new(900)));
         assert_eq!(app.root().modal_child(), None);
     }
 
@@ -1620,7 +1949,7 @@ mod tests {
             )
             .expect("command_palette succeeds");
 
-        assert_eq!(result, Some(CommandId::new(901)));
+        assert_eq!(result, CommandPaletteResult::Selected(CommandId::new(901)));
         assert_eq!(app.root().modal_child(), None);
     }
 
@@ -1643,8 +1972,7 @@ mod tests {
             )
             .expect("special_char_dialog succeeds");
 
-        assert_eq!(result.0, Some(CM_OK));
-        assert!(result.1.as_ref().is_some_and(|text| !text.is_empty()));
+        assert!(matches!(result, SpecialCharDialogResult::Ok(Some(ref text)) if !text.is_empty()));
     }
 
     #[test]
@@ -1666,8 +1994,9 @@ mod tests {
             )
             .expect("special_char_dialog succeeds");
 
-        assert_eq!(result.0, Some(CM_CANCEL));
-        assert!(result.1.as_ref().is_some_and(|text| !text.is_empty()));
+        assert!(
+            matches!(result, SpecialCharDialogResult::Cancel(Some(ref text)) if !text.is_empty())
+        );
         assert_eq!(app.root().modal_child(), None);
     }
 
@@ -1695,12 +2024,13 @@ mod tests {
             )
             .expect("insert_special_character succeeds");
 
-        assert!(result.0);
-        assert!(result.1);
-        assert!(result.2.as_ref().is_some_and(|text| !text.is_empty()));
+        let InsertSpecialCharacterResult::Inserted(inserted) = result else {
+            panic!("expected inserted special character");
+        };
+        assert!(!inserted.is_empty());
         assert_eq!(
             app.root().input_line_text_value(input_id).as_deref(),
-            result.2.as_deref()
+            Some(inserted.as_str())
         );
     }
 
@@ -1748,7 +2078,7 @@ mod tests {
         let _ = std::env::set_current_dir(&old_directory);
         let _ = fs::remove_dir_all(&directory);
 
-        assert_eq!(result, (Some(CM_FILE_OPEN), expected_path));
+        assert_eq!(result, FileDialogResult::Open(expected_path));
     }
 
     #[test]
@@ -1777,7 +2107,10 @@ mod tests {
             )
             .expect("save_as succeeds");
 
-        assert_eq!(result, (false, normalized_expected_path(&path)));
+        assert_eq!(
+            result,
+            SaveAsResult::Cancel(normalized_expected_path(&path))
+        );
         let _ = fs::remove_file(&path);
     }
 
@@ -1815,7 +2148,10 @@ mod tests {
             )
             .expect("save_as succeeds");
 
-        assert_eq!(result, (false, normalized_expected_path(&path)));
+        assert_eq!(
+            result,
+            SaveAsResult::Cancel(normalized_expected_path(&path))
+        );
         assert!(output_contains(&output, "Bestaetigen"));
         assert!(output_contains(&output, "Datei ersetzen?"));
         assert!(output_contains(&output, "Nein"));
@@ -1856,14 +2192,11 @@ mod tests {
 
         assert_eq!(
             result,
-            (
-                true,
-                format!(
-                    "{}{}",
-                    resolved_directory.display(),
-                    std::path::MAIN_SEPARATOR
-                )
-            )
+            SelectDirResult::Selected(format!(
+                "{}{}",
+                resolved_directory.display(),
+                std::path::MAIN_SEPARATOR
+            ))
         );
         assert_eq!(
             std::env::current_dir().expect("cwd restored"),
@@ -1911,7 +2244,7 @@ mod tests {
             )
             .expect("select_dir succeeds");
 
-        assert!(result.0);
+        assert!(result.selected());
         assert!(output_contains(&output, "Ordnerwahl"));
         assert!(output_contains(&output, "Ordnername"));
         assert!(output_contains(&output, "Ordnerbaum"));

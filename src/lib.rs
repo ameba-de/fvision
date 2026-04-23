@@ -51,7 +51,12 @@ pub mod widgets;
 /// The prelude intentionally keeps the broad, convenient import style available
 /// without making the crate root an undifferentiated list of every control.
 pub mod prelude {
-    pub use crate::app::{Application, SaveAsCaptions, SelectDirCaptions};
+    pub use crate::app::{
+        Application, ChDirDialogResult, ColorDialogResult, CommandPaletteResult, EditColorsResult,
+        FileDialogResult, InputBoxResult, InsertSpecialCharacterResult, ListDialogResult,
+        ListDialogState, MessageBoxResult, SaveAsCaptions, SaveAsResult, SelectDirCaptions,
+        SelectDirResult, SpecialCharDialogResult,
+    };
     pub use crate::core::*;
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, InputDriver, MemoryInputDriver, MemoryOutputDriver,
@@ -65,22 +70,21 @@ pub mod prelude {
         DropDown, EditChDirDialog, EditListBox, EditWindow, Editor, EditorTabInput,
         FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
         FD_REPLACE_BUTTON, Feedback, FeedbackLevel, FileDialog, FileDialogCaptions,
-        FileDialogOptions, FileEditor, FileHistory, FileInfoPane, FileInputLine, FileList,
-        FilterInput, FilterValidator, Gauge, HC_NO_CONTEXT, HelpContext, History, HistoryId,
-        HistoryViewer, HistoryWindow, Indicator, InputBox, InputBoxCaptions, InputLine, InputLong,
-        InputValidator, LD_ALL_BUTTONS, LD_DELETE, LD_EDIT, LD_HELP, LD_NEW, LD_NEW_EDIT_DELETE,
-        LD_NO_SCROLLBAR, Label, ListBox, ListDialogCaptions, ListDialogOptions, ListDlg,
-        MF_CANCEL_BUTTON, MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON,
-        MF_OK_CANCEL, MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, Memo, MenuBar, MenuItem,
-        MessageBox, MessageBoxCaptions, MessageBoxOptions, ModalInputLine, MultiCheckBoxes,
-        ParamText, ParamTextArg, PercentGauge, PictureValidator, ProgressBar, RadioButtons,
-        RangeValidator, Root, SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON,
-        ScrollArea, ScrollBarOrientation, Scroller, SortedListBox, SpecialCharDialog,
-        SpecialCharDialogCaptions, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef,
-        StatusDialog, StatusDialogCaptions, StatusDialogFlags, StatusItem, StatusLine,
-        StatusMessageDialog, StatusText, StringLookupValidator, Tab, TabPage, TabRenderMode,
-        TimedDialog, TimedDialogText, TimedMessageBox, TreeView, TreeViewNode, ValidationResult,
-        WidgetId, WidgetNode, Window,
+        FileDialogOptions, FileEditor, FileInfoPane, FilterInput, FilterValidator, Gauge,
+        HC_NO_CONTEXT, HelpContext, History, HistoryId, HistoryViewer, HistoryWindow, Indicator,
+        InputBox, InputBoxCaptions, InputLine, InputLong, InputValidator, LD_ALL_BUTTONS,
+        LD_DELETE, LD_EDIT, LD_HELP, LD_NEW, LD_NEW_EDIT_DELETE, LD_NO_SCROLLBAR, Label, ListBox,
+        ListDialogCaptions, ListDialogOptions, ListDlg, MF_CANCEL_BUTTON, MF_CONFIRMATION,
+        MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL, MF_WARNING,
+        MF_YES_BUTTON, MF_YES_NO_CANCEL, Memo, MenuBar, MenuItem, MessageBox, MessageBoxCaptions,
+        MessageBoxOptions, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg, PercentGauge,
+        PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root, SD_ALL_BUTTONS,
+        SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollArea, ScrollBarOrientation,
+        Scroller, SpecialCharDialog, SpecialCharDialogCaptions, SpinnerGauge,
+        StandardScrollBarOptions, StaticText, StatusDef, StatusDialog, StatusDialogCaptions,
+        StatusDialogFlags, StatusItem, StatusLine, StatusMessageDialog, StatusText,
+        StringLookupValidator, Tab, TabPage, TabRenderMode, TimedDialog, TimedDialogText,
+        TimedMessageBox, TreeView, TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
     };
 }
 

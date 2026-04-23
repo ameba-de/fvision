@@ -376,6 +376,11 @@ impl WidgetId {
     pub const fn new(value: u64) -> Self {
         Self(value)
     }
+
+    #[must_use]
+    pub const fn child(self, offset: u64) -> Self {
+        Self(self.0.wrapping_add(offset))
+    }
 }
 
 /// A button's dialog-oriented meaning.
@@ -13967,36 +13972,110 @@ impl ColoredText {
     }
 }
 
-/// Standard FV status-dialog button flags.
-///
-/// These intentionally mirror the Pascal constants so higher-level helpers can
-/// stay close to the original API shape even though the Rust runtime uses a
-/// different internal event model.
-pub type StatusDialogFlags = u32;
+macro_rules! define_option_flags {
+    ($(#[$meta:meta])* pub struct $name:ident) => {
+        $(#[$meta])*
+        #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
+        pub struct $name(u32);
 
-pub const SD_CANCEL_BUTTON: StatusDialogFlags = 0x0001;
-pub const SD_PAUSE_BUTTON: StatusDialogFlags = 0x0002;
-pub const SD_RESUME_BUTTON: StatusDialogFlags = 0x0004;
-pub const SD_ALL_BUTTONS: StatusDialogFlags = SD_CANCEL_BUTTON | SD_PAUSE_BUTTON | SD_RESUME_BUTTON;
+        impl $name {
+            #[must_use]
+            pub const fn empty() -> Self {
+                Self(0)
+            }
 
-/// Standard FV message-box class flags.
-///
-/// These mirror `MsgBox` closely enough that classic Free Vision code reads
-/// naturally in Rust as well.
-pub type MessageBoxOptions = u32;
+            #[must_use]
+            pub const fn from_bits_retain(bits: u32) -> Self {
+                Self(bits)
+            }
 
-pub const MF_WARNING: MessageBoxOptions = 0x0000;
-pub const MF_ERROR: MessageBoxOptions = 0x0001;
-pub const MF_INFORMATION: MessageBoxOptions = 0x0002;
-pub const MF_CONFIRMATION: MessageBoxOptions = 0x0003;
+            #[must_use]
+            pub const fn bits(self) -> u32 {
+                self.0
+            }
+
+            #[must_use]
+            pub const fn contains(self, flag: Self) -> bool {
+                (self.0 & flag.0) == flag.0
+            }
+
+            #[must_use]
+            pub const fn intersects(self, flag: Self) -> bool {
+                (self.0 & flag.0) != 0
+            }
+        }
+
+        impl std::ops::BitOr for $name {
+            type Output = Self;
+
+            fn bitor(self, rhs: Self) -> Self::Output {
+                Self(self.0 | rhs.0)
+            }
+        }
+
+        impl std::ops::BitOrAssign for $name {
+            fn bitor_assign(&mut self, rhs: Self) {
+                self.0 |= rhs.0;
+            }
+        }
+
+        impl std::ops::BitAnd for $name {
+            type Output = u32;
+
+            fn bitand(self, rhs: Self) -> Self::Output {
+                self.0 & rhs.0
+            }
+        }
+
+        impl std::ops::BitAnd<u32> for $name {
+            type Output = u32;
+
+            fn bitand(self, rhs: u32) -> Self::Output {
+                self.0 & rhs
+            }
+        }
+    };
+}
+
+define_option_flags!(
+    /// Standard FV status-dialog button flags.
+    ///
+    /// These intentionally mirror the Pascal constants so higher-level helpers
+    /// can stay close to the original API shape even though the Rust runtime
+    /// uses a different internal event model.
+    pub struct StatusDialogFlags
+);
+
+pub const SD_CANCEL_BUTTON: StatusDialogFlags = StatusDialogFlags::from_bits_retain(0x0001);
+pub const SD_PAUSE_BUTTON: StatusDialogFlags = StatusDialogFlags::from_bits_retain(0x0002);
+pub const SD_RESUME_BUTTON: StatusDialogFlags = StatusDialogFlags::from_bits_retain(0x0004);
+pub const SD_ALL_BUTTONS: StatusDialogFlags = StatusDialogFlags::from_bits_retain(
+    SD_CANCEL_BUTTON.bits() | SD_PAUSE_BUTTON.bits() | SD_RESUME_BUTTON.bits(),
+);
+
+define_option_flags!(
+    /// Standard FV message-box option flags.
+    ///
+    /// These mirror `MsgBox` closely enough that classic Free Vision code
+    /// reads naturally in Rust as well.
+    pub struct MessageBoxOptions
+);
+
+pub const MF_WARNING: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0000);
+pub const MF_ERROR: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0001);
+pub const MF_INFORMATION: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0002);
+pub const MF_CONFIRMATION: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0003);
 
 /// Standard FV message-box button flags.
-pub const MF_YES_BUTTON: MessageBoxOptions = 0x0100;
-pub const MF_NO_BUTTON: MessageBoxOptions = 0x0200;
-pub const MF_OK_BUTTON: MessageBoxOptions = 0x0400;
-pub const MF_CANCEL_BUTTON: MessageBoxOptions = 0x0800;
-pub const MF_YES_NO_CANCEL: MessageBoxOptions = MF_YES_BUTTON | MF_NO_BUTTON | MF_CANCEL_BUTTON;
-pub const MF_OK_CANCEL: MessageBoxOptions = MF_OK_BUTTON | MF_CANCEL_BUTTON;
+pub const MF_YES_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0100);
+pub const MF_NO_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0200);
+pub const MF_OK_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0400);
+pub const MF_CANCEL_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0800);
+pub const MF_YES_NO_CANCEL: MessageBoxOptions = MessageBoxOptions::from_bits_retain(
+    MF_YES_BUTTON.bits() | MF_NO_BUTTON.bits() | MF_CANCEL_BUTTON.bits(),
+);
+pub const MF_OK_CANCEL: MessageBoxOptions =
+    MessageBoxOptions::from_bits_retain(MF_OK_BUTTON.bits() | MF_CANCEL_BUTTON.bits());
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageBoxCaptions {
@@ -14075,10 +14154,10 @@ impl MessageBoxCaptions {
     }
 
     fn title_for(&self, options: MessageBoxOptions) -> &str {
-        match options & 0x0003 {
-            MF_ERROR => &self.error_title,
-            MF_INFORMATION => &self.information_title,
-            MF_CONFIRMATION => &self.confirmation_title,
+        match options.bits() & 0x0003 {
+            bits if bits == MF_ERROR.bits() => &self.error_title,
+            bits if bits == MF_INFORMATION.bits() => &self.information_title,
+            bits if bits == MF_CONFIRMATION.bits() => &self.confirmation_title,
             _ => &self.warning_title,
         }
     }
@@ -14122,15 +14201,40 @@ pub struct MessageBox {
 }
 
 impl MessageBox {
+    const MESSAGE_OFFSET: u64 = 1;
+    const BUTTON_BASE_OFFSET: u64 = 10;
+
     #[must_use]
-    pub fn new(
+    pub fn new(id: WidgetId, message: impl Into<String>, options: MessageBoxOptions) -> Self {
+        Self::with_bounds(id, Rect::new(0, 0, 40, 9), message, options)
+    }
+
+    #[must_use]
+    pub fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        message: impl Into<String>,
+        options: MessageBoxOptions,
+    ) -> Self {
+        Self::with_widget_ids(
+            id,
+            bounds,
+            id.child(Self::MESSAGE_OFFSET),
+            id.child(Self::BUTTON_BASE_OFFSET),
+            message,
+            options,
+        )
+    }
+
+    #[must_use]
+    pub fn new_with_widget_ids(
         id: WidgetId,
         message_id: WidgetId,
         button_id_base: WidgetId,
         message: impl Into<String>,
         options: MessageBoxOptions,
     ) -> Self {
-        Self::with_bounds(
+        Self::with_widget_ids(
             id,
             Rect::new(0, 0, 40, 9),
             message_id,
@@ -14141,7 +14245,7 @@ impl MessageBox {
     }
 
     #[must_use]
-    pub fn with_bounds(
+    pub fn with_widget_ids(
         id: WidgetId,
         bounds: Rect,
         message_id: WidgetId,
@@ -14280,8 +14384,42 @@ impl InputBoxCaptions {
 }
 
 impl InputBox {
+    const LABEL_OFFSET: u64 = 1;
+    const INPUT_OFFSET: u64 = 2;
+    const BUTTON_BASE_OFFSET: u64 = 10;
+
     #[must_use]
     pub fn new(
+        id: WidgetId,
+        title: impl Into<String>,
+        label: impl Into<String>,
+        limit: usize,
+    ) -> Self {
+        Self::with_bounds(id, Rect::new(0, 0, 60, 8), title, label, limit)
+    }
+
+    #[must_use]
+    pub fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        title: impl Into<String>,
+        label: impl Into<String>,
+        limit: usize,
+    ) -> Self {
+        Self::with_widget_ids(
+            id,
+            bounds,
+            id.child(Self::LABEL_OFFSET),
+            id.child(Self::INPUT_OFFSET),
+            id.child(Self::BUTTON_BASE_OFFSET),
+            title,
+            label,
+            limit,
+        )
+    }
+
+    #[must_use]
+    pub fn new_with_widget_ids(
         id: WidgetId,
         label_id: WidgetId,
         input_id: WidgetId,
@@ -14290,7 +14428,7 @@ impl InputBox {
         label: impl Into<String>,
         limit: usize,
     ) -> Self {
-        Self::with_bounds(
+        Self::with_widget_ids(
             id,
             Rect::new(0, 0, 60, 8),
             label_id,
@@ -14304,7 +14442,7 @@ impl InputBox {
 
     #[must_use]
     #[allow(clippy::too_many_arguments)]
-    pub fn with_bounds(
+    pub fn with_widget_ids(
         id: WidgetId,
         bounds: Rect,
         label_id: WidgetId,
@@ -14437,16 +14575,21 @@ impl From<InputBox> for WidgetNode {
     }
 }
 
-/// Standard FV list-dialog option flags.
-pub type ListDialogOptions = u32;
+define_option_flags!(
+    /// Standard FV list-dialog option flags.
+    pub struct ListDialogOptions
+);
 
-pub const LD_NEW: ListDialogOptions = 0x0001;
-pub const LD_EDIT: ListDialogOptions = 0x0002;
-pub const LD_DELETE: ListDialogOptions = 0x0004;
-pub const LD_NEW_EDIT_DELETE: ListDialogOptions = LD_NEW | LD_EDIT | LD_DELETE;
-pub const LD_HELP: ListDialogOptions = 0x0008;
-pub const LD_ALL_BUTTONS: ListDialogOptions = LD_NEW | LD_EDIT | LD_DELETE | LD_HELP;
-pub const LD_NO_SCROLLBAR: ListDialogOptions = 0x0100;
+pub const LD_NEW: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0001);
+pub const LD_EDIT: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0002);
+pub const LD_DELETE: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0004);
+pub const LD_NEW_EDIT_DELETE: ListDialogOptions =
+    ListDialogOptions::from_bits_retain(LD_NEW.bits() | LD_EDIT.bits() | LD_DELETE.bits());
+pub const LD_HELP: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0008);
+pub const LD_ALL_BUTTONS: ListDialogOptions = ListDialogOptions::from_bits_retain(
+    LD_NEW.bits() | LD_EDIT.bits() | LD_DELETE.bits() | LD_HELP.bits(),
+);
+pub const LD_NO_SCROLLBAR: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0100);
 
 const HC_LIST_DLG: HelpContext = 0xFF0A;
 
@@ -18294,15 +18437,17 @@ fn build_special_char_dialog_buttons(
     .collect()
 }
 
-/// Standard FV file-dialog button flags.
-pub type FileDialogOptions = u32;
+define_option_flags!(
+    /// Standard FV file-dialog option flags.
+    pub struct FileDialogOptions
+);
 
-pub const FD_OK_BUTTON: FileDialogOptions = 0x0001;
-pub const FD_OPEN_BUTTON: FileDialogOptions = 0x0002;
-pub const FD_REPLACE_BUTTON: FileDialogOptions = 0x0004;
-pub const FD_CLEAR_BUTTON: FileDialogOptions = 0x0008;
-pub const FD_HELP_BUTTON: FileDialogOptions = 0x0010;
-pub const FD_NO_LOAD_DIR: FileDialogOptions = 0x0100;
+pub const FD_OK_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0001);
+pub const FD_OPEN_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0002);
+pub const FD_REPLACE_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0004);
+pub const FD_CLEAR_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0008);
+pub const FD_HELP_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0010);
+pub const FD_NO_LOAD_DIR: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0100);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileDialogCaptions {
@@ -18390,18 +18535,6 @@ impl FileDialogEntry {
         }
     }
 }
-
-/// FV-style file-name input line helper.
-pub type FileInputLine = InputLine;
-
-/// FV-style file-history button helper.
-pub type FileHistory = History;
-
-/// FV-style file list helper.
-pub type FileList = ListBox;
-
-/// FV-style sorted list box helper.
-pub type SortedListBox = ListBox;
 
 #[derive(Debug, Clone)]
 pub struct FileInfoPane {
@@ -18520,10 +18653,10 @@ pub struct FileDialog {
     window: Window,
     help_ctx: HelpContext,
     palette_family: PaletteFamily,
-    file_name: FileInputLine,
+    file_name: InputLine,
     input_label: Label,
-    file_history: FileHistory,
-    file_list: FileList,
+    file_history: History,
+    file_list: ListBox,
     files_label: Label,
     buttons: Vec<Button>,
     info_pane: FileInfoPane,
@@ -32267,8 +32400,42 @@ pub struct TimedMessageBox {
 }
 
 impl TimedMessageBox {
+    const MESSAGE_OFFSET: u64 = 1;
+    const TIMED_TEXT_OFFSET: u64 = 2;
+    const BUTTON_BASE_OFFSET: u64 = 10;
+
     #[must_use]
     pub fn new(
+        id: WidgetId,
+        message: impl Into<String>,
+        options: MessageBoxOptions,
+        secs: u16,
+    ) -> Self {
+        Self::with_bounds(id, Rect::new(0, 0, 40, 9), message, options, secs)
+    }
+
+    #[must_use]
+    pub fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        message: impl Into<String>,
+        options: MessageBoxOptions,
+        secs: u16,
+    ) -> Self {
+        Self::with_widget_ids(
+            id,
+            bounds,
+            id.child(Self::MESSAGE_OFFSET),
+            id.child(Self::TIMED_TEXT_OFFSET),
+            id.child(Self::BUTTON_BASE_OFFSET),
+            message,
+            options,
+            secs,
+        )
+    }
+
+    #[must_use]
+    pub fn new_with_widget_ids(
         id: WidgetId,
         message_id: WidgetId,
         timed_text_id: WidgetId,
@@ -32277,7 +32444,7 @@ impl TimedMessageBox {
         options: MessageBoxOptions,
         secs: u16,
     ) -> Self {
-        Self::with_bounds(
+        Self::with_widget_ids(
             id,
             Rect::new(0, 0, 40, 9),
             message_id,
@@ -32291,7 +32458,7 @@ impl TimedMessageBox {
 
     #[must_use]
     #[allow(clippy::too_many_arguments)]
-    pub fn with_bounds(
+    pub fn with_widget_ids(
         id: WidgetId,
         bounds: Rect,
         message_id: WidgetId,
@@ -32435,8 +32602,20 @@ pub struct StatusDialog {
 }
 
 impl StatusDialog {
+    const BUTTON_BASE_OFFSET: u64 = 20;
+
     #[must_use]
     pub fn new(
+        id: WidgetId,
+        title: impl Into<String>,
+        bounds: Rect,
+        flags: StatusDialogFlags,
+    ) -> Self {
+        Self::with_widget_ids(id, title, bounds, id.child(Self::BUTTON_BASE_OFFSET), flags)
+    }
+
+    #[must_use]
+    pub fn with_widget_ids(
         id: WidgetId,
         title: impl Into<String>,
         bounds: Rect,
@@ -32561,8 +32740,29 @@ pub struct StatusMessageDialog {
 }
 
 impl StatusMessageDialog {
+    const MESSAGE_OFFSET: u64 = 1;
+
     #[must_use]
     pub fn new(
+        id: WidgetId,
+        title: impl Into<String>,
+        bounds: Rect,
+        flags: StatusDialogFlags,
+        message: impl Into<String>,
+    ) -> Self {
+        Self::with_widget_ids(
+            id,
+            title,
+            bounds,
+            id.child(StatusDialog::BUTTON_BASE_OFFSET),
+            flags,
+            id.child(Self::MESSAGE_OFFSET),
+            message,
+        )
+    }
+
+    #[must_use]
+    pub fn with_widget_ids(
         id: WidgetId,
         title: impl Into<String>,
         bounds: Rect,
@@ -32571,19 +32771,20 @@ impl StatusMessageDialog {
         message_id: WidgetId,
         message: impl Into<String>,
     ) -> Self {
-        let dialog = StatusDialog::new(id, title, bounds, button_id_base, flags).with_child(
-            StaticText::new(
-                message_id,
-                Rect::new(
-                    2,
-                    2,
-                    bounds.size.width.saturating_sub(4),
-                    bounds.size.height,
-                ),
-                message,
-            )
-            .into(),
-        );
+        let dialog = StatusDialog::with_widget_ids(id, title, bounds, button_id_base, flags)
+            .with_child(
+                StaticText::new(
+                    message_id,
+                    Rect::new(
+                        2,
+                        2,
+                        bounds.size.width.saturating_sub(4),
+                        bounds.size.height,
+                    ),
+                    message,
+                )
+                .into(),
+            );
         Self { dialog }
     }
 
@@ -34064,16 +34265,8 @@ mod tests {
     fn timed_dialog_draws_countdown_in_close_gadget_slot() {
         let mut root = Root::new(Rect::new(0, 0, 40, 12));
         root.push_child(
-            TimedMessageBox::new(
-                WidgetId::new(10),
-                WidgetId::new(11),
-                WidgetId::new(12),
-                WidgetId::new(20),
-                "Hello",
-                MF_INFORMATION | MF_OK_BUTTON,
-                3,
-            )
-            .into(),
+            TimedMessageBox::new(WidgetId::new(10), "Hello", MF_INFORMATION | MF_OK_BUTTON, 3)
+                .into(),
         );
 
         let surface = root.render();
@@ -34093,9 +34286,6 @@ mod tests {
         root.push_child(
             TimedMessageBox::new(
                 WidgetId::new(10),
-                WidgetId::new(11),
-                WidgetId::new(12),
-                WidgetId::new(20),
                 "Hello",
                 MF_INFORMATION | MF_OK_BUTTON,
                 12,
@@ -34114,16 +34304,8 @@ mod tests {
     fn timed_dialog_close_gadget_still_closes() {
         let mut root = Root::new(Rect::new(0, 0, 40, 12));
         root.push_child(
-            TimedMessageBox::new(
-                WidgetId::new(10),
-                WidgetId::new(11),
-                WidgetId::new(12),
-                WidgetId::new(20),
-                "Hello",
-                MF_INFORMATION | MF_OK_BUTTON,
-                3,
-            )
-            .into(),
+            TimedMessageBox::new(WidgetId::new(10), "Hello", MF_INFORMATION | MF_OK_BUTTON, 3)
+                .into(),
         );
 
         let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -34144,9 +34326,6 @@ mod tests {
         root.push_child(
             TimedMessageBox::new(
                 WidgetId::new(10),
-                WidgetId::new(11),
-                WidgetId::new(12),
-                WidgetId::new(20),
                 "Hello",
                 MF_INFORMATION | MF_OK_BUTTON,
                 12,
@@ -39056,7 +39235,7 @@ mod tests {
     fn message_box_uses_selected_dialog_palette_family() {
         let mut root = Root::new(Rect::new(0, 0, 40, 12));
         let theme = Theme::default();
-        let message_box = MessageBox::with_bounds(
+        let message_box = MessageBox::with_widget_ids(
             WidgetId::new(1),
             Rect::new(0, 0, 20, 7),
             WidgetId::new(2),
@@ -39080,7 +39259,7 @@ mod tests {
     fn timed_message_box_uses_selected_dialog_palette_family() {
         let mut root = Root::new(Rect::new(0, 0, 40, 12));
         let theme = Theme::default();
-        let message_box = TimedMessageBox::with_bounds(
+        let message_box = TimedMessageBox::with_widget_ids(
             WidgetId::new(1),
             Rect::new(0, 0, 20, 7),
             WidgetId::new(2),
@@ -39104,26 +39283,12 @@ mod tests {
 
     #[test]
     fn hard_coded_standard_dialogs_allow_title_override() {
-        let message_box = MessageBox::new(
-            WidgetId::new(1),
-            WidgetId::new(2),
-            WidgetId::new(10),
-            "Alert",
-            MF_OK_BUTTON,
-        )
-        .with_title("Translated Alert");
+        let message_box =
+            MessageBox::new(WidgetId::new(1), "Alert", MF_OK_BUTTON).with_title("Translated Alert");
         assert_eq!(message_box.title(), "Translated Alert");
 
-        let timed_message_box = TimedMessageBox::new(
-            WidgetId::new(20),
-            WidgetId::new(21),
-            WidgetId::new(22),
-            WidgetId::new(30),
-            "Alert",
-            MF_OK_BUTTON,
-            15,
-        )
-        .with_title("Translated Timed Alert");
+        let timed_message_box = TimedMessageBox::new(WidgetId::new(20), "Alert", MF_OK_BUTTON, 15)
+            .with_title("Translated Timed Alert");
         assert_eq!(timed_message_box.title(), "Translated Timed Alert");
 
         let color_dialog =
@@ -39140,16 +39305,8 @@ mod tests {
 
     #[test]
     fn existing_title_dialogs_allow_title_override_with_same_builder() {
-        let input_box = InputBox::new(
-            WidgetId::new(1),
-            WidgetId::new(2),
-            WidgetId::new(3),
-            WidgetId::new(10),
-            "Original",
-            "Name",
-            20,
-        )
-        .with_title("Renamed");
+        let input_box =
+            InputBox::new(WidgetId::new(1), "Original", "Name", 20).with_title("Renamed");
         assert_eq!(input_box.title(), "Renamed");
 
         let file_dialog = FileDialog::new(
@@ -39185,14 +39342,8 @@ mod tests {
             ..MessageBoxCaptions::default()
         };
         let WidgetNode::Dialog(message_box) = WidgetNode::from(
-            MessageBox::new(
-                WidgetId::new(1),
-                WidgetId::new(2),
-                WidgetId::new(10),
-                "Info",
-                MF_INFORMATION | MF_OK_CANCEL,
-            )
-            .with_captions(message_captions),
+            MessageBox::new(WidgetId::new(1), "Info", MF_INFORMATION | MF_OK_CANCEL)
+                .with_captions(message_captions),
         ) else {
             panic!("expected message box dialog");
         };
@@ -39204,21 +39355,13 @@ mod tests {
         );
 
         let WidgetNode::TimedDialog(timed_message_box) = WidgetNode::from(
-            TimedMessageBox::new(
-                WidgetId::new(20),
-                WidgetId::new(21),
-                WidgetId::new(22),
-                WidgetId::new(30),
-                "Info",
-                MF_INFORMATION | MF_OK_CANCEL,
-                15,
-            )
-            .with_captions(MessageBoxCaptions {
-                information_title: "Zeitmeldung".into(),
-                ok: "~W~eiter".into(),
-                cancel: "~S~topp".into(),
-                ..MessageBoxCaptions::default()
-            }),
+            TimedMessageBox::new(WidgetId::new(20), "Info", MF_INFORMATION | MF_OK_CANCEL, 15)
+                .with_captions(MessageBoxCaptions {
+                    information_title: "Zeitmeldung".into(),
+                    ok: "~W~eiter".into(),
+                    cancel: "~S~topp".into(),
+                    ..MessageBoxCaptions::default()
+                }),
         ) else {
             panic!("expected timed message box dialog");
         };
@@ -39233,19 +39376,12 @@ mod tests {
         );
 
         let WidgetNode::Dialog(input_box) = WidgetNode::from(
-            InputBox::new(
-                WidgetId::new(40),
-                WidgetId::new(41),
-                WidgetId::new(42),
-                WidgetId::new(50),
-                "Prompt",
-                "~N~ame",
-                16,
-            )
-            .with_captions(InputBoxCaptions {
-                ok: "~O~KAY".into(),
-                cancel: "~Z~urueck".into(),
-            }),
+            InputBox::new(WidgetId::new(40), "Prompt", "~N~ame", 16).with_captions(
+                InputBoxCaptions {
+                    ok: "~O~KAY".into(),
+                    cancel: "~Z~urueck".into(),
+                },
+            ),
         ) else {
             panic!("expected input box dialog");
         };
@@ -39410,7 +39546,6 @@ mod tests {
             WidgetId::new(120),
             "Status",
             Rect::new(0, 0, 36, 8),
-            WidgetId::new(130),
             SD_ALL_BUTTONS,
         )
         .with_captions(StatusDialogCaptions {
@@ -39506,9 +39641,7 @@ mod tests {
             WidgetId::new(60),
             "Status",
             Rect::new(0, 0, 30, 8),
-            WidgetId::new(70),
             SD_CANCEL_BUTTON,
-            WidgetId::new(80),
             "Working",
         )
         .with_help_ctx(1234)
@@ -40821,13 +40954,8 @@ mod tests {
 
     #[test]
     fn message_box_uses_standard_title_and_emits_ok_command() {
-        let message_box = MessageBox::new(
-            WidgetId::new(10),
-            WidgetId::new(11),
-            WidgetId::new(20),
-            "Hello",
-            MF_INFORMATION | MF_OK_BUTTON,
-        );
+        let message_box =
+            MessageBox::new(WidgetId::new(10), "Hello", MF_INFORMATION | MF_OK_BUTTON);
         assert_eq!(message_box.title(), "Information");
         assert_eq!(message_box.bounds(), Rect::new(0, 0, 40, 9));
 
@@ -40845,16 +40973,7 @@ mod tests {
 
     #[test]
     fn input_box_keeps_typed_text_and_activates_default_ok_button() {
-        let input_box = InputBox::new(
-            WidgetId::new(30),
-            WidgetId::new(31),
-            WidgetId::new(32),
-            WidgetId::new(40),
-            "Prompt",
-            "~N~ame",
-            16,
-        )
-        .with_text("ab");
+        let input_box = InputBox::new(WidgetId::new(30), "Prompt", "~N~ame", 16).with_text("ab");
         assert_eq!(input_box.bounds(), Rect::new(0, 0, 60, 8));
         assert_eq!(input_box.input_id(), WidgetId::new(32));
 
@@ -40934,13 +41053,7 @@ mod tests {
 
     #[test]
     fn message_box_uses_normal_button_style_and_pascal_row_position() {
-        let message_box = MessageBox::new(
-            WidgetId::new(10),
-            WidgetId::new(11),
-            WidgetId::new(20),
-            "Hello",
-            MF_OK_CANCEL,
-        );
+        let message_box = MessageBox::new(WidgetId::new(10), "Hello", MF_OK_CANCEL);
 
         let WidgetNode::Dialog(dialog) = WidgetNode::from(message_box) else {
             panic!("expected dialog");
@@ -40965,15 +41078,7 @@ mod tests {
 
     #[test]
     fn input_box_matches_pascal_label_and_button_layout() {
-        let input_box = InputBox::new(
-            WidgetId::new(30),
-            WidgetId::new(31),
-            WidgetId::new(32),
-            WidgetId::new(40),
-            "Prompt",
-            "~N~ame",
-            16,
-        );
+        let input_box = InputBox::new(WidgetId::new(30), "Prompt", "~N~ame", 16);
 
         let WidgetNode::Dialog(dialog) = WidgetNode::from(input_box) else {
             panic!("expected dialog");
