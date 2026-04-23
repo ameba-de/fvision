@@ -1468,48 +1468,60 @@ impl Theme {
     #[must_use]
     pub fn scrollbar_theme(&self, context: ControlThemeContext) -> ScrollBarTheme {
         match (self.mode, context) {
-            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Primary)) => ScrollBarTheme {
-                track_style: dos_style(0x31),
-                arrow_style: dos_style(0x31),
-                thumb_style: dos_style(0x31),
-                disabled_track_style: dos_style(0x31),
-                ..self.scrollbar
-            },
-            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Secondary)) => ScrollBarTheme {
-                track_style: dos_style(0x13),
-                arrow_style: dos_style(0x13),
-                thumb_style: dos_style(0x13),
-                disabled_track_style: dos_style(0x13),
-                ..self.scrollbar
-            },
-            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Tertiary)) => ScrollBarTheme {
-                track_style: dos_style(0x13),
-                arrow_style: dos_style(0x13),
-                thumb_style: dos_style(0x13),
-                disabled_track_style: dos_style(0x13),
-                ..self.scrollbar
-            },
-            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Primary)) => ScrollBarTheme {
-                track_style: dos_style(0x13),
-                arrow_style: dos_style(0x13),
-                thumb_style: dos_style(0x13),
-                disabled_track_style: dos_style(0x13),
-                ..self.scrollbar
-            },
-            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Secondary)) => ScrollBarTheme {
-                track_style: dos_style(0x43),
-                arrow_style: dos_style(0x43),
-                thumb_style: dos_style(0x43),
-                disabled_track_style: dos_style(0x43),
-                ..self.scrollbar
-            },
-            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Tertiary)) => ScrollBarTheme {
-                track_style: dos_style(0x13),
-                arrow_style: dos_style(0x13),
-                thumb_style: dos_style(0x13),
-                disabled_track_style: dos_style(0x13),
-                ..self.scrollbar
-            },
+            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Primary)) => {
+                ScrollBarTheme {
+                    track_style: dos_style(0x31),
+                    arrow_style: dos_style(0x31),
+                    thumb_style: dos_style(0x31),
+                    disabled_track_style: dos_style(0x31),
+                    ..self.scrollbar
+                }
+            }
+            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Secondary)) => {
+                ScrollBarTheme {
+                    track_style: dos_style(0x13),
+                    arrow_style: dos_style(0x13),
+                    thumb_style: dos_style(0x13),
+                    disabled_track_style: dos_style(0x13),
+                    ..self.scrollbar
+                }
+            }
+            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Tertiary)) => {
+                ScrollBarTheme {
+                    track_style: dos_style(0x13),
+                    arrow_style: dos_style(0x13),
+                    thumb_style: dos_style(0x13),
+                    disabled_track_style: dos_style(0x13),
+                    ..self.scrollbar
+                }
+            }
+            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Primary)) => {
+                ScrollBarTheme {
+                    track_style: dos_style(0x13),
+                    arrow_style: dos_style(0x13),
+                    thumb_style: dos_style(0x13),
+                    disabled_track_style: dos_style(0x13),
+                    ..self.scrollbar
+                }
+            }
+            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Secondary)) => {
+                ScrollBarTheme {
+                    track_style: dos_style(0x43),
+                    arrow_style: dos_style(0x43),
+                    thumb_style: dos_style(0x43),
+                    disabled_track_style: dos_style(0x43),
+                    ..self.scrollbar
+                }
+            }
+            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Tertiary)) => {
+                ScrollBarTheme {
+                    track_style: dos_style(0x13),
+                    arrow_style: dos_style(0x13),
+                    thumb_style: dos_style(0x13),
+                    disabled_track_style: dos_style(0x13),
+                    ..self.scrollbar
+                }
+            }
             (ThemeMode::BlackWhite, ControlThemeContext::Window(_)) => ScrollBarTheme {
                 track_style: dos_style(0x70),
                 arrow_style: dos_style(0x70),

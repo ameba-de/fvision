@@ -17,11 +17,10 @@ use crate::core::{
     ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE, CM_EDIT,
     CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_FILTER_CHANGED, CM_HELP,
     CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_PREV, CM_RECORD_HISTORY,
-    CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE, CM_STATUS_RESUME,
-    CM_UNDO, CM_YES, CM_ZOOM,
-    Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode,
-    KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect,
-    Style, Surface, TextEmphasis, Theme, ThemeMode,
+    CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO,
+    CM_YES, CM_ZOOM, Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent,
+    PaletteFamily, Point, Rect, Style, Surface, TextEmphasis, Theme, ThemeMode,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -51,7 +50,11 @@ fn ensure_command_capacity(command_set: &mut Vec<u32>, command: CommandId, defau
     }
 }
 
-fn command_set_insert(command_set: &mut Vec<u32>, default_enabled: bool, command: CommandId) -> bool {
+fn command_set_insert(
+    command_set: &mut Vec<u32>,
+    default_enabled: bool,
+    command: CommandId,
+) -> bool {
     ensure_command_capacity(command_set, command, default_enabled);
     let (word, mask) = command_set_slot(command);
     let slot = &mut command_set[word];
@@ -60,7 +63,11 @@ fn command_set_insert(command_set: &mut Vec<u32>, default_enabled: bool, command
     changed
 }
 
-fn command_set_remove(command_set: &mut Vec<u32>, default_enabled: bool, command: CommandId) -> bool {
+fn command_set_remove(
+    command_set: &mut Vec<u32>,
+    default_enabled: bool,
+    command: CommandId,
+) -> bool {
     let (word, mask) = command_set_slot(command);
     if command_set.len() <= word {
         if !default_enabled {
@@ -466,11 +473,7 @@ struct StandardScrollBar {
 }
 
 impl StandardScrollBar {
-    fn new(
-        options: StandardScrollBarOptions,
-        theme: &Theme,
-        context: ControlThemeContext,
-    ) -> Self {
+    fn new(options: StandardScrollBarOptions, theme: &Theme, context: ControlThemeContext) -> Self {
         let palette = theme.scrollbar_theme(context);
         let mut scrollbar = Self {
             context,
@@ -1592,11 +1595,7 @@ impl HistoryViewer {
     fn apply_list_box_theme(list_box: &mut ListBox, theme: &Theme) {
         let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
         let controls = theme.control_themes(context);
-        list_box.apply_theme_in_context(
-            theme,
-            context,
-            &controls,
-        );
+        list_box.apply_theme_in_context(theme, context, &controls);
         list_box
             .normal_style
             .apply_theme(controls.input_line.normal_style);
@@ -1863,8 +1862,12 @@ impl StatusDef {
         MX::Error: core::fmt::Debug,
     {
         Self {
-            min: min.try_into().expect("status def min must fit in HelpContext"),
-            max: max.try_into().expect("status def max must fit in HelpContext"),
+            min: min
+                .try_into()
+                .expect("status def min must fit in HelpContext"),
+            max: max
+                .try_into()
+                .expect("status def max must fit in HelpContext"),
             items,
         }
     }
@@ -4223,7 +4226,9 @@ impl WidgetNode {
                 edit_list_box.apply_theme_in_context(theme, context, &controls)
             }
             Self::TreeView(outline) => outline.apply_theme_in_context(theme, context, &controls),
-            Self::CommandRadioButtons(radio_buttons) => radio_buttons.apply_control_theme(&controls),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.apply_control_theme(&controls)
+            }
             Self::CommandCheckBoxes(check_boxes) => check_boxes.apply_control_theme(&controls),
             Self::CommandIcon(icon) => icon.apply_control_theme(&controls),
             Self::RadioButtons(radio_buttons) => radio_buttons.apply_control_theme(&controls),
@@ -5532,10 +5537,15 @@ impl WidgetNode {
             Self::ScrollArea(scroll_area) => {
                 scroll_area.command_enabled_for(target, command, clipboard_available)
             }
-            Self::Editor(editor) => (editor.id() == target)
-                .then_some(editor.command_enabled_for(command, clipboard_available)),
-            Self::FileEditor(file_editor) => (file_editor.id() == target)
-                .then_some(file_editor.command_enabled_for(command, clipboard_available)),
+            Self::Editor(editor) => (editor.id() == target
+                && matches!(command, CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO))
+            .then_some(editor.command_enabled_for(command, clipboard_available)),
+            Self::FileEditor(file_editor) => (file_editor.id() == target
+                && matches!(
+                    command,
+                    CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO | CM_SAVE | CM_SAVE_AS
+                ))
+            .then_some(file_editor.command_enabled_for(command, clipboard_available)),
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
             }
@@ -8094,7 +8104,11 @@ impl Root {
         let mut child = child;
         child.update_desktop_bounds(self.content_bounds());
         child.apply_theme(&self.theme);
-        child.sync_button_disabled_states(&self.command_set, self.command_set_default_enabled);
+        child.sync_button_disabled_states(
+            &self.command_set,
+            self.command_set_default_enabled,
+            self.clipboard.is_some(),
+        );
         self.children.push(child);
         self.ensure_focus();
     }
@@ -8215,8 +8229,11 @@ impl Root {
     {
         let mut changed = false;
         for command in commands {
-            changed |=
-                command_set_insert(&mut self.command_set, self.command_set_default_enabled, command);
+            changed |= command_set_insert(
+                &mut self.command_set,
+                self.command_set_default_enabled,
+                command,
+            );
         }
         if changed {
             self.sync_button_disabled_states();
@@ -8231,8 +8248,11 @@ impl Root {
     {
         let mut changed = false;
         for command in commands {
-            changed |=
-                command_set_remove(&mut self.command_set, self.command_set_default_enabled, command);
+            changed |= command_set_remove(
+                &mut self.command_set,
+                self.command_set_default_enabled,
+                command,
+            );
         }
         if changed {
             self.sync_button_disabled_states();
@@ -8360,7 +8380,11 @@ impl Root {
 
     fn sync_button_disabled_states(&mut self) {
         for child in &mut self.children {
-            child.sync_button_disabled_states(&self.command_set, self.command_set_default_enabled);
+            child.sync_button_disabled_states(
+                &self.command_set,
+                self.command_set_default_enabled,
+                self.clipboard.is_some(),
+            );
         }
     }
 
@@ -8609,10 +8633,12 @@ impl Root {
     }
 
     pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
-        match self.dispatch_event(event) {
+        let result = match self.dispatch_event(event) {
             EventDispatch::Consumed(result) => result,
             EventDispatch::Continue => None,
-        }
+        };
+        self.sync_button_disabled_states();
+        result
     }
 
     #[must_use]
@@ -9119,28 +9145,14 @@ impl Root {
             return false;
         }
 
+        let focused_enabled = focused.and_then(|target| {
+            Self::command_enabled_for_children(children, target, command, clipboard_available)
+        });
+
         match command {
-            CM_CLOSE | CM_ZOOM | CM_RESIZE => focused
-                .and_then(|target| {
-                    Self::command_enabled_for_children(
-                        children,
-                        target,
-                        command,
-                        clipboard_available,
-                    )
-                })
-                .unwrap_or(false),
-            CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO => focused
-                .and_then(|target| {
-                    Self::command_enabled_for_children(
-                        children,
-                        target,
-                        command,
-                        clipboard_available,
-                    )
-                })
-                .unwrap_or(false),
-            _ => true,
+            CM_CLOSE | CM_ZOOM | CM_RESIZE | CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO
+            | CM_SAVE | CM_SAVE_AS => focused_enabled.unwrap_or(false),
+            _ => focused_enabled.unwrap_or(true),
         }
     }
 
@@ -12761,18 +12773,16 @@ impl EditWindow {
     ) -> Self {
         let theme = Theme::default();
         let window = Window::new(id, title, bounds);
-        let horizontal_scrollbar =
-            StandardScrollBar::new(
-                StandardScrollBarOptions::horizontal(),
-                &theme,
-                ControlThemeContext::Window(PaletteFamily::Primary),
-            );
-        let vertical_scrollbar =
-            StandardScrollBar::new(
-                StandardScrollBarOptions::vertical(),
-                &theme,
-                ControlThemeContext::Window(PaletteFamily::Primary),
-            );
+        let horizontal_scrollbar = StandardScrollBar::new(
+            StandardScrollBarOptions::horizontal(),
+            &theme,
+            ControlThemeContext::Window(PaletteFamily::Primary),
+        );
+        let vertical_scrollbar = StandardScrollBar::new(
+            StandardScrollBarOptions::vertical(),
+            &theme,
+            ControlThemeContext::Window(PaletteFamily::Primary),
+        );
         let indicator = Indicator::new();
         let mut edit_window = Self {
             window,
@@ -12897,12 +12907,15 @@ impl EditWindow {
     fn apply_theme(&mut self, theme: &Theme) {
         self.window.apply_theme(theme);
         let controls = theme.window_control_themes(self.window.palette_family);
-        self.body
-            .apply_control_theme(&controls);
-        self.horizontal_scrollbar
-            .apply_theme_in_context(theme, ControlThemeContext::Window(self.window.palette_family));
-        self.vertical_scrollbar
-            .apply_theme_in_context(theme, ControlThemeContext::Window(self.window.palette_family));
+        self.body.apply_control_theme(&controls);
+        self.horizontal_scrollbar.apply_theme_in_context(
+            theme,
+            ControlThemeContext::Window(self.window.palette_family),
+        );
+        self.vertical_scrollbar.apply_theme_in_context(
+            theme,
+            ControlThemeContext::Window(self.window.palette_family),
+        );
         self.indicator_style
             .apply_theme(controls.editor.indicator_style);
         self.indicator_drag_style
@@ -13964,8 +13977,7 @@ pub type StatusDialogFlags = u32;
 pub const SD_CANCEL_BUTTON: StatusDialogFlags = 0x0001;
 pub const SD_PAUSE_BUTTON: StatusDialogFlags = 0x0002;
 pub const SD_RESUME_BUTTON: StatusDialogFlags = 0x0004;
-pub const SD_ALL_BUTTONS: StatusDialogFlags =
-    SD_CANCEL_BUTTON | SD_PAUSE_BUTTON | SD_RESUME_BUTTON;
+pub const SD_ALL_BUTTONS: StatusDialogFlags = SD_CANCEL_BUTTON | SD_PAUSE_BUTTON | SD_RESUME_BUTTON;
 
 /// Standard FV message-box class flags.
 ///
@@ -14004,7 +14016,7 @@ fn message_box_buttons(options: MessageBoxOptions) -> Vec<(&'static str, Command
         buttons.push(("~N~o", CM_NO, ButtonRole::Normal));
     }
     if (options & MF_OK_BUTTON) != 0 {
-        buttons.push(("O~k~", CM_OK, ButtonRole::Normal));
+        buttons.push(("~O~K", CM_OK, ButtonRole::Normal));
     }
     if (options & MF_CANCEL_BUTTON) != 0 {
         buttons.push(("Cancel", CM_CANCEL, ButtonRole::Cancel));
@@ -14012,8 +14024,9 @@ fn message_box_buttons(options: MessageBoxOptions) -> Vec<(&'static str, Command
     buttons
 }
 
-fn centered_button_row_start(dialog_width: u16, button_count: usize) -> i32 {
-    let total_width = (button_count as i32 * 10) + ((button_count.saturating_sub(1)) as i32 * 2);
+fn centered_button_row_start(dialog_width: u16, button_labels: &[&str]) -> i32 {
+    let total_width = button_labels.iter().map(|_| 10_i32).sum::<i32>()
+        + ((button_labels.len().saturating_sub(1)) as i32 * 2);
     (dialog_width as i32 - total_width).max(0) / 2
 }
 
@@ -14069,7 +14082,11 @@ impl MessageBox {
         // the FV helper row must sit one line higher than the raw Pascal
         // `Size.Y - 3` formula to keep the full button body and shadow visible.
         let button_y = bounds.size.height as i32 - 4;
-        let mut button_x = centered_button_row_start(bounds.size.width, buttons.len());
+        let button_labels = buttons
+            .iter()
+            .map(|(label, _, _)| *label)
+            .collect::<Vec<_>>();
+        let mut button_x = centered_button_row_start(bounds.size.width, &button_labels);
         for (index, (label, command, role)) in buttons.into_iter().enumerate() {
             let id = WidgetId::new(button_id_base.0 + index as u64);
             let mut button = Button::new(id, Rect::new(button_x, button_y, 10, 2), label, command)
@@ -14092,6 +14109,12 @@ impl MessageBox {
     #[must_use]
     pub fn title(&self) -> &str {
         self.dialog.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.dialog = self.dialog.with_title(title);
+        self
     }
 
     #[must_use]
@@ -14197,7 +14220,7 @@ impl InputBox {
             Button::new(
                 button_id_base,
                 Rect::new(bounds.size.width as i32 - 24, button_y, 10, 2),
-                "O~k~",
+                "~O~K",
                 CM_OK,
             )
             .default()
@@ -14230,6 +14253,12 @@ impl InputBox {
     #[must_use]
     pub fn title(&self) -> &str {
         self.dialog.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.dialog = self.dialog.with_title(title);
+        self
     }
 
     #[must_use]
@@ -14289,6 +14318,7 @@ const HC_LIST_DLG: HelpContext = 0xFF0A;
 pub struct ListDlg {
     window: Window,
     help_ctx: HelpContext,
+    palette_family: PaletteFamily,
     list_label: Option<Label>,
     list_box: EditListBox,
     buttons: Vec<Button>,
@@ -14351,6 +14381,8 @@ impl ListDlg {
         if has_items_label {
             dialog_height += 1;
         }
+        dialog_width += 1;
+        dialog_height = dialog_height.saturating_sub(1);
 
         let mut window = Window::new(id, title, Rect::new(0, 0, dialog_width, dialog_height));
         window.apply_frame_theme(&theme.dialog);
@@ -14385,6 +14417,7 @@ impl ListDlg {
         let mut dialog = Self {
             window,
             help_ctx: HC_LIST_DLG,
+            palette_family: PaletteFamily::Primary,
             list_label,
             list_box,
             buttons,
@@ -14402,6 +14435,17 @@ impl ListDlg {
     #[must_use]
     pub const fn bounds(&self) -> Rect {
         self.window.bounds()
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.window = self.window.with_title(title);
+        self
     }
 
     #[must_use]
@@ -14436,10 +14480,16 @@ impl ListDlg {
         self
     }
 
+    #[must_use]
+    pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
+        self
+    }
+
     fn apply_theme(&mut self, theme: &Theme) {
-        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let context = ControlThemeContext::Dialog(self.palette_family);
         self.window
-            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+            .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         let controls = theme.control_themes(context);
         if let Some(label) = &mut self.list_label {
             label.apply_control_theme(&controls);
@@ -14815,6 +14865,16 @@ impl ListDlg {
         clipboard_available: bool,
     ) -> Option<bool> {
         let _ = clipboard_available;
+        if !self.contains_id(target) {
+            return None;
+        }
+        if let Some(button) = self
+            .buttons
+            .iter()
+            .find(|button| button.command() == command)
+        {
+            return self.button_enabled(button.id());
+        }
         if target == self.list_box.id() {
             return self
                 .list_box
@@ -15059,7 +15119,7 @@ fn build_list_dlg_buttons(
         let id = WidgetId::new(id.0 + ListDlg::BUTTON_BASE_OFFSET + buttons.len() as u64);
         let mut button = Button::new(
             id,
-            Rect::new(dialog_width.saturating_sub(12), line, 10, 2),
+            Rect::new(dialog_width.saturating_sub(13), line, 10, 2),
             label,
             command,
         )
@@ -15115,6 +15175,8 @@ const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
 pub struct ColorDialog {
     window: Window,
     help_ctx: HelpContext,
+    palette_family: PaletteFamily,
+    label_style: Themed<Style>,
     groups: ColorGroupList,
     items: ListBox,
     fg_r: InputLong,
@@ -15153,6 +15215,8 @@ impl ColorDialog {
         let mut dialog = Self {
             window,
             help_ctx: HC_NO_CONTEXT,
+            palette_family: PaletteFamily::Primary,
+            label_style: Themed::new(theme.dialog_controls.label.normal_style),
             groups: ListBox::new(
                 WidgetId::new(id.0 + Self::GROUPS_OFFSET),
                 Rect::new(1, 2, 16, 8),
@@ -15230,6 +15294,17 @@ impl ColorDialog {
     }
 
     #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub const fn help_ctx(&self) -> HelpContext {
         self.help_ctx
     }
@@ -15238,6 +15313,12 @@ impl ColorDialog {
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self.window = self.window.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
         self
     }
 
@@ -15325,14 +15406,14 @@ impl ColorDialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let context = ControlThemeContext::Dialog(self.palette_family);
         self.window
-            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+            .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         let controls = theme.control_themes(context);
+        self.label_style.apply_theme(controls.label.normal_style);
         self.groups
             .apply_theme_in_context(theme, context, &controls);
-        self.items
-            .apply_theme_in_context(theme, context, &controls);
+        self.items.apply_theme_in_context(theme, context, &controls);
         self.fg_r.apply_control_theme(&controls);
         self.fg_g.apply_control_theme(&controls);
         self.fg_b.apply_control_theme(&controls);
@@ -15526,7 +15607,7 @@ impl ColorDialog {
             return;
         };
 
-        let label_style = self.edited_theme.dialog_controls.label.normal_style;
+        let label_style = self.label_style.resolve();
         surface.write_text(
             content_origin.offset(1, 1),
             "Groups",
@@ -15862,9 +15943,12 @@ impl ColorDialog {
         clipboard_available: bool,
     ) -> Option<bool> {
         let _ = clipboard_available;
+        if !self.contains_id(target) {
+            return None;
+        }
         self.buttons
             .iter()
-            .find(|button| button.id() == target && button.command() == command)
+            .find(|button| button.command() == command)
             .map(|_| true)
     }
 
@@ -16450,11 +16534,15 @@ impl EmojiGrid {
         self
     }
 
-    fn apply_theme(&mut self, theme: &Theme, controls: &ControlThemeSet) {
+    fn apply_theme(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
         self.normal_style = controls.emoji_grid.normal_style;
         self.focused_style = controls.emoji_grid.focused_style;
-        self.scrollbar
-            .apply_theme_in_context(theme, ControlThemeContext::Dialog(PaletteFamily::Primary));
+        self.scrollbar.apply_theme_in_context(theme, context);
     }
 
     fn set_entries(&mut self, entries: Vec<EmojiEntry>) {
@@ -16825,6 +16913,7 @@ impl EmojiGrid {
 pub struct SpecialCharDialog {
     window: Window,
     help_ctx: HelpContext,
+    palette_family: PaletteFamily,
     tab: Tab,
     active_page: SpecialCharPage,
     groups: ListBox,
@@ -16858,6 +16947,7 @@ impl SpecialCharDialog {
         let mut dialog = Self {
             window,
             help_ctx: HC_NO_CONTEXT,
+            palette_family: PaletteFamily::Primary,
             tab: Tab::new(
                 WidgetId::new(id.0 + Self::TAB_OFFSET),
                 Rect::new(
@@ -16921,6 +17011,17 @@ impl SpecialCharDialog {
     }
 
     #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub const fn help_ctx(&self) -> HelpContext {
         self.help_ctx
     }
@@ -16934,6 +17035,12 @@ impl SpecialCharDialog {
         self.items.help_ctx = help_ctx;
         self.emoji_topics.help_ctx = help_ctx;
         self.emoji_grid = self.emoji_grid.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
         self
     }
 
@@ -17014,18 +17121,17 @@ impl SpecialCharDialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let context = ControlThemeContext::Dialog(self.palette_family);
         self.window
-            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+            .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         self.tab.apply_theme(theme, context);
         let controls = theme.control_themes(context);
         self.groups
             .apply_theme_in_context(theme, context, &controls);
-        self.items
-            .apply_theme_in_context(theme, context, &controls);
+        self.items.apply_theme_in_context(theme, context, &controls);
         self.emoji_topics
             .apply_theme_in_context(theme, context, &controls);
-        self.emoji_grid.apply_theme(theme, &controls);
+        self.emoji_grid.apply_theme(theme, context, &controls);
         for button in &mut self.buttons {
             button.apply_control_theme(&controls);
         }
@@ -17463,12 +17569,17 @@ impl SpecialCharDialog {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
-        let _ = command;
         let _ = clipboard_available;
+        if !self.contains_id(target) {
+            return None;
+        }
         self.buttons
             .iter()
-            .any(|button| button.id() == target)
-            .then_some(true)
+            .find(|button| button.command() == command)
+            .map(|_| match command {
+                CM_OK => self.current_selection().is_some(),
+                _ => true,
+            })
     }
 
     fn route_mouse_event_to(
@@ -17845,6 +17956,7 @@ impl FileInfoPane {
 pub struct FileDialog {
     window: Window,
     help_ctx: HelpContext,
+    palette_family: PaletteFamily,
     file_name: FileInputLine,
     input_label: Label,
     file_history: FileHistory,
@@ -17914,6 +18026,7 @@ impl FileDialog {
         let mut dialog = Self {
             help_ctx: HC_NO_CONTEXT,
             window,
+            palette_family: PaletteFamily::Primary,
             // Follow FV's file-dialog geometry closely here: the control block
             // starts high in the dialog, the text strip is a touch wider than
             // our first pass, and the file list / history strip line up with a
@@ -17977,6 +18090,17 @@ impl FileDialog {
     }
 
     #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub const fn help_ctx(&self) -> HelpContext {
         self.help_ctx
     }
@@ -18015,6 +18139,12 @@ impl FileDialog {
     }
 
     #[must_use]
+    pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
+        self
+    }
+
+    #[must_use]
     pub fn with_file_name_text(mut self, text: impl Into<String>) -> Self {
         let text = text.into();
         let _ = self.file_name.set_text_content(&text);
@@ -18022,10 +18152,15 @@ impl FileDialog {
         self
     }
 
+    #[must_use]
+    pub fn with_text(self, text: impl Into<String>) -> Self {
+        self.with_file_name_text(text)
+    }
+
     fn apply_theme(&mut self, theme: &Theme) {
-        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let context = ControlThemeContext::Dialog(self.palette_family);
         self.window
-            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+            .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         let controls = theme.control_themes(context);
         self.file_name.apply_control_theme(&controls);
         self.input_label.apply_control_theme(&controls);
@@ -18162,6 +18297,10 @@ impl FileDialog {
     }
 
     fn handle_submit(&mut self, command: CommandId) -> EventResult {
+        if command == CM_CANCEL {
+            return EventResult::command(CM_CANCEL);
+        }
+
         if command == CM_FILE_CLEAR {
             let _ = self.file_name.set_text_content("");
             self.sync_info_pane();
@@ -18486,12 +18625,19 @@ impl FileDialog {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
-        let _ = command;
         let _ = clipboard_available;
-        if self.buttons.iter().any(|button| button.id() == target) {
-            return Some(true);
+        if !self.contains_id(target) {
+            return None;
         }
-        None
+        self.buttons
+            .iter()
+            .find(|button| button.command() == command)
+            .map(|_| match command {
+                CM_FILE_OPEN | CM_FILE_REPLACE => !self.file_name.text().trim().is_empty(),
+                CM_FILE_CLEAR => !self.file_name.text().is_empty(),
+                CM_CANCEL => true,
+                _ => true,
+            })
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
@@ -18751,7 +18897,7 @@ fn build_file_dialog_buttons(id: WidgetId, options: FileDialogOptions) -> Vec<Bu
     let mut role = ButtonRole::Default;
     for (label, command, enabled) in [
         ("~O~pen", CM_FILE_OPEN, (options & FD_OPEN_BUTTON) != 0),
-        ("O~k~", CM_FILE_OPEN, (options & FD_OK_BUTTON) != 0),
+        ("~O~K", CM_FILE_OPEN, (options & FD_OK_BUTTON) != 0),
         (
             "~R~eplace",
             CM_FILE_REPLACE,
@@ -18792,7 +18938,7 @@ fn build_ch_dir_dialog_buttons(id: WidgetId) -> Vec<Button> {
     let mut buttons = Vec::new();
     let mut y = 5;
     for (index, (label, command, role)) in [
-        ("O~k~", CM_OK, ButtonRole::Default),
+        ("~O~K", CM_OK, ButtonRole::Default),
         ("~C~hdir", CM_CHANGE_DIR, ButtonRole::Normal),
         ("~R~evert", CM_REVERT, ButtonRole::Normal),
     ]
@@ -19513,6 +19659,7 @@ impl DirListBox {
 pub struct ChDirDialog {
     window: Window,
     help_ctx: HelpContext,
+    palette_family: PaletteFamily,
     dir_input: InputLine,
     input_label: Label,
     dir_history: History,
@@ -19548,6 +19695,7 @@ impl ChDirDialog {
         let mut dialog = Self {
             window,
             help_ctx: HC_NO_CONTEXT,
+            palette_family: PaletteFamily::Primary,
             dir_input: InputLine::new(dir_input_id, Rect::new(2, 2, 27, 1), 259),
             input_label: Label::new(
                 WidgetId::new(id.0 + Self::INPUT_LABEL_OFFSET),
@@ -19590,6 +19738,17 @@ impl ChDirDialog {
     }
 
     #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub const fn help_ctx(&self) -> HelpContext {
         self.help_ctx
     }
@@ -19598,6 +19757,12 @@ impl ChDirDialog {
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self.window = self.window.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
         self
     }
 
@@ -19615,9 +19780,9 @@ impl ChDirDialog {
     }
 
     fn apply_theme(&mut self, theme: &Theme) {
-        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let context = ControlThemeContext::Dialog(self.palette_family);
         self.window
-            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+            .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         let controls = theme.control_themes(context);
         self.dir_input.apply_control_theme(&controls);
         self.input_label.apply_control_theme(&controls);
@@ -20016,12 +20181,19 @@ impl ChDirDialog {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
-        let _ = command;
         let _ = clipboard_available;
-        if self.buttons.iter().any(|button| button.id() == target) {
-            return Some(true);
+        if !self.contains_id(target) {
+            return None;
         }
-        None
+        self.buttons
+            .iter()
+            .find(|button| button.command() == command)
+            .map(|_| match command {
+                CM_OK => self.resolve_input_directory().is_dir(),
+                CM_CHANGE_DIR => self.dir_list.selected_directory().is_some(),
+                CM_REVERT => true,
+                _ => true,
+            })
     }
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
@@ -20266,6 +20438,18 @@ impl EditChDirDialog {
     }
 
     #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.inner = self.inner.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.inner = self.inner.with_palette_family(family);
+        self
+    }
+
+    #[must_use]
     pub fn with_directory(mut self, directory: impl AsRef<Path>) -> Self {
         self.inner = self.inner.with_directory(directory);
         self
@@ -20412,12 +20596,24 @@ impl Tab {
             help_ctx: HC_NO_CONTEXT,
             pages,
             active_page: 0,
-            frame_style: Themed::new(theme.dialog_frame_theme(PaletteFamily::Primary).active_frame_style),
+            frame_style: Themed::new(
+                theme
+                    .dialog_frame_theme(PaletteFamily::Primary)
+                    .active_frame_style,
+            ),
             content_style: Themed::new(controls.static_text_style),
             inactive_tab_style: Themed::new(controls.static_text_style),
             inactive_hotkey_style: Themed::new(controls.label.hotkey_style),
-            active_tab_style: Themed::new(theme.dialog_frame_theme(PaletteFamily::Primary).active_frame_style),
-            active_hotkey_style: Themed::new(theme.dialog_frame_theme(PaletteFamily::Primary).active_frame_style),
+            active_tab_style: Themed::new(
+                theme
+                    .dialog_frame_theme(PaletteFamily::Primary)
+                    .active_frame_style,
+            ),
+            active_hotkey_style: Themed::new(
+                theme
+                    .dialog_frame_theme(PaletteFamily::Primary)
+                    .active_frame_style,
+            ),
             disabled_tab_style: Themed::new(Self::disabled_label_style(controls)),
             render_mode: TabRenderMode::Wide,
         };
@@ -20527,8 +20723,12 @@ impl Tab {
     ) {
         let window_frame_style = match context {
             ControlThemeContext::Desktop => theme.window.active_frame_style,
-            ControlThemeContext::Window(family) => theme.window_frame_theme(family).active_frame_style,
-            ControlThemeContext::Dialog(family) => theme.dialog_frame_theme(family).active_frame_style,
+            ControlThemeContext::Window(family) => {
+                theme.window_frame_theme(family).active_frame_style
+            }
+            ControlThemeContext::Dialog(family) => {
+                theme.dialog_frame_theme(family).active_frame_style
+            }
         };
         self.frame_style.apply_theme(match context {
             ControlThemeContext::Desktop => theme.window.active_frame_style,
@@ -23893,6 +24093,7 @@ impl CommandPaletteEntry {
 pub struct CommandPalette {
     window: Window,
     help_ctx: HelpContext,
+    palette_family: PaletteFamily,
     filter: FilterInput,
     list: ListBox,
     buttons: Vec<Button>,
@@ -23929,6 +24130,7 @@ impl CommandPalette {
         let mut palette = Self {
             window,
             help_ctx: HC_NO_CONTEXT,
+            palette_family: PaletteFamily::Primary,
             filter: FilterInput::new(
                 WidgetId::new(id.0 + Self::FILTER_OFFSET),
                 Rect::new(1, 2, bounds.size.width.saturating_sub(15), 1),
@@ -23960,6 +24162,17 @@ impl CommandPalette {
     }
 
     #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub const fn help_ctx(&self) -> HelpContext {
         self.help_ctx
     }
@@ -23974,10 +24187,18 @@ impl CommandPalette {
     }
 
     #[must_use]
+    pub const fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.palette_family = family;
+        self
+    }
+
+    #[must_use]
     pub fn selected_command(&self) -> Option<CommandId> {
         let visible_index = self.list.selected()?;
         let entry_index = *self.visible_entries.get(visible_index)?;
-        self.entries.get(entry_index).map(CommandPaletteEntry::command)
+        self.entries
+            .get(entry_index)
+            .map(CommandPaletteEntry::command)
     }
 
     #[must_use]
@@ -23990,14 +24211,20 @@ impl CommandPalette {
         self
     }
 
+    #[must_use]
+    pub fn with_filter_text(mut self, text: impl Into<String>) -> Self {
+        self.filter = self.filter.with_text(text);
+        self.sync_visible_entries(None);
+        self
+    }
+
     fn apply_theme(&mut self, theme: &Theme) {
-        let context = ControlThemeContext::Dialog(PaletteFamily::Primary);
+        let context = ControlThemeContext::Dialog(self.palette_family);
         self.window
-            .apply_frame_theme(&theme.dialog_frame_theme(PaletteFamily::Primary));
+            .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         let controls = theme.control_themes(context);
         self.filter.apply_control_theme(&controls);
-        self.list
-            .apply_theme_in_context(theme, context, &controls);
+        self.list.apply_theme_in_context(theme, context, &controls);
         for button in &mut self.buttons {
             button.apply_control_theme(&controls);
         }
@@ -24313,9 +24540,12 @@ impl CommandPalette {
         clipboard_available: bool,
     ) -> Option<bool> {
         let _ = clipboard_available;
+        if !self.contains_id(target) {
+            return None;
+        }
         self.buttons
             .iter()
-            .find(|button| button.id() == target && button.command() == command)
+            .find(|button| button.command() == command)
             .map(|_| command != CM_OK || self.selected_command().is_some())
     }
 
@@ -24417,7 +24647,11 @@ impl CommandPalette {
         {
             return Some(self.filter.id());
         }
-        if self.list.hit_test(point, content_origin, content_clip).is_some() {
+        if self
+            .list
+            .hit_test(point, content_origin, content_clip)
+            .is_some()
+        {
             return Some(self.list.id());
         }
         if let Some(button_id) = self.buttons.iter().find_map(|button| {
@@ -25593,7 +25827,8 @@ impl EditListBox {
         context: ControlThemeContext,
         controls: &ControlThemeSet,
     ) {
-        self.list_box.apply_theme_in_context(theme, context, controls);
+        self.list_box
+            .apply_theme_in_context(theme, context, controls);
         if let Some(editor) = &mut self.editor {
             editor.apply_control_theme(controls);
         }
@@ -28919,24 +29154,96 @@ impl Window {
             help_ctx: HC_NO_CONTEXT,
             palette_family: PaletteFamily::Primary,
             control_theme_override: None,
-            active_frame_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_frame_style),
-            inactive_frame_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_frame_style),
-            dragging_frame_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_frame_style),
-            active_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_icon_style),
-            inactive_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_icon_style),
-            dragging_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_icon_style),
-            timed_icon_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).timed_icon_style),
-            active_title_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_title_style),
-            inactive_title_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_title_style),
-            dragging_title_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_title_style),
-            active_content_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_content_style),
-            inactive_content_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_content_style),
-            dragging_content_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_content_style),
-            shadow_style: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).shadow_style),
-            active_glyphs: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).active_glyphs),
-            inactive_glyphs: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).inactive_glyphs),
-            dragging_glyphs: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).dragging_glyphs),
-            has_shadow: Themed::new(theme.window_frame_theme(PaletteFamily::Primary).shadows_enabled),
+            active_frame_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .active_frame_style,
+            ),
+            inactive_frame_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .inactive_frame_style,
+            ),
+            dragging_frame_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .dragging_frame_style,
+            ),
+            active_icon_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .active_icon_style,
+            ),
+            inactive_icon_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .inactive_icon_style,
+            ),
+            dragging_icon_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .dragging_icon_style,
+            ),
+            timed_icon_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .timed_icon_style,
+            ),
+            active_title_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .active_title_style,
+            ),
+            inactive_title_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .inactive_title_style,
+            ),
+            dragging_title_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .dragging_title_style,
+            ),
+            active_content_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .active_content_style,
+            ),
+            inactive_content_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .inactive_content_style,
+            ),
+            dragging_content_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .dragging_content_style,
+            ),
+            shadow_style: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .shadow_style,
+            ),
+            active_glyphs: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .active_glyphs,
+            ),
+            inactive_glyphs: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .inactive_glyphs,
+            ),
+            dragging_glyphs: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .dragging_glyphs,
+            ),
+            has_shadow: Themed::new(
+                theme
+                    .window_frame_theme(PaletteFamily::Primary)
+                    .shadows_enabled,
+            ),
             is_dragging: false,
             drag_interaction: None,
             close_pressed: false,
@@ -28955,6 +29262,12 @@ impl Window {
     #[must_use]
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
     }
 
     #[must_use]
@@ -29025,14 +29338,12 @@ impl Window {
             .set_override(theme.inactive_frame_style);
         self.dragging_frame_style
             .set_override(theme.dragging_frame_style);
-        self.active_icon_style
-            .set_override(theme.active_icon_style);
+        self.active_icon_style.set_override(theme.active_icon_style);
         self.inactive_icon_style
             .set_override(theme.inactive_icon_style);
         self.dragging_icon_style
             .set_override(theme.dragging_icon_style);
-        self.timed_icon_style
-            .set_override(theme.timed_icon_style);
+        self.timed_icon_style.set_override(theme.timed_icon_style);
         self.active_title_style
             .set_override(theme.active_title_style);
         self.inactive_title_style
@@ -29072,12 +29383,11 @@ impl Window {
     }
 
     pub fn set_standard_scrollbar(&mut self, options: StandardScrollBarOptions) {
-        let scrollbar =
-            StandardScrollBar::new(
-                options,
-                &Theme::default(),
-                ControlThemeContext::Window(self.palette_family),
-            );
+        let scrollbar = StandardScrollBar::new(
+            options,
+            &Theme::default(),
+            ControlThemeContext::Window(self.palette_family),
+        );
         match options.orientation {
             ScrollBarOrientation::Horizontal => self.horizontal_scrollbar = Some(scrollbar),
             ScrollBarOrientation::Vertical => self.vertical_scrollbar = Some(scrollbar),
@@ -29142,10 +29452,12 @@ impl Window {
             .control_theme_override
             .unwrap_or(theme.window_control_themes(self.palette_family));
         if let Some(scrollbar) = &mut self.horizontal_scrollbar {
-            scrollbar.apply_theme_in_context(theme, ControlThemeContext::Window(self.palette_family));
+            scrollbar
+                .apply_theme_in_context(theme, ControlThemeContext::Window(self.palette_family));
         }
         if let Some(scrollbar) = &mut self.vertical_scrollbar {
-            scrollbar.apply_theme_in_context(theme, ControlThemeContext::Window(self.palette_family));
+            scrollbar
+                .apply_theme_in_context(theme, ControlThemeContext::Window(self.palette_family));
         }
         for child in &mut self.children {
             child.apply_theme_with_controls(
@@ -30358,6 +30670,12 @@ impl Dialog {
     }
 
     #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.window = self.window.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub const fn id(&self) -> WidgetId {
         self.window.id()
     }
@@ -30423,10 +30741,7 @@ impl Dialog {
         self.window
             .apply_frame_theme(&theme.dialog_frame_theme(self.palette_family));
         for child in &mut self.window.children {
-            child.apply_theme_in_context(
-                theme,
-                ControlThemeContext::Dialog(self.palette_family),
-            );
+            child.apply_theme_in_context(theme, ControlThemeContext::Dialog(self.palette_family));
         }
     }
 
@@ -30893,6 +31208,12 @@ impl TimedDialog {
     }
 
     #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub const fn id(&self) -> WidgetId {
         self.dialog.id()
     }
@@ -30935,6 +31256,12 @@ impl TimedDialog {
     #[must_use]
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.dialog = self.dialog.with_palette_family(family);
         self
     }
 
@@ -31203,7 +31530,11 @@ impl TimedMessageBox {
 
         let buttons = message_box_buttons(options);
         let button_y = bounds.size.height as i32 - 4;
-        let mut button_x = centered_button_row_start(bounds.size.width, buttons.len());
+        let button_labels = buttons
+            .iter()
+            .map(|(label, _, _)| *label)
+            .collect::<Vec<_>>();
+        let mut button_x = centered_button_row_start(bounds.size.width, &button_labels);
         for (index, (label, command, role)) in buttons.into_iter().enumerate() {
             let id = WidgetId::new(button_id_base.0 + index as u64);
             let mut button = Button::new(id, Rect::new(button_x, button_y, 10, 2), label, command)
@@ -31224,8 +31555,25 @@ impl TimedMessageBox {
     }
 
     #[must_use]
+    pub fn title(&self) -> &str {
+        self.dialog.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.dialog = self.dialog.with_palette_family(family);
         self
     }
 }
@@ -31303,6 +31651,17 @@ impl StatusDialog {
     }
 
     #[must_use]
+    pub fn title(&self) -> &str {
+        self.dialog.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.dialog = self.dialog.with_help_ctx(help_ctx);
         self
@@ -31363,6 +31722,29 @@ impl StatusMessageDialog {
         self.dialog = self.dialog.with_child(child);
         self
     }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.dialog.title()
+    }
+
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.dialog = self.dialog.with_title(title);
+        self
+    }
+
+    #[must_use]
+    pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.dialog = self.dialog.with_help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
+        self.dialog = self.dialog.with_palette_family(family);
+        self
+    }
 }
 
 impl From<StatusMessageDialog> for WidgetNode {
@@ -31372,87 +31754,173 @@ impl From<StatusMessageDialog> for WidgetNode {
 }
 
 impl WidgetNode {
-    fn sync_button_disabled_states(&mut self, command_set: &[u32], default_enabled: bool) {
+    fn sync_button_disabled_states(
+        &mut self,
+        command_set: &[u32],
+        default_enabled: bool,
+        clipboard_available: bool,
+    ) {
         match self {
             Self::Window(window) => {
                 for child in &mut window.children {
-                    child.sync_button_disabled_states(command_set, default_enabled);
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
                 }
             }
             Self::Dialog(dialog) => {
                 for child in &mut dialog.window.children {
-                    child.sync_button_disabled_states(command_set, default_enabled);
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
                 }
             }
             Self::TimedDialog(dialog) => {
                 for child in &mut dialog.dialog.window.children {
-                    child.sync_button_disabled_states(command_set, default_enabled);
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
                 }
             }
             Self::Tab(tab) => {
                 for page in &mut tab.pages {
                     for child in &mut page.children {
-                        child.sync_button_disabled_states(command_set, default_enabled);
+                        child.sync_button_disabled_states(
+                            command_set,
+                            default_enabled,
+                            clipboard_available,
+                        );
                     }
                 }
             }
             Self::ScrollArea(scroll_area) => {
                 for child in &mut scroll_area.children {
-                    child.sync_button_disabled_states(command_set, default_enabled);
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
                 }
             }
             Self::ListDlg(list_dlg) => {
-                for button in &mut list_dlg.buttons {
-                    button.set_disabled(!command_set_contains(
-                        command_set,
-                        default_enabled,
-                        button.command(),
-                    ));
+                let enabled_states = list_dlg
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && list_dlg
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in list_dlg.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
                 }
             }
             Self::CommandPalette(command_palette) => {
-                for button in &mut command_palette.buttons {
-                    button.set_disabled(!command_set_contains(
-                        command_set,
-                        default_enabled,
-                        button.command(),
-                    ));
+                let enabled_states = command_palette
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && command_palette
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in command_palette.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
                 }
             }
             Self::ColorDialog(color_dialog) => {
-                for button in &mut color_dialog.buttons {
-                    button.set_disabled(!command_set_contains(
-                        command_set,
-                        default_enabled,
-                        button.command(),
-                    ));
+                let enabled_states = color_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && color_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in color_dialog.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
                 }
             }
             Self::SpecialCharDialog(special_char_dialog) => {
-                for button in &mut special_char_dialog.buttons {
-                    button.set_disabled(!command_set_contains(
-                        command_set,
-                        default_enabled,
-                        button.command(),
-                    ));
+                let enabled_states = special_char_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && special_char_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in special_char_dialog.buttons.iter_mut().zip(enabled_states)
+                {
+                    button.set_disabled(!enabled);
                 }
             }
             Self::FileDialog(file_dialog) => {
-                for button in &mut file_dialog.buttons {
-                    button.set_disabled(!command_set_contains(
-                        command_set,
-                        default_enabled,
-                        button.command(),
-                    ));
+                let enabled_states = file_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && file_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in file_dialog.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
                 }
             }
             Self::ChDirDialog(ch_dir_dialog) => {
-                for button in &mut ch_dir_dialog.buttons {
-                    button.set_disabled(!command_set_contains(
-                        command_set,
-                        default_enabled,
-                        button.command(),
-                    ));
+                let enabled_states = ch_dir_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && ch_dir_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in ch_dir_dialog.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
                 }
             }
             Self::BrowseButton(button) => button.set_disabled(!command_set_contains(
@@ -32298,18 +32766,19 @@ mod tests {
 
     #[test]
     fn command_palette_prefers_label_matches_before_keywords() {
-        let mut palette = CommandPalette::new(
-            WidgetId::new(1),
-            "Palette",
-            [
-                CommandPaletteEntry::new("Colors", CommandId::new(70))
-                    .with_keywords(["palette", "theme", "rgb"]),
-                CommandPaletteEntry::new("Timed Message Box", CommandId::new(71))
-                    .with_keywords(["timer", "countdown", "message"]),
-                CommandPaletteEntry::new("Message Box", CommandId::new(72))
-                    .with_keywords(["dialog", "message", "info"]),
-            ],
-        );
+        let mut palette =
+            CommandPalette::new(
+                WidgetId::new(1),
+                "Palette",
+                [
+                    CommandPaletteEntry::new("Colors", CommandId::new(70))
+                        .with_keywords(["palette", "theme", "rgb"]),
+                    CommandPaletteEntry::new("Timed Message Box", CommandId::new(71))
+                        .with_keywords(["timer", "countdown", "message"]),
+                    CommandPaletteEntry::new("Message Box", CommandId::new(72))
+                        .with_keywords(["dialog", "message", "info"]),
+                ],
+            );
 
         let _ = palette.route_event_to(
             palette.filter.id(),
@@ -32323,6 +32792,77 @@ mod tests {
             palette.list.items,
             vec!["Timed Message Box".to_string(), "Message Box".to_string()]
         );
+    }
+
+    #[test]
+    fn root_command_state_uses_focused_list_dialog_state() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(
+            ListDlg::new(
+                WidgetId::new(1),
+                "Items",
+                "Items",
+                Vec::<String>::new(),
+                LD_NEW_EDIT_DELETE,
+            )
+            .into(),
+        );
+
+        let _ = root.handle_event(&Event::Command(CM_RECORD_HISTORY));
+
+        assert!(root.is_command_enabled(CM_NEW));
+        assert!(!root.is_command_enabled(CM_EDIT));
+        assert!(!root.is_command_enabled(CM_DELETE));
+        assert!(!root.is_command_enabled(CM_OK));
+    }
+
+    #[test]
+    fn root_command_state_uses_focused_command_palette_state() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(CommandPalette::new(WidgetId::new(1), "Palette", Vec::new()).into());
+
+        let _ = root.handle_event(&Event::Command(CM_RECORD_HISTORY));
+
+        assert!(!root.is_command_enabled(CM_OK));
+        assert!(root.is_command_enabled(CM_CANCEL));
+    }
+
+    #[test]
+    fn focused_editor_does_not_disable_unrelated_global_commands() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(Editor::new(WidgetId::new(1), Rect::new(1, 1, 20, 4), "text").into());
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert!(root.is_command_enabled(CommandId::new(900)));
+        assert!(!root.is_command_enabled(CM_CUT));
+    }
+
+    #[test]
+    fn save_command_is_only_enabled_for_focused_file_editor() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        root.push_child(Editor::new(WidgetId::new(1), Rect::new(1, 1, 20, 4), "text").into());
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert!(!root.is_command_enabled(CM_SAVE));
+
+        let unique = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let source_path =
+            std::env::temp_dir().join(format!("fvision_root_save_source_{unique}.txt"));
+        fs::write(&source_path, b"alpha").expect("write source");
+
+        let file_editor =
+            FileEditor::from_path(WidgetId::new(2), Rect::new(1, 6, 20, 4), &source_path)
+                .expect("load source file");
+        root.push_child(file_editor.into());
+        root.set_focus(WidgetId::new(2));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert!(root.is_command_enabled(CM_SAVE));
+
+        let _ = fs::remove_file(source_path);
     }
 
     #[test]
@@ -33883,14 +34423,9 @@ mod tests {
         let mut root = Root::new(Rect::new(0, 0, 30, 12));
         let command = CommandId::new(120);
         let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
-            Button::new(
-                WidgetId::new(2),
-                Rect::new(2, 2, 8, 2),
-                "OK",
-                command,
-            )
-            .default()
-            .into(),
+            Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "OK", command)
+                .default()
+                .into(),
         );
         root.push_child(dialog.into());
         root.disable_commands([command]);
@@ -33908,9 +34443,18 @@ mod tests {
         assert_eq!(root.focused(), before_focus);
 
         let after_down = root.render();
-        assert_eq!(after_down.get(6, 5).unwrap().symbol, before.get(6, 5).unwrap().symbol);
-        assert_eq!(after_down.get(6, 5).unwrap().style, before.get(6, 5).unwrap().style);
-        assert_eq!(after_down.get(11, 6).unwrap().symbol, before.get(11, 6).unwrap().symbol);
+        assert_eq!(
+            after_down.get(6, 5).unwrap().symbol,
+            before.get(6, 5).unwrap().symbol
+        );
+        assert_eq!(
+            after_down.get(6, 5).unwrap().style,
+            before.get(6, 5).unwrap().style
+        );
+        assert_eq!(
+            after_down.get(11, 6).unwrap().symbol,
+            before.get(11, 6).unwrap().symbol
+        );
 
         assert_eq!(
             root.handle_event(&Event::Mouse(MouseEvent::Up {
@@ -33926,14 +34470,9 @@ mod tests {
         let mut root = Root::new(Rect::new(0, 0, 30, 12));
         let command = CommandId::new(121);
         let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
-            Button::new(
-                WidgetId::new(2),
-                Rect::new(2, 2, 8, 2),
-                "~O~K",
-                command,
-            )
-            .default()
-            .into(),
+            Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", command)
+                .default()
+                .into(),
         );
         root.push_child(dialog.into());
         root.disable_commands([command]);
@@ -37638,6 +38177,237 @@ mod tests {
     }
 
     #[test]
+    fn message_box_uses_selected_dialog_palette_family() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let theme = Theme::default();
+        let message_box = MessageBox::with_bounds(
+            WidgetId::new(1),
+            Rect::new(0, 0, 20, 7),
+            WidgetId::new(2),
+            WidgetId::new(10),
+            "Alert",
+            MF_OK_BUTTON,
+        )
+        .with_palette_family(PaletteFamily::Secondary);
+
+        root.push_child(message_box.into());
+        let surface = root.render();
+        let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
+
+        assert_eq!(
+            surface.get(14, 5).unwrap().style,
+            controls.static_text_style
+        );
+    }
+
+    #[test]
+    fn timed_message_box_uses_selected_dialog_palette_family() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let theme = Theme::default();
+        let message_box = TimedMessageBox::with_bounds(
+            WidgetId::new(1),
+            Rect::new(0, 0, 20, 7),
+            WidgetId::new(2),
+            WidgetId::new(3),
+            WidgetId::new(10),
+            "Alert",
+            MF_OK_BUTTON,
+            15,
+        )
+        .with_palette_family(PaletteFamily::Secondary);
+
+        root.push_child(message_box.into());
+        let surface = root.render();
+        let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
+
+        assert_eq!(
+            surface.get(14, 5).unwrap().style,
+            controls.static_text_style
+        );
+    }
+
+    #[test]
+    fn hard_coded_standard_dialogs_allow_title_override() {
+        let message_box = MessageBox::new(
+            WidgetId::new(1),
+            WidgetId::new(2),
+            WidgetId::new(10),
+            "Alert",
+            MF_OK_BUTTON,
+        )
+        .with_title("Translated Alert");
+        assert_eq!(message_box.title(), "Translated Alert");
+
+        let timed_message_box = TimedMessageBox::new(
+            WidgetId::new(20),
+            WidgetId::new(21),
+            WidgetId::new(22),
+            WidgetId::new(30),
+            "Alert",
+            MF_OK_BUTTON,
+            15,
+        )
+        .with_title("Translated Timed Alert");
+        assert_eq!(timed_message_box.title(), "Translated Timed Alert");
+
+        let color_dialog =
+            ColorDialog::new(WidgetId::new(40), Theme::default()).with_title("Palette Editor");
+        assert_eq!(color_dialog.title(), "Palette Editor");
+
+        let special_char_dialog =
+            SpecialCharDialog::new(WidgetId::new(50)).with_title("Characters");
+        assert_eq!(special_char_dialog.title(), "Characters");
+
+        let chdir_dialog = ChDirDialog::new(WidgetId::new(60), 1).with_title("Select Directory");
+        assert_eq!(chdir_dialog.title(), "Select Directory");
+    }
+
+    #[test]
+    fn existing_title_dialogs_allow_title_override_with_same_builder() {
+        let input_box = InputBox::new(
+            WidgetId::new(1),
+            WidgetId::new(2),
+            WidgetId::new(3),
+            WidgetId::new(10),
+            "Original",
+            "Name",
+            20,
+        )
+        .with_title("Renamed");
+        assert_eq!(input_box.title(), "Renamed");
+
+        let file_dialog = FileDialog::new(
+            WidgetId::new(20),
+            "*.*",
+            "Open",
+            "File name",
+            FD_OPEN_BUTTON,
+            1,
+        )
+        .with_title("Translated Open");
+        assert_eq!(file_dialog.title(), "Translated Open");
+    }
+
+    #[test]
+    fn custom_standard_dialogs_use_selected_dialog_palette_family() {
+        let theme = Theme::default();
+        let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
+
+        let mut list_dlg = ListDlg::new(
+            WidgetId::new(1),
+            "List",
+            "Items",
+            ["One", "Two"],
+            LD_NEW_EDIT_DELETE,
+        )
+        .with_palette_family(PaletteFamily::Secondary);
+        list_dlg.apply_theme(&theme);
+        assert_eq!(
+            list_dlg.list_box.list_box.normal_style.resolve(),
+            controls.list_viewer.normal_style
+        );
+
+        let mut color_dialog = ColorDialog::new(WidgetId::new(10), Theme::default())
+            .with_palette_family(PaletteFamily::Secondary);
+        color_dialog.apply_theme(&theme);
+        assert_eq!(
+            color_dialog.label_style.resolve(),
+            controls.label.normal_style
+        );
+        assert_eq!(
+            color_dialog.fg_r.input_line.style.resolve(),
+            controls.input_line.normal_style
+        );
+
+        let mut file_dialog = FileDialog::new(
+            WidgetId::new(20),
+            "*.*",
+            "Open",
+            "File name",
+            FD_OPEN_BUTTON,
+            1,
+        )
+        .with_palette_family(PaletteFamily::Secondary);
+        file_dialog.apply_theme(&theme);
+        assert_eq!(
+            file_dialog.file_name.style.resolve(),
+            controls.input_line.normal_style
+        );
+
+        let mut chdir_dialog =
+            ChDirDialog::new(WidgetId::new(30), 1).with_palette_family(PaletteFamily::Secondary);
+        chdir_dialog.apply_theme(&theme);
+        assert_eq!(
+            chdir_dialog.dir_input.style.resolve(),
+            controls.input_line.normal_style
+        );
+
+        let mut command_palette = CommandPalette::new(
+            WidgetId::new(40),
+            "Commands",
+            [CommandPaletteEntry::new("Open", CommandId::new(901))],
+        )
+        .with_palette_family(PaletteFamily::Secondary);
+        command_palette.apply_theme(&theme);
+        assert_eq!(
+            command_palette.filter.input_line.style.resolve(),
+            controls.input_line.normal_style
+        );
+
+        let mut special_char_dialog =
+            SpecialCharDialog::new(WidgetId::new(50)).with_palette_family(PaletteFamily::Secondary);
+        special_char_dialog.apply_theme(&theme);
+        assert_eq!(
+            special_char_dialog.groups.normal_style.resolve(),
+            controls.list_viewer.normal_style
+        );
+        assert_eq!(
+            special_char_dialog.emoji_grid.scrollbar.context,
+            ControlThemeContext::Dialog(PaletteFamily::Secondary)
+        );
+
+        let status_message = StatusMessageDialog::new(
+            WidgetId::new(60),
+            "Status",
+            Rect::new(0, 0, 30, 8),
+            WidgetId::new(70),
+            SD_CANCEL_BUTTON,
+            WidgetId::new(80),
+            "Working",
+        )
+        .with_help_ctx(1234)
+        .with_palette_family(PaletteFamily::Secondary);
+        assert_eq!(status_message.dialog.dialog.help_ctx(), 1234);
+    }
+
+    #[test]
+    fn standard_dialog_preload_builders_set_initial_state() {
+        let file_dialog = FileDialog::new(
+            WidgetId::new(1),
+            "*.*",
+            "Open",
+            "File name",
+            FD_OPEN_BUTTON,
+            1,
+        )
+        .with_text("notes.txt");
+        assert_eq!(file_dialog.file_name.text(), "notes.txt");
+
+        let command_palette = CommandPalette::new(
+            WidgetId::new(20),
+            "Commands",
+            [
+                CommandPaletteEntry::new("Open File", CommandId::new(901)),
+                CommandPaletteEntry::new("Message Box", CommandId::new(900)),
+            ],
+        )
+        .with_filter_text("box");
+        assert_eq!(command_palette.filter.text(), "box");
+        assert_eq!(command_palette.visible_entries.len(), 1);
+        assert_eq!(command_palette.list.items, vec!["Message Box".to_string()]);
+    }
+
+    #[test]
     fn window_children_use_selected_window_palette_family() {
         let mut root = Root::new(Rect::new(0, 0, 30, 10));
         let theme = Theme::default();
@@ -39323,6 +40093,28 @@ mod tests {
             file_dialog.selected_path(),
             normalized_expected_path(&file_path)
         );
+    }
+
+    #[test]
+    fn file_dialog_cancel_button_returns_cancel_command() {
+        let mut file_dialog =
+            FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+        let cancel_button = file_dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_CANCEL)
+            .expect("cancel button")
+            .id();
+
+        let result = file_dialog.route_event_to(
+            cancel_button,
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result.command_id(), Some(CM_CANCEL));
     }
 
     fn test_temp_directory(name: &str) -> PathBuf {

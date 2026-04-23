@@ -5,9 +5,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
-    core::{
-        CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
-    },
+    core::{CM_OK, CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode},
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
         ChDirDialog, ColorDialog, CommandPalette, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,

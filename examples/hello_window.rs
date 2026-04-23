@@ -3,13 +3,13 @@ use std::path::Path;
 
 use fvision::{
     AnsiInputDriver, AnsiOutputDriver, Application, CM_CANCEL, CM_FILTER_CHANGED, CM_SAVE,
-    CM_STATUS_PAUSE, CM_STATUS_RESUME, ColoredText, CommandId, CommandPalette,
-    CommandPaletteEntry, EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON, FD_OPEN_BUTTON,
-    FileDialog, FilterInput, HelpContext, InputBox, InputValidator, KeyCode, KeyEvent,
-    LD_NEW_EDIT_DELETE, ListDlg, MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox,
-    Modifiers, ParamText, ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog,
-    StaticText, StatusDef, StatusDialog, StatusItem, StatusLine, StatusText, Tab,
-    TabPage, TabRenderMode, Theme, TimedMessageBox, WidgetId, Window,
+    CM_STATUS_PAUSE, CM_STATUS_RESUME, ColoredText, CommandId, CommandPalette, CommandPaletteEntry,
+    EditListBox, EditWindow, Editor, FD_CLEAR_BUTTON, FD_OPEN_BUTTON, FileDialog, FilterInput,
+    HelpContext, InputBox, InputValidator, KeyCode, KeyEvent, LD_NEW_EDIT_DELETE, ListDlg,
+    MF_INFORMATION, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, Modifiers, ParamText,
+    ParamTextArg, Rect, SD_ALL_BUTTONS, ScrollArea, SpecialCharDialog, StaticText, StatusDef,
+    StatusDialog, StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, Theme,
+    TimedMessageBox, WidgetId, Window,
 };
 
 const CM_QUIT: CommandId = CommandId::new(2);
@@ -112,16 +112,25 @@ fn demo_command_palette_entries() -> Vec<CommandPaletteEntry> {
             .with_keywords(["open", "file", "chooser"]),
         CommandPaletteEntry::new("Save As", CM_DEMO_SAVE_AS)
             .with_keywords(["save", "file", "write"]),
-        CommandPaletteEntry::new("Change Dir", CM_DEMO_CHANGE_DIR)
-            .with_keywords(["directory", "folder", "cwd"]),
+        CommandPaletteEntry::new("Change Dir", CM_DEMO_CHANGE_DIR).with_keywords([
+            "directory",
+            "folder",
+            "cwd",
+        ]),
         CommandPaletteEntry::new("List Dialog", CM_DEMO_LIST_DLG)
             .with_keywords(["list", "edit", "items"]),
         CommandPaletteEntry::new("Colors", CM_DEMO_COLORS)
             .with_keywords(["palette", "theme", "rgb"]),
-        CommandPaletteEntry::new("Special Chars", CM_DEMO_SPECIAL_CHARS)
-            .with_keywords(["unicode", "emoji", "characters"]),
-        CommandPaletteEntry::new("Timed Message Box", CM_DEMO_TIMED_BOX)
-            .with_keywords(["timer", "countdown", "message"]),
+        CommandPaletteEntry::new("Special Chars", CM_DEMO_SPECIAL_CHARS).with_keywords([
+            "unicode",
+            "emoji",
+            "characters",
+        ]),
+        CommandPaletteEntry::new("Timed Message Box", CM_DEMO_TIMED_BOX).with_keywords([
+            "timer",
+            "countdown",
+            "message",
+        ]),
         CommandPaletteEntry::new("Inspect Saved Text", CM_DEMO_INSPECT_FILE)
             .with_keywords(["file", "inspect", "preview"]),
         CommandPaletteEntry::new("Quit", CM_QUIT).with_keywords(["exit", "close"]),
@@ -176,7 +185,8 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
                 WidgetId::new(510),
                 "This is the standard FV-style MessageBox helper.",
                 MF_INFORMATION | MF_OK_BUTTON,
-            ),
+            )
+            .with_palette_family(fvision::PaletteFamily::Secondary),
             input,
             output,
         )?;
@@ -345,7 +355,8 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
                 "This message box should cancel itself after the countdown reaches zero.",
                 MF_INFORMATION | MF_OK_BUTTON,
                 15,
-            ),
+            )
+            .with_palette_family(fvision::PaletteFamily::Secondary),
             input,
             output,
         )?;
@@ -635,19 +646,22 @@ fn main() -> std::io::Result<()> {
             .with_hint_provider(hint_for_context),
     );
 
-    let first_window =
-        Window::new(WidgetId::new(1), "Secondary Window", Rect::new(4, 2, 32, 10))
-            .with_palette_family(fvision::PaletteFamily::Secondary)
-        .with_child(
-            StaticText::new(
-                WidgetId::new(2),
-                Rect::new(2, 2, 24, 2),
-                "FV-style secondary window probe.\nPalette-driven passive text.",
-            )
-            .into(),
+    let first_window = Window::new(
+        WidgetId::new(1),
+        "Secondary Window",
+        Rect::new(4, 2, 32, 10),
+    )
+    .with_palette_family(fvision::PaletteFamily::Secondary)
+    .with_child(
+        StaticText::new(
+            WidgetId::new(2),
+            Rect::new(2, 2, 24, 2),
+            "FV-style secondary window probe.\nPalette-driven passive text.",
         )
-        .with_number(1)
-        .with_help_ctx(346);
+        .into(),
+    )
+    .with_number(1)
+    .with_help_ctx(346);
 
     let second_window = EditWindow::from_path(
         WidgetId::new(3),

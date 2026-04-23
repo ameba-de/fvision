@@ -13,6 +13,6 @@ pub use style::{Color, Style};
 pub use theme::{
     ButtonChrome, ButtonTheme, ControlThemeContext, ControlThemeSet, EditorTheme, FrameGlyphs,
     FrameTheme, GaugeTheme, HistoryTheme, InputLineTheme, LabelTheme, ListViewerTheme,
-    MenuBarTheme, MenuPopupGlyphs, MenuPopupTheme, ProgressBarTheme, ScrollBarTheme,
-    PaletteFamily, StatusLineTheme, TextEmphasis, Theme, ThemeMode,
+    MenuBarTheme, MenuPopupGlyphs, MenuPopupTheme, PaletteFamily, ProgressBarTheme, ScrollBarTheme,
+    StatusLineTheme, TextEmphasis, Theme, ThemeMode,
 };
