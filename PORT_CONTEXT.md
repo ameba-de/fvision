@@ -2965,3 +2965,233 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - helper result enums expose small convenience accessors where useful,
       e.g. `path()`, `directory()`, `text()`, `selected()`, `saved()`,
       `accepted()`, and `command()` for bridging back to command routing
+
+2026-05-03: terminal driver parity must target FV-level versatility
+    - goal is not only "works in xterm-like terminal emulators"; the Rust
+      library should eventually cover the same broad scenarios as Free Vision:
+      Unix terminal emulators, Linux console, FreeBSD console, and Windows
+      consoles
+    - current Rust backend is still an ANSI/xterm-ish Unix driver:
+      raw mode, xterm mouse/focus reporting, SIGWINCH, diff rendering, cursor
+      guards, and cleanup are present, but many FV driver capabilities remain
+      missing
+    - important FV features to port or redesign:
+      - terminal capability detection / terminfo rather than hard-coded xterm
+        assumptions
+      - autowrap control and bottom-right-cell-safe rendering
+      - broad keyboard escape-sequence tables and modifier decoding
+      - Linux and FreeBSD console-specific keyboard/video/mouse behavior
+      - GPM mouse support for Linux console
+      - mouse move events with button/modifier state, not just coordinates
+      - ACS/codepage/Unicode output policy and box-drawing fallbacks
+      - color capability handling for 16-color, 256-color, truecolor, and the
+        library's configurable palette
+      - Windows driver support, likely with both modern VT and native Console
+        API paths
+    - proposed architecture:
+      - capabilities layer: TERM/terminfo/probes/config into a
+        `TerminalCapabilities` model
+      - session layer: raw mode, alternate screen, autowrap, cursor visibility,
+        mouse/focus/paste modes, and guaranteed teardown/restore
+      - input layer: trie-based sequence decoder with FV-derived terminal
+        tables plus platform-native event paths where available
+      - output layer: capability-driven renderer with Unicode width handling,
+        ACS/codepage fallback, color mapping, and direct-console alternatives
+      - platform layers: POSIX terminal emulator, Linux console, FreeBSD
+        console, Windows VT, and Windows native console
+    - application developers must keep full host-control escape hatches:
+      terminal capabilities/options are only for the built-in terminal drivers;
+      custom hosts such as embedded monochrome LCDs with debounced
+      microcontroller buttons should continue to implement `InputDriver` and
+      `OutputDriver` directly without depending on terminal-specific concepts
+    - implementation should be milestone-driven and testable:
+      - first add capability/session structure and autowrap-safe rendering
+      - then replace hard-coded key decoding with data-driven sequence tables
+      - then expand mouse events/protocols
+      - then add Linux/FreeBSD console paths
+      - then add Windows VT/native drivers
+      - keep pty fixtures, recorded escape-sequence tests, and a manual test
+        matrix for Alacritty, macOS Terminal, xterm, Linux console, FreeBSD
+        console, tmux/screen/SSH, Windows Terminal, and conhost
+
+2026-05-03: terminal capabilities and session options introduced
+    - added the first terminal-driver parity foundation:
+      - `TerminalCapabilities`
+      - `TerminalSessionOptions`
+      - `TerminalFamily`
+      - `TerminalColorMode`
+      - `TerminalGlyphMode`
+    - `AnsiInputDriver` and `AnsiOutputDriver` now carry capabilities/options
+      while preserving the existing `InputDriver`/`OutputDriver` escape hatch
+      for non-terminal hosts
+    - capability detection is intentionally conservative for `TERM=linux` and
+      FreeBSD-console-style terms: xterm mouse/focus/cursor-shape escapes are
+      not enabled there until native/GPM/console-specific paths exist
+    - output sessions now have RAII guards for:
+      - optional alternate screen (`?1049h`/`?1049l`), still off by default
+      - FV-style autowrap control (`?7l`/`?7h`), on by default only when the
+        capability model says the terminal supports it
+    - `Application` cleanup ordering already matches the new guard model:
+      `finish_session()` runs before output-driver `exit()`, so final clear is
+      performed while the terminal is still owned and guard drops then restore
+      cursor/autowrap/alternate-screen state
+
+2026-05-03: terminal escape decoding moved toward FV-style data tables
+    - ordinary keyboard/focus escape sequences are now stored in a data table
+      (`TERMINAL_ESCAPE_SEQUENCES`) instead of a large hard-coded `match`
+    - prefix handling is also table-driven so the reader can decide whether an
+      escape sequence needs more bytes
+    - exact sequences that are also prefixes of longer protocols now wait for a
+      short continuation before resolving; this matters for collisions such as:
+      - FreeBSD F1 `Esc [ M`
+      - X10 mouse `Esc [ M ...`
+      - xterm focus lost `Esc [ O`
+      - rxvt-style control arrows such as `Esc [ O a`
+    - added the first non-conflicting FV-derived variants:
+      - Linux/konsole/xterm F1-F5: `Esc [[A` ... `Esc [[E`
+      - patched Linux escape: `Esc [0~`
+      - many FreeBSD/vt100/rxvt function-key variants that do not collide with
+        xterm focus
+      - rxvt shifted arrows and control arrows
+    - intentionally postponed fully terminal-family-specific ambiguous entries:
+      e.g. FreeBSD `Esc [O` as F3 conflicts with xterm focus lost, so that must
+      be selected from capabilities/terminfo rather than the global table
+
+2026-05-03: escape decoder now supports capability-specific tables
+    - terminal escape decoding can now resolve exact sequences through
+      `TerminalCapabilities`, not only through the global xterm-like table
+    - Unix input passes the backend's current capabilities into:
+      - exact sequence decoding
+      - prefix detection
+      - exact-sequence-vs-longer-prefix ambiguity detection
+    - added a first FreeBSD console table for real FV conflicts:
+      - `Esc [I` -> PageUp on FreeBSD console, but FocusGained in xterm
+      - `Esc [O` -> F3 on FreeBSD console, but FocusLost in xterm
+      - `Esc [G` -> PageDown on FreeBSD console
+    - this is the intended model for future terminfo/console profiles:
+      global table only for meanings that are safe everywhere, family/profile
+      tables for terminal-specific collisions
+
+2026-05-03: mouse movement now preserves drag button/modifier state
+    - added `MouseEvent::Drag { button, position, modifiers }` for terminal
+      mouse motion reported while a button is held
+    - kept `MouseEvent::Move { position }` for ordinary pointer movement so
+      existing hover-style controls still have the simple event shape
+    - ANSI SGR/X10 mouse decoding now maps:
+      - button-held motion to `Drag`
+      - all-motion/no-button reports to `Move`
+      - SGR/X10 modifier bits to `Modifiers` on drag events
+    - widget routing treats `Drag` like `Move` where existing controls already
+      used movement for scrollbar dragging, selection dragging, menu tracking,
+      button hover/press tracking, window movement/sizing, etc.
+    - this is a step toward FV parity: FV tracks button state through mouse
+      move events, and future native/GPM drivers can now preserve that state
+      instead of flattening all movement into coordinates only
+
+2026-05-03: terminal mouse reporting mode is explicit
+    - added `TerminalMouseTrackingMode`:
+      - `ButtonOnly`
+      - `Drag`
+      - `AllMotion`
+    - `TerminalSessionOptions` now carries the requested mouse tracking mode;
+      default remains all-motion to preserve the current interactive behavior
+    - `TerminalCapabilities` now distinguishes:
+      - basic mouse reporting
+      - drag/motion-with-button reporting
+      - all-motion reporting
+      - SGR mouse coordinate/report encoding
+    - Unix mouse setup no longer emits one hard-coded bundle; it enables:
+      - one tracking level (`1000`, `1002`, or `1003`) based on
+        requested mode and capability downgrade
+      - SGR reporting (`1006`) independently when supported
+    - teardown disables all known xterm mouse modes (`1006`, `1003`, `1002`,
+      `1000`) defensively
+
+2026-05-03: bracketed paste protocol support added
+    - xterm-like capabilities now advertise bracketed paste support; Linux and
+      FreeBSD console profiles keep it disabled until console-specific support
+      is proven
+    - `TerminalSessionOptions` now has `bracketed_paste`, enabled by default
+      for interactive terminal sessions when capabilities allow it
+    - Unix input sessions enable/disable bracketed paste with `?2004h` /
+      `?2004l`
+    - the input reader consumes `Esc [200~` ... `Esc [201~` wrappers and
+      queues the pasted content as ordinary key events:
+      - text chars become `KeyCode::Char`
+      - newlines become `KeyCode::Enter`
+      - tabs become `KeyCode::Tab`
+      - backspace/delete bytes become `KeyCode::Backspace`
+    - this keeps existing editors/input controls working without requiring
+      every widget to learn a new high-level paste event; a dedicated `Paste`
+      event can still be added later if we want widgets to distinguish typed
+      text from pasted text
+
+2026-05-03: ANSI renderer honors terminal color capability
+    - output rendering now downgrades colors according to
+      `TerminalCapabilities::color_mode`
+    - `TrueColor` keeps RGB output (`38;2` / `48;2`)
+    - `Ansi256` maps RGB colors into the xterm 256-color cube/grayscale ramp
+      and preserves explicit indexed colors
+    - `Ansi16` maps RGB and high indexed colors to the nearest VGA 16-color
+      palette entry and emits ordinary/bright ANSI SGR (`30..37`, `90..97`,
+      `40..47`, `100..107`)
+    - `Monochrome` suppresses foreground/background colors to terminal defaults
+      while preserving structural style attributes such as bold, underline, and
+      reverse
+    - this keeps the stable FV RGB theme look on truecolor terminals while
+      making lower-capability terminals/consoles receive sequences they can
+      reasonably interpret
+
+2026-05-03: ANSI renderer honors terminal glyph capability
+    - output rendering now resolves cell symbols through
+      `TerminalCapabilities::glyph_mode`
+    - `Unicode` keeps the original UTF-8 cell symbol
+    - `AlternateCharacterSet` maps known box/block glyphs to VT100 ACS
+      sequences (`Esc ( 0 ... Esc ( B`), e.g. `┌` -> ACS `l`,
+      `─` -> ACS `q`, `│` -> ACS `x`
+    - `Ascii` maps common UI glyphs to plain fallbacks (`+`, `-`, `|`, `>`,
+      `<`, `^`, `v`, `#`, `?`)
+    - `CodePage437` currently uses the same conservative fallback path as
+      ASCII for renderer safety; true direct CP437 byte output should be added
+      only in a console-specific output driver/profile that controls encoding
+    - this makes VT100-style terminals meaningfully closer: frame glyphs can
+      use ACS and colors can downgrade, but full VT100 parity still needs
+      terminfo/capability-driven cursor/control sequences rather than assuming
+      every ANSI escape is available
+
+2026-05-03: backend module split started
+    - split terminal capability/session modeling out of `src/backend/mod.rs`
+      into `src/backend/capabilities.rs`
+    - split terminal color downgrade helpers into `src/backend/color.rs`
+    - split terminal glyph downgrade helpers into `src/backend/glyph.rs`
+    - kept the public driver API/re-exports unchanged; this is an internal
+      maintainability refactor before continuing with terminfo/native-console
+      work
+
+2026-05-03: ANSI input decoder split out
+    - moved byte decoding, UTF-8 character decoding, Alt/Esc fallback decoding,
+      bracketed-paste character normalization, xterm/FreeBSD escape tables,
+      modified CSI parsing, SGR/X10 mouse parsing, and escape-prefix detection
+      into `src/backend/input.rs`
+    - Unix terminal sessions now import those helpers from the input module;
+      this keeps session/poll/raw-mode code separate from byte interpretation
+    - backend tests still exercise the same decoder tables and helpers through
+      parent-module-only visibility, with no public API change
+    - `src/backend/mod.rs` is now closer to the intended shape:
+      driver traits/types, memory and platform driver wrappers, ANSI renderer,
+      tracing, and tests
+
+2026-05-03: ANSI renderer and control sequences split out
+    - moved the ANSI surface renderer into `src/backend/renderer.rs`
+      while keeping `AnsiBackend` as the shared state owner
+    - moved raw ANSI terminal session/control sequences into
+      `src/backend/control.rs`:
+      - mouse reporting modes (`1000`, `1002`, `1003`, `1006`)
+      - focus reporting (`1004`)
+      - bracketed paste (`2004`) and its start/end markers
+      - alternate screen (`1049`)
+      - autowrap control (`?7`)
+    - Unix session guards now depend on the control module instead of
+      associated constants on `AnsiBackend`
+    - this prepares the next step: replacing hard-coded xterm sequences with a
+      terminal-control abstraction backed by terminfo/native-console support

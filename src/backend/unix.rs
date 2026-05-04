@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
@@ -7,11 +8,22 @@ use crate::{
     driver::{InputDriver, OutputDriver},
 };
 
+use super::control::{
+    BRACKETED_PASTE_END, BRACKETED_PASTE_START, DISABLE_AUTOWRAP, DISABLE_BRACKETED_PASTE,
+    DISABLE_FOCUS_REPORTING, DISABLE_MOUSE_REPORTING, ENABLE_AUTOWRAP, ENABLE_BRACKETED_PASTE,
+    ENABLE_FOCUS_REPORTING, ENTER_ALTERNATE_SCREEN, EXIT_ALTERNATE_SCREEN,
+    mouse_reporting_tracking_sequence, sgr_mouse_reporting_sequence,
+};
+use super::input::{
+    ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS, ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS,
+    ESCAPE_SEQUENCE_MAX_BYTES, bracketed_paste_char_event, decode_alt_bytes, decode_byte,
+    decode_known_escape_sequence_with_capabilities, decode_text_bytes,
+    is_known_escape_prefix_of_longer_with_capabilities, is_known_escape_prefix_with_capabilities,
+    utf8_sequence_len,
+};
 use super::{
-    AnsiBackend, AnsiInputDriver, AnsiOutputDriver, ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS,
-    ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS, ESCAPE_SEQUENCE_MAX_BYTES, TerminalEvent, decode_alt_bytes,
-    decode_byte, decode_known_escape_sequence, decode_text_bytes, is_known_escape_prefix,
-    trace_bytes, trace_raw_byte, trace_terminal_event, utf8_sequence_len,
+    AnsiBackend, AnsiInputDriver, AnsiOutputDriver, TerminalCapabilities, TerminalEvent,
+    TerminalSessionOptions, trace_bytes, trace_raw_byte, trace_terminal_event,
 };
 
 #[derive(Debug, Default)]
@@ -19,12 +31,15 @@ pub(super) struct AnsiInputSession {
     raw_mode: Option<RawModeGuard>,
     mouse_reporting: Option<MouseReportingGuard>,
     focus_reporting: Option<FocusReportingGuard>,
+    bracketed_paste: Option<BracketedPasteGuard>,
     resize_signal: Option<ResizeSignalGuard>,
     nesting: usize,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct AnsiOutputSession {
+    alternate_screen: Option<AlternateScreenGuard>,
+    autowrap: Option<AutowrapGuard>,
     cursor_visibility: Option<CursorVisibilityGuard>,
     cursor_shape: Option<CursorShapeGuard>,
     nesting: usize,
@@ -49,10 +64,19 @@ pub(super) struct MouseReportingGuard;
 pub(super) struct FocusReportingGuard;
 
 #[derive(Debug)]
+pub(super) struct BracketedPasteGuard;
+
+#[derive(Debug)]
 pub(super) struct CursorVisibilityGuard;
 
 #[derive(Debug)]
 pub(super) struct CursorShapeGuard;
+
+#[derive(Debug)]
+pub(super) struct AlternateScreenGuard;
+
+#[derive(Debug)]
+pub(super) struct AutowrapGuard;
 
 #[derive(Debug)]
 pub(super) struct ResizeSignalGuard {
@@ -80,15 +104,30 @@ impl RawModeGuard {
 }
 
 impl MouseReportingGuard {
-    pub(super) fn new() -> io::Result<Self> {
-        write_control_sequence(AnsiBackend::ENABLE_MOUSE_REPORTING)?;
+    pub(super) fn new(
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> io::Result<Self> {
+        if let Some(sequence) = mouse_reporting_tracking_sequence(capabilities, options) {
+            write_control_sequence(sequence)?;
+        }
+        if let Some(sequence) = sgr_mouse_reporting_sequence(capabilities, options) {
+            write_control_sequence(sequence)?;
+        }
         Ok(Self)
     }
 }
 
 impl FocusReportingGuard {
     pub(super) fn new() -> io::Result<Self> {
-        write_control_sequence(AnsiBackend::ENABLE_FOCUS_REPORTING)?;
+        write_control_sequence(ENABLE_FOCUS_REPORTING)?;
+        Ok(Self)
+    }
+}
+
+impl BracketedPasteGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        write_control_sequence(ENABLE_BRACKETED_PASTE)?;
         Ok(Self)
     }
 }
@@ -105,6 +144,20 @@ impl CursorShapeGuard {
         // DECSCUSR: request a steady block cursor while the ANSI driver owns
         // the terminal. Terminals that do not support it will simply ignore it.
         write_control_sequence(b"\x1b[2 q")?;
+        Ok(Self)
+    }
+}
+
+impl AlternateScreenGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        write_control_sequence(ENTER_ALTERNATE_SCREEN)?;
+        Ok(Self)
+    }
+}
+
+impl AutowrapGuard {
+    pub(super) fn new() -> io::Result<Self> {
+        write_control_sequence(DISABLE_AUTOWRAP)?;
         Ok(Self)
     }
 }
@@ -145,13 +198,19 @@ impl Drop for RawModeGuard {
 
 impl Drop for MouseReportingGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(AnsiBackend::DISABLE_MOUSE_REPORTING);
+        let _ = write_control_sequence(DISABLE_MOUSE_REPORTING);
     }
 }
 
 impl Drop for FocusReportingGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(AnsiBackend::DISABLE_FOCUS_REPORTING);
+        let _ = write_control_sequence(DISABLE_FOCUS_REPORTING);
+    }
+}
+
+impl Drop for BracketedPasteGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(DISABLE_BRACKETED_PASTE);
     }
 }
 
@@ -165,6 +224,18 @@ impl Drop for CursorShapeGuard {
     fn drop(&mut self) {
         // Restore the terminal's default cursor shape when the session ends.
         let _ = write_control_sequence(b"\x1b[0 q");
+    }
+}
+
+impl Drop for AlternateScreenGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(EXIT_ALTERNATE_SCREEN);
+    }
+}
+
+impl Drop for AutowrapGuard {
+    fn drop(&mut self) {
+        let _ = write_control_sequence(ENABLE_AUTOWRAP);
     }
 }
 
@@ -464,22 +535,32 @@ pub(super) fn read_stdin_byte_blocking() -> io::Result<ByteRead> {
 }
 
 impl AnsiInputSession {
-    pub(super) fn enter(&mut self) -> io::Result<()> {
+    pub(super) fn enter(
+        &mut self,
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> io::Result<()> {
         if self.nesting > 0 {
             self.nesting += 1;
             return Ok(());
         }
         ensure_tty_fd(libc::STDIN_FILENO, "stdin")?;
-        if self.raw_mode.is_none() {
+        if options.raw_mode && self.raw_mode.is_none() {
             self.raw_mode = Some(RawModeGuard::new()?);
         }
-        if self.mouse_reporting.is_none() {
-            self.mouse_reporting = Some(MouseReportingGuard::new()?);
+        if options.mouse_reporting && capabilities.mouse_reporting && self.mouse_reporting.is_none()
+        {
+            self.mouse_reporting = Some(MouseReportingGuard::new(capabilities, options)?);
         }
-        if self.focus_reporting.is_none() {
+        if options.focus_reporting && capabilities.focus_reporting && self.focus_reporting.is_none()
+        {
             self.focus_reporting = Some(FocusReportingGuard::new()?);
         }
-        if self.resize_signal.is_none() {
+        if options.bracketed_paste && capabilities.bracketed_paste && self.bracketed_paste.is_none()
+        {
+            self.bracketed_paste = Some(BracketedPasteGuard::new()?);
+        }
+        if options.resize_reporting && self.resize_signal.is_none() {
             self.resize_signal = Some(ResizeSignalGuard::new()?);
         }
         self.nesting = 1;
@@ -493,6 +574,7 @@ impl AnsiInputSession {
         }
         self.nesting = 0;
         self.resize_signal.take();
+        self.bracketed_paste.take();
         self.focus_reporting.take();
         self.mouse_reporting.take();
         self.raw_mode.take();
@@ -500,16 +582,29 @@ impl AnsiInputSession {
 }
 
 impl AnsiOutputSession {
-    pub(super) fn enter(&mut self) -> io::Result<()> {
+    pub(super) fn enter(
+        &mut self,
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> io::Result<()> {
         if self.nesting > 0 {
             self.nesting += 1;
             return Ok(());
         }
         ensure_tty_fd(libc::STDOUT_FILENO, "stdout")?;
-        if self.cursor_shape.is_none() {
+        if options.alternate_screen
+            && capabilities.alternate_screen
+            && self.alternate_screen.is_none()
+        {
+            self.alternate_screen = Some(AlternateScreenGuard::new()?);
+        }
+        if options.disable_autowrap && capabilities.autowrap_control && self.autowrap.is_none() {
+            self.autowrap = Some(AutowrapGuard::new()?);
+        }
+        if options.set_cursor_shape && capabilities.cursor_shape && self.cursor_shape.is_none() {
             self.cursor_shape = Some(CursorShapeGuard::new()?);
         }
-        if self.cursor_visibility.is_none() {
+        if options.hide_cursor && self.cursor_visibility.is_none() {
             self.cursor_visibility = Some(CursorVisibilityGuard::new()?);
         }
         self.nesting = 1;
@@ -524,14 +619,16 @@ impl AnsiOutputSession {
         self.nesting = 0;
         self.cursor_visibility.take();
         self.cursor_shape.take();
+        self.autowrap.take();
+        self.alternate_screen.take();
     }
 
-    fn should_clear_on_finish(&self) -> bool {
-        self.nesting == 1
+    fn should_clear_on_finish(&self, options: TerminalSessionOptions) -> bool {
+        options.clear_on_finish && self.nesting == 1
     }
 
-    pub(super) fn finish_session(&mut self) -> io::Result<()> {
-        if !self.should_clear_on_finish() {
+    pub(super) fn finish_session(&mut self, options: TerminalSessionOptions) -> io::Result<()> {
+        if !self.should_clear_on_finish(options) {
             return Ok(());
         }
         clear_terminal_screen()
@@ -546,6 +643,9 @@ impl AnsiBackend {
     }
 
     pub(super) fn read_terminal_event_from_stdin(&mut self) -> io::Result<TerminalEvent> {
+        if let Some(event) = self.pending_events.pop_front() {
+            return Ok(event);
+        }
         if take_resize_pending() {
             let size = self.refresh_terminal_size()?;
             trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
@@ -574,6 +674,9 @@ impl AnsiBackend {
         &mut self,
         timeout: Duration,
     ) -> io::Result<Option<TerminalEvent>> {
+        if let Some(event) = self.pending_events.pop_front() {
+            return Ok(Some(event));
+        }
         if take_resize_pending() {
             let size = self.refresh_terminal_size()?;
             trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
@@ -636,7 +739,28 @@ impl AnsiBackend {
         let mut suffix = vec![next_byte];
 
         loop {
-            if let Some(event) = decode_known_escape_sequence(&suffix) {
+            if let Some(event) =
+                decode_known_escape_sequence_with_capabilities(self.capabilities, &suffix)
+            {
+                if is_known_escape_prefix_of_longer_with_capabilities(self.capabilities, &suffix) {
+                    match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
+                        ByteRead::Byte(byte) => {
+                            suffix.push(byte);
+                            continue;
+                        }
+                        ByteRead::Timeout => {}
+                        ByteRead::Resize => {
+                            self.unread_bytes(&suffix);
+                            self.unread_bytes(&[0x1b]);
+                            let size = self.refresh_terminal_size()?;
+                            trace_terminal_event(
+                                &TerminalEvent::Resize(size),
+                                "escape-ambiguous-resize",
+                            );
+                            return Ok(TerminalEvent::Resize(size));
+                        }
+                    }
+                }
                 let mut bytes = Vec::with_capacity(suffix.len() + 1);
                 bytes.push(0x1b);
                 bytes.extend_from_slice(&suffix);
@@ -644,7 +768,13 @@ impl AnsiBackend {
                 return Ok(event);
             }
 
-            if !is_known_escape_prefix(&suffix) || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES {
+            if suffix == BRACKETED_PASTE_START {
+                return self.read_bracketed_paste_event();
+            }
+
+            if !is_known_escape_prefix_with_capabilities(self.capabilities, &suffix)
+                || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES
+            {
                 self.unread_bytes(&suffix);
                 return Ok(TerminalEvent::Key(KeyEvent {
                     code: KeyCode::Escape,
@@ -675,6 +805,50 @@ impl AnsiBackend {
 
             suffix.push(next_byte);
         }
+    }
+
+    fn read_bracketed_paste_event(&mut self) -> io::Result<TerminalEvent> {
+        let mut bytes = Vec::new();
+        let mut suffix = VecDeque::new();
+
+        loop {
+            let byte = match self.read_byte_blocking()? {
+                ByteRead::Byte(byte) => byte,
+                ByteRead::Resize => continue,
+                ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+            };
+
+            suffix.push_back(byte);
+            if suffix.len() > BRACKETED_PASTE_END.len() {
+                let Some(front) = suffix.pop_front() else {
+                    continue;
+                };
+                bytes.push(front);
+            }
+
+            if suffix.len() == BRACKETED_PASTE_END.len()
+                && suffix
+                    .iter()
+                    .copied()
+                    .eq(BRACKETED_PASTE_END.iter().copied())
+            {
+                break;
+            }
+        }
+
+        self.queue_bracketed_paste_bytes(&bytes);
+        if let Some(event) = self.pending_events.pop_front() {
+            return Ok(event);
+        }
+
+        self.read_terminal_event_from_stdin()
+    }
+
+    fn queue_bracketed_paste_bytes(&mut self, bytes: &[u8]) {
+        let text = String::from_utf8_lossy(bytes);
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        self.pending_events
+            .extend(normalized.chars().map(bracketed_paste_char_event));
     }
 
     fn read_byte_blocking(&mut self) -> io::Result<ByteRead> {
@@ -757,7 +931,7 @@ impl AnsiBackend {
 
 impl InputDriver for AnsiInputDriver {
     fn enter(&mut self) -> io::Result<()> {
-        self.platform.enter()
+        self.platform.enter(self.capabilities, self.options)
     }
 
     fn exit(&mut self) -> io::Result<()> {
@@ -785,7 +959,7 @@ impl InputDriver for AnsiInputDriver {
 
 impl OutputDriver for AnsiOutputDriver {
     fn enter(&mut self) -> io::Result<()> {
-        self.platform.enter()
+        self.platform.enter(self.capabilities, self.options)
     }
 
     fn exit(&mut self) -> io::Result<()> {
@@ -794,7 +968,7 @@ impl OutputDriver for AnsiOutputDriver {
     }
 
     fn finish_session(&mut self) -> io::Result<()> {
-        self.platform.finish_session()
+        self.platform.finish_session(self.options)
     }
 
     fn invalidate_render_cache(&mut self) {
@@ -816,6 +990,7 @@ impl OutputDriver for AnsiOutputDriver {
 #[cfg(test)]
 mod tests {
     use super::AnsiOutputSession;
+    use crate::driver::TerminalSessionOptions;
 
     #[test]
     fn output_session_only_clears_on_outermost_finish() {
@@ -823,18 +998,31 @@ mod tests {
             nesting: 0,
             ..AnsiOutputSession::default()
         };
-        assert!(!session.should_clear_on_finish());
+        assert!(!session.should_clear_on_finish(TerminalSessionOptions::default()));
 
         let session = AnsiOutputSession {
             nesting: 1,
             ..AnsiOutputSession::default()
         };
-        assert!(session.should_clear_on_finish());
+        assert!(session.should_clear_on_finish(TerminalSessionOptions::default()));
 
         let session = AnsiOutputSession {
             nesting: 2,
             ..AnsiOutputSession::default()
         };
-        assert!(!session.should_clear_on_finish());
+        assert!(!session.should_clear_on_finish(TerminalSessionOptions::default()));
+    }
+
+    #[test]
+    fn output_session_respects_clear_on_finish_option() {
+        let session = AnsiOutputSession {
+            nesting: 1,
+            ..AnsiOutputSession::default()
+        };
+        let options = TerminalSessionOptions {
+            clear_on_finish: false,
+            ..TerminalSessionOptions::default()
+        };
+        assert!(!session.should_clear_on_finish(options));
     }
 }

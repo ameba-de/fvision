@@ -229,6 +229,11 @@ pub enum MouseEvent {
     Move {
         position: Point,
     },
+    Drag {
+        button: MouseButton,
+        position: Point,
+        modifiers: Modifiers,
+    },
     ScrollUp {
         position: Point,
     },

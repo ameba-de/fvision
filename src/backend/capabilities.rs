@@ -1,0 +1,243 @@
+use std::env;
+
+/// Broad terminal family selected by detection or by an embedding host.
+///
+/// The value is intentionally coarse. Detailed behavior still belongs in
+/// [`TerminalCapabilities`], but this gives future Linux console, FreeBSD
+/// console, and Windows drivers a stable place in the model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalFamily {
+    /// A POSIX pseudo-terminal or serial-style terminal using escape sequences.
+    PosixTerminal,
+    /// The Linux virtual console.
+    LinuxConsole,
+    /// The FreeBSD system console.
+    FreeBsdConsole,
+    /// Windows console with virtual-terminal escape processing enabled.
+    WindowsVirtualTerminal,
+    /// Windows console driven through native Console API events/output.
+    WindowsNativeConsole,
+    /// A terminal family that has not been classified yet.
+    Unknown,
+}
+
+impl Default for TerminalFamily {
+    fn default() -> Self {
+        Self::PosixTerminal
+    }
+}
+
+/// Maximum color detail the terminal output path should assume.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalColorMode {
+    Monochrome,
+    Ansi16,
+    Ansi256,
+    TrueColor,
+}
+
+impl Default for TerminalColorMode {
+    fn default() -> Self {
+        Self::TrueColor
+    }
+}
+
+/// Preferred way to render non-ASCII frame and text glyphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalGlyphMode {
+    /// Render UTF-8 directly.
+    Unicode,
+    /// Use the terminal alternate character set for line drawing where needed.
+    AlternateCharacterSet,
+    /// Use a CP437-style console/codepage mapping where available.
+    CodePage437,
+    /// Fall back to plain ASCII approximations.
+    Ascii,
+}
+
+impl Default for TerminalGlyphMode {
+    fn default() -> Self {
+        Self::Unicode
+    }
+}
+
+/// Mouse tracking level requested for terminal input sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalMouseTrackingMode {
+    /// Report button presses and releases only.
+    ButtonOnly,
+    /// Report button presses/releases plus movement while a button is held.
+    Drag,
+    /// Report all pointer movement, including hover movement with no button.
+    AllMotion,
+}
+
+impl Default for TerminalMouseTrackingMode {
+    fn default() -> Self {
+        Self::AllMotion
+    }
+}
+
+/// Capabilities discovered from the environment, terminfo, probes, or a host.
+///
+/// This is the long-term seam between the retained UI and concrete terminal
+/// drivers. The current ANSI backend still uses optimistic xterm-like defaults;
+/// future milestones can replace individual assumptions without changing the
+/// public driver traits. Non-terminal hosts do not need to use this type at
+/// all: embedded systems, GUI frontends, or tests can implement driver traits
+/// directly and map their own devices into events and retained surfaces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TerminalCapabilities {
+    pub family: TerminalFamily,
+    pub color_mode: TerminalColorMode,
+    pub glyph_mode: TerminalGlyphMode,
+    pub cursor_shape: bool,
+    pub focus_reporting: bool,
+    pub mouse_reporting: bool,
+    pub mouse_drag_reporting: bool,
+    pub mouse_all_motion_reporting: bool,
+    pub sgr_mouse: bool,
+    pub bracketed_paste: bool,
+    pub alternate_screen: bool,
+    pub autowrap_control: bool,
+}
+
+impl TerminalCapabilities {
+    #[must_use]
+    pub const fn xterm_like() -> Self {
+        Self {
+            family: TerminalFamily::PosixTerminal,
+            color_mode: TerminalColorMode::TrueColor,
+            glyph_mode: TerminalGlyphMode::Unicode,
+            cursor_shape: true,
+            focus_reporting: true,
+            mouse_reporting: true,
+            mouse_drag_reporting: true,
+            mouse_all_motion_reporting: true,
+            sgr_mouse: true,
+            bracketed_paste: true,
+            alternate_screen: false,
+            autowrap_control: true,
+        }
+    }
+
+    #[must_use]
+    pub fn from_environment() -> Self {
+        let term = env::var("TERM").unwrap_or_default();
+        let color_term = env::var("COLORTERM").unwrap_or_default();
+        let lang = env::var("LC_ALL")
+            .or_else(|_| env::var("LC_CTYPE"))
+            .or_else(|_| env::var("LANG"))
+            .unwrap_or_default();
+
+        terminal_capabilities_from_values(&term, &color_term, &lang)
+    }
+}
+
+pub(super) fn terminal_capabilities_from_values(
+    term: &str,
+    color_term: &str,
+    lang: &str,
+) -> TerminalCapabilities {
+    let mut capabilities = TerminalCapabilities::xterm_like();
+
+    let term_lower = term.to_ascii_lowercase();
+    if term_lower == "linux" {
+        capabilities.family = TerminalFamily::LinuxConsole;
+        capabilities.cursor_shape = false;
+        capabilities.focus_reporting = false;
+        capabilities.mouse_reporting = false;
+        capabilities.mouse_drag_reporting = false;
+        capabilities.mouse_all_motion_reporting = false;
+        capabilities.sgr_mouse = false;
+        capabilities.bracketed_paste = false;
+        capabilities.alternate_screen = false;
+        capabilities.autowrap_control = false;
+        capabilities.glyph_mode = TerminalGlyphMode::CodePage437;
+    } else if term_lower.starts_with("cons") || term_lower.starts_with("freebsd") {
+        capabilities.family = TerminalFamily::FreeBsdConsole;
+        capabilities.cursor_shape = false;
+        capabilities.focus_reporting = false;
+        capabilities.mouse_reporting = false;
+        capabilities.mouse_drag_reporting = false;
+        capabilities.mouse_all_motion_reporting = false;
+        capabilities.sgr_mouse = false;
+        capabilities.bracketed_paste = false;
+        capabilities.alternate_screen = false;
+        capabilities.autowrap_control = false;
+        capabilities.glyph_mode = TerminalGlyphMode::AlternateCharacterSet;
+    }
+
+    let color_term_lower = color_term.to_ascii_lowercase();
+    capabilities.color_mode =
+        if color_term_lower.contains("truecolor") || color_term_lower.contains("24bit") {
+            TerminalColorMode::TrueColor
+        } else if term_lower.contains("256color") {
+            TerminalColorMode::Ansi256
+        } else if term_lower == "dumb" {
+            TerminalColorMode::Monochrome
+        } else {
+            TerminalColorMode::Ansi16
+        };
+
+    let lang_upper = lang.to_ascii_uppercase();
+    if !lang_upper.contains("UTF-8") && !lang_upper.contains("UTF8") {
+        capabilities.glyph_mode = match capabilities.family {
+            TerminalFamily::LinuxConsole => TerminalGlyphMode::CodePage437,
+            _ => TerminalGlyphMode::AlternateCharacterSet,
+        };
+    }
+
+    capabilities
+}
+
+impl Default for TerminalCapabilities {
+    fn default() -> Self {
+        Self::xterm_like()
+    }
+}
+
+/// Session features the built-in terminal drivers should enable while active.
+///
+/// Capabilities describe what the terminal can do; options describe what this
+/// application run wants to turn on. Keeping them separate matters for future
+/// conservative modes and for native console drivers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TerminalSessionOptions {
+    pub raw_mode: bool,
+    pub mouse_reporting: bool,
+    pub mouse_tracking: TerminalMouseTrackingMode,
+    pub focus_reporting: bool,
+    pub bracketed_paste: bool,
+    pub resize_reporting: bool,
+    pub hide_cursor: bool,
+    pub set_cursor_shape: bool,
+    pub clear_on_finish: bool,
+    pub alternate_screen: bool,
+    pub disable_autowrap: bool,
+}
+
+impl TerminalSessionOptions {
+    #[must_use]
+    pub const fn interactive() -> Self {
+        Self {
+            raw_mode: true,
+            mouse_reporting: true,
+            mouse_tracking: TerminalMouseTrackingMode::AllMotion,
+            focus_reporting: true,
+            bracketed_paste: true,
+            resize_reporting: true,
+            hide_cursor: true,
+            set_cursor_shape: true,
+            clear_on_finish: true,
+            alternate_screen: false,
+            disable_autowrap: true,
+        }
+    }
+}
+
+impl Default for TerminalSessionOptions {
+    fn default() -> Self {
+        Self::interactive()
+    }
+}

@@ -676,7 +676,7 @@ impl StandardScrollBar {
                 }
                 true
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if matches!(self.drag, Some(ScrollBarDrag::Indicator)) {
                     self.update_from_marker(bounds, position);
                     true
@@ -2132,7 +2132,7 @@ impl StatusLine {
                     EventResult::ignored()
                 }
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.pressed_index.is_none() {
                     return EventResult::ignored();
                 }
@@ -2840,7 +2840,7 @@ impl MenuPopup {
                 self.pressed_index = self.active_index;
                 PopupAction::Handled
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.contains(position) {
                     let Some(index) = self.mouse_hover_index(position, &is_command_enabled) else {
                         if let Some(active_index) = self.active_submenu_index() {
@@ -3250,7 +3250,7 @@ impl MenuBar {
                     MenuBarAction::Ignored
                 }
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.pressed_index.is_none() && self.active_index.is_none() {
                     return MenuBarAction::Ignored;
                 }
@@ -8935,7 +8935,7 @@ impl Root {
                 let result = self.route_mouse_event_to(target, mouse);
                 self.apply_event_result(result)
             }
-            MouseEvent::Move { .. } => {
+            MouseEvent::Move { .. } | MouseEvent::Drag { .. } => {
                 let captured = self.pointer_capture?;
                 let result = self.route_mouse_event_to(captured, mouse);
                 self.apply_event_result(result)
@@ -9338,6 +9338,7 @@ impl Root {
             MouseEvent::Down { position, .. }
             | MouseEvent::Up { position, .. }
             | MouseEvent::Move { position }
+            | MouseEvent::Drag { position, .. }
             | MouseEvent::ScrollUp { position }
             | MouseEvent::ScrollDown { position } => close_bounds.contains(position),
         };
@@ -9345,6 +9346,7 @@ impl Root {
             MouseEvent::Down { position, .. }
             | MouseEvent::Up { position, .. }
             | MouseEvent::Move { position }
+            | MouseEvent::Drag { position, .. }
             | MouseEvent::ScrollUp { position }
             | MouseEvent::ScrollDown { position } => {
                 window
@@ -9357,6 +9359,7 @@ impl Root {
                 window.clicked_item_at(position, self.bounds.origin)
             }
             MouseEvent::Move { .. }
+            | MouseEvent::Drag { .. }
             | MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. } => None,
         };
@@ -9383,11 +9386,11 @@ impl Root {
                     .route_mouse_event(mouse, absolute_bounds.origin, inner_clip);
                 EventDispatch::Consumed(None)
             }
-            MouseEvent::Move { .. } if window.close_pressed => {
+            MouseEvent::Move { .. } | MouseEvent::Drag { .. } if window.close_pressed => {
                 window.close_pressed = close_hit;
                 EventDispatch::Consumed(None)
             }
-            MouseEvent::Move { .. } if window.pointer_capture => {
+            MouseEvent::Move { .. } | MouseEvent::Drag { .. } if window.pointer_capture => {
                 let _ = window
                     .viewer
                     .route_mouse_event(mouse, absolute_bounds.origin, inner_clip);
@@ -9438,6 +9441,7 @@ impl Root {
             MouseEvent::Down { .. }
             | MouseEvent::Up { .. }
             | MouseEvent::Move { .. }
+            | MouseEvent::Drag { .. }
             | MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. } => EventDispatch::Consumed(None),
         }
@@ -9736,7 +9740,7 @@ impl Root {
                 let position = Self::mouse_position(*mouse);
                 if let Some(index) = self.menu_popup.rposition_contains(position) {
                     index
-                } else if matches!(mouse, MouseEvent::Move { .. })
+                } else if matches!(mouse, MouseEvent::Move { .. } | MouseEvent::Drag { .. })
                     && self.popup_bridge_contains(position)
                 {
                     return Some(PopupDispatch::Consumed(None));
@@ -9747,6 +9751,7 @@ impl Root {
                             PopupAction::CloseAndContinue,
                         ),
                         MouseEvent::Move { .. }
+                        | MouseEvent::Drag { .. }
                         | MouseEvent::ScrollUp { .. }
                         | MouseEvent::ScrollDown { .. } => PopupDispatch::Consumed(None),
                     });
@@ -9830,6 +9835,7 @@ impl Root {
             MouseEvent::Down { position, .. }
             | MouseEvent::Up { position, .. }
             | MouseEvent::Move { position }
+            | MouseEvent::Drag { position, .. }
             | MouseEvent::ScrollUp { position }
             | MouseEvent::ScrollDown { position } => position,
         }
@@ -11677,7 +11683,7 @@ impl Editor {
                 }
                 EventResult::ignored()
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.selection_anchor.is_some() {
                     self.set_cursor_from_screen(position, content_bounds);
                     return EventResult::handled().with_focus(self.id);
@@ -15321,6 +15327,7 @@ impl ListDlg {
                 )
             }
             MouseEvent::Move { .. }
+            | MouseEvent::Drag { .. }
             | MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. } => None,
         };
@@ -19525,6 +19532,7 @@ impl FileDialog {
                 )
             }
             MouseEvent::Move { .. }
+            | MouseEvent::Drag { .. }
             | MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. } => None,
         };
@@ -19570,6 +19578,7 @@ impl FileDialog {
                     }
                 }
                 MouseEvent::Move { .. }
+                | MouseEvent::Drag { .. }
                 | MouseEvent::ScrollUp { .. }
                 | MouseEvent::ScrollDown { .. }
                 | MouseEvent::Down { .. }
@@ -20409,6 +20418,7 @@ impl DirListBox {
                 self.outline.item_at_position(position, absolute_bounds)
             }
             MouseEvent::Move { .. }
+            | MouseEvent::Drag { .. }
             | MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. } => None,
         };
@@ -20440,6 +20450,7 @@ impl DirListBox {
                 }
             }
             MouseEvent::Move { .. }
+            | MouseEvent::Drag { .. }
             | MouseEvent::ScrollUp { .. }
             | MouseEvent::ScrollDown { .. }
             | MouseEvent::Down { .. }
@@ -22857,7 +22868,7 @@ impl History {
                     EventResult::ignored()
                 }
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.pressed {
                     self.pressed = hit_bounds.contains(position);
                     return EventResult::handled().with_focus(self.linked_to);
@@ -23079,7 +23090,7 @@ impl DropDown {
                 self.pressed = true;
                 EventResult::handled().with_focus(self.id)
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.pressed {
                     self.pressed = hit_bounds.contains(position);
                     return EventResult::handled().with_focus(self.id);
@@ -24122,7 +24133,7 @@ impl InputLine {
                 self.selection_anchor = Some(self.cursor);
                 EventResult::handled()
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 // Drag selection should continue to work even after the pointer
                 // leaves the field, so the position is clamped to the input's
                 // horizontal extent rather than rejected outside its bounds.
@@ -24528,6 +24539,7 @@ impl ModalInputLine {
             MouseEvent::Down { position, .. }
             | MouseEvent::Up { position, .. }
             | MouseEvent::Move { position }
+            | MouseEvent::Drag { position, .. }
             | MouseEvent::ScrollUp { position }
             | MouseEvent::ScrollDown { position } => position,
         };
@@ -26407,7 +26419,7 @@ impl ListBox {
                 }
                 EventResult::handled().with_focus(self.id)
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.pressed_item.is_some() && hit_bounds.contains(position) {
                     if let Some(item) = self.item_at_position(position, absolute_bounds) {
                         self.focus_item(item);
@@ -27429,7 +27441,7 @@ impl TreeView {
                 }
                 EventResult::handled().with_focus(self.id)
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.pressed_item.is_some() && hit_bounds.contains(position) {
                     if let Some(item) = self.item_at_position(position, absolute_bounds) {
                         let _ = self.focus_item(item);
@@ -28324,7 +28336,7 @@ impl RadioButtons {
                     EventResult::ignored()
                 }
             }
-            MouseEvent::Move { .. } => EventResult::handled(),
+            MouseEvent::Move { .. } | MouseEvent::Drag { .. } => EventResult::handled(),
             MouseEvent::Up {
                 button: MouseButton::Left,
                 position,
@@ -28564,7 +28576,7 @@ impl CheckBoxes {
                     EventResult::ignored()
                 }
             }
-            MouseEvent::Move { .. } => EventResult::handled(),
+            MouseEvent::Move { .. } | MouseEvent::Drag { .. } => EventResult::handled(),
             MouseEvent::Up {
                 button: MouseButton::Left,
                 position,
@@ -28844,7 +28856,7 @@ impl MultiCheckBoxes {
                     EventResult::ignored()
                 }
             }
-            MouseEvent::Move { .. } => EventResult::handled(),
+            MouseEvent::Move { .. } | MouseEvent::Drag { .. } => EventResult::handled(),
             MouseEvent::Up {
                 button: MouseButton::Left,
                 position,
@@ -29405,7 +29417,7 @@ impl Button {
                 self.pressed = hit_bounds.contains(position);
                 EventResult::handled()
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 let now_pressed = hit_bounds.contains(position);
                 if self.pressed != now_pressed {
                     self.pressed = now_pressed;
@@ -31393,7 +31405,7 @@ impl Window {
                     EventResult::ignored()
                 }
             }
-            MouseEvent::Move { position } => {
+            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if let (Some(scrollbar), Some(bounds)) =
                     (&mut self.horizontal_scrollbar, horizontal_scrollbar_bounds)
                 {
@@ -32091,6 +32103,15 @@ impl TimedDialog {
             },
             MouseEvent::Move { position } => MouseEvent::Move {
                 position: remap_position(position),
+            },
+            MouseEvent::Drag {
+                button,
+                position,
+                modifiers,
+            } => MouseEvent::Drag {
+                button,
+                position: remap_position(position),
+                modifiers,
             },
             MouseEvent::Up { button, position } => MouseEvent::Up {
                 button,

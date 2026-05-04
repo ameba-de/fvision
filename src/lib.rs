@@ -60,7 +60,8 @@ pub mod prelude {
     pub use crate::core::*;
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, InputDriver, MemoryInputDriver, MemoryOutputDriver,
-        OutputDriver, WindowsInputDriver, WindowsOutputDriver,
+        OutputDriver, TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
+        TerminalMouseTrackingMode, TerminalSessionOptions, WindowsInputDriver, WindowsOutputDriver,
     };
     pub use crate::widgets::{
         AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button, ButtonRole,
@@ -94,7 +95,11 @@ pub use core::{
     Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
     Point, Rect, Size, Style, Surface, Theme, ThemeMode,
 };
-pub use driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver};
+pub use driver::{
+    AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver, TerminalCapabilities,
+    TerminalColorMode, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
+    TerminalSessionOptions,
+};
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,
     Root, StaticText, StatusDef, StatusItem, StatusLine, WidgetId, WidgetNode, Window,

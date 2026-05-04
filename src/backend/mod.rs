@@ -12,11 +12,42 @@ use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
-use unicode_width::UnicodeWidthStr;
 
-use crate::core::{
-    Color, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Size, Style,
-    Surface,
+#[cfg(test)]
+use crate::core::Color;
+use crate::core::{Event, KeyEvent, MouseEvent, Point, Size, Style, Surface};
+#[cfg(test)]
+use crate::core::{KeyCode, Modifiers, MouseButton};
+
+mod capabilities;
+mod color;
+mod control;
+mod glyph;
+mod input;
+mod renderer;
+
+#[cfg(test)]
+use capabilities::terminal_capabilities_from_values;
+pub use capabilities::{
+    TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
+    TerminalMouseTrackingMode, TerminalSessionOptions,
+};
+#[cfg(test)]
+use color::{TerminalOutputColor, terminal_output_color};
+#[cfg(test)]
+use control::{
+    ENABLE_MOUSE_ALL_MOTION_REPORTING, ENABLE_MOUSE_BUTTON_REPORTING, ENABLE_MOUSE_DRAG_REPORTING,
+    ENABLE_SGR_MOUSE, mouse_reporting_tracking_sequence, sgr_mouse_reporting_sequence,
+};
+#[cfg(test)]
+use glyph::{TerminalOutputGlyph, terminal_output_glyph};
+#[cfg(test)]
+use input::{
+    CONTROL_MODIFIERS, SHIFT_MODIFIERS, TERMINAL_ESCAPE_SEQUENCES, bracketed_paste_char_event,
+    decode_alt_byte, decode_alt_bytes, decode_byte, decode_escape_sequence,
+    decode_known_escape_sequence, decode_known_escape_sequence_with_capabilities,
+    decode_text_bytes, is_known_escape_prefix, is_known_escape_prefix_of_longer,
+    is_known_escape_prefix_with_capabilities, terminal_escape_sequence_action,
 };
 
 #[cfg(unix)]
@@ -316,19 +347,69 @@ impl OutputDriver for MemoryOutputDriver {
 /// This driver decodes terminal escape sequences into the stable runtime event
 /// model. It is the default interactive input path for standard terminals, but
 /// it is only one possible implementation of [`InputDriver`].
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct AnsiInputDriver {
     backend: AnsiBackend,
     platform: AnsiInputPlatformState,
+    capabilities: TerminalCapabilities,
+    options: TerminalSessionOptions,
 }
 
 impl AnsiInputDriver {
     #[must_use]
     pub fn new() -> Self {
+        Self::with_capabilities_and_options(
+            TerminalCapabilities::from_environment(),
+            TerminalSessionOptions::default(),
+        )
+    }
+
+    #[must_use]
+    pub fn with_capabilities(capabilities: TerminalCapabilities) -> Self {
+        Self::with_capabilities_and_options(capabilities, TerminalSessionOptions::default())
+    }
+
+    #[must_use]
+    pub fn with_options(options: TerminalSessionOptions) -> Self {
+        Self::with_capabilities_and_options(TerminalCapabilities::from_environment(), options)
+    }
+
+    #[must_use]
+    pub fn with_capabilities_and_options(
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> Self {
         Self {
-            backend: AnsiBackend::new(),
+            backend: AnsiBackend::with_capabilities(capabilities),
             platform: Default::default(),
+            capabilities,
+            options,
         }
+    }
+
+    #[must_use]
+    pub const fn capabilities(&self) -> TerminalCapabilities {
+        self.capabilities
+    }
+
+    #[must_use]
+    pub const fn options(&self) -> TerminalSessionOptions {
+        self.options
+    }
+
+    pub fn set_capabilities(&mut self, capabilities: TerminalCapabilities) {
+        self.capabilities = capabilities;
+        self.backend.set_capabilities(capabilities);
+    }
+
+    pub fn set_options(&mut self, options: TerminalSessionOptions) {
+        self.options = options;
+    }
+}
+
+impl Default for AnsiInputDriver {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -336,19 +417,69 @@ impl AnsiInputDriver {
 ///
 /// This driver repaints the retained FV surface using ANSI escape sequences
 /// and keeps enough frame state to avoid the flicker of full-screen redraws.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct AnsiOutputDriver {
     backend: AnsiBackend,
     platform: AnsiOutputPlatformState,
+    capabilities: TerminalCapabilities,
+    options: TerminalSessionOptions,
+}
+
+impl Default for AnsiOutputDriver {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AnsiOutputDriver {
     #[must_use]
     pub fn new() -> Self {
+        Self::with_capabilities_and_options(
+            TerminalCapabilities::from_environment(),
+            TerminalSessionOptions::default(),
+        )
+    }
+
+    #[must_use]
+    pub fn with_capabilities(capabilities: TerminalCapabilities) -> Self {
+        Self::with_capabilities_and_options(capabilities, TerminalSessionOptions::default())
+    }
+
+    #[must_use]
+    pub fn with_options(options: TerminalSessionOptions) -> Self {
+        Self::with_capabilities_and_options(TerminalCapabilities::from_environment(), options)
+    }
+
+    #[must_use]
+    pub fn with_capabilities_and_options(
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> Self {
         Self {
-            backend: AnsiBackend::new(),
+            backend: AnsiBackend::with_capabilities(capabilities),
             platform: Default::default(),
+            capabilities,
+            options,
         }
+    }
+
+    #[must_use]
+    pub const fn capabilities(&self) -> TerminalCapabilities {
+        self.capabilities
+    }
+
+    #[must_use]
+    pub const fn options(&self) -> TerminalSessionOptions {
+        self.options
+    }
+
+    pub fn set_capabilities(&mut self, capabilities: TerminalCapabilities) {
+        self.capabilities = capabilities;
+        self.backend.set_capabilities(capabilities);
+    }
+
+    pub fn set_options(&mut self, options: TerminalSessionOptions) {
+        self.options = options;
     }
 }
 
@@ -434,28 +565,27 @@ pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
     last_surface: Option<Surface>,
     pending_input: VecDeque<u8>,
+    pending_events: VecDeque<TerminalEvent>,
     last_known_size: Option<Size>,
+    capabilities: TerminalCapabilities,
 }
 
 impl AnsiBackend {
-    // Some terminals do not reliably deliver the initial press event unless
-    // basic click tracking is enabled alongside motion reporting. We enable
-    // both the base button-report mode (`1000`) and any-event tracking
-    // (`1003`), with SGR (`1006`) for unambiguous coordinates.
-    const ENABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1000h\x1b[?1003h\x1b[?1006h";
-    const DISABLE_MOUSE_REPORTING: &[u8] = b"\x1b[?1006l\x1b[?1003l\x1b[?1000l";
-    // Focus reports let the runtime pause hover state and react to terminal
-    // focus changes instead of assuming the app window is always active.
-    const ENABLE_FOCUS_REPORTING: &[u8] = b"\x1b[?1004h";
-    const DISABLE_FOCUS_REPORTING: &[u8] = b"\x1b[?1004l";
-
+    #[cfg(test)]
     #[must_use]
     pub fn new() -> Self {
+        Self::with_capabilities(TerminalCapabilities::default())
+    }
+
+    #[must_use]
+    pub fn with_capabilities(capabilities: TerminalCapabilities) -> Self {
         Self {
             last_style: None,
             last_surface: None,
             pending_input: VecDeque::new(),
+            pending_events: VecDeque::new(),
             last_known_size: None,
+            capabilities,
         }
     }
 
@@ -464,145 +594,9 @@ impl AnsiBackend {
         self.last_surface = None;
     }
 
-    /// Renders the current surface using ANSI/VT escape sequences.
-    ///
-    /// This backend now keeps the previous frame and only repaints changed
-    /// cells. That avoids the visible flicker of clear-and-redraw rendering
-    /// and is a much closer fit to FV's buffered screen model.
-    fn render_to<W: Write>(
-        &mut self,
-        writer: &mut W,
-        surface: &Surface,
-        cursor_position: Option<Point>,
-    ) -> io::Result<()> {
-        self.last_style = None;
-        writer.write_all(b"\x1b[?25l")?;
-
-        let full_repaint = self
-            .last_surface
-            .as_ref()
-            .is_none_or(|previous| previous.size() != surface.size());
-
-        if full_repaint {
-            writer.write_all(b"\x1b[H\x1b[2J")?;
-            for (row_index, row) in surface.rows().enumerate() {
-                self.render_row(writer, row_index as u16, row)?;
-            }
-        } else if let Some(previous) = self.last_surface.clone() {
-            for y in 0..surface.size().height {
-                let current_row = surface
-                    .rows()
-                    .nth(y as usize)
-                    .expect("surface row in bounds");
-                let previous_row = previous
-                    .rows()
-                    .nth(y as usize)
-                    .expect("previous surface row in bounds");
-                if row_contains_wide_glyph(current_row) || row_contains_wide_glyph(previous_row) {
-                    if current_row != previous_row {
-                        self.render_row(writer, y, current_row)?;
-                    }
-                    continue;
-                }
-                for x in 0..surface.size().width {
-                    let current = surface.get(x, y).expect("surface cell in bounds");
-                    let prior = previous.get(x, y).expect("previous surface cell in bounds");
-                    if current == prior {
-                        continue;
-                    }
-
-                    self.write_cursor_position(writer, y, x)?;
-                    self.write_style(writer, current.style)?;
-                    writer.write_all(current.symbol.as_bytes())?;
-                }
-            }
-        }
-
-        writer.write_all(b"\x1b[0m")?;
-        if let Some(cursor) = cursor_position {
-            self.write_cursor_position(writer, cursor.y as u16, cursor.x as u16)?;
-            writer.write_all(b"\x1b[?25h")?;
-        }
-        writer.flush()?;
-        self.last_surface = Some(surface.clone());
-        Ok(())
+    fn set_capabilities(&mut self, capabilities: TerminalCapabilities) {
+        self.capabilities = capabilities;
     }
-
-    fn render_row<W: Write>(
-        &mut self,
-        writer: &mut W,
-        row_index: u16,
-        row: &[crate::core::Cell],
-    ) -> io::Result<()> {
-        let mut x = 0usize;
-        while x < row.len() {
-            let cell = &row[x];
-            let width = cell_display_width(&cell.symbol).max(1);
-            self.write_style(writer, cell.style)?;
-            self.write_cursor_position(writer, row_index, x as u16)?;
-            writer.write_all(cell.symbol.as_bytes())?;
-            x += width;
-        }
-        Ok(())
-    }
-
-    fn write_cursor_position<W: Write>(
-        &self,
-        writer: &mut W,
-        row: u16,
-        column: u16,
-    ) -> io::Result<()> {
-        write!(writer, "\x1b[{};{}H", row + 1, column + 1)
-    }
-
-    fn write_style<W: Write>(&mut self, writer: &mut W, style: Style) -> io::Result<()> {
-        if self.last_style == Some(style) {
-            return Ok(());
-        }
-
-        write!(writer, "\x1b[0")?;
-
-        if style.bold {
-            write!(writer, ";1")?;
-        }
-        if style.underline {
-            write!(writer, ";4")?;
-        }
-        if style.reverse {
-            write!(writer, ";7")?;
-        }
-
-        self.write_foreground(writer, style.foreground)?;
-        self.write_background(writer, style.background)?;
-        write!(writer, "m")?;
-
-        self.last_style = Some(style);
-        Ok(())
-    }
-
-    fn write_foreground<W: Write>(&self, writer: &mut W, color: Color) -> io::Result<()> {
-        match color {
-            Color::Default => write!(writer, ";39"),
-            Color::Indexed(index) => write!(writer, ";38;5;{index}"),
-            Color::Rgb(r, g, b) => write!(writer, ";38;2;{r};{g};{b}"),
-        }
-    }
-
-    fn write_background<W: Write>(&self, writer: &mut W, color: Color) -> io::Result<()> {
-        match color {
-            Color::Default => write!(writer, ";49"),
-            Color::Indexed(index) => write!(writer, ";48;5;{index}"),
-            Color::Rgb(r, g, b) => write!(writer, ";48;2;{r};{g};{b}"),
-        }
-    }
-}
-
-fn cell_display_width(symbol: &str) -> usize {
-    UnicodeWidthStr::width(symbol)
-}
-
-fn row_contains_wide_glyph(row: &[crate::core::Cell]) -> bool {
-    row.iter().any(|cell| cell_display_width(&cell.symbol) != 1)
 }
 
 fn trace_enabled() -> bool {
@@ -683,402 +677,246 @@ impl OutputDriver for AnsiOutputDriver {
     }
 }
 
-fn decode_ascii_control_key(byte: u8) -> Option<KeyEvent> {
-    // Most terminals send Ctrl+A..Ctrl+Z as raw ASCII control bytes rather than
-    // as printable characters with an explicit modifier flag.
-    let letter = match byte {
-        0x01..=0x1a => (b'a' + (byte - 0x01)) as char,
-        _ => return None,
-    };
-
-    Some(KeyEvent {
-        code: KeyCode::Char(letter),
-        modifiers: Modifiers {
-            shift: false,
-            control: true,
-            alt: false,
-        },
-    })
-}
-
-fn decode_byte(byte: u8) -> TerminalEvent {
-    match byte {
-        0x08 | 0x7f => TerminalEvent::Key(KeyEvent {
-            code: KeyCode::Backspace,
-            modifiers: Modifiers::default(),
-        }),
-        b'\t' => TerminalEvent::Key(KeyEvent {
-            code: KeyCode::Tab,
-            modifiers: Modifiers::default(),
-        }),
-        b'\r' | b'\n' => TerminalEvent::Key(KeyEvent {
-            code: KeyCode::Enter,
-            modifiers: Modifiers::default(),
-        }),
-        b' ' => TerminalEvent::Key(KeyEvent {
-            code: KeyCode::Char(' '),
-            modifiers: Modifiers::default(),
-        }),
-        0x1b => TerminalEvent::Key(KeyEvent {
-            code: KeyCode::Escape,
-            modifiers: Modifiers::default(),
-        }),
-        value if decode_ascii_control_key(value).is_some() => {
-            TerminalEvent::Key(decode_ascii_control_key(value).expect("checked above"))
-        }
-        value => TerminalEvent::Key(KeyEvent {
-            code: KeyCode::Char(value as char),
-            modifiers: Modifiers::default(),
-        }),
-    }
-}
-
-fn utf8_sequence_len(first_byte: u8) -> Option<usize> {
-    match first_byte {
-        0x00..=0x7f => None,
-        0xc2..=0xdf => Some(2),
-        0xe0..=0xef => Some(3),
-        0xf0..=0xf4 => Some(4),
-        _ => None,
-    }
-}
-
-fn decode_text_bytes(bytes: &[u8]) -> Option<TerminalEvent> {
-    if bytes.len() == 1 && bytes[0] < 0x80 {
-        return Some(decode_byte(bytes[0]));
-    }
-
-    let decoded = std::str::from_utf8(bytes).ok()?;
-    let mut chars = decoded.chars();
-    let ch = chars.next()?;
-    if chars.next().is_some() {
-        return None;
-    }
-
-    Some(TerminalEvent::Key(KeyEvent {
-        code: KeyCode::Char(ch),
-        modifiers: Modifiers::default(),
-    }))
-}
-
-#[cfg(test)]
-fn decode_escape_sequence(bytes: &[u8]) -> TerminalEvent {
-    decode_known_escape_sequence(bytes).unwrap_or(TerminalEvent::Key(KeyEvent {
-        code: KeyCode::Escape,
-        modifiers: Modifiers::default(),
-    }))
-}
-
-#[cfg(test)]
-fn decode_alt_byte(byte: u8) -> Option<TerminalEvent> {
-    decode_alt_bytes(&[byte])
-}
-
-fn decode_alt_bytes(bytes: &[u8]) -> Option<TerminalEvent> {
-    let TerminalEvent::Key(mut key) = decode_text_bytes(bytes)? else {
-        return None;
-    };
-
-    match key.code {
-        KeyCode::Char(_) | KeyCode::Enter | KeyCode::Tab | KeyCode::Backspace => {
-            key.modifiers.alt = true;
-            Some(TerminalEvent::Key(key))
-        }
-        _ => None,
-    }
-}
-
-fn decode_known_escape_sequence(bytes: &[u8]) -> Option<TerminalEvent> {
-    if bytes.is_empty() {
-        return None;
-    }
-
-    if let Some(mouse) = decode_x10_mouse_sequence(bytes) {
-        return Some(TerminalEvent::Mouse(mouse));
-    }
-
-    if let Some(mouse) = decode_sgr_mouse_sequence(bytes) {
-        return Some(TerminalEvent::Mouse(mouse));
-    }
-
-    if let Some(key) = decode_modified_csi_key(bytes) {
-        return Some(TerminalEvent::Key(key));
-    }
-
-    let code = match bytes {
-        [b'O', b'P'] => Some(KeyCode::Function(1)),
-        [b'O', b'Q'] => Some(KeyCode::Function(2)),
-        [b'O', b'R'] => Some(KeyCode::Function(3)),
-        [b'O', b'S'] => Some(KeyCode::Function(4)),
-        [b'[', b'I'] => return Some(TerminalEvent::FocusGained),
-        [b'[', b'O'] => return Some(TerminalEvent::FocusLost),
-        [b'[', b'A'] | [b'O', b'A'] => Some(KeyCode::Up),
-        [b'[', b'B'] | [b'O', b'B'] => Some(KeyCode::Down),
-        [b'[', b'C'] | [b'O', b'C'] => Some(KeyCode::Right),
-        [b'[', b'D'] | [b'O', b'D'] => Some(KeyCode::Left),
-        [b'[', b'H'] | [b'O', b'H'] => Some(KeyCode::Home),
-        [b'[', b'F'] | [b'O', b'F'] => Some(KeyCode::End),
-        [b'[', b'Z'] => Some(KeyCode::BackTab),
-        [b'[', b'1', b'1', b'~'] => Some(KeyCode::Function(1)),
-        [b'[', b'1', b'2', b'~'] => Some(KeyCode::Function(2)),
-        [b'[', b'1', b'3', b'~'] => Some(KeyCode::Function(3)),
-        [b'[', b'1', b'4', b'~'] => Some(KeyCode::Function(4)),
-        [b'[', b'1', b'5', b'~'] => Some(KeyCode::Function(5)),
-        [b'[', b'1', b'7', b'~'] => Some(KeyCode::Function(6)),
-        [b'[', b'1', b'8', b'~'] => Some(KeyCode::Function(7)),
-        [b'[', b'1', b'9', b'~'] => Some(KeyCode::Function(8)),
-        [b'[', b'2', b'0', b'~'] => Some(KeyCode::Function(9)),
-        [b'[', b'2', b'1', b'~'] => Some(KeyCode::Function(10)),
-        [b'[', b'2', b'3', b'~'] => Some(KeyCode::Function(11)),
-        [b'[', b'2', b'4', b'~'] => Some(KeyCode::Function(12)),
-        [b'[', b'2', b'~'] => Some(KeyCode::Insert),
-        [b'[', b'3', b'~'] => Some(KeyCode::Delete),
-        [b'[', b'5', b'~'] => Some(KeyCode::PageUp),
-        [b'[', b'6', b'~'] => Some(KeyCode::PageDown),
-        [b'[', b'1', b'~'] | [b'[', b'7', b'~'] => Some(KeyCode::Home),
-        [b'[', b'4', b'~'] | [b'[', b'8', b'~'] => Some(KeyCode::End),
-        _ => None,
-    }?;
-
-    Some(TerminalEvent::Key(KeyEvent {
-        code,
-        modifiers: Modifiers::default(),
-    }))
-}
-
-fn decode_modified_csi_key(bytes: &[u8]) -> Option<KeyEvent> {
-    let [b'[', rest @ ..] = bytes else {
-        return None;
-    };
-    let terminator = *rest.last()?;
-    let payload = std::str::from_utf8(&rest[..rest.len() - 1]).ok()?;
-    let mut parts = payload.split(';');
-    let first: u16 = parts.next()?.parse().ok()?;
-    let modifier: u16 = parts.next()?.parse().ok()?;
-    if parts.next().is_some() {
-        return None;
-    }
-
-    let modifiers = decode_xterm_modifiers(modifier)?;
-    let code = match (first, terminator) {
-        (1, b'A') => KeyCode::Up,
-        (1, b'B') => KeyCode::Down,
-        (1, b'C') => KeyCode::Right,
-        (1, b'D') => KeyCode::Left,
-        (1, b'H') => KeyCode::Home,
-        (1, b'F') => KeyCode::End,
-        (1, b'P') => KeyCode::Function(1),
-        (1, b'Q') => KeyCode::Function(2),
-        (1, b'R') => KeyCode::Function(3),
-        (1, b'S') => KeyCode::Function(4),
-        (11, b'~') => KeyCode::Function(1),
-        (12, b'~') => KeyCode::Function(2),
-        (13, b'~') => KeyCode::Function(3),
-        (14, b'~') => KeyCode::Function(4),
-        (15, b'~') => KeyCode::Function(5),
-        (17, b'~') => KeyCode::Function(6),
-        (18, b'~') => KeyCode::Function(7),
-        (19, b'~') => KeyCode::Function(8),
-        (20, b'~') => KeyCode::Function(9),
-        (21, b'~') => KeyCode::Function(10),
-        (23, b'~') => KeyCode::Function(11),
-        (24, b'~') => KeyCode::Function(12),
-        (2, b'~') => KeyCode::Insert,
-        (3, b'~') => KeyCode::Delete,
-        (5, b'~') => KeyCode::PageUp,
-        (6, b'~') => KeyCode::PageDown,
-        _ => return None,
-    };
-
-    Some(KeyEvent { code, modifiers })
-}
-
-fn decode_xterm_modifiers(modifier: u16) -> Option<Modifiers> {
-    let encoded = modifier.checked_sub(1)?;
-    if encoded > 7 {
-        return None;
-    }
-
-    Some(Modifiers {
-        shift: encoded & 0b001 != 0,
-        alt: encoded & 0b010 != 0,
-        control: encoded & 0b100 != 0,
-    })
-}
-
-fn decode_sgr_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
-    let [b'[', b'<', rest @ ..] = bytes else {
-        return None;
-    };
-    if rest.is_empty() {
-        return None;
-    }
-
-    let terminator = *rest.last()?;
-    if terminator != b'M' && terminator != b'm' {
-        return None;
-    }
-
-    let payload = std::str::from_utf8(&rest[..rest.len() - 1]).ok()?;
-    let mut parts = payload.split(';');
-    let button_code: u16 = parts.next()?.parse().ok()?;
-    let column: i32 = parts.next()?.parse().ok()?;
-    let row: i32 = parts.next()?.parse().ok()?;
-
-    if parts.next().is_some() {
-        return None;
-    }
-
-    let position = Point::new(column - 1, row - 1);
-    if button_code & 64 != 0 {
-        return Some(decode_wheel_event(button_code, position));
-    }
-
-    if terminator == b'm' {
-        return Some(MouseEvent::Up {
-            button: decode_mouse_button(button_code)?,
-            position,
-        });
-    }
-
-    if button_code & 32 != 0 {
-        return Some(MouseEvent::Move { position });
-    }
-
-    Some(MouseEvent::Down {
-        button: decode_mouse_button(button_code)?,
-        position,
-    })
-}
-
-fn decode_x10_mouse_sequence(bytes: &[u8]) -> Option<MouseEvent> {
-    let [b'[', b'M', button, column, row] = *bytes else {
-        return None;
-    };
-
-    let button_code = u16::from(button.checked_sub(32)?);
-    let position = Point::new(
-        i32::from(column.checked_sub(33)?),
-        i32::from(row.checked_sub(33)?),
-    );
-
-    if button_code & 64 != 0 {
-        return Some(decode_wheel_event(button_code, position));
-    }
-
-    if button_code & 32 != 0 {
-        return Some(MouseEvent::Move { position });
-    }
-
-    match button_code & 0b11 {
-        0..=2 => Some(MouseEvent::Down {
-            button: decode_mouse_button(button_code)?,
-            position,
-        }),
-        3 => Some(MouseEvent::Up {
-            button: MouseButton::Left,
-            position,
-        }),
-        _ => None,
-    }
-}
-
-// `Esc`-prefixed Meta/Alt fallback is meant to be usable by humans typing
-// `Esc` followed by a mnemonic, not only by terminals emitting both bytes
-// nearly back-to-back. A more generous first-byte timeout makes that portable
-// fallback practical on Unix/macOS terminals at the cost of delaying a lone
-// `Esc` slightly, which is acceptable now that `Esc` is no longer a global
-// application-exit key.
-const ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS: i32 = 300;
-const ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS: i32 = 40;
-const ESCAPE_SEQUENCE_MAX_BYTES: usize = 64;
-
-const KNOWN_ESCAPE_SEQUENCES: &[&[u8]] = &[
-    b"OP", b"OQ", b"OR", b"OS", b"[I", b"[O", b"[A", b"[B", b"[C", b"[D", b"OA", b"OB", b"OC",
-    b"OD", b"[H", b"[F", b"OH", b"OF", b"[Z", b"[11~", b"[12~", b"[13~", b"[14~", b"[15~", b"[17~",
-    b"[18~", b"[19~", b"[20~", b"[21~", b"[23~", b"[24~", b"[2~", b"[3~", b"[5~", b"[6~", b"[1~",
-    b"[7~", b"[4~", b"[8~",
-];
-
-fn decode_mouse_button(button_code: u16) -> Option<MouseButton> {
-    match button_code & 0b11 {
-        0 => Some(MouseButton::Left),
-        1 => Some(MouseButton::Middle),
-        2 => Some(MouseButton::Right),
-        3 => None,
-        _ => None,
-    }
-}
-
-fn decode_wheel_event(button_code: u16, position: Point) -> MouseEvent {
-    if button_code & 0b1 == 0 {
-        MouseEvent::ScrollUp { position }
-    } else {
-        MouseEvent::ScrollDown { position }
-    }
-}
-
-fn is_known_escape_prefix(bytes: &[u8]) -> bool {
-    if bytes.is_empty() {
-        return false;
-    }
-
-    KNOWN_ESCAPE_SEQUENCES
-        .iter()
-        .any(|sequence| sequence.starts_with(bytes))
-        || is_x10_mouse_prefix(bytes)
-        || is_sgr_mouse_prefix(bytes)
-        || is_modified_csi_prefix(bytes)
-}
-
-fn is_x10_mouse_prefix(bytes: &[u8]) -> bool {
-    match bytes {
-        [b'['] | [b'[', b'M'] => true,
-        [b'[', b'M', ..] => bytes.len() <= 5,
-        _ => false,
-    }
-}
-
-fn is_sgr_mouse_prefix(bytes: &[u8]) -> bool {
-    match bytes {
-        [b'[', b'<'] => true,
-        [b'[', b'<', rest @ ..] => {
-            let terminator_count = rest
-                .iter()
-                .filter(|byte| **byte == b'M' || **byte == b'm')
-                .count();
-            if terminator_count > 1 {
-                return false;
-            }
-
-            rest.iter().all(|byte| {
-                byte.is_ascii_digit() || *byte == b';' || *byte == b'M' || *byte == b'm'
-            })
-        }
-        _ => false,
-    }
-}
-
-fn is_modified_csi_prefix(bytes: &[u8]) -> bool {
-    let [b'[', rest @ ..] = bytes else {
-        return false;
-    };
-    if rest.is_empty() {
-        return false;
-    }
-
-    rest.iter().all(|byte| {
-        byte.is_ascii_digit()
-            || *byte == b';'
-            || matches!(*byte, b'A'..=b'D' | b'F'..=b'H' | b'P'..=b'S' | b'~')
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::{Cell, Size};
     use std::time::Duration;
+
+    #[test]
+    fn terminal_capabilities_classify_linux_console_conservatively() {
+        let capabilities = terminal_capabilities_from_values("linux", "", "C");
+        assert_eq!(capabilities.family, TerminalFamily::LinuxConsole);
+        assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::CodePage437);
+        assert!(!capabilities.cursor_shape);
+        assert!(!capabilities.focus_reporting);
+        assert!(!capabilities.mouse_reporting);
+        assert!(!capabilities.mouse_drag_reporting);
+        assert!(!capabilities.mouse_all_motion_reporting);
+        assert!(!capabilities.sgr_mouse);
+        assert!(!capabilities.bracketed_paste);
+        assert!(!capabilities.alternate_screen);
+        assert!(!capabilities.autowrap_control);
+    }
+
+    #[test]
+    fn terminal_capabilities_classify_truecolor_xterm() {
+        let capabilities =
+            terminal_capabilities_from_values("xterm-256color", "truecolor", "en_US.UTF-8");
+        assert_eq!(capabilities.family, TerminalFamily::PosixTerminal);
+        assert_eq!(capabilities.color_mode, TerminalColorMode::TrueColor);
+        assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::Unicode);
+        assert!(capabilities.cursor_shape);
+        assert!(capabilities.focus_reporting);
+        assert!(capabilities.sgr_mouse);
+        assert!(capabilities.bracketed_paste);
+        assert!(capabilities.autowrap_control);
+    }
+
+    #[test]
+    fn terminal_session_options_use_fv_style_terminal_ownership_by_default() {
+        let options = TerminalSessionOptions::default();
+        assert!(options.raw_mode);
+        assert!(options.mouse_reporting);
+        assert_eq!(options.mouse_tracking, TerminalMouseTrackingMode::AllMotion);
+        assert!(options.focus_reporting);
+        assert!(options.bracketed_paste);
+        assert!(options.resize_reporting);
+        assert!(options.hide_cursor);
+        assert!(options.set_cursor_shape);
+        assert!(options.clear_on_finish);
+        assert!(!options.alternate_screen);
+        assert!(options.disable_autowrap);
+    }
+
+    #[test]
+    fn bracketed_paste_chars_map_to_existing_key_events() {
+        assert_eq!(
+            bracketed_paste_char_event('a'),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('a'),
+                modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            bracketed_paste_char_event('\n'),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            bracketed_paste_char_event('\t'),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Tab,
+                modifiers: Modifiers::default(),
+            })
+        );
+    }
+
+    #[test]
+    fn terminal_output_color_respects_capability_color_mode() {
+        assert_eq!(
+            terminal_output_color(TerminalColorMode::TrueColor, Color::Rgb(0x12, 0x34, 0x56)),
+            TerminalOutputColor::Rgb(0x12, 0x34, 0x56)
+        );
+        assert_eq!(
+            terminal_output_color(TerminalColorMode::Ansi256, Color::Rgb(0xFF, 0x00, 0x00)),
+            TerminalOutputColor::Ansi256(196)
+        );
+        assert_eq!(
+            terminal_output_color(TerminalColorMode::Ansi16, Color::Rgb(0x00, 0x00, 0xAA)),
+            TerminalOutputColor::Ansi16(4)
+        );
+        assert_eq!(
+            terminal_output_color(TerminalColorMode::Ansi16, Color::Indexed(196)),
+            TerminalOutputColor::Ansi16(1)
+        );
+        assert_eq!(
+            terminal_output_color(TerminalColorMode::Monochrome, Color::Indexed(2)),
+            TerminalOutputColor::Default
+        );
+    }
+
+    #[test]
+    fn terminal_output_glyph_respects_capability_glyph_mode() {
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::Unicode, "┌"),
+            TerminalOutputGlyph::Text("┌")
+        );
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::AlternateCharacterSet, "┌"),
+            TerminalOutputGlyph::Acs(b'l')
+        );
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::AlternateCharacterSet, "─"),
+            TerminalOutputGlyph::Acs(b'q')
+        );
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::Ascii, "┌"),
+            TerminalOutputGlyph::Ascii('+')
+        );
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::Ascii, "─"),
+            TerminalOutputGlyph::Ascii('-')
+        );
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::Ascii, "😀"),
+            TerminalOutputGlyph::Ascii('?')
+        );
+    }
+
+    #[test]
+    fn mouse_tracking_sequence_respects_requested_mode_and_capabilities() {
+        let capabilities = TerminalCapabilities::xterm_like();
+        let mut options = TerminalSessionOptions::default();
+
+        options.mouse_tracking = TerminalMouseTrackingMode::AllMotion;
+        assert_eq!(
+            mouse_reporting_tracking_sequence(capabilities, options),
+            Some(ENABLE_MOUSE_ALL_MOTION_REPORTING)
+        );
+        assert_eq!(
+            sgr_mouse_reporting_sequence(capabilities, options),
+            Some(ENABLE_SGR_MOUSE)
+        );
+
+        options.mouse_tracking = TerminalMouseTrackingMode::Drag;
+        assert_eq!(
+            mouse_reporting_tracking_sequence(capabilities, options),
+            Some(ENABLE_MOUSE_DRAG_REPORTING)
+        );
+
+        options.mouse_tracking = TerminalMouseTrackingMode::ButtonOnly;
+        assert_eq!(
+            mouse_reporting_tracking_sequence(capabilities, options),
+            Some(ENABLE_MOUSE_BUTTON_REPORTING)
+        );
+    }
+
+    #[test]
+    fn mouse_tracking_sequence_downgrades_to_supported_capabilities() {
+        let mut capabilities = TerminalCapabilities::xterm_like();
+        capabilities.mouse_all_motion_reporting = false;
+        let options = TerminalSessionOptions::default();
+        assert_eq!(
+            mouse_reporting_tracking_sequence(capabilities, options),
+            Some(ENABLE_MOUSE_DRAG_REPORTING)
+        );
+
+        capabilities.mouse_drag_reporting = false;
+        assert_eq!(
+            mouse_reporting_tracking_sequence(capabilities, options),
+            Some(ENABLE_MOUSE_BUTTON_REPORTING)
+        );
+
+        capabilities.mouse_reporting = false;
+        assert_eq!(
+            mouse_reporting_tracking_sequence(capabilities, options),
+            None
+        );
+        assert_eq!(sgr_mouse_reporting_sequence(capabilities, options), None);
+    }
+
+    #[test]
+    fn terminal_escape_table_entries_decode_and_match_prefixes() {
+        for sequence in TERMINAL_ESCAPE_SEQUENCES {
+            assert_eq!(
+                terminal_escape_sequence_action(TerminalCapabilities::default(), sequence.bytes),
+                Some(sequence.action),
+                "missing exact decoder entry for {:?}",
+                sequence.bytes
+            );
+            for prefix_len in 1..=sequence.bytes.len() {
+                assert!(
+                    is_known_escape_prefix(&sequence.bytes[..prefix_len]),
+                    "missing prefix for {:?}",
+                    &sequence.bytes[..prefix_len]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn terminal_family_specific_escape_table_overrides_global_meanings() {
+        let xterm = TerminalCapabilities::xterm_like();
+        let freebsd = TerminalCapabilities {
+            family: TerminalFamily::FreeBsdConsole,
+            ..TerminalCapabilities::xterm_like()
+        };
+
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(xterm, b"[I"),
+            Some(TerminalEvent::FocusGained)
+        );
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(freebsd, b"[I"),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers: Modifiers::default(),
+            }))
+        );
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(xterm, b"[O"),
+            Some(TerminalEvent::FocusLost)
+        );
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(freebsd, b"[O"),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(3),
+                modifiers: Modifiers::default(),
+            }))
+        );
+        assert!(is_known_escape_prefix_with_capabilities(freebsd, b"[G"));
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(freebsd, b"[G"),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers: Modifiers::default(),
+            }))
+        );
+    }
 
     #[test]
     fn ansi_renderer_emits_initial_clear_and_cell_content() {
@@ -1163,6 +1001,84 @@ mod tests {
         let shown_rendered = String::from_utf8(shown).unwrap();
         assert!(shown_rendered.contains("\x1b[1;2H"));
         assert!(shown_rendered.contains("\x1b[?25h"));
+    }
+
+    #[test]
+    fn ansi_renderer_downgrades_rgb_for_ansi16_terminals() {
+        let mut surface = Surface::new(Size::new(1, 1));
+        let _ = surface.set(
+            0,
+            0,
+            Cell::new(
+                "R",
+                Style::new(Color::Rgb(0xFF, 0x55, 0x55), Color::Default),
+            ),
+        );
+        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
+            color_mode: TerminalColorMode::Ansi16,
+            ..TerminalCapabilities::xterm_like()
+        });
+
+        let mut output = Vec::new();
+        backend.render_to(&mut output, &surface, None).unwrap();
+        let rendered = String::from_utf8(output).unwrap();
+        assert!(rendered.contains("\x1b[0;91;49m"));
+        assert!(!rendered.contains("38;2"));
+        assert!(!rendered.contains("38;5"));
+    }
+
+    #[test]
+    fn ansi_renderer_suppresses_colors_for_monochrome_terminals() {
+        let mut surface = Surface::new(Size::new(1, 1));
+        let _ = surface.set(
+            0,
+            0,
+            Cell::new("M", Style::new(Color::Indexed(2), Color::Indexed(4))),
+        );
+        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
+            color_mode: TerminalColorMode::Monochrome,
+            ..TerminalCapabilities::xterm_like()
+        });
+
+        let mut output = Vec::new();
+        backend.render_to(&mut output, &surface, None).unwrap();
+        let rendered = String::from_utf8(output).unwrap();
+        assert!(rendered.contains("\x1b[0;39;49m"));
+        assert!(!rendered.contains("38;"));
+        assert!(!rendered.contains("48;"));
+    }
+
+    #[test]
+    fn ansi_renderer_uses_acs_for_alternate_character_set_glyphs() {
+        let mut surface = Surface::new(Size::new(1, 1));
+        let _ = surface.set(0, 0, Cell::new("┌", Style::default()));
+        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
+            glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
+            ..TerminalCapabilities::xterm_like()
+        });
+
+        let mut output = Vec::new();
+        backend.render_to(&mut output, &surface, None).unwrap();
+        let rendered = String::from_utf8(output).unwrap();
+        assert!(rendered.contains("\x1b(0l\x1b(B"));
+        assert!(!rendered.contains('┌'));
+    }
+
+    #[test]
+    fn ansi_renderer_uses_ascii_fallback_glyphs() {
+        let mut surface = Surface::new(Size::new(1, 1));
+        let _ = surface.set(0, 0, Cell::new("┌", Style::default()));
+        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
+            glyph_mode: TerminalGlyphMode::Ascii,
+            ..TerminalCapabilities::xterm_like()
+        });
+
+        let mut output = Vec::new();
+        backend.render_to(&mut output, &surface, None).unwrap();
+        let rendered = String::from_utf8(output).unwrap();
+        assert!(rendered.contains('+'));
+        assert!(!rendered.contains('┌'));
+        assert!(!rendered.contains("\x1b(0"));
     }
 
     #[test]
@@ -1297,6 +1213,52 @@ mod tests {
     }
 
     #[test]
+    fn decodes_fv_terminal_escape_table_variants() {
+        assert_eq!(
+            decode_escape_sequence(b"[[A"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(1),
+                modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[M"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(1),
+                modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"Ot"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[25~"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(3),
+                modifiers: SHIFT_MODIFIERS,
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[Oa"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers: CONTROL_MODIFIERS,
+            })
+        );
+    }
+
+    #[test]
+    fn exact_escape_sequences_can_also_be_longer_prefixes() {
+        assert!(is_known_escape_prefix_of_longer(b"[M"));
+        assert!(is_known_escape_prefix_of_longer(b"[O"));
+        assert!(!is_known_escape_prefix_of_longer(b"[A"));
+    }
+
+    #[test]
     fn decodes_alt_modified_bytes() {
         assert_eq!(
             decode_alt_byte(b'f'),
@@ -1362,8 +1324,28 @@ mod tests {
         );
         assert_eq!(
             decode_escape_sequence(b"[<32;12;9M"),
+            TerminalEvent::Mouse(MouseEvent::Drag {
+                button: MouseButton::Left,
+                position: Point::new(11, 8),
+                modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[<35;12;9M"),
             TerminalEvent::Mouse(MouseEvent::Move {
                 position: Point::new(11, 8),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(b"[<60;12;9M"),
+            TerminalEvent::Mouse(MouseEvent::Drag {
+                button: MouseButton::Left,
+                position: Point::new(11, 8),
+                modifiers: Modifiers {
+                    shift: true,
+                    control: true,
+                    alt: true,
+                },
             })
         );
     }
@@ -1375,6 +1357,14 @@ mod tests {
             TerminalEvent::Mouse(MouseEvent::Down {
                 button: MouseButton::Left,
                 position: Point::new(4, 5),
+            })
+        );
+        assert_eq!(
+            decode_escape_sequence(&[b'[', b'M', 64, 37, 38]),
+            TerminalEvent::Mouse(MouseEvent::Drag {
+                button: MouseButton::Left,
+                position: Point::new(4, 5),
+                modifiers: Modifiers::default(),
             })
         );
     }
