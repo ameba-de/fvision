@@ -9,10 +9,10 @@ use crate::{
 };
 
 use super::control::{
-    BRACKETED_PASTE_END, BRACKETED_PASTE_START, DISABLE_AUTOWRAP, DISABLE_BRACKETED_PASTE,
-    DISABLE_FOCUS_REPORTING, DISABLE_MOUSE_REPORTING, ENABLE_AUTOWRAP, ENABLE_BRACKETED_PASTE,
-    ENABLE_FOCUS_REPORTING, ENTER_ALTERNATE_SCREEN, EXIT_ALTERNATE_SCREEN,
-    mouse_reporting_tracking_sequence, sgr_mouse_reporting_sequence,
+    BRACKETED_PASTE_END, BRACKETED_PASTE_START, TerminalControl, TerminalControlProfile,
+    input_session_enter_controls, mouse_reporting_enter_controls, output_session_enter_controls,
+    write_control_with_profile, write_controls_with_profile,
+    write_full_terminal_reset_with_profile,
 };
 use super::input::{
     ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS, ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS,
@@ -58,25 +58,39 @@ pub(super) struct RawModeGuard {
 }
 
 #[derive(Debug)]
-pub(super) struct MouseReportingGuard;
+pub(super) struct MouseReportingGuard {
+    profile: TerminalControlProfile,
+}
 
 #[derive(Debug)]
-pub(super) struct FocusReportingGuard;
+pub(super) struct FocusReportingGuard {
+    profile: TerminalControlProfile,
+}
 
 #[derive(Debug)]
-pub(super) struct BracketedPasteGuard;
+pub(super) struct BracketedPasteGuard {
+    profile: TerminalControlProfile,
+}
 
 #[derive(Debug)]
-pub(super) struct CursorVisibilityGuard;
+pub(super) struct CursorVisibilityGuard {
+    profile: TerminalControlProfile,
+}
 
 #[derive(Debug)]
-pub(super) struct CursorShapeGuard;
+pub(super) struct CursorShapeGuard {
+    profile: TerminalControlProfile,
+}
 
 #[derive(Debug)]
-pub(super) struct AlternateScreenGuard;
+pub(super) struct AlternateScreenGuard {
+    profile: TerminalControlProfile,
+}
 
 #[derive(Debug)]
-pub(super) struct AutowrapGuard;
+pub(super) struct AutowrapGuard {
+    profile: TerminalControlProfile,
+}
 
 #[derive(Debug)]
 pub(super) struct ResizeSignalGuard {
@@ -108,57 +122,62 @@ impl MouseReportingGuard {
         capabilities: TerminalCapabilities,
         options: TerminalSessionOptions,
     ) -> io::Result<Self> {
-        if let Some(sequence) = mouse_reporting_tracking_sequence(capabilities, options) {
-            write_control_sequence(sequence)?;
-        }
-        if let Some(sequence) = sgr_mouse_reporting_sequence(capabilities, options) {
-            write_control_sequence(sequence)?;
-        }
-        Ok(Self)
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        write_terminal_controls(
+            profile,
+            &mouse_reporting_enter_controls(capabilities, options),
+        )?;
+        Ok(Self { profile })
     }
 }
 
 impl FocusReportingGuard {
-    pub(super) fn new() -> io::Result<Self> {
-        write_control_sequence(ENABLE_FOCUS_REPORTING)?;
-        Ok(Self)
+    pub(super) fn new(capabilities: TerminalCapabilities) -> io::Result<Self> {
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        write_terminal_control(profile, TerminalControl::EnableFocusReporting)?;
+        Ok(Self { profile })
     }
 }
 
 impl BracketedPasteGuard {
-    pub(super) fn new() -> io::Result<Self> {
-        write_control_sequence(ENABLE_BRACKETED_PASTE)?;
-        Ok(Self)
+    pub(super) fn new(capabilities: TerminalCapabilities) -> io::Result<Self> {
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        write_terminal_control(profile, TerminalControl::EnableBracketedPaste)?;
+        Ok(Self { profile })
     }
 }
 
 impl CursorVisibilityGuard {
-    pub(super) fn new() -> io::Result<Self> {
-        write_control_sequence(b"\x1b[?25l")?;
-        Ok(Self)
+    pub(super) fn new(capabilities: TerminalCapabilities) -> io::Result<Self> {
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        write_terminal_control(profile, TerminalControl::HideCursor)?;
+        Ok(Self { profile })
     }
 }
 
 impl CursorShapeGuard {
-    pub(super) fn new() -> io::Result<Self> {
+    pub(super) fn new(capabilities: TerminalCapabilities) -> io::Result<Self> {
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
         // DECSCUSR: request a steady block cursor while the ANSI driver owns
         // the terminal. Terminals that do not support it will simply ignore it.
-        write_control_sequence(b"\x1b[2 q")?;
-        Ok(Self)
+        write_terminal_control(profile, TerminalControl::SetCursorSteadyBlock)?;
+        Ok(Self { profile })
     }
 }
 
 impl AlternateScreenGuard {
-    pub(super) fn new() -> io::Result<Self> {
-        write_control_sequence(ENTER_ALTERNATE_SCREEN)?;
-        Ok(Self)
+    pub(super) fn new(capabilities: TerminalCapabilities) -> io::Result<Self> {
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        write_terminal_control(profile, TerminalControl::EnterAlternateScreen)?;
+        Ok(Self { profile })
     }
 }
 
 impl AutowrapGuard {
-    pub(super) fn new() -> io::Result<Self> {
-        write_control_sequence(DISABLE_AUTOWRAP)?;
-        Ok(Self)
+    pub(super) fn new(capabilities: TerminalCapabilities) -> io::Result<Self> {
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        write_terminal_control(profile, TerminalControl::DisableAutowrap)?;
+        Ok(Self { profile })
     }
 }
 
@@ -198,44 +217,44 @@ impl Drop for RawModeGuard {
 
 impl Drop for MouseReportingGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(DISABLE_MOUSE_REPORTING);
+        let _ = write_terminal_control(self.profile, TerminalControl::DisableMouseReporting);
     }
 }
 
 impl Drop for FocusReportingGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(DISABLE_FOCUS_REPORTING);
+        let _ = write_terminal_control(self.profile, TerminalControl::DisableFocusReporting);
     }
 }
 
 impl Drop for BracketedPasteGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(DISABLE_BRACKETED_PASTE);
+        let _ = write_terminal_control(self.profile, TerminalControl::DisableBracketedPaste);
     }
 }
 
 impl Drop for CursorVisibilityGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(b"\x1b[?25h");
+        let _ = write_terminal_control(self.profile, TerminalControl::ShowCursor);
     }
 }
 
 impl Drop for CursorShapeGuard {
     fn drop(&mut self) {
         // Restore the terminal's default cursor shape when the session ends.
-        let _ = write_control_sequence(b"\x1b[0 q");
+        let _ = write_terminal_control(self.profile, TerminalControl::RestoreCursorShape);
     }
 }
 
 impl Drop for AlternateScreenGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(EXIT_ALTERNATE_SCREEN);
+        let _ = write_terminal_control(self.profile, TerminalControl::ExitAlternateScreen);
     }
 }
 
 impl Drop for AutowrapGuard {
     fn drop(&mut self) {
-        let _ = write_control_sequence(ENABLE_AUTOWRAP);
+        let _ = write_terminal_control(self.profile, TerminalControl::EnableAutowrap);
     }
 }
 
@@ -370,10 +389,23 @@ fn query_terminal_size_for_fd(fd: libc::c_int) -> io::Result<Option<Size>> {
     Ok(Some(Size::new(winsize.ws_col, winsize.ws_row)))
 }
 
-fn write_control_sequence(sequence: &[u8]) -> io::Result<()> {
+fn write_terminal_control(
+    profile: TerminalControlProfile,
+    control: TerminalControl,
+) -> io::Result<()> {
     let stdout = io::stdout();
     let mut handle = stdout.lock();
-    handle.write_all(sequence)?;
+    write_control_with_profile(&mut handle, profile, control)?;
+    handle.flush()
+}
+
+fn write_terminal_controls(
+    profile: TerminalControlProfile,
+    controls: &[TerminalControl],
+) -> io::Result<()> {
+    let stdout = io::stdout();
+    let mut handle = stdout.lock();
+    write_controls_with_profile(&mut handle, profile, controls)?;
     handle.flush()
 }
 
@@ -416,8 +448,14 @@ pub(super) fn ensure_tty_fd(fd: libc::c_int, role: &str) -> io::Result<()> {
     ))
 }
 
-pub(super) fn clear_terminal_screen() -> io::Result<()> {
-    write_control_sequence(b"\x1b[0m\x1b[?25h\x1b[0 q\x1b[2J\x1b[H")
+pub(super) fn clear_terminal_screen(capabilities: TerminalCapabilities) -> io::Result<()> {
+    let stdout = io::stdout();
+    let mut handle = stdout.lock();
+    write_full_terminal_reset_with_profile(
+        &mut handle,
+        TerminalControlProfile::from_capabilities(capabilities),
+    )?;
+    handle.flush()
 }
 
 pub(super) fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<WaitStatus> {
@@ -545,20 +583,31 @@ impl AnsiInputSession {
             return Ok(());
         }
         ensure_tty_fd(libc::STDIN_FILENO, "stdin")?;
+        let enter_controls = input_session_enter_controls(capabilities, options);
         if options.raw_mode && self.raw_mode.is_none() {
             self.raw_mode = Some(RawModeGuard::new()?);
         }
-        if options.mouse_reporting && capabilities.mouse_reporting && self.mouse_reporting.is_none()
+        if enter_controls.iter().any(|control| {
+            matches!(
+                control,
+                TerminalControl::EnableMouseButtonReporting
+                    | TerminalControl::EnableMouseDragReporting
+                    | TerminalControl::EnableMouseAllMotionReporting
+                    | TerminalControl::EnableSgrMouse
+            )
+        }) && self.mouse_reporting.is_none()
         {
             self.mouse_reporting = Some(MouseReportingGuard::new(capabilities, options)?);
         }
-        if options.focus_reporting && capabilities.focus_reporting && self.focus_reporting.is_none()
+        if enter_controls.contains(&TerminalControl::EnableFocusReporting)
+            && self.focus_reporting.is_none()
         {
-            self.focus_reporting = Some(FocusReportingGuard::new()?);
+            self.focus_reporting = Some(FocusReportingGuard::new(capabilities)?);
         }
-        if options.bracketed_paste && capabilities.bracketed_paste && self.bracketed_paste.is_none()
+        if enter_controls.contains(&TerminalControl::EnableBracketedPaste)
+            && self.bracketed_paste.is_none()
         {
-            self.bracketed_paste = Some(BracketedPasteGuard::new()?);
+            self.bracketed_paste = Some(BracketedPasteGuard::new(capabilities)?);
         }
         if options.resize_reporting && self.resize_signal.is_none() {
             self.resize_signal = Some(ResizeSignalGuard::new()?);
@@ -592,20 +641,23 @@ impl AnsiOutputSession {
             return Ok(());
         }
         ensure_tty_fd(libc::STDOUT_FILENO, "stdout")?;
-        if options.alternate_screen
-            && capabilities.alternate_screen
+        let enter_controls = output_session_enter_controls(capabilities, options);
+        if enter_controls.contains(&TerminalControl::EnterAlternateScreen)
             && self.alternate_screen.is_none()
         {
-            self.alternate_screen = Some(AlternateScreenGuard::new()?);
+            self.alternate_screen = Some(AlternateScreenGuard::new(capabilities)?);
         }
-        if options.disable_autowrap && capabilities.autowrap_control && self.autowrap.is_none() {
-            self.autowrap = Some(AutowrapGuard::new()?);
+        if enter_controls.contains(&TerminalControl::DisableAutowrap) && self.autowrap.is_none() {
+            self.autowrap = Some(AutowrapGuard::new(capabilities)?);
         }
-        if options.set_cursor_shape && capabilities.cursor_shape && self.cursor_shape.is_none() {
-            self.cursor_shape = Some(CursorShapeGuard::new()?);
+        if enter_controls.contains(&TerminalControl::SetCursorSteadyBlock)
+            && self.cursor_shape.is_none()
+        {
+            self.cursor_shape = Some(CursorShapeGuard::new(capabilities)?);
         }
-        if options.hide_cursor && self.cursor_visibility.is_none() {
-            self.cursor_visibility = Some(CursorVisibilityGuard::new()?);
+        if enter_controls.contains(&TerminalControl::HideCursor) && self.cursor_visibility.is_none()
+        {
+            self.cursor_visibility = Some(CursorVisibilityGuard::new(capabilities)?);
         }
         self.nesting = 1;
         Ok(())
@@ -627,11 +679,15 @@ impl AnsiOutputSession {
         options.clear_on_finish && self.nesting == 1
     }
 
-    pub(super) fn finish_session(&mut self, options: TerminalSessionOptions) -> io::Result<()> {
+    pub(super) fn finish_session(
+        &mut self,
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> io::Result<()> {
         if !self.should_clear_on_finish(options) {
             return Ok(());
         }
-        clear_terminal_screen()
+        clear_terminal_screen(capabilities)
     }
 }
 
@@ -968,7 +1024,8 @@ impl OutputDriver for AnsiOutputDriver {
     }
 
     fn finish_session(&mut self) -> io::Result<()> {
-        self.platform.finish_session(self.options)
+        self.platform
+            .finish_session(self.capabilities, self.options)
     }
 
     fn invalidate_render_cache(&mut self) {

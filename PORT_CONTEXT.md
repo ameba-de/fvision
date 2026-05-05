@@ -3195,3 +3195,147 @@ That will turn the current analysis into a concrete, reviewable code structure.
       associated constants on `AnsiBackend`
     - this prepares the next step: replacing hard-coded xterm sequences with a
       terminal-control abstraction backed by terminfo/native-console support
+
+2026-05-04: terminal-control abstraction started
+    - replaced direct session/renderer use of raw ANSI byte constants with
+      named `TerminalControl` operations in `src/backend/control.rs`
+    - added `TerminalControlProfile`; for now every detected terminal family
+      maps to the current xterm-compatible profile so behavior is unchanged
+    - renderer now chooses a control profile from `TerminalCapabilities` before
+      writing cursor visibility, cursor-home, clear-screen, and reset-style
+      controls
+    - Unix session guards now write named controls for focus reporting,
+      bracketed paste, cursor visibility/shape, alternate screen, autowrap,
+      and mouse reporting setup/teardown
+    - the current xterm byte sequences are locked by tests through the profile
+      rather than by callers comparing scattered raw constants
+    - next intended step: add alternate profiles/capability fallbacks where
+      controls may be unavailable or should be emitted via terminfo/native APIs
+
+2026-05-04: conservative BasicAnsi control profile added
+    - added `TerminalControlProfile::BasicAnsi`
+    - profile selection now maps:
+      - `PosixTerminal` and `WindowsVirtualTerminal` to `Xterm`
+      - Linux console, FreeBSD console, native Windows console, and unknown
+        terminal families to `BasicAnsi`
+    - `BasicAnsi` currently emits only core screen controls:
+      - reset style
+      - clear screen
+      - cursor home
+    - xterm-private controls now return `None` under `BasicAnsi`, including
+      mouse/focus/bracketed-paste setup, cursor visibility, cursor shape,
+      alternate screen, and autowrap controls
+    - Unix session guards remember the profile used for setup and use the same
+      profile for teardown, so a low-capability/custom terminal does not
+      accidentally receive xterm-only disable sequences
+
+2026-05-04: cursor addressing is profile-routed
+    - moved cursor-position writing behind
+      `write_cursor_position_with_profile`
+    - renderer now passes the active `TerminalControlProfile` into all cursor
+      addressing paths:
+      - full repaint rows
+      - wide-glyph row repaints
+      - individual changed cells
+      - final visible cursor placement
+    - `Xterm` and `BasicAnsi` currently emit the same CSI cursor addressing
+      (`Esc[row;colH`), but terminfo/native profiles can now override cursor
+      addressing without touching renderer code
+
+2026-05-04: SGR style output is profile-routed
+    - moved renderer style emission into `write_style_with_profile`
+    - renderer now passes the active `TerminalControlProfile` and
+      `TerminalCapabilities` when writing a cell style
+    - foreground/background color SGR selection still uses the existing
+      capability-based color downgrade path:
+      - truecolor
+      - xterm 256-color
+      - ANSI 16-color
+      - monochrome/default
+    - `Xterm` and `BasicAnsi` currently emit the same SGR style format, but the
+      style writer is now centralized for future terminfo/native/monochrome
+      profile decisions
+
+2026-05-04: glyph output is profile-routed
+    - moved glyph emission behind `write_glyph_with_profile`
+    - renderer now passes the active `TerminalControlProfile` when writing
+      surface cell symbols
+    - Unicode and ASCII glyph paths are unchanged
+    - VT100 alternate character set output is now profile-aware:
+      - `Xterm` currently emits `Esc ( 0`, the ACS byte, and `Esc ( B`
+      - `BasicAnsi` does not emit ACS sequences and falls back to ASCII for
+        known line-drawing glyphs
+    - this avoids sending ACS control bytes to conservative/custom profiles
+      while preserving the existing ACS renderer behavior for xterm-like
+      terminals
+
+2026-05-04: renderer instrumentation added
+    - added internal `RenderMetrics` counters on `AnsiBackend`
+    - metrics are collected per render and accumulated across renders:
+      - bytes written
+      - full repaints
+      - row repaints
+      - sparse cell updates
+      - cursor moves
+      - style writes
+      - glyph writes
+    - byte counting is done via a lightweight `RenderWriter` wrapper so bytes
+      written through control/style/glyph profile layers are included
+    - metrics accessors are currently test-only; this keeps instrumentation
+      useful for future benchmarks without turning it into public API yet
+    - no rendering optimization or batching strategy has been changed
+
+2026-05-04: renderer metric regression scenarios expanded
+    - added tests that lock current metrics for important renderer paths:
+      - multiple sparse cell updates across rows
+      - wide-glyph row repaint after a changed cell
+      - full repaint after a surface size change
+      - cursor-only render where the retained surface did not change
+    - these are intentionally pre-optimization guardrails: they document
+      today's behavior and give future render batching work a way to prove
+      that visible semantics stayed stable
+
+2026-05-04: terminal backend conformance fixture added
+    - added a small renderer fixture that emits one retained-surface cell using
+      caller-supplied `TerminalCapabilities`
+    - added conformance tests for profile-level behavior:
+      - xterm-like profiles emit private cursor visibility controls
+      - BasicAnsi profiles omit xterm-private cursor controls but still clear
+        and address the screen
+      - xterm-like profiles can emit VT alternate-character-set line glyphs
+      - BasicAnsi falls back from ACS line glyphs to plain ASCII
+      - color downgrade remains capability-driven and shared by both profiles
+    - this gives BasicAnsi a direct testable output surface before future
+      terminfo/native-console work and before any renderer hot-path changes
+
+2026-05-04: terminal session control planning extracted
+    - added pure control-plan helpers for terminal session setup/teardown:
+      - input enter controls
+      - input exit controls
+      - output enter controls
+      - output exit controls
+    - added a profile emission filter for tests so we can distinguish requested
+      controls from controls that the selected terminal profile can actually
+      emit
+    - Unix input/output session enter paths now consult the shared planners
+      before constructing the feature guards
+    - Unix mouse setup now uses the shared compound mouse-control planner
+      instead of rebuilding the tracking/SGR control list locally
+    - tests now lock down:
+      - full xterm-like input setup/teardown controls
+      - full xterm-like output setup/teardown controls
+      - conservative Linux-console capability planning
+      - BasicAnsi filtering of xterm-private session controls
+    - this prepares custom/embedded/native backends to intercept session
+      intent as operations instead of reverse-engineering terminal bytes
+
+2026-05-04: terminal control transcript helper added
+    - added a test-only helper that writes planned `TerminalControl` operations
+      into an in-memory byte transcript for a selected `TerminalControlProfile`
+    - transcript tests now lock down:
+      - xterm-like input session enter/exit bytes
+      - xterm-like output session enter/exit bytes
+      - BasicAnsi filtering of private xterm controls
+      - BasicAnsi retention of core screen controls
+    - this gives future terminal profiles and native/embedded backends a cheap
+      conformance fixture without touching live stdout

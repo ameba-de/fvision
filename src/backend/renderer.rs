@@ -2,11 +2,14 @@ use std::io::{self, Write};
 
 use unicode_width::UnicodeWidthStr;
 
-use crate::core::{Color, Point, Style, Surface};
+use crate::core::{Point, Style, Surface};
 
-use super::AnsiBackend;
-use super::color::{TerminalOutputColor, terminal_output_color};
-use super::glyph::{TerminalOutputGlyph, terminal_output_glyph};
+use super::control::{
+    TerminalControl, TerminalControlProfile, write_control_with_profile,
+    write_cursor_position_with_profile, write_style_with_profile,
+};
+use super::glyph::write_glyph_with_profile;
+use super::{AnsiBackend, RenderMetrics};
 
 impl AnsiBackend {
     /// Renders the current surface using ANSI/VT escape sequences.
@@ -20,8 +23,25 @@ impl AnsiBackend {
         surface: &Surface,
         cursor_position: Option<Point>,
     ) -> io::Result<()> {
+        let mut metrics = RenderMetrics::default();
+        {
+            let mut writer = RenderWriter::new(writer, &mut metrics);
+            self.render_to_counted(&mut writer, surface, cursor_position)?;
+        }
+        self.last_render_metrics = metrics;
+        self.total_render_metrics.add_assign(metrics);
+        Ok(())
+    }
+
+    fn render_to_counted<W: Write>(
+        &mut self,
+        writer: &mut RenderWriter<'_, W>,
+        surface: &Surface,
+        cursor_position: Option<Point>,
+    ) -> io::Result<()> {
+        let control_profile = TerminalControlProfile::from_capabilities(self.capabilities);
         self.last_style = None;
-        writer.write_all(b"\x1b[?25l")?;
+        write_control_with_profile(writer, control_profile, TerminalControl::HideCursor)?;
 
         let full_repaint = self
             .last_surface
@@ -29,9 +49,11 @@ impl AnsiBackend {
             .is_none_or(|previous| previous.size() != surface.size());
 
         if full_repaint {
-            writer.write_all(b"\x1b[H\x1b[2J")?;
+            writer.metrics.full_repaints += 1;
+            write_control_with_profile(writer, control_profile, TerminalControl::CursorHome)?;
+            write_control_with_profile(writer, control_profile, TerminalControl::ClearScreen)?;
             for (row_index, row) in surface.rows().enumerate() {
-                self.render_row(writer, row_index as u16, row)?;
+                self.render_row(writer, control_profile, row_index as u16, row)?;
             }
         } else if let Some(previous) = self.last_surface.clone() {
             for y in 0..surface.size().height {
@@ -45,7 +67,7 @@ impl AnsiBackend {
                     .expect("previous surface row in bounds");
                 if row_contains_wide_glyph(current_row) || row_contains_wide_glyph(previous_row) {
                     if current_row != previous_row {
-                        self.render_row(writer, y, current_row)?;
+                        self.render_row(writer, control_profile, y, current_row)?;
                     }
                     continue;
                 }
@@ -56,17 +78,25 @@ impl AnsiBackend {
                         continue;
                     }
 
-                    self.write_cursor_position(writer, y, x)?;
-                    self.write_style(writer, current.style)?;
-                    self.write_symbol(writer, &current.symbol)?;
+                    writer.metrics.cell_updates += 1;
+                    write_cursor_position_with_profile(writer, control_profile, y, x)?;
+                    writer.metrics.cursor_moves += 1;
+                    self.write_style(writer, control_profile, current.style)?;
+                    self.write_symbol(writer, control_profile, &current.symbol)?;
                 }
             }
         }
 
-        writer.write_all(b"\x1b[0m")?;
+        write_control_with_profile(writer, control_profile, TerminalControl::ResetStyle)?;
         if let Some(cursor) = cursor_position {
-            self.write_cursor_position(writer, cursor.y as u16, cursor.x as u16)?;
-            writer.write_all(b"\x1b[?25h")?;
+            write_cursor_position_with_profile(
+                writer,
+                control_profile,
+                cursor.y as u16,
+                cursor.x as u16,
+            )?;
+            writer.metrics.cursor_moves += 1;
+            write_control_with_profile(writer, control_profile, TerminalControl::ShowCursor)?;
         }
         writer.flush()?;
         self.last_surface = Some(surface.clone());
@@ -75,86 +105,72 @@ impl AnsiBackend {
 
     fn render_row<W: Write>(
         &mut self,
-        writer: &mut W,
+        writer: &mut RenderWriter<'_, W>,
+        control_profile: TerminalControlProfile,
         row_index: u16,
         row: &[crate::core::Cell],
     ) -> io::Result<()> {
+        writer.metrics.row_repaints += 1;
         let mut x = 0usize;
         while x < row.len() {
             let cell = &row[x];
             let width = cell_display_width(&cell.symbol).max(1);
-            self.write_style(writer, cell.style)?;
-            self.write_cursor_position(writer, row_index, x as u16)?;
-            self.write_symbol(writer, &cell.symbol)?;
+            self.write_style(writer, control_profile, cell.style)?;
+            write_cursor_position_with_profile(writer, control_profile, row_index, x as u16)?;
+            writer.metrics.cursor_moves += 1;
+            self.write_symbol(writer, control_profile, &cell.symbol)?;
             x += width;
         }
         Ok(())
     }
 
-    fn write_cursor_position<W: Write>(
-        &self,
-        writer: &mut W,
-        row: u16,
-        column: u16,
+    fn write_style<W: Write>(
+        &mut self,
+        writer: &mut RenderWriter<'_, W>,
+        control_profile: TerminalControlProfile,
+        style: Style,
     ) -> io::Result<()> {
-        write!(writer, "\x1b[{};{}H", row + 1, column + 1)
-    }
-
-    fn write_style<W: Write>(&mut self, writer: &mut W, style: Style) -> io::Result<()> {
         if self.last_style == Some(style) {
             return Ok(());
         }
 
-        write!(writer, "\x1b[0")?;
-
-        if style.bold {
-            write!(writer, ";1")?;
-        }
-        if style.underline {
-            write!(writer, ";4")?;
-        }
-        if style.reverse {
-            write!(writer, ";7")?;
-        }
-
-        self.write_foreground(writer, style.foreground)?;
-        self.write_background(writer, style.background)?;
-        write!(writer, "m")?;
-
+        write_style_with_profile(writer, control_profile, self.capabilities, style)?;
+        writer.metrics.style_writes += 1;
         self.last_style = Some(style);
         Ok(())
     }
 
-    fn write_symbol<W: Write>(&self, writer: &mut W, symbol: &str) -> io::Result<()> {
-        match terminal_output_glyph(self.capabilities.glyph_mode, symbol) {
-            TerminalOutputGlyph::Text(text) => writer.write_all(text.as_bytes()),
-            TerminalOutputGlyph::Ascii(ch) => write!(writer, "{ch}"),
-            TerminalOutputGlyph::Acs(ch) => {
-                writer.write_all(b"\x1b(0")?;
-                writer.write_all(&[ch])?;
-                writer.write_all(b"\x1b(B")
-            }
-        }
+    fn write_symbol<W: Write>(
+        &self,
+        writer: &mut RenderWriter<'_, W>,
+        control_profile: TerminalControlProfile,
+        symbol: &str,
+    ) -> io::Result<()> {
+        writer.metrics.glyph_writes += 1;
+        write_glyph_with_profile(writer, control_profile, self.capabilities, symbol)
+    }
+}
+
+struct RenderWriter<'a, W> {
+    inner: &'a mut W,
+    metrics: &'a mut RenderMetrics,
+}
+
+impl<'a, W> RenderWriter<'a, W> {
+    fn new(inner: &'a mut W, metrics: &'a mut RenderMetrics) -> Self {
+        Self { inner, metrics }
+    }
+}
+
+impl<W: Write> Write for RenderWriter<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        self.metrics.bytes_written += written;
+        Ok(written)
     }
 
-    fn write_foreground<W: Write>(&self, writer: &mut W, color: Color) -> io::Result<()> {
-        match terminal_output_color(self.capabilities.color_mode, color) {
-            TerminalOutputColor::Default => write!(writer, ";39"),
-            TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";3{index}"),
-            TerminalOutputColor::Ansi16(index) => write!(writer, ";9{}", index - 8),
-            TerminalOutputColor::Ansi256(index) => write!(writer, ";38;5;{index}"),
-            TerminalOutputColor::Rgb(r, g, b) => write!(writer, ";38;2;{r};{g};{b}"),
-        }
-    }
-
-    fn write_background<W: Write>(&self, writer: &mut W, color: Color) -> io::Result<()> {
-        match terminal_output_color(self.capabilities.color_mode, color) {
-            TerminalOutputColor::Default => write!(writer, ";49"),
-            TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";4{index}"),
-            TerminalOutputColor::Ansi16(index) => write!(writer, ";10{}", index - 8),
-            TerminalOutputColor::Ansi256(index) => write!(writer, ";48;5;{index}"),
-            TerminalOutputColor::Rgb(r, g, b) => write!(writer, ";48;2;{r};{g};{b}"),
-        }
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
     }
 }
 

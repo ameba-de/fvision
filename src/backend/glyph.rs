@@ -1,4 +1,7 @@
-use super::TerminalGlyphMode;
+use std::io::{self, Write};
+
+use super::control::TerminalControlProfile;
+use super::{TerminalCapabilities, TerminalGlyphMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TerminalOutputGlyph<'a> {
@@ -29,6 +32,30 @@ pub(super) fn terminal_output_glyph(
                     TerminalOutputGlyph::Ascii('?')
                 }
             }),
+    }
+}
+
+pub(super) fn write_glyph_with_profile<W: Write>(
+    writer: &mut W,
+    profile: TerminalControlProfile,
+    capabilities: TerminalCapabilities,
+    symbol: &str,
+) -> io::Result<()> {
+    match terminal_output_glyph(capabilities.glyph_mode, symbol) {
+        TerminalOutputGlyph::Text(text) => writer.write_all(text.as_bytes()),
+        TerminalOutputGlyph::Ascii(ch) => write!(writer, "{ch}"),
+        TerminalOutputGlyph::Acs(ch) if profile.supports_alternate_character_set() => {
+            writer.write_all(b"\x1b(0")?;
+            writer.write_all(&[ch])?;
+            writer.write_all(b"\x1b(B")
+        }
+        TerminalOutputGlyph::Acs(_) => {
+            if let Some(ch) = terminal_ascii_glyph(symbol) {
+                write!(writer, "{ch}")
+            } else {
+                writer.write_all(symbol.as_bytes())
+            }
+        }
     }
 }
 

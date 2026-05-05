@@ -36,11 +36,13 @@ pub use capabilities::{
 use color::{TerminalOutputColor, terminal_output_color};
 #[cfg(test)]
 use control::{
-    ENABLE_MOUSE_ALL_MOTION_REPORTING, ENABLE_MOUSE_BUTTON_REPORTING, ENABLE_MOUSE_DRAG_REPORTING,
-    ENABLE_SGR_MOUSE, mouse_reporting_tracking_sequence, sgr_mouse_reporting_sequence,
+    TerminalControl, TerminalControlProfile, control_transcript_for_profile,
+    emitted_controls_for_profile, input_session_enter_controls, input_session_exit_controls,
+    mouse_reporting_tracking_control, output_session_enter_controls, output_session_exit_controls,
+    sgr_mouse_reporting_control, write_cursor_position_with_profile, write_style_with_profile,
 };
 #[cfg(test)]
-use glyph::{TerminalOutputGlyph, terminal_output_glyph};
+use glyph::{TerminalOutputGlyph, terminal_output_glyph, write_glyph_with_profile};
 #[cfg(test)]
 use input::{
     CONTROL_MODIFIERS, SHIFT_MODIFIERS, TERMINAL_ESCAPE_SEQUENCES, bracketed_paste_char_event,
@@ -564,10 +566,36 @@ impl OutputDriver for WindowsOutputDriver {
 pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
     last_surface: Option<Surface>,
+    last_render_metrics: RenderMetrics,
+    total_render_metrics: RenderMetrics,
     pending_input: VecDeque<u8>,
     pending_events: VecDeque<TerminalEvent>,
     last_known_size: Option<Size>,
     capabilities: TerminalCapabilities,
+}
+
+/// Lightweight renderer counters used to guide future optimization work.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RenderMetrics {
+    pub bytes_written: usize,
+    pub full_repaints: usize,
+    pub row_repaints: usize,
+    pub cell_updates: usize,
+    pub cursor_moves: usize,
+    pub style_writes: usize,
+    pub glyph_writes: usize,
+}
+
+impl RenderMetrics {
+    fn add_assign(&mut self, other: Self) {
+        self.bytes_written += other.bytes_written;
+        self.full_repaints += other.full_repaints;
+        self.row_repaints += other.row_repaints;
+        self.cell_updates += other.cell_updates;
+        self.cursor_moves += other.cursor_moves;
+        self.style_writes += other.style_writes;
+        self.glyph_writes += other.glyph_writes;
+    }
 }
 
 impl AnsiBackend {
@@ -582,11 +610,25 @@ impl AnsiBackend {
         Self {
             last_style: None,
             last_surface: None,
+            last_render_metrics: RenderMetrics::default(),
+            total_render_metrics: RenderMetrics::default(),
             pending_input: VecDeque::new(),
             pending_events: VecDeque::new(),
             last_known_size: None,
             capabilities,
         }
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) const fn last_render_metrics(&self) -> RenderMetrics {
+        self.last_render_metrics
+    }
+
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) const fn total_render_metrics(&self) -> RenderMetrics {
+        self.total_render_metrics
     }
 
     fn invalidate_render_cache(&mut self) {
@@ -682,6 +724,23 @@ mod tests {
     use super::*;
     use crate::core::{Cell, Size};
     use std::time::Duration;
+
+    fn render_fixture(
+        capabilities: TerminalCapabilities,
+        symbol: &str,
+        style: Style,
+        cursor_position: Option<Point>,
+    ) -> String {
+        let mut surface = Surface::new(Size::new(1, 1));
+        let _ = surface.set(0, 0, Cell::new(symbol, style));
+
+        let mut backend = AnsiBackend::with_capabilities(capabilities);
+        let mut output = Vec::new();
+        backend
+            .render_to(&mut output, &surface, cursor_position)
+            .unwrap();
+        String::from_utf8(output).unwrap()
+    }
 
     #[test]
     fn terminal_capabilities_classify_linux_console_conservatively() {
@@ -814,24 +873,24 @@ mod tests {
 
         options.mouse_tracking = TerminalMouseTrackingMode::AllMotion;
         assert_eq!(
-            mouse_reporting_tracking_sequence(capabilities, options),
-            Some(ENABLE_MOUSE_ALL_MOTION_REPORTING)
+            mouse_reporting_tracking_control(capabilities, options),
+            Some(TerminalControl::EnableMouseAllMotionReporting)
         );
         assert_eq!(
-            sgr_mouse_reporting_sequence(capabilities, options),
-            Some(ENABLE_SGR_MOUSE)
+            sgr_mouse_reporting_control(capabilities, options),
+            Some(TerminalControl::EnableSgrMouse)
         );
 
         options.mouse_tracking = TerminalMouseTrackingMode::Drag;
         assert_eq!(
-            mouse_reporting_tracking_sequence(capabilities, options),
-            Some(ENABLE_MOUSE_DRAG_REPORTING)
+            mouse_reporting_tracking_control(capabilities, options),
+            Some(TerminalControl::EnableMouseDragReporting)
         );
 
         options.mouse_tracking = TerminalMouseTrackingMode::ButtonOnly;
         assert_eq!(
-            mouse_reporting_tracking_sequence(capabilities, options),
-            Some(ENABLE_MOUSE_BUTTON_REPORTING)
+            mouse_reporting_tracking_control(capabilities, options),
+            Some(TerminalControl::EnableMouseButtonReporting)
         );
     }
 
@@ -841,22 +900,465 @@ mod tests {
         capabilities.mouse_all_motion_reporting = false;
         let options = TerminalSessionOptions::default();
         assert_eq!(
-            mouse_reporting_tracking_sequence(capabilities, options),
-            Some(ENABLE_MOUSE_DRAG_REPORTING)
+            mouse_reporting_tracking_control(capabilities, options),
+            Some(TerminalControl::EnableMouseDragReporting)
         );
 
         capabilities.mouse_drag_reporting = false;
         assert_eq!(
-            mouse_reporting_tracking_sequence(capabilities, options),
-            Some(ENABLE_MOUSE_BUTTON_REPORTING)
+            mouse_reporting_tracking_control(capabilities, options),
+            Some(TerminalControl::EnableMouseButtonReporting)
         );
 
         capabilities.mouse_reporting = false;
         assert_eq!(
-            mouse_reporting_tracking_sequence(capabilities, options),
+            mouse_reporting_tracking_control(capabilities, options),
             None
         );
-        assert_eq!(sgr_mouse_reporting_sequence(capabilities, options), None);
+        assert_eq!(sgr_mouse_reporting_control(capabilities, options), None);
+    }
+
+    #[test]
+    fn terminal_input_session_plans_xterm_private_enter_and_exit_controls() {
+        let capabilities = TerminalCapabilities::xterm_like();
+        let options = TerminalSessionOptions::default();
+
+        assert_eq!(
+            input_session_enter_controls(capabilities, options),
+            vec![
+                TerminalControl::EnableMouseAllMotionReporting,
+                TerminalControl::EnableSgrMouse,
+                TerminalControl::EnableFocusReporting,
+                TerminalControl::EnableBracketedPaste,
+            ]
+        );
+        assert_eq!(
+            input_session_exit_controls(capabilities, options),
+            vec![
+                TerminalControl::DisableBracketedPaste,
+                TerminalControl::DisableFocusReporting,
+                TerminalControl::DisableMouseReporting,
+            ]
+        );
+    }
+
+    #[test]
+    fn terminal_output_session_plans_xterm_private_enter_and_exit_controls() {
+        let capabilities = TerminalCapabilities {
+            alternate_screen: true,
+            ..TerminalCapabilities::xterm_like()
+        };
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+
+        assert_eq!(
+            output_session_enter_controls(capabilities, options),
+            vec![
+                TerminalControl::EnterAlternateScreen,
+                TerminalControl::DisableAutowrap,
+                TerminalControl::SetCursorSteadyBlock,
+                TerminalControl::HideCursor,
+            ]
+        );
+        assert_eq!(
+            output_session_exit_controls(capabilities, options),
+            vec![
+                TerminalControl::ShowCursor,
+                TerminalControl::RestoreCursorShape,
+                TerminalControl::EnableAutowrap,
+                TerminalControl::ExitAlternateScreen,
+            ]
+        );
+    }
+
+    #[test]
+    fn terminal_session_plans_respect_disabled_capabilities() {
+        let capabilities = terminal_capabilities_from_values("linux", "", "C");
+        let options = TerminalSessionOptions::default();
+
+        assert!(input_session_enter_controls(capabilities, options).is_empty());
+        assert!(input_session_exit_controls(capabilities, options).is_empty());
+        assert_eq!(
+            output_session_enter_controls(capabilities, options),
+            vec![TerminalControl::HideCursor]
+        );
+        assert_eq!(
+            output_session_exit_controls(capabilities, options),
+            vec![TerminalControl::ShowCursor]
+        );
+    }
+
+    #[test]
+    fn terminal_session_plans_filter_to_profile_supported_emissions() {
+        let capabilities = TerminalCapabilities {
+            family: TerminalFamily::LinuxConsole,
+            alternate_screen: true,
+            ..TerminalCapabilities::xterm_like()
+        };
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+
+        assert_eq!(profile, TerminalControlProfile::BasicAnsi);
+        assert_eq!(
+            output_session_enter_controls(capabilities, options),
+            vec![
+                TerminalControl::EnterAlternateScreen,
+                TerminalControl::DisableAutowrap,
+                TerminalControl::SetCursorSteadyBlock,
+                TerminalControl::HideCursor,
+            ]
+        );
+        assert!(
+            emitted_controls_for_profile(
+                profile,
+                &output_session_enter_controls(capabilities, options),
+            )
+            .is_empty()
+        );
+        assert!(
+            emitted_controls_for_profile(
+                profile,
+                &input_session_enter_controls(capabilities, options),
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn terminal_control_transcript_writes_xterm_input_session_bytes() {
+        let capabilities = TerminalCapabilities::xterm_like();
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        let options = TerminalSessionOptions::default();
+
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &input_session_enter_controls(capabilities, options),
+            ),
+            b"\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1004h\x1b[?2004h".to_vec()
+        );
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &input_session_exit_controls(capabilities, options),
+            ),
+            b"\x1b[?2004l\x1b[?1004l\x1b[?1006l\x1b[?1003l\x1b[?1002l\x1b[?1000l".to_vec()
+        );
+    }
+
+    #[test]
+    fn terminal_control_transcript_writes_xterm_output_session_bytes() {
+        let capabilities = TerminalCapabilities {
+            alternate_screen: true,
+            ..TerminalCapabilities::xterm_like()
+        };
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &output_session_enter_controls(capabilities, options),
+            ),
+            b"\x1b[?1049h\x1b[?7l\x1b[2 q\x1b[?25l".to_vec()
+        );
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &output_session_exit_controls(capabilities, options),
+            ),
+            b"\x1b[?25h\x1b[0 q\x1b[?7h\x1b[?1049l".to_vec()
+        );
+    }
+
+    #[test]
+    fn terminal_control_transcript_filters_basic_ansi_private_controls() {
+        let capabilities = TerminalCapabilities {
+            family: TerminalFamily::LinuxConsole,
+            alternate_screen: true,
+            ..TerminalCapabilities::xterm_like()
+        };
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &input_session_enter_controls(capabilities, options),
+            ),
+            Vec::<u8>::new()
+        );
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &output_session_enter_controls(capabilities, options),
+            ),
+            Vec::<u8>::new()
+        );
+    }
+
+    #[test]
+    fn terminal_control_transcript_keeps_basic_ansi_core_screen_controls() {
+        let profile = TerminalControlProfile::BasicAnsi;
+
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &[
+                    TerminalControl::ResetStyle,
+                    TerminalControl::ClearScreen,
+                    TerminalControl::CursorHome,
+                    TerminalControl::HideCursor,
+                ],
+            ),
+            b"\x1b[0m\x1b[2J\x1b[H".to_vec()
+        );
+    }
+
+    #[test]
+    fn terminal_control_profile_keeps_current_xterm_sequences() {
+        let profile = TerminalControlProfile::from_capabilities(TerminalCapabilities::xterm_like());
+        assert_eq!(
+            profile.sequence(TerminalControl::EnableMouseAllMotionReporting),
+            Some(b"\x1b[?1000h\x1b[?1003h".as_slice())
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::HideCursor),
+            Some(b"\x1b[?25l".as_slice())
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::CursorHome),
+            Some(b"\x1b[H".as_slice())
+        );
+    }
+
+    #[test]
+    fn terminal_control_profile_uses_basic_ansi_for_console_families() {
+        let profile = TerminalControlProfile::from_capabilities(TerminalCapabilities {
+            family: TerminalFamily::LinuxConsole,
+            ..TerminalCapabilities::xterm_like()
+        });
+        assert_eq!(
+            profile.sequence(TerminalControl::ResetStyle),
+            Some(b"\x1b[0m".as_slice())
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::ClearScreen),
+            Some(b"\x1b[2J".as_slice())
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::CursorHome),
+            Some(b"\x1b[H".as_slice())
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::EnableMouseAllMotionReporting),
+            None
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::EnableFocusReporting),
+            None
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::EnableBracketedPaste),
+            None
+        );
+        assert_eq!(
+            profile.sequence(TerminalControl::SetCursorSteadyBlock),
+            None
+        );
+    }
+
+    #[test]
+    fn terminal_control_profile_writes_cursor_positions() {
+        let mut xterm = Vec::new();
+        write_cursor_position_with_profile(&mut xterm, TerminalControlProfile::Xterm, 2, 4)
+            .unwrap();
+        assert_eq!(xterm, b"\x1b[3;5H");
+
+        let mut basic = Vec::new();
+        write_cursor_position_with_profile(&mut basic, TerminalControlProfile::BasicAnsi, 2, 4)
+            .unwrap();
+        assert_eq!(basic, b"\x1b[3;5H");
+    }
+
+    #[test]
+    fn terminal_control_profile_writes_sgr_styles() {
+        let capabilities = TerminalCapabilities::xterm_like();
+        let style = Style {
+            foreground: Color::Rgb(0x12, 0x34, 0x56),
+            background: Color::Indexed(4),
+            bold: true,
+            underline: true,
+            reverse: true,
+        };
+
+        let mut xterm = Vec::new();
+        write_style_with_profile(
+            &mut xterm,
+            TerminalControlProfile::Xterm,
+            capabilities,
+            style,
+        )
+        .unwrap();
+        assert_eq!(xterm, b"\x1b[0;1;4;7;38;2;18;52;86;48;5;4m");
+
+        let mut basic = Vec::new();
+        write_style_with_profile(
+            &mut basic,
+            TerminalControlProfile::BasicAnsi,
+            TerminalCapabilities {
+                color_mode: TerminalColorMode::Ansi16,
+                ..capabilities
+            },
+            style,
+        )
+        .unwrap();
+        assert_eq!(basic, b"\x1b[0;1;4;7;90;44m");
+    }
+
+    #[test]
+    fn terminal_control_profile_writes_glyphs() {
+        let capabilities = TerminalCapabilities {
+            glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
+            ..TerminalCapabilities::xterm_like()
+        };
+
+        let mut xterm = Vec::new();
+        write_glyph_with_profile(&mut xterm, TerminalControlProfile::Xterm, capabilities, "┌")
+            .unwrap();
+        assert_eq!(xterm, b"\x1b(0l\x1b(B");
+
+        let mut basic = Vec::new();
+        write_glyph_with_profile(
+            &mut basic,
+            TerminalControlProfile::BasicAnsi,
+            capabilities,
+            "┌",
+        )
+        .unwrap();
+        assert_eq!(basic, b"+");
+
+        let mut unicode = Vec::new();
+        write_glyph_with_profile(
+            &mut unicode,
+            TerminalControlProfile::BasicAnsi,
+            TerminalCapabilities {
+                glyph_mode: TerminalGlyphMode::Unicode,
+                ..capabilities
+            },
+            "┌",
+        )
+        .unwrap();
+        assert_eq!(unicode, "┌".as_bytes());
+    }
+
+    #[test]
+    fn terminal_backend_conformance_xterm_profile_emits_private_cursor_controls() {
+        let rendered = render_fixture(
+            TerminalCapabilities::xterm_like(),
+            "X",
+            Style::default(),
+            Some(Point::new(0, 0)),
+        );
+
+        assert!(rendered.contains("\x1b[?25l"));
+        assert!(rendered.contains("\x1b[?25h"));
+        assert!(rendered.contains("\x1b[H\x1b[2J"));
+        assert!(rendered.contains("\x1b[1;1H"));
+        assert!(rendered.contains('X'));
+    }
+
+    #[test]
+    fn terminal_backend_conformance_basic_ansi_omits_private_cursor_controls() {
+        let rendered = render_fixture(
+            TerminalCapabilities {
+                family: TerminalFamily::LinuxConsole,
+                ..TerminalCapabilities::xterm_like()
+            },
+            "X",
+            Style::default(),
+            Some(Point::new(0, 0)),
+        );
+
+        assert!(!rendered.contains("\x1b[?25l"));
+        assert!(!rendered.contains("\x1b[?25h"));
+        assert!(rendered.contains("\x1b[H\x1b[2J"));
+        assert!(rendered.contains("\x1b[1;1H"));
+        assert!(rendered.contains('X'));
+    }
+
+    #[test]
+    fn terminal_backend_conformance_xterm_profile_can_emit_acs_glyphs() {
+        let rendered = render_fixture(
+            TerminalCapabilities {
+                glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
+                ..TerminalCapabilities::xterm_like()
+            },
+            "┌",
+            Style::default(),
+            None,
+        );
+
+        assert!(rendered.contains("\x1b(0l\x1b(B"));
+        assert!(!rendered.contains('┌'));
+    }
+
+    #[test]
+    fn terminal_backend_conformance_basic_ansi_falls_back_from_acs_glyphs() {
+        let rendered = render_fixture(
+            TerminalCapabilities {
+                family: TerminalFamily::LinuxConsole,
+                glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
+                ..TerminalCapabilities::xterm_like()
+            },
+            "┌",
+            Style::default(),
+            None,
+        );
+
+        assert!(!rendered.contains("\x1b(0"));
+        assert!(rendered.contains('+'));
+        assert!(!rendered.contains('┌'));
+    }
+
+    #[test]
+    fn terminal_backend_conformance_profiles_share_capability_color_downgrade() {
+        let style = Style::new(Color::Rgb(0x00, 0x00, 0xAA), Color::Default);
+        let xterm = render_fixture(
+            TerminalCapabilities {
+                color_mode: TerminalColorMode::Ansi16,
+                ..TerminalCapabilities::xterm_like()
+            },
+            "B",
+            style,
+            None,
+        );
+        let basic = render_fixture(
+            TerminalCapabilities {
+                family: TerminalFamily::LinuxConsole,
+                color_mode: TerminalColorMode::Ansi16,
+                ..TerminalCapabilities::xterm_like()
+            },
+            "B",
+            style,
+            None,
+        );
+
+        assert!(xterm.contains("\x1b[0;34;49m"));
+        assert!(basic.contains("\x1b[0;34;49m"));
+        assert!(!xterm.contains("38;2"));
+        assert!(!basic.contains("38;2"));
     }
 
     #[test]
@@ -940,6 +1442,27 @@ mod tests {
     }
 
     #[test]
+    fn ansi_renderer_records_initial_repaint_metrics() {
+        let mut surface = Surface::new(Size::new(2, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut output = Vec::new();
+        backend.render_to(&mut output, &surface, None).unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.bytes_written, output.len());
+        assert_eq!(metrics.full_repaints, 1);
+        assert_eq!(metrics.row_repaints, 1);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 2);
+        assert_eq!(metrics.style_writes, 1);
+        assert_eq!(metrics.glyph_writes, 2);
+        assert_eq!(backend.total_render_metrics(), metrics);
+    }
+
+    #[test]
     fn ansi_renderer_only_emits_changed_cells_after_first_frame() {
         let mut surface = Surface::new(Size::new(2, 1));
         let _ = surface.set(0, 0, Cell::new("A", Style::default()));
@@ -958,6 +1481,78 @@ mod tests {
         assert!(!rendered.contains('A'));
         assert!(rendered.contains('C'));
         assert!(rendered.contains("\x1b[1;2H"));
+    }
+
+    #[test]
+    fn ansi_renderer_records_sparse_update_metrics() {
+        let mut surface = Surface::new(Size::new(2, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+        let first_metrics = backend.last_render_metrics();
+
+        let _ = surface.set(
+            1,
+            0,
+            Cell::new("C", Style::new(Color::Indexed(2), Color::Default)),
+        );
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.bytes_written, second.len());
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 1);
+        assert_eq!(metrics.cursor_moves, 1);
+        assert_eq!(metrics.style_writes, 1);
+        assert_eq!(metrics.glyph_writes, 1);
+
+        let total = backend.total_render_metrics();
+        assert_eq!(
+            total.bytes_written,
+            first_metrics.bytes_written + metrics.bytes_written
+        );
+        assert_eq!(total.full_repaints, 1);
+        assert_eq!(total.cell_updates, 1);
+    }
+
+    #[test]
+    fn ansi_renderer_records_multiple_sparse_update_metrics() {
+        let mut surface = Surface::new(Size::new(8, 3));
+        for y in 0..surface.size().height {
+            for x in 0..surface.size().width {
+                let _ = surface.set(x, y, Cell::new(".", Style::default()));
+            }
+        }
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        for (x, y, symbol) in [
+            (0, 0, "A"),
+            (7, 0, "B"),
+            (3, 1, "C"),
+            (1, 2, "D"),
+            (6, 2, "E"),
+        ] {
+            let _ = surface.set(x, y, Cell::new(symbol, Style::default()));
+        }
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.bytes_written, second.len());
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 5);
+        assert_eq!(metrics.cursor_moves, 5);
+        assert_eq!(metrics.style_writes, 1);
+        assert_eq!(metrics.glyph_writes, 5);
     }
 
     #[test]
@@ -985,6 +1580,61 @@ mod tests {
     }
 
     #[test]
+    fn ansi_renderer_records_wide_glyph_row_repaint_metrics() {
+        let mut surface = Surface::new(Size::new(4, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("😀", Style::default()));
+        let _ = surface.set(2, 0, Cell::new(" ", Style::default()));
+        let _ = surface.set(3, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        let _ = surface.set(0, 0, Cell::new("C", Style::default()));
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.bytes_written, second.len());
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 1);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 3);
+        assert_eq!(metrics.style_writes, 1);
+        assert_eq!(metrics.glyph_writes, 3);
+    }
+
+    #[test]
+    fn ansi_renderer_records_full_repaint_after_surface_size_change() {
+        let mut first_surface = Surface::new(Size::new(2, 1));
+        let _ = first_surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = first_surface.set(1, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &first_surface, None).unwrap();
+
+        let mut second_surface = Surface::new(Size::new(3, 1));
+        let _ = second_surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = second_surface.set(1, 0, Cell::new("B", Style::default()));
+        let _ = second_surface.set(2, 0, Cell::new("C", Style::default()));
+        let mut second = Vec::new();
+        backend
+            .render_to(&mut second, &second_surface, None)
+            .unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.bytes_written, second.len());
+        assert_eq!(metrics.full_repaints, 1);
+        assert_eq!(metrics.row_repaints, 1);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 3);
+        assert_eq!(metrics.style_writes, 1);
+        assert_eq!(metrics.glyph_writes, 3);
+    }
+
+    #[test]
     fn ansi_renderer_only_shows_terminal_cursor_when_requested() {
         let surface = Surface::new(Size::new(2, 1));
         let mut backend = AnsiBackend::new();
@@ -1001,6 +1651,29 @@ mod tests {
         let shown_rendered = String::from_utf8(shown).unwrap();
         assert!(shown_rendered.contains("\x1b[1;2H"));
         assert!(shown_rendered.contains("\x1b[?25h"));
+    }
+
+    #[test]
+    fn ansi_renderer_records_cursor_only_render_metrics() {
+        let surface = Surface::new(Size::new(2, 1));
+        let mut backend = AnsiBackend::new();
+
+        let mut hidden = Vec::new();
+        backend.render_to(&mut hidden, &surface, None).unwrap();
+
+        let mut shown = Vec::new();
+        backend
+            .render_to(&mut shown, &surface, Some(Point::new(1, 0)))
+            .unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.bytes_written, shown.len());
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 1);
+        assert_eq!(metrics.style_writes, 0);
+        assert_eq!(metrics.glyph_writes, 0);
     }
 
     #[test]
