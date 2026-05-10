@@ -561,6 +561,10 @@ impl Application {
     }
 
     fn set_display_size(&mut self, size: Size) {
+        if self.bounds.size == size {
+            return;
+        }
+
         let bounds = Rect::new(
             self.bounds.left(),
             self.bounds.top(),
@@ -580,8 +584,8 @@ impl Application {
         if self.root.take_full_repaint_requested() {
             output.invalidate_render_cache();
         }
-        let surface = self.root.render();
-        output.render(&surface, self.root.text_cursor_position())
+        self.root
+            .render_cached_with(|surface| output.render(surface, self.root.text_cursor_position()))
     }
 
     /// Renders the current application state once using the built-in ANSI
@@ -1462,10 +1466,11 @@ mod tests {
     };
 
     use crate::{
+        core::Point,
         driver::{MemoryInputDriver, MemoryOutputDriver},
         widgets::{
-            ClockView, CommandPaletteEntry, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar,
-            MessageBox, TimedDialog, WidgetId,
+            ClockView, CommandPaletteEntry, Dialog, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON,
+            MenuBar, MessageBox, TimedDialog, WidgetId,
         },
     };
 
@@ -1489,6 +1494,20 @@ mod tests {
                     .contains(needle)
             })
         })
+    }
+
+    fn rendered_dialog_origin(app: &Application, origin: Point) -> bool {
+        app.root()
+            .render()
+            .get(origin.x as u16, origin.y as u16)
+            .is_some_and(|cell| cell.symbol == "╔")
+    }
+
+    fn output_has_frame_origin(output: &MemoryOutputDriver, origin: Point) -> bool {
+        output
+            .surface()
+            .and_then(|surface| surface.get(origin.x as u16, origin.y as u16))
+            .is_some_and(|cell| cell.symbol == "╔")
     }
 
     fn normalized_expected_path(path: &Path) -> String {
@@ -1554,6 +1573,43 @@ mod tests {
 
         assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
         assert_eq!(app.root().bounds(), Rect::new(0, 0, 100, 30));
+    }
+
+    #[test]
+    fn same_size_display_probe_does_not_recenter_existing_dialog() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.root_mut()
+            .push_child(Dialog::new(WidgetId::new(1), "Main", Rect::new(3, 2, 20, 6)).into());
+
+        app.set_display_size(Size::new(80, 25));
+
+        assert!(rendered_dialog_origin(&app, Point::new(3, 2)));
+    }
+
+    #[test]
+    fn execute_modal_with_same_output_size_preserves_existing_dialog_position() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.root_mut()
+            .push_child(Dialog::new(WidgetId::new(10), "Main", Rect::new(3, 2, 20, 6)).into());
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .execute_modal_with_drivers(
+                MessageBox::new(WidgetId::new(20), "Hi", MF_OK_BUTTON),
+                &mut input,
+                &mut output,
+            )
+            .expect("modal message box executes");
+
+        assert_eq!(result, Some(CM_OK));
+        assert!(rendered_dialog_origin(&app, Point::new(3, 2)));
+        assert!(output_has_frame_origin(&output, Point::new(20, 8)));
     }
 
     #[test]

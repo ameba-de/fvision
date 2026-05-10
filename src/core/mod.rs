@@ -6,7 +6,7 @@ mod geometry;
 mod style;
 mod theme;
 
-pub use cell::{Cell, Surface};
+pub use cell::{Cell, Surface, terminal_cell_width};
 pub use event::*;
 pub use geometry::{Point, Rect, Size};
 pub use style::{Color, Style};

@@ -3339,3 +3339,222 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - BasicAnsi retention of core screen controls
     - this gives future terminal profiles and native/embedded backends a cheap
       conformance fixture without touching live stdout
+
+2026-05-07: renderer hot-path review started
+    - first performance changes intentionally stayed small and covered by the
+      existing renderer metrics:
+      - row repaint now positions the cursor once at the start of the row and
+        streams styled glyphs left-to-right instead of moving the cursor before
+        every visible cell
+      - sparse diff now iterates zipped row/cell slices directly instead of
+        repeatedly looking rows up with `nth()` and cells up with `get()`
+      - incremental render no longer clones the previous retained surface just
+        to diff it; it temporarily takes the cache, diffs by reference, and
+        restores the old cache if writing fails
+    - added a failing-writer regression test so write errors during incremental
+      rendering do not corrupt the retained previous-frame cache
+    - observed metric impact:
+      - one-row initial repaint cursor moves changed from 2 to 1
+      - one-row wide-glyph repaint cursor moves changed from 3 to 1
+      - one-row size-change full repaint cursor moves changed from 3 to 1
+
+2026-05-07: fixed false resize recentering during modal helpers
+    - opening modal helpers such as message boxes/input boxes probes the output
+      size before entering the nested loop
+    - `Application::set_display_size` now returns early when the probed size is
+      unchanged, so this no longer triggers `Root::set_bounds`
+    - this preserves manually moved top-level dialogs when opening nested
+      modal dialogs on the same terminal size
+    - real resize events still update application/root bounds and retain the
+      existing root resize behavior
+    - added regression tests for:
+      - same-size display probes not recentering an existing dialog
+      - `execute_modal_with_drivers` preserving an existing dialog position
+        when the output size is unchanged
+
+2026-05-07: sparse renderer updates now batch contiguous runs
+    - non-wide sparse diff rows now scan contiguous changed cells as runs
+      instead of emitting one cursor-position escape per changed cell
+    - each run positions the cursor once, then streams the changed glyphs
+      left-to-right while preserving style transitions inside the run
+    - this should help drag/move scenarios where large rectangular areas
+      produce many adjacent changed cells
+    - added a regression test proving three adjacent sparse updates emit as
+      one cursor move and a contiguous `ABC` byte sequence
+
+2026-05-07: ANSI terminal rendering is stdout-buffered
+    - `AnsiOutputDriver::render` now wraps the locked stdout handle in
+      `io::BufWriter` before calling the ANSI backend renderer
+    - this preserves renderer semantics but coalesces the many small
+      control/style/glyph writes into a buffered frame flush
+    - the same buffering is used in both Unix and non-Unix ANSI render shims
+    - this should address a large practical performance cost on real
+      terminals where direct unbuffered stdout writes behave like a syscall
+      storm during dialog moves and repaints
+
+2026-05-07: unchanged ANSI frames now emit zero bytes
+    - `AnsiBackend` now remembers the last rendered text cursor position along
+      with the retained surface cache
+    - if both the surface and cursor position match the previous successful
+      render, the backend returns without writing any terminal bytes
+    - if only the cursor position changes, the backend emits only the minimal
+      cursor move/show or hide sequence instead of running the full render
+      setup/reset path
+    - added tests for unchanged hidden-cursor frames, unchanged visible-cursor
+      frames, and cursor-only hide transitions omitting style reset bytes
+
+2026-05-08: sparse renderer skips unchanged rows early
+    - sparse diff now compares each current/previous row first and skips equal
+      rows before doing wide-glyph detection or per-cell scanning
+    - this reduces CPU work for typical dialog/window updates where only a
+      subset of rows changed
+    - changed hidden-cursor frames now also avoid re-emitting `HideCursor`
+      when the previous successful render already left the terminal cursor
+      hidden
+    - added a regression test proving a hidden-cursor sparse repaint omits the
+      redundant hide-cursor control sequence
+
+2026-05-08: synthetic dialog-move renderer baseline added
+    - added a backend-level synthetic move test:
+      - render an 80x25 surface containing a 20x6 ASCII dialog-like block
+      - move that block one cell to the right
+      - record the sparse renderer metrics for the second frame
+    - original baseline for that move:
+      - 290 bytes written
+      - 24 sparse cell updates
+      - 12 cursor moves
+      - 12 style writes
+      - 24 glyph writes
+    - this gives future dialog-drag optimizations a repeatable target and
+      highlights style churn as a likely remaining byte-volume issue
+
+2026-05-08: sparse renderer groups runs by style across a frame
+    - normal sparse rows now collect changed runs across the whole frame and
+      render all runs sharing the same style together
+    - this trades some additional cursor moves for far fewer SGR style writes
+      when an update alternates between background-clearing and foreground
+      drawing, which is common while moving dialogs/windows
+    - synthetic one-cell dialog move now measures:
+      - 189 bytes written
+      - 24 sparse cell updates
+      - 18 cursor moves
+      - 2 style writes
+      - 24 glyph writes
+    - this is a measured byte-volume win over the 290-byte baseline despite
+      the higher cursor-move count
+
+2026-05-08: ANSI renderer now shortens cursor movement like FV
+    - added a transient renderer output-cursor tracker separate from the
+      application/requested text cursor
+    - the ANSI backend now emits shorter movement where possible:
+      - no movement when already at the target cell
+      - carriage return for same-row moves to column 0
+      - CR/LF for next-row moves to column 0
+      - relative CSI moves for same-row or same-column movement
+      - absolute row/column positioning as the safe fallback
+    - full repaints now use the initial cursor-home state instead of emitting
+      a redundant row-start absolute move for the first row
+    - synthetic one-cell dialog move now measures:
+      - 172 bytes written
+      - 24 sparse cell updates
+      - 18 cursor moves
+      - 2 style writes
+      - 24 glyph writes
+    - note on buffering: the ANSI backend already has terminal-output
+      double-buffering through retained previous surfaces; a future dirty
+      region/composition pass would be a higher-level optimization that
+      avoids rebuilding unchanged regions and benefits every output driver
+
+2026-05-08: root now retains the composed logical surface
+    - added a `Root`-level composed-surface cache so repeated renders of an
+      unchanged retained tree can hand the previous logical `Surface` to the
+      output driver instead of clearing and redrawing every widget
+    - `Application::render_with_output` now uses the cached root surface path
+      before calling the selected output driver
+    - root mutations conservatively dirty the cache:
+      - theme/command/focus/status/menu/child/modal changes
+      - public status/progress/gauge/editor-tab updates
+      - dispatched input events
+      - periodic updates only when the tree actually contains live
+        clock/timer-style widgets
+    - terminal resize fully drops the cached surface because dimensions and
+      root-relative layout assumptions change
+    - this is not yet fine-grained dirty rectangles; it is the first
+      higher-level optimization seam above the backend diff renderer
+    - added regression tests for theme invalidation and resize cache dropping
+
+2026-05-08: root render cache now supports damage-region patching
+    - added conservative `Root` damage tracking on top of the composed-surface
+      cache
+    - routed keyboard, mouse, and command delivery records the affected
+      top-level widget bounds before and after handling, expands them for
+      shadows, clips to the root, and redraws only those regions into the
+      retained composed surface
+    - focus changes also damage the old/new focused widget and the status line
+      so focus markers and help text repaint without forcing a full root
+      redraw
+    - structural paths still use full invalidation:
+      - terminal resize drops the cached surface completely
+      - theme/command/menu/popup/modal/child/status changes keep the safe
+        whole-root path for now
+    - `Root::render_into` now delegates to a clipped render-region helper, so
+      the same drawing order is used by full redraws and damaged patches
+    - added a regression test that moves a window by keyboard command, applies
+      only cached damage patches, and compares the result against a fresh full
+      render
+
+2026-05-08: cached root damage is coalesced before redraw
+    - damage rectangles are now sorted and merged before patching the retained
+      composed surface
+    - overlapping regions and side-touching regions are redrawn once instead
+      of replaying multiple clipped widget passes over the same cells
+    - diagonal corner-only contact is intentionally not merged, because that
+      can create avoidable redraw area between unrelated damages
+    - added a regression test for overlapping plus side-touching damage
+      coalescing while preserving a separate distant rectangle
+
+2026-05-08: root render-cache tests can observe rebuild/damage behavior
+    - added a private test-only observer path around the cached root render
+      helper so tests can assert whether a frame:
+      - rebuilt the whole composed surface
+      - reused the cached surface unchanged
+      - patched coalesced damage regions
+    - normal `render_cached_with` uses a const-generic false observer path, so
+      metric collection does not add work to production rendering
+    - added a regression test covering:
+      - initial full rebuild
+      - unchanged cached reuse
+      - keyboard window move producing one coalesced 13x5 damage region after
+        shadow expansion
+
+2026-05-11: emoji terminal-cell width is centralized
+    - Alacritty exposed a real regression after the renderer performance work:
+      emoji rows could shatter horizontally when the renderer advanced by
+      `unicode-width` width 1 for a sequence that the terminal painted as a
+      two-cell glyph
+    - added `core::terminal_cell_width` as the shared width rule for:
+      - `Surface::write_text`
+      - input/editor grapheme-cell layout
+      - ANSI renderer cursor advancement and wide-row detection
+    - the rule still uses `unicode-width` as the baseline, but treats common
+      terminal-wide emoji sequences as width 2:
+      - ZWJ emoji such as face-in-clouds
+      - regional-indicator flags
+      - keycap sequences
+      - variation-selector/tag/skin-tone emoji sequences
+    - added tests for country flags, rainbow flag, keycaps, ZWJ emoji,
+      `write_text` advancement, and ANSI wide-row repaint handling for emoji
+      sequences
+    - follow-up correction: emoji-like graphemes now force width 2 before
+      consulting `unicode-width`, because terminals still reserve an emoji
+      slot even when the active font lacks the actual glyph and displays a
+      fallback placeholder
+    - keycap sequences are explicitly classified as emoji-width rather than
+      relying on `unicode-width` to infer them
+    - screenshot follow-up: logical width 2 is not sufficient when a terminal
+      renders a missing-font emoji fallback but advances its real cursor by 1
+    - ANSI row rendering now keeps the fast streamed path for plain
+      single-width rows, but wide/emoji rows use absolute cursor positioning
+      before each drawn cell and then mark the output cursor unknown
+    - this makes emoji rows robust against terminal/font cursor-advance
+      disagreement at the cost of extra cursor moves only on those rows

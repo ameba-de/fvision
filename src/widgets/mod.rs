@@ -2,7 +2,7 @@
 
 use std::{
     borrow::Cow,
-    cell::Cell as FlagCell,
+    cell::{Cell as FlagCell, RefCell},
     collections::BTreeMap,
     ffi::OsStr,
     fs,
@@ -11,7 +11,6 @@ use std::{
     time::{Duration, SystemTime},
 };
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
 
 use crate::core::{
     ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE, CM_EDIT,
@@ -21,6 +20,7 @@ use crate::core::{
     CM_YES, CM_ZOOM, Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event,
     FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent,
     PaletteFamily, Point, Rect, Style, Surface, TextEmphasis, Theme, ThemeMode,
+    terminal_cell_width,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -8019,6 +8019,16 @@ pub struct Root {
     history_popup: Option<HistoryWindow>,
     history_popup_target: Option<PopupTarget>,
     full_repaint_requested: FlagCell<bool>,
+    render_cache_dirty: FlagCell<bool>,
+    render_cache: RefCell<Option<Surface>>,
+    render_damage: RefCell<Vec<Rect>>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct RootRenderCacheMetrics {
+    rebuilt: bool,
+    damage_regions: usize,
+    damage_cells: u32,
 }
 
 impl Root {
@@ -8045,6 +8055,9 @@ impl Root {
             history_popup: None,
             history_popup_target: None,
             full_repaint_requested: FlagCell::new(false),
+            render_cache_dirty: FlagCell::new(true),
+            render_cache: RefCell::new(None),
+            render_damage: RefCell::new(Vec::new()),
         }
     }
 
@@ -8066,6 +8079,7 @@ impl Root {
         self.theme = theme;
         self.background = Cell::new(theme.background_pattern.to_string(), theme.background_style);
         self.full_repaint_requested.set(true);
+        self.mark_render_dirty();
         for child in &mut self.children {
             child.apply_theme(&theme);
         }
@@ -8087,6 +8101,116 @@ impl Root {
         self.full_repaint_requested.replace(false)
     }
 
+    fn mark_render_dirty(&self) {
+        self.render_cache_dirty.set(true);
+        self.render_damage.borrow_mut().clear();
+    }
+
+    fn invalidate_render_cache(&self) {
+        self.render_cache_dirty.set(true);
+        *self.render_cache.borrow_mut() = None;
+        self.render_damage.borrow_mut().clear();
+    }
+
+    fn mark_render_damage(&self, damage: Rect) {
+        if self.render_cache_dirty.get() {
+            return;
+        }
+        if self.render_cache.borrow().is_none() {
+            self.mark_render_dirty();
+            return;
+        }
+        if let Some(damage) = damage.intersect(self.bounds) {
+            self.render_damage.borrow_mut().push(damage);
+        }
+    }
+
+    fn mark_status_line_damage(&self) {
+        if self.status_line.is_some() {
+            self.mark_render_damage(self.status_line_bounds());
+        }
+    }
+
+    fn expanded_top_level_damage(&self, bounds: Rect) -> Option<Rect> {
+        let absolute = bounds.translate(self.bounds.origin.x, self.bounds.origin.y);
+        let expanded = Rect::new(
+            absolute.left(),
+            absolute.top(),
+            absolute.size.width.saturating_add(SHADOW_OFFSET_X as u16),
+            absolute.size.height.saturating_add(SHADOW_OFFSET_Y as u16),
+        );
+        expanded.intersect(self.bounds)
+    }
+
+    fn mark_top_level_damage(&self, before: Rect, after: Rect) {
+        if let Some(before) = self.expanded_top_level_damage(before) {
+            self.mark_render_damage(before);
+        }
+        if let Some(after) = self.expanded_top_level_damage(after) {
+            self.mark_render_damage(after);
+        }
+    }
+
+    fn mark_widget_damage(&self, target: WidgetId) {
+        for child in &self.children {
+            if child.contains_id(target) {
+                if let Some(damage) = self.expanded_top_level_damage(child.bounds()) {
+                    self.mark_render_damage(damage);
+                }
+                return;
+            }
+        }
+    }
+
+    fn coalesced_render_damage(mut damage: Vec<Rect>) -> Vec<Rect> {
+        damage.retain(|rect| !rect.size.is_empty());
+        damage.sort_by_key(|rect| (rect.top(), rect.left(), rect.bottom(), rect.right()));
+
+        let mut merged: Vec<Rect> = Vec::new();
+        'next_damage: for rect in damage {
+            for existing in &mut merged {
+                if Self::rects_touch_or_overlap(*existing, rect) {
+                    *existing = Self::union_rect(*existing, rect);
+                    continue 'next_damage;
+                }
+            }
+            merged.push(rect);
+        }
+
+        let mut index = 0;
+        while index < merged.len() {
+            let mut other_index = index + 1;
+            while other_index < merged.len() {
+                if Self::rects_touch_or_overlap(merged[index], merged[other_index]) {
+                    merged[index] = Self::union_rect(merged[index], merged[other_index]);
+                    merged.remove(other_index);
+                } else {
+                    other_index += 1;
+                }
+            }
+            index += 1;
+        }
+
+        merged
+    }
+
+    fn rects_touch_or_overlap(a: Rect, b: Rect) -> bool {
+        let x_overlaps = a.left() < b.right() && b.left() < a.right();
+        let y_overlaps = a.top() < b.bottom() && b.top() < a.bottom();
+        let x_touches_or_overlaps = a.left() <= b.right() && b.left() <= a.right();
+        let y_touches_or_overlaps = a.top() <= b.bottom() && b.top() <= a.bottom();
+
+        (x_touches_or_overlaps && y_overlaps) || (x_overlaps && y_touches_or_overlaps)
+    }
+
+    fn union_rect(a: Rect, b: Rect) -> Rect {
+        let left = a.left().min(b.left());
+        let top = a.top().min(b.top());
+        let right = a.right().max(b.right());
+        let bottom = a.bottom().max(b.bottom());
+        Rect::new(left, top, (right - left) as u16, (bottom - top) as u16)
+    }
+
     /// Updates the root coordinate space after the terminal itself changes.
     ///
     /// Resizing is a terminal-level concern, so the root treats it as a layout
@@ -8094,6 +8218,7 @@ impl Root {
     /// cleared because their coordinates are no longer trustworthy.
     pub(crate) fn set_bounds(&mut self, bounds: Rect) {
         self.bounds = bounds;
+        self.invalidate_render_cache();
         let desktop_bounds = self.content_bounds();
         for child in &mut self.children {
             child.apply_root_resize(desktop_bounds);
@@ -8106,6 +8231,7 @@ impl Root {
     }
 
     pub fn push_child(&mut self, child: WidgetNode) {
+        self.mark_render_dirty();
         let mut child = child;
         child.update_desktop_bounds(self.content_bounds());
         child.apply_theme(&self.theme);
@@ -8127,6 +8253,9 @@ impl Root {
             return false;
         }
 
+        self.mark_render_dirty();
+        let mut child = child;
+        child.apply_root_resize(self.content_bounds());
         let modal_id = child.id();
         self.pre_modal_focus = Some(self.focused);
         self.pointer_capture = None;
@@ -8155,6 +8284,7 @@ impl Root {
 
         self.pointer_capture = None;
         self.children.remove(target_index);
+        self.mark_render_dirty();
         self.modal_child = None;
         let restore_focus = self.pre_modal_focus.take().flatten();
         self.ensure_focus();
@@ -8172,6 +8302,7 @@ impl Root {
     }
 
     pub fn set_status_line(&mut self, status_line: StatusLine) {
+        self.mark_render_dirty();
         let mut status_line = status_line;
         status_line.apply_theme(&self.theme);
         self.status_line = Some(status_line);
@@ -8183,6 +8314,7 @@ impl Root {
     }
 
     pub fn set_menu_bar(&mut self, menu_bar: MenuBar) {
+        self.mark_render_dirty();
         let mut menu_bar = menu_bar;
         menu_bar.apply_theme(&self.theme);
         self.menu_bar = Some(menu_bar);
@@ -8207,6 +8339,7 @@ impl Root {
         self.ensure_focus();
         if self.focusable_ids().contains(&target) {
             self.change_focus(Some(target));
+            self.mark_render_dirty();
         }
     }
 
@@ -8224,6 +8357,7 @@ impl Root {
             self.command_set_default_enabled = false;
             self.sync_button_disabled_states();
             self.full_repaint_requested.set(true);
+            self.mark_render_dirty();
         }
     }
 
@@ -8243,6 +8377,7 @@ impl Root {
         if changed {
             self.sync_button_disabled_states();
             self.full_repaint_requested.set(true);
+            self.mark_render_dirty();
         }
     }
 
@@ -8262,6 +8397,7 @@ impl Root {
         if changed {
             self.sync_button_disabled_states();
             self.full_repaint_requested.set(true);
+            self.mark_render_dirty();
         }
     }
 
@@ -8283,6 +8419,7 @@ impl Root {
     /// known history values before the user opens a linked history chooser.
     pub fn add_history_entry(&mut self, history_id: HistoryId, text: &str) {
         self.history_add(history_id, text);
+        self.mark_render_dirty();
     }
 
     /// Reads the current contents of a specific input-like widget.
@@ -8398,6 +8535,7 @@ impl Root {
         let text = text.into();
         for child in &mut self.children {
             if child.set_status_text(target, &text) {
+                self.mark_render_dirty();
                 return true;
             }
         }
@@ -8413,6 +8551,7 @@ impl Root {
         let params = params.into_iter().map(Into::into).collect::<Vec<_>>();
         for child in &mut self.children {
             if child.set_param_text_args(target, &params) {
+                self.mark_render_dirty();
                 return true;
             }
         }
@@ -8425,6 +8564,7 @@ impl Root {
     pub fn set_progress_bar_position(&mut self, target: WidgetId, position: u32) -> bool {
         for child in &mut self.children {
             if child.set_progress_bar_position(target, position) {
+                self.mark_render_dirty();
                 return true;
             }
         }
@@ -8438,6 +8578,7 @@ impl Root {
     pub fn set_gauge_current(&mut self, target: WidgetId, current: u32) -> bool {
         for child in &mut self.children {
             if child.set_gauge_current(target, current) {
+                self.mark_render_dirty();
                 return true;
             }
         }
@@ -8452,6 +8593,7 @@ impl Root {
     pub fn set_editor_tab_input(&mut self, target: WidgetId, tab_input: EditorTabInput) -> bool {
         for child in &mut self.children {
             if child.set_editor_tab_input(target, tab_input) {
+                self.mark_render_dirty();
                 return true;
             }
         }
@@ -8485,6 +8627,9 @@ impl Root {
     }
 
     pub(crate) fn dispatch_periodic(&mut self) -> EventDispatch {
+        if self.has_periodic_updates() {
+            self.mark_render_dirty();
+        }
         if let Some(modal_id) = self.modal_child {
             if let Some(command) = self
                 .children
@@ -8622,6 +8767,7 @@ impl Root {
 
         match key.code {
             KeyCode::Escape => {
+                self.mark_render_dirty();
                 if self.menu_popup.is_some() {
                     self.menu_popup.pop();
                 } else if let Some(menu_bar) = self.menu_bar.as_mut() {
@@ -8653,6 +8799,74 @@ impl Root {
         surface
     }
 
+    pub(crate) fn render_cached_with<T>(&self, callback: impl FnOnce(&Surface) -> T) -> T {
+        self.render_cached_with_internal::<_, _, false>(callback, |_| {})
+    }
+
+    #[cfg(test)]
+    fn render_cached_with_observer<T>(
+        &self,
+        callback: impl FnOnce(&Surface) -> T,
+        observer: impl FnOnce(RootRenderCacheMetrics),
+    ) -> T {
+        self.render_cached_with_internal::<_, _, true>(callback, observer)
+    }
+
+    fn render_cached_with_internal<T, O, const OBSERVE: bool>(
+        &self,
+        callback: impl FnOnce(&Surface) -> T,
+        observer: O,
+    ) -> T
+    where
+        O: FnOnce(RootRenderCacheMetrics),
+    {
+        let needs_rebuild = self.render_cache_dirty.get()
+            || self
+                .render_cache
+                .borrow()
+                .as_ref()
+                .is_none_or(|surface| surface.size() != self.bounds.size);
+        let mut metrics = RootRenderCacheMetrics::default();
+
+        if needs_rebuild {
+            let mut surface = Surface::new(self.bounds.size);
+            self.render_into(&mut surface);
+            *self.render_cache.borrow_mut() = Some(surface);
+            self.render_cache_dirty.set(false);
+            if OBSERVE {
+                metrics.rebuilt = true;
+            }
+        } else {
+            let damage = {
+                let mut damage = self.render_damage.borrow_mut();
+                std::mem::take(&mut *damage)
+            };
+            let damage = Self::coalesced_render_damage(damage);
+            if OBSERVE {
+                metrics.damage_regions = damage.len();
+                metrics.damage_cells = damage.iter().map(Self::rect_area).sum();
+            }
+            if !damage.is_empty() {
+                let mut cache = self.render_cache.borrow_mut();
+                if let Some(surface) = cache.as_mut() {
+                    for damage in damage {
+                        self.render_region_into(surface, damage);
+                    }
+                }
+            }
+        }
+
+        if OBSERVE {
+            observer(metrics);
+        }
+        let cache = self.render_cache.borrow();
+        callback(cache.as_ref().expect("render cache populated"))
+    }
+
+    fn rect_area(rect: &Rect) -> u32 {
+        u32::from(rect.size.width) * u32::from(rect.size.height)
+    }
+
     #[must_use]
     pub fn text_cursor_position(&self) -> Option<Point> {
         if self.history_popup.is_some() {
@@ -8665,62 +8879,77 @@ impl Root {
     }
 
     pub fn render_into(&self, surface: &mut Surface) {
-        surface.clear(self.background.clone());
+        self.render_region_into(surface, self.bounds);
+    }
+
+    fn render_region_into(&self, surface: &mut Surface, clip: Rect) {
+        let Some(clip) = clip.intersect(self.bounds) else {
+            return;
+        };
+        for y in clip.top()..clip.bottom() {
+            for x in clip.left()..clip.right() {
+                let _ = surface.write_cell(
+                    Point::new(x, y),
+                    self.background.clone(),
+                    self.bounds.origin,
+                    clip,
+                );
+            }
+        }
+
         let content_bounds = self.content_bounds();
 
         if let Some(menu_bar) = &self.menu_bar {
-            let command_set = self.command_set.clone();
-            let command_set_default_enabled = self.command_set_default_enabled;
-            let focused = self.focused;
-            let clipboard_available = self.clipboard.is_some();
-            let children = &self.children;
-            menu_bar.draw(
-                surface,
-                self.menu_bar_bounds(),
-                self.bounds.origin,
-                &|command| {
-                    Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
-                        children,
-                        focused,
-                        clipboard_available,
-                        command,
-                    )
-                },
-            );
+            if self.menu_bar_bounds().intersect(clip).is_some() {
+                let command_set = self.command_set.clone();
+                let command_set_default_enabled = self.command_set_default_enabled;
+                let focused = self.focused;
+                let clipboard_available = self.clipboard.is_some();
+                let children = &self.children;
+                menu_bar.draw(
+                    surface,
+                    self.menu_bar_bounds(),
+                    self.bounds.origin,
+                    &|command| {
+                        Self::is_command_enabled_for_children(
+                            &command_set,
+                            command_set_default_enabled,
+                            children,
+                            focused,
+                            clipboard_available,
+                            command,
+                        )
+                    },
+                );
+            }
         }
 
-        for child in &self.children {
-            child.draw(
-                surface,
-                self.bounds.origin,
-                content_bounds,
-                self.bounds.origin,
-                self.focused,
-            );
+        if let Some(child_clip) = content_bounds.intersect(clip) {
+            for child in &self.children {
+                child.draw(
+                    surface,
+                    self.bounds.origin,
+                    child_clip,
+                    self.bounds.origin,
+                    self.focused,
+                );
+            }
         }
 
         if let Some(history_popup) = &self.history_popup {
-            history_popup.draw(
-                surface,
-                self.bounds.origin,
-                self.content_bounds(),
-                &self.theme,
-            );
+            if let Some(popup_clip) = self.content_bounds().intersect(clip) {
+                history_popup.draw(surface, self.bounds.origin, popup_clip, &self.theme);
+            }
         }
 
-        for menu_popup in self.menu_popup.iter() {
-            let command_set = self.command_set.clone();
-            let command_set_default_enabled = self.command_set_default_enabled;
-            let focused = self.focused;
-            let clipboard_available = self.clipboard.is_some();
-            let children = &self.children;
-            menu_popup.draw(
-                surface,
-                self.bounds.origin,
-                self.content_bounds(),
-                &|command| {
+        if let Some(popup_clip) = self.content_bounds().intersect(clip) {
+            for menu_popup in self.menu_popup.iter() {
+                let command_set = self.command_set.clone();
+                let command_set_default_enabled = self.command_set_default_enabled;
+                let focused = self.focused;
+                let clipboard_available = self.clipboard.is_some();
+                let children = &self.children;
+                menu_popup.draw(surface, self.bounds.origin, popup_clip, &|command| {
                     Self::is_command_enabled_for_children(
                         &command_set,
                         command_set_default_enabled,
@@ -8729,33 +8958,35 @@ impl Root {
                         clipboard_available,
                         command,
                     )
-                },
-            );
+                });
+            }
         }
 
         if let Some(status_line) = &self.status_line {
-            let command_set = self.command_set.clone();
-            let command_set_default_enabled = self.command_set_default_enabled;
-            let focused = self.focused;
-            let clipboard_available = self.clipboard.is_some();
-            let children = &self.children;
-            status_line.draw(
-                surface,
-                self.status_line_bounds(),
-                self.bounds.origin,
-                self.current_help_ctx(),
-                self.feedback.as_ref(),
-                &|command| {
-                    Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
-                        children,
-                        focused,
-                        clipboard_available,
-                        command,
-                    )
-                },
-            );
+            if self.status_line_bounds().intersect(clip).is_some() {
+                let command_set = self.command_set.clone();
+                let command_set_default_enabled = self.command_set_default_enabled;
+                let focused = self.focused;
+                let clipboard_available = self.clipboard.is_some();
+                let children = &self.children;
+                status_line.draw(
+                    surface,
+                    self.status_line_bounds(),
+                    self.bounds.origin,
+                    self.current_help_ctx(),
+                    self.feedback.as_ref(),
+                    &|command| {
+                        Self::is_command_enabled_for_children(
+                            &command_set,
+                            command_set_default_enabled,
+                            children,
+                            focused,
+                            clipboard_available,
+                            command,
+                        )
+                    },
+                );
+            }
         }
     }
 
@@ -8905,6 +9136,13 @@ impl Root {
         for child in &mut self.children {
             child.apply_focus_change(previous, new_focus);
         }
+        if let Some(previous) = previous {
+            self.mark_widget_damage(previous);
+        }
+        if let Some(current) = new_focus {
+            self.mark_widget_damage(current);
+        }
+        self.mark_status_line_damage();
     }
 
     fn handle_mouse_event(&mut self, mouse: MouseEvent) -> Option<CommandId> {
@@ -8975,12 +9213,15 @@ impl Root {
 
     fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         let modal_child = self.modal_child;
-        for child in &mut self.children {
-            if modal_child.is_some_and(|modal| child.id() != modal) {
+        for index in 0..self.children.len() {
+            if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
                 continue;
             }
-            let result = child.route_event_to(target, event);
+            let before = self.children[index].bounds();
+            let result = self.children[index].route_event_to(target, event);
             if result.is_handled() {
+                let after = self.children[index].bounds();
+                self.mark_top_level_damage(before, after);
                 return result;
             }
         }
@@ -8992,12 +9233,20 @@ impl Root {
         let content_bounds = self.content_bounds();
         let parent_origin = self.bounds.origin;
         let modal_child = self.modal_child;
-        for child in &mut self.children {
-            if modal_child.is_some_and(|modal| child.id() != modal) {
+        for index in 0..self.children.len() {
+            if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
                 continue;
             }
-            let result = child.route_mouse_event_to(target, mouse, parent_origin, content_bounds);
+            let before = self.children[index].bounds();
+            let result = self.children[index].route_mouse_event_to(
+                target,
+                mouse,
+                parent_origin,
+                content_bounds,
+            );
             if result.is_handled() {
+                let after = self.children[index].bounds();
+                self.mark_top_level_damage(before, after);
                 return result;
             }
         }
@@ -9038,6 +9287,7 @@ impl Root {
                 }
             }
         }
+        self.mark_status_line_damage();
     }
 
     fn handle_internal_window_command(&mut self, command: CommandId) -> bool {
@@ -9094,12 +9344,16 @@ impl Root {
 
     fn route_command_to(&mut self, target: WidgetId, command: CommandId) -> EventResult {
         let modal_child = self.modal_child;
-        for child in &mut self.children {
-            if modal_child.is_some_and(|modal| child.id() != modal) {
+        for index in 0..self.children.len() {
+            if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
                 continue;
             }
-            let result = child.route_command_to(target, command, &mut self.clipboard);
+            let before = self.children[index].bounds();
+            let result =
+                self.children[index].route_command_to(target, command, &mut self.clipboard);
             if result.is_handled() {
+                let after = self.children[index].bounds();
+                self.mark_top_level_damage(before, after);
                 return result;
             }
         }
@@ -9200,6 +9454,9 @@ impl Root {
         }
 
         if self.handle_internal_window_command(command) {
+            if let Some(focused) = self.focused {
+                self.mark_widget_damage(focused);
+            }
             self.ensure_focus();
             return None;
         }
@@ -9269,6 +9526,7 @@ impl Root {
             initial_selected,
             &self.theme,
         ));
+        self.mark_render_dirty();
         true
     }
 
@@ -9291,10 +9549,12 @@ impl Root {
             drop_down.selected,
             &self.theme,
         ));
+        self.mark_render_dirty();
         true
     }
 
     fn handle_history_popup_event(&mut self, event: &Event) -> EventDispatch {
+        self.mark_render_dirty();
         let Some(window) = self.history_popup.as_mut() else {
             return EventDispatch::Continue;
         };
@@ -9405,6 +9665,7 @@ impl Root {
                 if should_close {
                     self.history_popup = None;
                     self.history_popup_target = None;
+                    self.mark_render_dirty();
                 }
                 EventDispatch::Consumed(None)
             }
@@ -9451,6 +9712,7 @@ impl Root {
         let Some(window) = self.history_popup.take() else {
             return EventDispatch::Continue;
         };
+        self.mark_render_dirty();
         let target = self.history_popup_target.take();
         match target {
             Some(PopupTarget::HistoryInput(linked_input)) => {
@@ -9474,6 +9736,7 @@ impl Root {
     fn cancel_history_popup(&mut self) -> EventDispatch {
         self.history_popup = None;
         self.history_popup_target = None;
+        self.mark_render_dirty();
         EventDispatch::Consumed(None)
     }
 
@@ -9696,6 +9959,10 @@ impl Root {
     }
 
     fn handle_menu_bar_event(&mut self, event: &Event) -> EventDispatch {
+        if self.menu_bar.is_none() {
+            return EventDispatch::Continue;
+        }
+        self.mark_render_dirty();
         let bounds = self.menu_bar_bounds();
         let command_set = self.command_set.clone();
         let command_set_default_enabled = self.command_set_default_enabled;
@@ -9734,6 +10001,7 @@ impl Root {
     }
 
     fn handle_menu_popup_event(&mut self, event: &Event) -> Option<PopupDispatch> {
+        self.mark_render_dirty();
         let popup_index = match event {
             Event::Key(_) => self.menu_popup.len().checked_sub(1)?,
             Event::Mouse(mouse) => {
@@ -9842,6 +10110,7 @@ impl Root {
     }
 
     fn reset_menu_state(&mut self) {
+        self.mark_render_dirty();
         self.menu_popup.clear();
         if let Some(menu_bar) = self.menu_bar.as_mut() {
             menu_bar.deactivate();
@@ -9952,6 +10221,7 @@ impl Root {
     }
 
     fn open_popup_for_menu_index(&mut self, index: usize, bounds: Rect) {
+        self.mark_render_dirty();
         let Some(menu_bar) = self.menu_bar.as_ref() else {
             return;
         };
@@ -9973,6 +10243,7 @@ impl Root {
     }
 
     fn open_child_popup_for_item(&mut self, popup_index: usize, item_index: usize) {
+        self.mark_render_dirty();
         let Some(parent_popup) = self.menu_popup.get(popup_index) else {
             return;
         };
@@ -13373,7 +13644,7 @@ fn grapheme_cells(text: &str) -> Vec<GraphemeCell<'_>> {
                 text: grapheme,
                 start_char,
                 end_char: start_char + char_len,
-                width: UnicodeWidthStr::width(grapheme).max(1),
+                width: terminal_cell_width(grapheme).max(1),
             };
             start_char += char_len;
             cell
@@ -33385,6 +33656,112 @@ mod tests {
         assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
         assert_eq!(surface.get(3, 3).unwrap().symbol, "H");
         assert_eq!(surface.get(7, 3).unwrap().symbol, "o");
+    }
+
+    #[test]
+    fn cached_root_surface_updates_after_theme_change() {
+        let mut root = Root::new(Rect::new(0, 0, 3, 1));
+        root.render_cached_with(|surface| {
+            assert_eq!(surface.get(0, 0).unwrap().symbol, "░");
+        });
+
+        let mut theme = Theme::default();
+        theme.background_pattern = '.';
+        root.set_theme(theme);
+
+        root.render_cached_with(|surface| {
+            assert_eq!(surface.get(0, 0).unwrap().symbol, ".");
+        });
+    }
+
+    #[test]
+    fn cached_root_surface_is_dropped_after_resize() {
+        let mut root = Root::new(Rect::new(0, 0, 3, 1));
+        root.render_cached_with(|surface| {
+            assert_eq!(surface.size(), Size::new(3, 1));
+        });
+
+        root.set_bounds(Rect::new(0, 0, 5, 2));
+
+        root.render_cached_with(|surface| {
+            assert_eq!(surface.size(), Size::new(5, 2));
+        });
+    }
+
+    #[test]
+    fn cached_root_surface_damage_matches_full_render_after_window_move() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 8));
+        root.push_child(Window::new(WidgetId::new(1), "Move", Rect::new(1, 1, 10, 4)).into());
+        root.render_cached_with(|_| {});
+
+        root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+
+        assert!(!root.render_cache_dirty.get());
+        assert!(!root.render_damage.borrow().is_empty());
+
+        let full = root.render();
+        root.render_cached_with(|cached| {
+            assert_eq!(cached, &full);
+        });
+    }
+
+    #[test]
+    fn cached_root_surface_reports_rebuild_reuse_and_damage_metrics() {
+        let mut root = Root::new(Rect::new(0, 0, 24, 8));
+        root.push_child(Window::new(WidgetId::new(1), "Move", Rect::new(1, 1, 10, 4)).into());
+
+        let mut metrics = RootRenderCacheMetrics::default();
+        root.render_cached_with_observer(|_| {}, |observed| metrics = observed);
+        assert_eq!(
+            metrics,
+            RootRenderCacheMetrics {
+                rebuilt: true,
+                damage_regions: 0,
+                damage_cells: 0,
+            }
+        );
+
+        root.render_cached_with_observer(|_| {}, |observed| metrics = observed);
+        assert_eq!(metrics, RootRenderCacheMetrics::default());
+
+        root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+
+        root.render_cached_with_observer(|_| {}, |observed| metrics = observed);
+        assert_eq!(metrics.rebuilt, false);
+        assert_eq!(metrics.damage_regions, 1);
+        assert_eq!(metrics.damage_cells, 65);
+    }
+
+    #[test]
+    fn render_damage_coalesces_overlapping_and_touching_rects() {
+        let damage = Root::coalesced_render_damage(vec![
+            Rect::new(1, 1, 4, 2),
+            Rect::new(3, 1, 4, 2),
+            Rect::new(7, 1, 2, 2),
+            Rect::new(20, 1, 2, 2),
+        ]);
+
+        assert_eq!(damage, vec![Rect::new(1, 1, 8, 2), Rect::new(20, 1, 2, 2)]);
     }
 
     #[test]

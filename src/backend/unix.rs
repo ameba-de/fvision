@@ -1038,7 +1038,8 @@ impl OutputDriver for AnsiOutputDriver {
 
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
         let stdout = io::stdout();
-        let mut handle = stdout.lock();
+        let handle = stdout.lock();
+        let mut handle = io::BufWriter::new(handle);
         self.backend
             .render_to(&mut handle, surface, cursor_position)
     }

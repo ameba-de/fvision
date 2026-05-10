@@ -566,6 +566,7 @@ impl OutputDriver for WindowsOutputDriver {
 pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
     last_surface: Option<Surface>,
+    last_cursor_position: Option<Point>,
     last_render_metrics: RenderMetrics,
     total_render_metrics: RenderMetrics,
     pending_input: VecDeque<u8>,
@@ -610,6 +611,7 @@ impl AnsiBackend {
         Self {
             last_style: None,
             last_surface: None,
+            last_cursor_position: None,
             last_render_metrics: RenderMetrics::default(),
             total_render_metrics: RenderMetrics::default(),
             pending_input: VecDeque::new(),
@@ -634,6 +636,7 @@ impl AnsiBackend {
     fn invalidate_render_cache(&mut self) {
         self.last_style = None;
         self.last_surface = None;
+        self.last_cursor_position = None;
     }
 
     fn set_capabilities(&mut self, capabilities: TerminalCapabilities) {
@@ -713,7 +716,8 @@ impl OutputDriver for AnsiOutputDriver {
 
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
         let stdout = io::stdout();
-        let mut handle = stdout.lock();
+        let handle = stdout.lock();
+        let mut handle = io::BufWriter::new(handle);
         self.backend
             .render_to(&mut handle, surface, cursor_position)
     }
@@ -723,7 +727,28 @@ impl OutputDriver for AnsiOutputDriver {
 mod tests {
     use super::*;
     use crate::core::{Cell, Size};
+    use std::io::{self, Write};
     use std::time::Duration;
+
+    struct FailAfter {
+        remaining_bytes: usize,
+    }
+
+    impl Write for FailAfter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.remaining_bytes == 0 {
+                return Err(io::Error::other("intentional test writer failure"));
+            }
+
+            let written = buf.len().min(self.remaining_bytes);
+            self.remaining_bytes -= written;
+            Ok(written)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
 
     fn render_fixture(
         capabilities: TerminalCapabilities,
@@ -740,6 +765,26 @@ mod tests {
             .render_to(&mut output, &surface, cursor_position)
             .unwrap();
         String::from_utf8(output).unwrap()
+    }
+
+    fn draw_ascii_dialog_block(surface: &mut Surface, origin: Point, size: Size, style: Style) {
+        let left = origin.x;
+        let top = origin.y;
+        let right = left + size.width as i32 - 1;
+        let bottom = top + size.height as i32 - 1;
+
+        for y in top..=bottom {
+            for x in left..=right {
+                let symbol = if y == top || y == bottom {
+                    if x == left || x == right { "+" } else { "-" }
+                } else if x == left || x == right {
+                    "|"
+                } else {
+                    "."
+                };
+                let _ = surface.set(x as u16, y as u16, Cell::new(symbol, style));
+            }
+        }
     }
 
     #[test]
@@ -1275,7 +1320,6 @@ mod tests {
         assert!(rendered.contains("\x1b[?25l"));
         assert!(rendered.contains("\x1b[?25h"));
         assert!(rendered.contains("\x1b[H\x1b[2J"));
-        assert!(rendered.contains("\x1b[1;1H"));
         assert!(rendered.contains('X'));
     }
 
@@ -1294,7 +1338,6 @@ mod tests {
         assert!(!rendered.contains("\x1b[?25l"));
         assert!(!rendered.contains("\x1b[?25h"));
         assert!(rendered.contains("\x1b[H\x1b[2J"));
-        assert!(rendered.contains("\x1b[1;1H"));
         assert!(rendered.contains('X'));
     }
 
@@ -1456,7 +1499,7 @@ mod tests {
         assert_eq!(metrics.full_repaints, 1);
         assert_eq!(metrics.row_repaints, 1);
         assert_eq!(metrics.cell_updates, 0);
-        assert_eq!(metrics.cursor_moves, 2);
+        assert_eq!(metrics.cursor_moves, 0);
         assert_eq!(metrics.style_writes, 1);
         assert_eq!(metrics.glyph_writes, 2);
         assert_eq!(backend.total_render_metrics(), metrics);
@@ -1521,6 +1564,32 @@ mod tests {
     }
 
     #[test]
+    fn ansi_renderer_preserves_previous_cache_after_write_error() {
+        let mut surface = Surface::new(Size::new(1, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        let _ = surface.set(0, 0, Cell::new("B", Style::default()));
+        let mut failing = FailAfter { remaining_bytes: 1 };
+        assert!(backend.render_to(&mut failing, &surface, None).is_err());
+
+        let mut retry = Vec::new();
+        backend.render_to(&mut retry, &surface, None).unwrap();
+        let rendered = String::from_utf8(retry).unwrap();
+        assert!(!rendered.contains("\x1b[H\x1b[2J"));
+        assert!(rendered.contains("\x1b[1;1H"));
+        assert!(rendered.contains('B'));
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.cell_updates, 1);
+        assert_eq!(metrics.glyph_writes, 1);
+    }
+
+    #[test]
     fn ansi_renderer_records_multiple_sparse_update_metrics() {
         let mut surface = Surface::new(Size::new(8, 3));
         for y in 0..surface.size().height {
@@ -1553,6 +1622,98 @@ mod tests {
         assert_eq!(metrics.cursor_moves, 5);
         assert_eq!(metrics.style_writes, 1);
         assert_eq!(metrics.glyph_writes, 5);
+    }
+
+    #[test]
+    fn ansi_renderer_batches_contiguous_sparse_updates_into_one_cursor_move() {
+        let mut surface = Surface::new(Size::new(6, 1));
+        for x in 0..surface.size().width {
+            let _ = surface.set(x, 0, Cell::new(".", Style::default()));
+        }
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        for (x, symbol) in [(1, "A"), (2, "B"), (3, "C")] {
+            let _ = surface.set(x, 0, Cell::new(symbol, Style::default()));
+        }
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let rendered = String::from_utf8(second).unwrap();
+        assert!(rendered.contains("\x1b[1;2H"));
+        assert!(rendered.contains("ABC"));
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 3);
+        assert_eq!(metrics.cursor_moves, 1);
+        assert_eq!(metrics.style_writes, 1);
+        assert_eq!(metrics.glyph_writes, 3);
+    }
+
+    #[test]
+    fn ansi_renderer_omits_redundant_hide_cursor_when_cursor_already_hidden() {
+        let mut surface = Surface::new(Size::new(2, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+        assert!(String::from_utf8(first).unwrap().contains("\x1b[?25l"));
+
+        let _ = surface.set(1, 0, Cell::new("C", Style::default()));
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+        let rendered = String::from_utf8(second).unwrap();
+
+        assert!(!rendered.contains("\x1b[?25l"));
+        assert!(rendered.contains('C'));
+        assert_eq!(backend.last_render_metrics().cell_updates, 1);
+    }
+
+    #[test]
+    fn ansi_renderer_records_synthetic_dialog_move_metrics() {
+        let dialog_style = Style::new(Color::Indexed(15), Color::Indexed(1));
+        let size = Size::new(80, 25);
+        let dialog_size = Size::new(20, 6);
+        let mut first_surface = Surface::new(size);
+        draw_ascii_dialog_block(
+            &mut first_surface,
+            Point::new(10, 5),
+            dialog_size,
+            dialog_style,
+        );
+
+        let mut second_surface = Surface::new(size);
+        draw_ascii_dialog_block(
+            &mut second_surface,
+            Point::new(11, 5),
+            dialog_size,
+            dialog_style,
+        );
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &first_surface, None).unwrap();
+
+        let mut second = Vec::new();
+        backend
+            .render_to(&mut second, &second_surface, None)
+            .unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.bytes_written, second.len());
+        assert_eq!(metrics.bytes_written, 172);
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 24);
+        assert_eq!(metrics.cursor_moves, 18);
+        assert_eq!(metrics.style_writes, 2);
+        assert_eq!(metrics.glyph_writes, 24);
     }
 
     #[test]
@@ -1606,6 +1767,52 @@ mod tests {
     }
 
     #[test]
+    fn ansi_renderer_treats_emoji_sequences_as_wide_rows() {
+        let mut surface = Surface::new(Size::new(4, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("🇦🇩", Style::default()));
+        let _ = surface.set(2, 0, Cell::new(" ", Style::default()));
+        let _ = surface.set(3, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        let _ = surface.set(0, 0, Cell::new("C", Style::default()));
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 1);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 3);
+        assert_eq!(metrics.glyph_writes, 3);
+    }
+
+    #[test]
+    fn ansi_renderer_positions_each_cell_in_emoji_sequence_rows() {
+        let mut surface = Surface::new(Size::new(4, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("☺️", Style::default()));
+        let _ = surface.set(2, 0, Cell::new(" ", Style::default()));
+        let _ = surface.set(3, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        let _ = surface.set(0, 0, Cell::new("C", Style::default()));
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let rendered = String::from_utf8(second).unwrap();
+        assert!(rendered.contains("\x1b[1;1H"));
+        assert!(rendered.contains("\x1b[1;2H"));
+        assert!(rendered.contains("\x1b[1;4H"));
+    }
+
+    #[test]
     fn ansi_renderer_records_full_repaint_after_surface_size_change() {
         let mut first_surface = Surface::new(Size::new(2, 1));
         let _ = first_surface.set(0, 0, Cell::new("A", Style::default()));
@@ -1629,7 +1836,7 @@ mod tests {
         assert_eq!(metrics.full_repaints, 1);
         assert_eq!(metrics.row_repaints, 1);
         assert_eq!(metrics.cell_updates, 0);
-        assert_eq!(metrics.cursor_moves, 3);
+        assert_eq!(metrics.cursor_moves, 0);
         assert_eq!(metrics.style_writes, 1);
         assert_eq!(metrics.glyph_writes, 3);
     }
@@ -1672,6 +1879,83 @@ mod tests {
         assert_eq!(metrics.row_repaints, 0);
         assert_eq!(metrics.cell_updates, 0);
         assert_eq!(metrics.cursor_moves, 1);
+        assert_eq!(metrics.style_writes, 0);
+        assert_eq!(metrics.glyph_writes, 0);
+        assert!(!String::from_utf8(shown).unwrap().contains("\x1b[0m"));
+    }
+
+    #[test]
+    fn ansi_renderer_emits_nothing_for_unchanged_hidden_cursor_frame() {
+        let mut surface = Surface::new(Size::new(2, 1));
+        let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+        let _ = surface.set(1, 0, Cell::new("B", Style::default()));
+
+        let mut backend = AnsiBackend::new();
+        let mut first = Vec::new();
+        backend.render_to(&mut first, &surface, None).unwrap();
+
+        let mut second = Vec::new();
+        backend.render_to(&mut second, &surface, None).unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert!(second.is_empty());
+        assert_eq!(metrics.bytes_written, 0);
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 0);
+        assert_eq!(metrics.style_writes, 0);
+        assert_eq!(metrics.glyph_writes, 0);
+    }
+
+    #[test]
+    fn ansi_renderer_emits_nothing_for_unchanged_visible_cursor_frame() {
+        let surface = Surface::new(Size::new(2, 1));
+        let mut backend = AnsiBackend::new();
+
+        let mut first = Vec::new();
+        backend
+            .render_to(&mut first, &surface, Some(Point::new(1, 0)))
+            .unwrap();
+
+        let mut second = Vec::new();
+        backend
+            .render_to(&mut second, &surface, Some(Point::new(1, 0)))
+            .unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert!(second.is_empty());
+        assert_eq!(metrics.bytes_written, 0);
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 0);
+        assert_eq!(metrics.style_writes, 0);
+        assert_eq!(metrics.glyph_writes, 0);
+    }
+
+    #[test]
+    fn ansi_renderer_cursor_only_hide_omits_style_reset() {
+        let surface = Surface::new(Size::new(2, 1));
+        let mut backend = AnsiBackend::new();
+
+        let mut shown = Vec::new();
+        backend
+            .render_to(&mut shown, &surface, Some(Point::new(1, 0)))
+            .unwrap();
+
+        let mut hidden = Vec::new();
+        backend.render_to(&mut hidden, &surface, None).unwrap();
+        let rendered = String::from_utf8(hidden).unwrap();
+
+        let metrics = backend.last_render_metrics();
+        assert!(rendered.contains("\x1b[?25l"));
+        assert!(!rendered.contains("\x1b[0m"));
+        assert_eq!(metrics.bytes_written, rendered.len());
+        assert_eq!(metrics.full_repaints, 0);
+        assert_eq!(metrics.row_repaints, 0);
+        assert_eq!(metrics.cell_updates, 0);
+        assert_eq!(metrics.cursor_moves, 0);
         assert_eq!(metrics.style_writes, 0);
         assert_eq!(metrics.glyph_writes, 0);
     }
