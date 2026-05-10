@@ -93,6 +93,14 @@ const fn is_window_shell_command(command: CommandId) -> bool {
     matches!(command, CM_CLOSE | CM_ZOOM | CM_RESIZE)
 }
 
+const fn is_editor_command(command: CommandId) -> bool {
+    matches!(command, CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO)
+}
+
+const fn is_file_editor_command(command: CommandId) -> bool {
+    matches!(command, CM_SAVE | CM_SAVE_AS)
+}
+
 const fn colored_text_palette_color(index: u8) -> Color {
     match index & 0x0F {
         0x0 => Color::Rgb(0x00, 0x00, 0x00),
@@ -5542,14 +5550,10 @@ impl WidgetNode {
             Self::ScrollArea(scroll_area) => {
                 scroll_area.command_enabled_for(target, command, clipboard_available)
             }
-            Self::Editor(editor) => (editor.id() == target
-                && matches!(command, CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO))
-            .then_some(editor.command_enabled_for(command, clipboard_available)),
+            Self::Editor(editor) => (editor.id() == target && is_editor_command(command))
+                .then_some(editor.command_enabled_for(command, clipboard_available)),
             Self::FileEditor(file_editor) => (file_editor.id() == target
-                && matches!(
-                    command,
-                    CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO | CM_SAVE | CM_SAVE_AS
-                ))
+                && (is_editor_command(command) || is_file_editor_command(command)))
             .then_some(file_editor.command_enabled_for(command, clipboard_available)),
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
@@ -13282,7 +13286,8 @@ impl EditWindow {
         }
 
         if target == self.body.id() {
-            return Some(self.body.command_enabled_for(command, clipboard_available));
+            return (is_editor_command(command) || is_file_editor_command(command))
+                .then_some(self.body.command_enabled_for(command, clipboard_available));
         }
 
         self.window
@@ -34336,6 +34341,35 @@ mod tests {
 
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
         assert!(root.is_command_enabled(CM_SAVE));
+
+        let _ = fs::remove_file(source_path);
+    }
+
+    #[test]
+    fn focused_file_edit_window_keeps_unrelated_global_commands_enabled() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 16));
+        let unique = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos();
+        let source_path =
+            std::env::temp_dir().join(format!("fvision_root_edit_window_source_{unique}.txt"));
+        fs::write(&source_path, b"alpha").expect("write source");
+
+        let edit_window = EditWindow::from_path(
+            WidgetId::new(1),
+            "Hosted",
+            Rect::new(1, 1, 24, 8),
+            &source_path,
+        )
+        .expect("load source file");
+        let body_id = edit_window.editor_id();
+        root.push_child(edit_window.into());
+        root.set_focus(body_id);
+
+        assert_eq!(root.focused(), Some(body_id));
+        assert!(root.is_command_enabled(CM_SAVE));
+        assert!(root.is_command_enabled(CommandId::new(900)));
 
         let _ = fs::remove_file(source_path);
     }

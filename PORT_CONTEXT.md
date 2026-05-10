@@ -3558,3 +3558,14 @@ That will turn the current analysis into a concrete, reviewable code structure.
       before each drawn cell and then mark the output cursor unknown
     - this makes emoji rows robust against terminal/font cursor-advance
       disagreement at the cost of extra cursor moves only on those rows
+
+2026-05-11: edit-window command state no longer disables globals
+    - focused file-backed `EditWindow` now reports command state only for
+      editor/file/window commands it owns
+    - unrelated global commands fall back to the root command set instead of
+      receiving an explicit `false` from the edit-window body
+    - this matches FV's command-set model, where editors enable their own
+      commands such as save/cut/copy/paste without disabling app-level commands
+      like quit
+    - added a regression test that focuses a file-backed edit window and
+      verifies both `CM_SAVE` and an unrelated global command remain enabled
