@@ -82,15 +82,11 @@ fn command_set_remove(
 }
 
 fn default_command_set() -> Vec<u32> {
-    let mut commands = Vec::new();
-    for disabled in [CM_NEXT, CM_PREV] {
-        let _ = command_set_remove(&mut commands, true, disabled);
-    }
-    commands
+    Vec::new()
 }
 
 const fn is_window_shell_command(command: CommandId) -> bool {
-    matches!(command, CM_CLOSE | CM_ZOOM | CM_RESIZE)
+    matches!(command, CM_CLOSE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV)
 }
 
 const fn is_editor_command(command: CommandId) -> bool {
@@ -9295,6 +9291,19 @@ impl Root {
     }
 
     fn handle_internal_window_command(&mut self, command: CommandId) -> bool {
+        match command {
+            CM_NEXT if self.modal_child.is_none() => {
+                self.move_top_level_focus(1);
+                return true;
+            }
+            CM_PREV if self.modal_child.is_none() => {
+                self.move_top_level_focus(-1);
+                return true;
+            }
+            CM_NEXT | CM_PREV => return true,
+            _ => {}
+        }
+
         let Some(focused) = self.focused else {
             return false;
         };
@@ -9413,8 +9422,8 @@ impl Root {
         });
 
         match command {
-            CM_CLOSE | CM_ZOOM | CM_RESIZE | CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO
-            | CM_SAVE | CM_SAVE_AS => focused_enabled.unwrap_or(false),
+            CM_CLOSE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV | CM_CUT | CM_COPY | CM_PASTE
+            | CM_UNDO | CM_REDO | CM_SAVE | CM_SAVE_AS => focused_enabled.unwrap_or(false),
             _ => focused_enabled.unwrap_or(true),
         }
     }
@@ -30348,6 +30357,7 @@ impl Window {
             CM_CLOSE => self.show_close,
             CM_ZOOM => self.show_zoom,
             CM_RESIZE => self.show_grow,
+            CM_NEXT | CM_PREV => true,
             _ => false,
         }
     }
@@ -34375,6 +34385,65 @@ mod tests {
     }
 
     #[test]
+    fn focused_standard_dialogs_keep_unrelated_global_commands_enabled() {
+        let mut cases: Vec<(&str, WidgetNode)> = vec![
+            (
+                "list dialog",
+                ListDlg::new(
+                    WidgetId::new(10),
+                    "List",
+                    "Items",
+                    ["One", "Two"],
+                    LD_NEW_EDIT_DELETE,
+                )
+                .into(),
+            ),
+            (
+                "color dialog",
+                ColorDialog::new(WidgetId::new(100), Theme::default()).into(),
+            ),
+            (
+                "special character dialog",
+                SpecialCharDialog::new(WidgetId::new(200)).into(),
+            ),
+            (
+                "file dialog",
+                FileDialog::new(WidgetId::new(300), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 9)
+                    .into(),
+            ),
+            (
+                "change directory dialog",
+                ChDirDialog::new(WidgetId::new(400), 1).into(),
+            ),
+            (
+                "command palette",
+                CommandPalette::new(
+                    WidgetId::new(500),
+                    "Commands",
+                    [CommandPaletteEntry::new("Action", CommandId::new(501))],
+                )
+                .into(),
+            ),
+        ];
+
+        for (name, dialog) in cases.drain(..) {
+            let mut root = Root::new(Rect::new(0, 0, 90, 28));
+            root.push_child(dialog);
+            let focused = root.focused();
+
+            assert!(focused.is_some(), "{name} should have focus");
+            assert!(
+                root.is_command_enabled(CommandId::new(1)),
+                "{name} should not disable the global quit command"
+            );
+            assert!(
+                root.is_command_enabled(CommandId::new(900)),
+                "{name} should not disable unrelated global commands"
+            );
+        }
+    }
+
+    #[test]
     fn colored_text_uses_explicit_attribute_in_color_mode() {
         let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Color", 0x1E);
         text.apply_theme(
@@ -37582,6 +37651,67 @@ mod tests {
             },
         }));
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn next_and_prev_commands_cycle_between_top_level_views() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 1, 16, 6)).into());
+        root.push_child(
+            Dialog::new(WidgetId::new(3), "Dialog", Rect::new(12, 8, 20, 7))
+                .with_child(InputLine::new(WidgetId::new(4), Rect::new(2, 2, 10, 1), 10).into())
+                .into(),
+        );
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert!(root.is_command_enabled(CM_NEXT));
+        assert!(root.is_command_enabled(CM_PREV));
+
+        assert_eq!(root.handle_event(&Event::Command(CM_NEXT)), None);
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        assert_eq!(root.handle_event(&Event::Command(CM_NEXT)), None);
+        assert_eq!(root.focused(), Some(WidgetId::new(4)));
+
+        assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn next_and_prev_commands_require_window_like_focus() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(Editor::new(WidgetId::new(1), Rect::new(1, 1, 20, 4), "text").into());
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert!(!root.is_command_enabled(CM_NEXT));
+        assert!(!root.is_command_enabled(CM_PREV));
+
+        root.push_child(Window::new(WidgetId::new(2), "Window", Rect::new(25, 1, 18, 6)).into());
+        root.set_focus(WidgetId::new(2));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert!(root.is_command_enabled(CM_NEXT));
+        assert!(root.is_command_enabled(CM_PREV));
+    }
+
+    #[test]
+    fn next_and_prev_commands_do_not_escape_modal_view() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        assert!(
+            root.begin_modal(
+                Dialog::new(WidgetId::new(2), "Modal", Rect::new(12, 8, 20, 7))
+                    .with_child(InputLine::new(WidgetId::new(3), Rect::new(2, 2, 10, 1), 10).into())
+                    .into(),
+            )
+        );
+
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+        assert_eq!(root.handle_event(&Event::Command(CM_NEXT)), None);
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+        assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
     }
 
     #[test]

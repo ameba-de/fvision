@@ -3569,3 +3569,22 @@ That will turn the current analysis into a concrete, reviewable code structure.
       like quit
     - added a regression test that focuses a file-backed edit window and
       verifies both `CM_SAVE` and an unrelated global command remain enabled
+    - audited standard composite dialogs after this fix:
+      - list dialog
+      - color dialog
+      - special-character/emoji dialog
+      - file dialog
+      - change-directory dialog
+      - command palette
+    - these already return no command opinion for unrelated globals; added a
+      broad regression test that focuses each one and verifies global quit plus
+      an unrelated global command remain enabled
+  - wired FV-style `CM_NEXT` / `CM_PREV` window cycling:
+    - the default command set no longer hard-disables those commands
+    - window-shell command checks now include next/previous alongside
+      close/zoom/resize
+    - command execution reuses the existing F6 top-level focus traversal
+    - modal views consume next/previous as no-ops so the command cannot escape
+      the modal subtree
+    - added regressions for command-driven cycling, non-window focus disabling,
+      and modal confinement
