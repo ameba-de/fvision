@@ -609,6 +609,10 @@ pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
         action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(5), SHIFT_MODIFIERS),
     },
     TerminalEscapeSequence {
+        bytes: b"[15^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(5), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
         bytes: b"[29~",
         action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(6), SHIFT_MODIFIERS),
     },
@@ -879,6 +883,6 @@ fn is_modified_csi_prefix(bytes: &[u8]) -> bool {
     rest.iter().all(|byte| {
         byte.is_ascii_digit()
             || *byte == b';'
-            || matches!(*byte, b'A'..=b'D' | b'F'..=b'H' | b'P'..=b'S' | b'~')
+            || matches!(*byte, b'A'..=b'D' | b'F'..=b'H' | b'P'..=b'S' | b'~' | b'^')
     })
 }

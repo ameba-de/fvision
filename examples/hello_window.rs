@@ -42,6 +42,14 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         235 => Some("Open the FV-style color dialog and apply a custom palette/theme.".into()),
         236 => Some("Open the special-character picker and insert a curated Unicode character.".into()),
         237 => Some("Open the live-filtered command palette and execute one of the demo commands.".into()),
+        238 => Some("Select the next top-level window or dialog, matching FV's F6 behavior.".into()),
+        239 => Some("Select the previous top-level window or dialog, matching FV's Shift-F6 behavior.".into()),
+        240 => Some("Open FV-style top-level window management commands.".into()),
+        241 => Some("Close the active top-level window, matching FV's Alt+F3 behavior.".into()),
+        242 => Some("Zoom or restore the active top-level window, matching FV's F5 behavior.".into()),
+        243 => Some("Start keyboard size/move mode for the active top-level window.".into()),
+        244 => Some("Tile all ordinary top-level windows across the desktop area.".into()),
+        245 => Some("Cascade all ordinary top-level windows across the desktop area.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -462,59 +470,114 @@ fn main() -> std::io::Result<()> {
     // across windows, dialogs, and popup menus in one screen.
     app.set_theme(Theme::default());
     app.set_menu_bar(
-        MenuBar::new(vec![MenuItem::submenu(
-            "~F~ile",
-            200,
-            vec![
-                MenuItem::submenu(
-                    "~S~amples",
-                    220,
-                    vec![
-                        MenuItem::new("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226),
-                        MenuItem::new("~I~nput Box", CM_DEMO_INPUT_BOX, 227),
-                        MenuItem::new("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228),
-                        MenuItem::new("Save ~A~s", CM_DEMO_SAVE_AS, 229),
-                        MenuItem::new("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230),
-                        MenuItem::new("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233),
-                        MenuItem::new("~L~ist Dialog", CM_DEMO_LIST_DLG, 234),
-                        MenuItem::new("C~o~lors", CM_DEMO_COLORS, 235),
-                        MenuItem::new("Special ~C~hars", CM_DEMO_SPECIAL_CHARS, 236),
-                        MenuItem::new("Command ~P~alette", CM_DEMO_COMMAND_PALETTE, 237),
-                        MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
-                            "F2",
-                            KeyEvent {
-                                code: KeyCode::Function(2),
-                                modifiers: Modifiers::default(),
+        MenuBar::new(vec![
+            MenuItem::submenu(
+                "~F~ile",
+                200,
+                vec![
+                    MenuItem::submenu(
+                        "~S~amples",
+                        220,
+                        vec![
+                            MenuItem::new("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226),
+                            MenuItem::new("~I~nput Box", CM_DEMO_INPUT_BOX, 227),
+                            MenuItem::new("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228),
+                            MenuItem::new("Save ~A~s", CM_DEMO_SAVE_AS, 229),
+                            MenuItem::new("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230),
+                            MenuItem::new("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233),
+                            MenuItem::new("~L~ist Dialog", CM_DEMO_LIST_DLG, 234),
+                            MenuItem::new("C~o~lors", CM_DEMO_COLORS, 235),
+                            MenuItem::new("Special ~C~hars", CM_DEMO_SPECIAL_CHARS, 236),
+                            MenuItem::new("Command ~P~alette", CM_DEMO_COMMAND_PALETTE, 237),
+                            MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
+                                "F2",
+                                KeyEvent {
+                                    code: KeyCode::Function(2),
+                                    modifiers: Modifiers::default(),
+                                },
+                            ),
+                            MenuItem::new("Inspect Saved ~T~ext", CM_DEMO_INSPECT_FILE, 232),
+                            MenuItem::separator(),
+                            MenuItem::submenu(
+                                "~C~ascade",
+                                221,
+                                vec![
+                                    MenuItem::new("Leaf ~A~", CommandId::new(30), 223),
+                                    MenuItem::new("Leaf ~B~", CommandId::new(31), 224).disabled(),
+                                    MenuItem::submenu(
+                                        "~M~ore",
+                                        222,
+                                        vec![MenuItem::new("Deep ~I~tem", CommandId::new(32), 225)],
+                                    ),
+                                ],
+                            ),
+                            MenuItem::new("Plain ~I~tem", CommandId::new(33), 223),
+                        ],
+                    ),
+                    MenuItem::separator(),
+                    MenuItem::new("~Q~uit", CM_QUIT, 210).with_hotkey(
+                        "F3",
+                        KeyEvent {
+                            code: KeyCode::Function(3),
+                            modifiers: Modifiers::default(),
+                        },
+                    ),
+                ],
+            ),
+            MenuItem::submenu(
+                "~W~indow",
+                240,
+                vec![
+                    MenuItem::new("~T~ile", CM_TILE, 244),
+                    MenuItem::new("C~a~scade", CM_CASCADE, 245),
+                    MenuItem::separator(),
+                    MenuItem::new("~C~lose", CM_CLOSE, 241).with_hotkey(
+                        "Alt+F3",
+                        KeyEvent {
+                            code: KeyCode::Function(3),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
                             },
-                        ),
-                        MenuItem::new("Inspect Saved ~T~ext", CM_DEMO_INSPECT_FILE, 232),
-                        MenuItem::separator(),
-                        MenuItem::submenu(
-                            "~C~ascade",
-                            221,
-                            vec![
-                                MenuItem::new("Leaf ~A~", CommandId::new(30), 223),
-                                MenuItem::new("Leaf ~B~", CommandId::new(31), 224).disabled(),
-                                MenuItem::submenu(
-                                    "~M~ore",
-                                    222,
-                                    vec![MenuItem::new("Deep ~I~tem", CommandId::new(32), 225)],
-                                ),
-                            ],
-                        ),
-                        MenuItem::new("Plain ~I~tem", CommandId::new(33), 223),
-                    ],
-                ),
-                MenuItem::separator(),
-                MenuItem::new("~Q~uit", CM_QUIT, 210).with_hotkey(
-                    "F3",
-                    KeyEvent {
-                        code: KeyCode::Function(3),
-                        modifiers: Modifiers::default(),
-                    },
-                ),
-            ],
-        )])
+                        },
+                    ),
+                    MenuItem::new("~N~ext", CM_NEXT, 238).with_hotkey(
+                        "F6",
+                        KeyEvent {
+                            code: KeyCode::Function(6),
+                            modifiers: Modifiers::default(),
+                        },
+                    ),
+                    MenuItem::new("~P~revious", CM_PREV, 239).with_hotkey(
+                        "Shift+F6",
+                        KeyEvent {
+                            code: KeyCode::Function(6),
+                            modifiers: Modifiers {
+                                shift: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                    ),
+                    MenuItem::new("~Z~oom", CM_ZOOM, 242).with_hotkey(
+                        "F5",
+                        KeyEvent {
+                            code: KeyCode::Function(5),
+                            modifiers: Modifiers::default(),
+                        },
+                    ),
+                    MenuItem::new("~S~ize/Move", CM_RESIZE, 243).with_hotkey(
+                        "Ctrl+F5",
+                        KeyEvent {
+                            code: KeyCode::Function(5),
+                            modifiers: Modifiers {
+                                control: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                    ),
+                ],
+            ),
+        ])
         .with_show_clock(true),
     );
     app.set_status_line(
@@ -626,6 +689,55 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                         CM_DEMO_TIMED_BOX,
+                    ),
+                    StatusItem::new(
+                        "~N~ext",
+                        KeyEvent {
+                            code: KeyCode::Function(6),
+                            modifiers: Modifiers::default(),
+                        },
+                        CM_NEXT,
+                    ),
+                    StatusItem::new(
+                        "~P~rev",
+                        KeyEvent {
+                            code: KeyCode::Function(6),
+                            modifiers: Modifiers {
+                                shift: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_PREV,
+                    ),
+                    StatusItem::new(
+                        "~C~lose",
+                        KeyEvent {
+                            code: KeyCode::Function(3),
+                            modifiers: Modifiers {
+                                alt: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_CLOSE,
+                    ),
+                    StatusItem::new(
+                        "~Z~oom",
+                        KeyEvent {
+                            code: KeyCode::Function(5),
+                            modifiers: Modifiers::default(),
+                        },
+                        CM_ZOOM,
+                    ),
+                    StatusItem::new(
+                        "~S~ize",
+                        KeyEvent {
+                            code: KeyCode::Function(5),
+                            modifiers: Modifiers {
+                                control: true,
+                                ..Modifiers::default()
+                            },
+                        },
+                        CM_RESIZE,
                     ),
                 ],
             ))

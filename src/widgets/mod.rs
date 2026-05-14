@@ -13,14 +13,14 @@ use std::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE, CM_EDIT,
-    CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_FILTER_CHANGED, CM_HELP,
-    CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_PREV, CM_RECORD_HISTORY,
-    CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_UNDO,
-    CM_YES, CM_ZOOM, Cell, Color, CommandId, ControlThemeContext, ControlThemeSet, Event,
-    FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent,
-    PaletteFamily, Point, Rect, Style, Surface, TextEmphasis, Theme, ThemeMode,
-    terminal_cell_width,
+    ButtonChrome, CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE,
+    CM_EDIT, CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_FILTER_CHANGED,
+    CM_HELP, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_PREV,
+    CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE,
+    CM_STATUS_RESUME, CM_TILE, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color, CommandId,
+    ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs,
+    Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, TextEmphasis,
+    Theme, ThemeMode, terminal_cell_width,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -3953,6 +3953,32 @@ impl WidgetNode {
             Self::CheckBoxes(check_boxes) => check_boxes.id(),
             Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.id(),
             Self::Button(button) => button.id(),
+        }
+    }
+
+    const fn is_dialog_shell(&self) -> bool {
+        matches!(
+            self,
+            Self::Dialog(_)
+                | Self::TimedDialog(_)
+                | Self::ListDlg(_)
+                | Self::CommandPalette(_)
+                | Self::ColorDialog(_)
+                | Self::SpecialCharDialog(_)
+                | Self::FileDialog(_)
+                | Self::ChDirDialog(_)
+        )
+    }
+
+    const fn is_tileable_window_shell(&self) -> bool {
+        matches!(self, Self::Window(_) | Self::EditWindow(_))
+    }
+
+    fn locate_tileable_window(&mut self, bounds: Rect) {
+        match self {
+            Self::Window(window) => window.locate(bounds),
+            Self::EditWindow(edit_window) => edit_window.locate(bounds),
+            _ => {}
         }
     }
 
@@ -8003,6 +8029,7 @@ pub struct Root {
     bounds: Rect,
     theme: Theme,
     children: Vec<WidgetNode>,
+    top_level_focus_order: Vec<WidgetId>,
     command_set: Vec<u32>,
     command_set_default_enabled: bool,
     background: Cell,
@@ -8039,6 +8066,7 @@ impl Root {
             bounds,
             theme,
             children: Vec::new(),
+            top_level_focus_order: Vec::new(),
             command_set: default_command_set(),
             command_set_default_enabled: true,
             background: Cell::new(theme.background_pattern.to_string(), theme.background_style),
@@ -8233,6 +8261,7 @@ impl Root {
     pub fn push_child(&mut self, child: WidgetNode) {
         self.mark_render_dirty();
         let mut child = child;
+        let child_id = child.id();
         child.update_desktop_bounds(self.content_bounds());
         child.apply_theme(&self.theme);
         child.sync_button_disabled_states(
@@ -8241,6 +8270,7 @@ impl Root {
             self.clipboard.is_some(),
         );
         self.children.push(child);
+        self.register_top_level_focus_order(child_id);
         self.ensure_focus();
     }
 
@@ -8283,6 +8313,7 @@ impl Root {
         };
 
         self.pointer_capture = None;
+        self.unregister_top_level_focus_order(target);
         self.children.remove(target_index);
         self.mark_render_dirty();
         self.modal_child = None;
@@ -8338,7 +8369,7 @@ impl Root {
     pub fn set_focus(&mut self, target: WidgetId) {
         self.ensure_focus();
         if self.focusable_ids().contains(&target) {
-            self.change_focus(Some(target));
+            self.activate_focus(Some(target));
             self.mark_render_dirty();
         }
     }
@@ -8696,9 +8727,7 @@ impl Root {
             }) {
                 return self
                     .handle_status_line_event(event)
-                    .map_or(EventDispatch::Continue, |command| {
-                        EventDispatch::Consumed(Some(command))
-                    });
+                    .map_or(EventDispatch::Continue, EventDispatch::Consumed);
             }
             return self
                 .handle_mouse_event(*mouse)
@@ -8707,8 +8736,8 @@ impl Root {
                 });
         }
 
-        if let Some(command) = self.handle_status_line_event(event) {
-            return EventDispatch::Consumed(Some(command));
+        if let Some(result) = self.handle_status_line_event(event) {
+            return EventDispatch::Consumed(result);
         }
 
         if self.menu_popup.is_some() {
@@ -8723,6 +8752,12 @@ impl Root {
         match self.handle_menu_bar_event(event) {
             EventDispatch::Consumed(result) => return EventDispatch::Consumed(result),
             EventDispatch::Continue => {}
+        }
+
+        if let Some(command) = Self::standard_window_key_command(event)
+            && self.should_handle_standard_window_key(command)
+        {
+            return EventDispatch::Consumed(self.handle_command_output(command));
         }
 
         if let Some(focus_target) = self.handle_label_hotkey(event) {
@@ -8758,6 +8793,59 @@ impl Root {
                 modifiers,
             }) if *modifiers == crate::core::Modifiers::default()
         ) && (self.menu_popup.is_some() || self.menu_bar.as_ref().is_some_and(MenuBar::is_active))
+    }
+
+    fn standard_window_key_command(event: &Event) -> Option<CommandId> {
+        let Event::Key(key) = event else {
+            return None;
+        };
+
+        match key {
+            KeyEvent {
+                code: KeyCode::Function(3),
+                modifiers:
+                    Modifiers {
+                        alt: true,
+                        shift: false,
+                        control: false,
+                    },
+            } => Some(CM_CLOSE),
+            KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers:
+                    Modifiers {
+                        shift: false,
+                        control: false,
+                        alt: false,
+                    },
+            } => Some(CM_ZOOM),
+            KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers:
+                    Modifiers {
+                        control: true,
+                        shift: false,
+                        alt: false,
+                    },
+            } => Some(CM_RESIZE),
+            _ => None,
+        }
+    }
+
+    fn should_handle_standard_window_key(&self, command: CommandId) -> bool {
+        let Some(focused) = self.focused else {
+            return false;
+        };
+        let Some(top_level) = self
+            .children
+            .iter()
+            .find(|child| child.id() == focused || child.contains_id(focused))
+        else {
+            return false;
+        };
+
+        matches!(top_level, WidgetNode::Window(_) | WidgetNode::EditWindow(_))
+            || (command == CM_CLOSE && top_level.is_dialog_shell())
     }
 
     fn handle_menu_control_key(&mut self, event: &Event) -> Option<EventDispatch> {
@@ -9094,33 +9182,96 @@ impl Root {
         self.change_focus(Some(ids[next_index]));
     }
 
+    fn register_top_level_focus_order(&mut self, id: WidgetId) {
+        if !self.top_level_focus_order.contains(&id) {
+            self.top_level_focus_order.push(id);
+        }
+    }
+
+    fn unregister_top_level_focus_order(&mut self, id: WidgetId) {
+        self.top_level_focus_order.retain(|ordered| *ordered != id);
+    }
+
+    fn top_level_focus_candidates(&self) -> Vec<(WidgetId, WidgetId)> {
+        let mut candidates = Vec::new();
+
+        for ordered_id in &self.top_level_focus_order {
+            if let Some(child) = self.children.iter().find(|child| child.id() == *ordered_id) {
+                if let Some(focusable) = child.first_focusable() {
+                    candidates.push((*ordered_id, focusable));
+                }
+            }
+        }
+
+        for child in &self.children {
+            if !self
+                .top_level_focus_order
+                .iter()
+                .any(|ordered_id| *ordered_id == child.id())
+            {
+                if let Some(focusable) = child.first_focusable() {
+                    candidates.push((child.id(), focusable));
+                }
+            }
+        }
+
+        candidates
+    }
+
     fn move_top_level_focus(&mut self, direction: i32) {
         if self.modal_child.is_some() {
             return;
         }
-        if self.children.is_empty() {
+        let candidates = self.top_level_focus_candidates();
+        if candidates.is_empty() {
             self.change_focus(None);
             return;
         }
 
-        let current_index = self
-            .focused
-            .and_then(|focused| {
-                self.children
+        let current_top_level = self.focused.and_then(|focused| {
+            self.children
+                .iter()
+                .find(|child| child.contains_id(focused))
+                .map(WidgetNode::id)
+        });
+        let current_index = current_top_level
+            .and_then(|current| {
+                candidates
                     .iter()
-                    .position(|child| child.contains_id(focused))
+                    .position(|(top_level, _)| *top_level == current)
             })
             .unwrap_or(0) as i32;
+        let next_index = (current_index + direction).rem_euclid(candidates.len() as i32) as usize;
 
-        for step in 1..=self.children.len() {
-            let next_index = (current_index + direction * step as i32)
-                .rem_euclid(self.children.len() as i32) as usize;
-            let next_focus = self.children[next_index].first_focusable();
-            if next_focus.is_some() {
-                self.change_focus(next_focus);
-                return;
+        self.activate_focus(Some(candidates[next_index].1));
+    }
+
+    fn activate_focus(&mut self, new_focus: Option<WidgetId>) {
+        self.change_focus(new_focus);
+        if let Some(focused) = new_focus {
+            if let Some(index) = self
+                .children
+                .iter()
+                .position(|child| child.contains_id(focused))
+            {
+                self.bring_top_level_to_front(index);
             }
         }
+    }
+
+    fn bring_top_level_to_front(&mut self, index: usize) -> usize {
+        if index >= self.children.len() {
+            return index;
+        }
+        let front_index = self.children.len() - 1;
+        if index == front_index {
+            return index;
+        }
+
+        self.mark_render_dirty();
+        let child = self.children.remove(index);
+        self.children.push(child);
+        front_index
     }
 
     fn change_focus(&mut self, new_focus: Option<WidgetId>) {
@@ -9162,7 +9313,7 @@ impl Root {
                     .resolve_focus_target(position)
                     .filter(|target| self.is_target_command_enabled(*target))
                 {
-                    self.change_focus(Some(focus_target));
+                    self.activate_focus(Some(focus_target));
                 }
 
                 let target = self.hit_test(position)?;
@@ -9198,7 +9349,7 @@ impl Root {
                     .resolve_focus_target(position)
                     .filter(|target| self.is_target_command_enabled(*target))
                 {
-                    self.change_focus(Some(focus_target));
+                    self.activate_focus(Some(focus_target));
                 }
                 let target = self.hit_test(position)?;
                 if !self.is_target_command_enabled(target) {
@@ -9292,6 +9443,15 @@ impl Root {
 
     fn handle_internal_window_command(&mut self, command: CommandId) -> bool {
         match command {
+            CM_TILE if self.modal_child.is_none() => {
+                self.tile_top_level_windows();
+                return true;
+            }
+            CM_CASCADE if self.modal_child.is_none() => {
+                self.cascade_top_level_windows();
+                return true;
+            }
+            CM_TILE | CM_CASCADE => return true,
             CM_NEXT if self.modal_child.is_none() => {
                 self.move_top_level_focus(1);
                 return true;
@@ -9323,7 +9483,9 @@ impl Root {
                     self.children.get(target_index),
                     Some(WidgetNode::Window(_) | WidgetNode::EditWindow(_))
                 ) {
+                    let target_id = self.children[target_index].id();
                     self.children.remove(target_index);
+                    self.unregister_top_level_focus_order(target_id);
                     return true;
                 }
                 false
@@ -9352,6 +9514,144 @@ impl Root {
                 _ => false,
             },
             _ => false,
+        }
+    }
+
+    fn tileable_top_level_indices(&self) -> Vec<usize> {
+        self.children
+            .iter()
+            .enumerate()
+            .filter_map(|(index, child)| child.is_tileable_window_shell().then_some(index))
+            .collect()
+    }
+
+    fn integer_square_root(value: usize) -> usize {
+        let mut result = 0usize;
+        while (result + 1) * (result + 1) <= value {
+            result += 1;
+        }
+        result
+    }
+
+    fn most_equal_divisors(value: usize, favor_rows: bool) -> (usize, usize) {
+        let mut divisor = Self::integer_square_root(value).max(1);
+        if value % divisor != 0 && value % (divisor + 1) == 0 {
+            divisor += 1;
+        }
+        if divisor < value / divisor {
+            divisor = value / divisor;
+        }
+
+        if favor_rows {
+            (value / divisor, divisor)
+        } else {
+            (divisor, value / divisor)
+        }
+    }
+
+    fn divider_loc(low: i32, high: i32, count: usize, position: usize) -> i32 {
+        let count = count.max(1) as i32;
+        low + ((high - low) * position as i32) / count
+    }
+
+    fn tile_rect(
+        area: Rect,
+        columns: usize,
+        rows: usize,
+        leftover: usize,
+        position: usize,
+    ) -> Rect {
+        let plain_column_count = columns.saturating_sub(leftover);
+        let plain_cell_count = plain_column_count * rows;
+        let (column, row, row_count) = if position < plain_cell_count {
+            (position / rows, position % rows, rows)
+        } else {
+            let adjusted = position - plain_cell_count;
+            (
+                adjusted / (rows + 1) + plain_column_count,
+                adjusted % (rows + 1),
+                rows + 1,
+            )
+        };
+
+        let left = Self::divider_loc(area.left(), area.right(), columns, column);
+        let right = Self::divider_loc(area.left(), area.right(), columns, column + 1);
+        let top = Self::divider_loc(area.top(), area.bottom(), row_count, row);
+        let bottom = Self::divider_loc(area.top(), area.bottom(), row_count, row + 1);
+
+        Rect::new(
+            left,
+            top,
+            (right - left).max(1) as u16,
+            (bottom - top).max(1) as u16,
+        )
+    }
+
+    fn tile_top_level_windows(&mut self) {
+        let indices = self.tileable_top_level_indices();
+        let count = indices.len();
+        if count == 0 {
+            return;
+        }
+
+        let area = self.content_bounds();
+        let (columns, rows) = Self::most_equal_divisors(count, false);
+        if columns == 0
+            || rows == 0
+            || area.size.width / columns as u16 == 0
+            || area.size.height / rows as u16 == 0
+        {
+            return;
+        }
+
+        let before = indices
+            .iter()
+            .filter_map(|index| self.children.get(*index).map(WidgetNode::bounds))
+            .collect::<Vec<_>>();
+        let leftover = count % columns;
+        for (position, index) in indices.iter().copied().enumerate() {
+            let bounds = Self::tile_rect(area, columns, rows, leftover, position);
+            self.children[index].locate_tileable_window(bounds);
+        }
+        for (before, index) in before.into_iter().zip(indices) {
+            if let Some(child) = self.children.get(index) {
+                self.mark_top_level_damage(before, child.bounds());
+            }
+        }
+    }
+
+    fn cascade_top_level_windows(&mut self) {
+        let indices = self.tileable_top_level_indices();
+        let count = indices.len();
+        if count == 0 {
+            return;
+        }
+
+        let area = self.content_bounds();
+        let offset = count.saturating_sub(1) as u16;
+        if area.size.width < MIN_WINDOW_WIDTH.saturating_add(offset)
+            || area.size.height < MIN_WINDOW_HEIGHT.saturating_add(offset)
+        {
+            return;
+        }
+
+        let before = indices
+            .iter()
+            .filter_map(|index| self.children.get(*index).map(WidgetNode::bounds))
+            .collect::<Vec<_>>();
+        for (offset, index) in indices.iter().copied().enumerate() {
+            let bounds = Rect::new(
+                area.left() + offset as i32,
+                area.top() + offset as i32,
+                area.size.width.saturating_sub(offset as u16),
+                area.size.height.saturating_sub(offset as u16),
+            );
+            self.children[index].locate_tileable_window(bounds);
+        }
+        for (before, index) in before.into_iter().zip(indices) {
+            if let Some(child) = self.children.get(index) {
+                self.mark_top_level_damage(before, child.bounds());
+            }
         }
     }
 
@@ -9443,6 +9743,19 @@ impl Root {
             command,
         ) {
             return None;
+        }
+
+        if command == CM_CLOSE {
+            if let Some(focused) = self.focused {
+                if self
+                    .children
+                    .iter()
+                    .find(|child| child.id() == focused || child.contains_id(focused))
+                    .is_some_and(WidgetNode::is_dialog_shell)
+                {
+                    return Some(CM_CANCEL);
+                }
+            }
         }
 
         if command == CM_RECORD_HISTORY {
@@ -9926,7 +10239,7 @@ impl Root {
             .unwrap_or(HC_NO_CONTEXT)
     }
 
-    fn handle_status_line_event(&mut self, event: &Event) -> Option<CommandId> {
+    fn handle_status_line_event(&mut self, event: &Event) -> Option<Option<CommandId>> {
         let help_ctx = self.current_help_ctx();
         let bounds = self.status_line_bounds();
         let command_set = self.command_set.clone();
@@ -9965,7 +10278,7 @@ impl Root {
         };
 
         if result.is_handled() {
-            return self.apply_event_result(result);
+            return Some(self.apply_event_result(result));
         }
 
         None
@@ -10123,7 +10436,11 @@ impl Root {
     }
 
     fn reset_menu_state(&mut self) {
-        self.mark_render_dirty();
+        let needs_redraw =
+            self.menu_popup.is_some() || self.menu_bar.as_ref().is_some_and(MenuBar::is_active);
+        if needs_redraw {
+            self.mark_render_dirty();
+        }
         self.menu_popup.clear();
         if let Some(menu_bar) = self.menu_bar.as_mut() {
             menu_bar.deactivate();
@@ -12892,6 +13209,14 @@ impl EditWindowBody {
         }
     }
 
+    #[cfg(test)]
+    const fn bounds(&self) -> Rect {
+        match self {
+            Self::Editor(editor) => editor.bounds(),
+            Self::FileEditor(file_editor) => file_editor.bounds(),
+        }
+    }
+
     fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
         match self {
             Self::Editor(editor) => editor.apply_control_theme(controls),
@@ -13188,6 +13513,11 @@ impl EditWindow {
 
     fn set_desktop_bounds(&mut self, desktop_bounds: Rect) {
         self.window.set_desktop_bounds(desktop_bounds);
+    }
+
+    fn locate(&mut self, bounds: Rect) {
+        self.window.locate(bounds);
+        self.sync_editor_scrollbars();
     }
 
     fn editor_content_bounds(&self, absolute_bounds: Rect) -> Rect {
@@ -30514,6 +30844,13 @@ impl Window {
         self.desktop_bounds = desktop_bounds;
     }
 
+    fn locate(&mut self, bounds: Rect) {
+        self.bounds = bounds;
+        self.zoom_rect = None;
+        self.finish_drag();
+        self.sync_standard_scrollbar_bindings();
+    }
+
     pub fn push_child(&mut self, child: WidgetNode) {
         self.children.push(child);
         self.sync_standard_scrollbar_bindings();
@@ -37651,6 +37988,15 @@ mod tests {
             },
         }));
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(6),
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
     }
 
     #[test]
@@ -37676,6 +38022,9 @@ mod tests {
 
         assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
         assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
     }
 
     #[test]
@@ -37712,6 +38061,38 @@ mod tests {
         assert_eq!(root.focused(), Some(WidgetId::new(3)));
         assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
         assert_eq!(root.focused(), Some(WidgetId::new(3)));
+    }
+
+    #[test]
+    fn top_level_activation_brings_view_to_front() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 22, 8)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(8, 3, 22, 8)).into());
+
+        assert_eq!(root.children[0].id(), WidgetId::new(1));
+        assert_eq!(root.children[1].id(), WidgetId::new(2));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(3, 2),
+        }));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert_eq!(root.children[0].id(), WidgetId::new(2));
+        assert_eq!(root.children[1].id(), WidgetId::new(1));
+    }
+
+    #[test]
+    fn set_focus_brings_top_level_view_to_front() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 22, 8)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(8, 3, 22, 8)).into());
+
+        root.set_focus(WidgetId::new(1));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+        assert_eq!(root.children[0].id(), WidgetId::new(2));
+        assert_eq!(root.children[1].id(), WidgetId::new(1));
     }
 
     #[test]
@@ -38286,6 +38667,47 @@ mod tests {
         let command = root.handle_event(&Event::Mouse(MouseEvent::Up {
             button: MouseButton::Left,
             position: Point::new(4, 1),
+        }));
+
+        assert_eq!(command, Some(CM_CANCEL));
+    }
+
+    #[test]
+    fn status_line_close_command_emits_cancel_for_dialog_shell() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Close",
+                KeyEvent {
+                    code: KeyCode::Function(3),
+                    modifiers: Modifiers {
+                        alt: true,
+                        ..Modifiers::default()
+                    },
+                },
+                CM_CLOSE,
+            )],
+        )));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+            Button::new(
+                WidgetId::new(2),
+                Rect::new(1, 1, 6, 1),
+                "OK",
+                CommandId::new(10),
+            )
+            .default()
+            .into(),
+        );
+        root.push_child(dialog.into());
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(3),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
         }));
 
         assert_eq!(command, Some(CM_CANCEL));
@@ -39560,6 +39982,162 @@ mod tests {
         }));
 
         assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 21, 7));
+    }
+
+    #[test]
+    fn f5_zooms_focused_window_without_status_or_menu_hotkey() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 16));
+        root.push_child(Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6)).into());
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 50, 16));
+    }
+
+    #[test]
+    fn ctrl_f5_enters_focused_window_keyboard_resize_without_status_or_menu_hotkey() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 16));
+        root.push_child(Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6)).into());
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 21, 6));
+    }
+
+    #[test]
+    fn status_line_f5_zooms_focused_window() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 16));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Zoom",
+                KeyEvent {
+                    code: KeyCode::Function(5),
+                    modifiers: Modifiers::default(),
+                },
+                CM_ZOOM,
+            )],
+        )));
+        root.push_child(Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6)).into());
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers::default(),
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 50, 15));
+    }
+
+    #[test]
+    fn status_line_ctrl_f5_enters_focused_window_keyboard_resize() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 16));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "Size",
+                KeyEvent {
+                    code: KeyCode::Function(5),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                },
+                CM_RESIZE,
+            )],
+        )));
+        root.push_child(Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6)).into());
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 21, 6));
+    }
+
+    #[test]
+    fn tile_command_tiles_top_level_windows_only() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.push_child(Dialog::new(WidgetId::new(3), "Dialog", Rect::new(5, 5, 18, 5)).into());
+
+        let command = root.handle_event(&Event::Command(CM_TILE));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 30, 20));
+        assert_eq!(root.children[1].bounds(), Rect::new(30, 0, 30, 20));
+        assert_eq!(root.children[2].bounds(), Rect::new(5, 5, 18, 5));
+    }
+
+    #[test]
+    fn cascade_command_cascades_top_level_windows_only() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.push_child(Dialog::new(WidgetId::new(3), "Dialog", Rect::new(5, 5, 18, 5)).into());
+
+        let command = root.handle_event(&Event::Command(CM_CASCADE));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 60, 20));
+        assert_eq!(root.children[1].bounds(), Rect::new(1, 1, 59, 19));
+        assert_eq!(root.children[2].bounds(), Rect::new(5, 5, 18, 5));
+    }
+
+    #[test]
+    fn tile_command_resizes_edit_window_body() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        let edit_window = EditWindow::new(
+            WidgetId::new(1),
+            "Edit",
+            Rect::new(1, 1, 20, 8),
+            "alpha\nbeta",
+        );
+        root.push_child(edit_window.into());
+
+        let command = root.handle_event(&Event::Command(CM_TILE));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 60, 20));
+        match &root.children[0] {
+            WidgetNode::EditWindow(edit_window) => {
+                assert_eq!(edit_window.body.bounds(), Rect::new(0, 0, 57, 17));
+            }
+            other => panic!("expected edit window, got {other:?}"),
+        }
     }
 
     #[test]

@@ -2393,6 +2393,17 @@ mod tests {
             })
         );
         assert_eq!(
+            decode_escape_sequence(b"[15^"),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: false,
+                },
+            })
+        );
+        assert_eq!(
             decode_escape_sequence(b"[1;5Q"),
             TerminalEvent::Key(KeyEvent {
                 code: KeyCode::Function(2),

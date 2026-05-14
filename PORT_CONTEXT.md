@@ -3588,3 +3588,71 @@ That will turn the current analysis into a concrete, reviewable code structure.
       the modal subtree
     - added regressions for command-driven cycling, non-window focus disabling,
       and modal confinement
+  - matched FV's `ofTopSelect` window activation behavior:
+    - top-level activation now brings the selected view to the front of the
+      z-order stack
+    - mouse activation and `Root::set_focus` both float the activated view
+    - F6 / `CM_NEXT` / `CM_PREV` keep traversal order separate from visual
+      z-order so Shift-F6 continues through all top-level views instead of
+      toggling between the two most recently activated views
+    - added regressions for mouse activation, programmatic focus activation,
+      and the existing F6/command traversal expectations
+  - exposed window cycling in the `hello_window` demo:
+    - added a `Window` menu with `Next` / `Previous` entries wired to
+      `CM_NEXT` / `CM_PREV`
+    - added compact status-line entries for the same commands so their enabled
+      state can be checked visually while manually testing
+    - kept F6 / Shift-F6 as the displayed shortcuts for those demo commands
+    - expanded the same demo menu/status coverage to `CM_CLOSE`, `CM_ZOOM`,
+      and `CM_RESIZE` using FV's standard Alt+F3, F5, and Ctrl+F5 shortcuts
+    - fixed status-line close for dialog shells to mirror FV: `CM_CLOSE` on a
+      dialog-like top-level view now produces `CM_CANCEL`, matching the dialog
+      frame close icon
+    - added regressions showing status-line F5 zooms the focused window and
+      status-line Ctrl+F5 enters keyboard size/move mode
+    - terminal input now also accepts rxvt-style Ctrl+F5 as `Esc [15^`; if
+      physical F5 still does not trigger zoom, the next diagnostic step is
+      `FVISION_TRACE_INPUT=1` to capture the actual bytes the terminal emits
+    - follow-up trace showed plain F5 already arrived correctly as
+      `Esc [15~` / `KeyCode::Function(5)` after clicking the blue edit window,
+      so the remaining problem was command routing rather than decoding
+    - `Root` now handles FV's standard window keys directly:
+      - Alt+F3 => `CM_CLOSE`
+      - F5 => `CM_ZOOM`
+      - Ctrl+F5 => `CM_RESIZE`
+    - these key routes still go through `handle_command_output`, so the normal
+      command-enabled/window-focus checks are preserved; they no longer depend
+      on the current demo status line or menu definition
+    - Root-level standard key handling is intentionally scoped to focused
+      `Window`/`EditWindow` shells, except Alt+F3 is also allowed for dialog
+      shells so it can become `CM_CANCEL`; this avoids stealing Ctrl+F5 from
+      dialog keyboard-move handling
+    - status-line command dispatch now preserves "consumed" separately from
+      "command bubbled out", so internal commands such as F5 zoom do not fall
+      through and execute a second time via the Root-level standard-key route
+    - `reset_menu_state` no longer invalidates the whole render cache when no
+      menu popup/bar is active; this keeps cached-damage movement tests on the
+      fast path for direct window commands
+    - added regressions for bare F5 zoom and bare Ctrl+F5 keyboard resize on a
+      focused window without any status-line or menu hotkey installed
+    - temporary diagnostic hooks for Ctrl+F2/F2 were removed again after manual
+      testing showed macOS intercepts Ctrl+F2 globally and plain F2 reaches the
+      app normally outside editor-owned focus
+
+2026-05-14: FV-style tile/cascade window commands
+    - `Root` now consumes `CM_TILE` and `CM_CASCADE` as internal window
+      management commands, matching FV's application/desktop command split
+    - tile/cascade apply only to ordinary top-level `Window` and `EditWindow`
+      shells; dialog-family views are intentionally left in place
+    - `Window::locate` and `EditWindow::locate` clear zoom/drag state and
+      resync hosted scrollbars after layout changes
+    - tile uses the FV `MostEqualDivisors`/divider-style integer layout, with
+      a columns-first default for the Rust demo/runtime
+    - cascade lays out tileable windows from the desktop origin with one-cell
+      diagonal offsets and skips the operation if the desktop is too small for
+      the minimum window size
+    - the `hello_window` demo's Window menu now exposes `Tile` and `Cascade`
+    - added regressions for:
+      - tile rearranging only top-level windows
+      - cascade rearranging only top-level windows
+      - tiled `EditWindow` resizing its hosted editor body/scrollbars
