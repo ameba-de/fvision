@@ -311,6 +311,7 @@ impl ListDialogResult {
 pub struct WindowListCaptions {
     pub title: String,
     pub list_label: String,
+    pub hidden_marker: String,
 }
 
 impl Default for WindowListCaptions {
@@ -318,6 +319,7 @@ impl Default for WindowListCaptions {
         Self {
             title: "Window List".into(),
             list_label: "~W~indows".into(),
+            hidden_marker: " [hidden]".into(),
         }
     }
 }
@@ -332,6 +334,12 @@ impl WindowListCaptions {
     #[must_use]
     pub fn with_list_label(mut self, label: impl Into<String>) -> Self {
         self.list_label = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_hidden_marker(mut self, marker: impl Into<String>) -> Self {
+        self.hidden_marker = marker.into();
         self
     }
 }
@@ -907,7 +915,13 @@ impl Application {
 
         let labels = entries
             .iter()
-            .map(|entry| entry.title.clone())
+            .map(|entry| {
+                if entry.hidden {
+                    format!("{}{}", entry.title, captions.hidden_marker)
+                } else {
+                    entry.title.clone()
+                }
+            })
             .collect::<Vec<_>>();
         let result = self.list_dialog_with_drivers(
             ListDlg::new(
@@ -1590,7 +1604,7 @@ mod tests {
     };
 
     use crate::{
-        core::Point,
+        core::{CM_HIDE, Point},
         driver::{MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ClockView, CommandPaletteEntry, Dialog, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON,
@@ -2100,9 +2114,58 @@ mod tests {
             WindowListResult::Selected(WindowListEntry {
                 id: WidgetId::new(2),
                 title: "Two".to_string(),
+                hidden: false,
             })
         );
         assert_eq!(app.root().focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn window_list_marks_and_restores_hidden_windows() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.root_mut()
+            .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)).into());
+        app.root_mut()
+            .push_child(Window::new(WidgetId::new(2), "Two", Rect::new(25, 1, 20, 6)).into());
+        app.root_mut().set_focus(WidgetId::new(1));
+        let _ = app.root_mut().handle_event(&Event::Command(CM_HIDE));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .window_list_with_drivers_and_captions(
+                &mut input,
+                &mut output,
+                WindowListCaptions::default().with_hidden_marker(" <hidden>"),
+            )
+            .expect("window list succeeds");
+
+        let frame_text = output
+            .surface()
+            .expect("window list should render")
+            .rows()
+            .map(|row| {
+                row.iter()
+                    .map(|cell| cell.symbol.as_str())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(frame_text.contains("One <hidden>"));
+        assert_eq!(
+            result,
+            WindowListResult::Selected(WindowListEntry {
+                id: WidgetId::new(1),
+                title: "One".to_string(),
+                hidden: true,
+            })
+        );
+        assert_eq!(app.root().focused(), Some(WidgetId::new(1)));
     }
 
     #[test]

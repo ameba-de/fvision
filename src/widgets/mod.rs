@@ -8073,6 +8073,7 @@ impl From<Button> for WidgetNode {
 pub struct WindowListEntry {
     pub id: WidgetId,
     pub title: String,
+    pub hidden: bool,
 }
 
 /// The root of the retained tree.
@@ -8598,6 +8599,7 @@ impl Root {
                     entries.push(WindowListEntry {
                         id: child.id(),
                         title: title.to_string(),
+                        hidden: child.is_hidden_window_shell(),
                     });
                 }
             }
@@ -8610,6 +8612,7 @@ impl Root {
                     entries.push(WindowListEntry {
                         id: child.id(),
                         title: title.to_string(),
+                        hidden: child.is_hidden_window_shell(),
                     });
                 }
             }
@@ -40871,10 +40874,12 @@ mod tests {
                 WindowListEntry {
                     id: WidgetId::new(1),
                     title: "One".to_string(),
+                    hidden: false,
                 },
                 WindowListEntry {
                     id: WidgetId::new(2),
                     title: "Two".to_string(),
+                    hidden: false,
                 },
             ]
         );
@@ -40890,6 +40895,7 @@ mod tests {
 
         let entries = root.top_level_window_entries();
         assert_eq!(entries[0].id, WidgetId::new(1));
+        assert!(entries[0].hidden);
         assert!(root.activate_top_level_window(WidgetId::new(1)));
 
         assert!(!root.children[1].is_hidden_window_shell());

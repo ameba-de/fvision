@@ -3770,3 +3770,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - hidden-only window state
       - focused nonmodal dialog command state
       - modal command blocking
+
+2026-05-16: Hidden marker in Window List
+    - `WindowListEntry` now carries a `hidden` flag so applications can tell
+      whether the selected/restored window was hidden before activation
+    - `WindowListCaptions` gained `hidden_marker`, defaulting to ` [hidden]`,
+      plus `with_hidden_marker` for localization/custom wording
+    - `Application::window_list_with_drivers_and_captions` appends the marker
+      only to hidden window labels while keeping the returned entry title
+      unchanged
+    - selecting a hidden entry still restores it through
+      `Root::activate_top_level_window`
+    - added regressions for hidden entry metadata, rendered marker text, and
+      selecting/restoring a hidden window from Window List
