@@ -3,7 +3,7 @@
 use std::{
     borrow::Cow,
     cell::{Cell as FlagCell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
@@ -1975,6 +1975,23 @@ impl StatusLine {
             .unwrap_or(&[])
     }
 
+    fn collect_command_palette_entries(
+        &self,
+        help_ctx: HelpContext,
+        entries: &mut Vec<CommandPaletteEntry>,
+        seen_commands: &mut BTreeSet<CommandId>,
+    ) {
+        for item in self.active_items(help_ctx) {
+            if !item.enabled || !seen_commands.insert(item.command) {
+                continue;
+            }
+            entries.push(
+                CommandPaletteEntry::new(command_palette_label(&item.text), item.command)
+                    .with_keywords(["status"]),
+            );
+        }
+    }
+
     fn hint_text(
         &self,
         help_ctx: HelpContext,
@@ -2343,6 +2360,54 @@ impl MenuItem {
                 .as_ref()
                 .is_some_and(|shortcut| shortcut.key == key)
     }
+
+    fn collect_command_palette_entries(
+        &self,
+        path: &mut Vec<String>,
+        entries: &mut Vec<CommandPaletteEntry>,
+        seen_commands: &mut BTreeSet<CommandId>,
+    ) {
+        if !self.enabled || self.is_separator() {
+            return;
+        }
+
+        let label = command_palette_label(&self.text);
+        match &self.kind {
+            MenuItemKind::Command(command) => {
+                if !seen_commands.insert(*command) {
+                    return;
+                }
+
+                let command_label = if path.is_empty() {
+                    label.clone()
+                } else {
+                    format!("{} / {}", path.join(" / "), label)
+                };
+                let mut keywords = path.clone();
+                if let Some(shortcut) = &self.shortcut {
+                    keywords.push(shortcut.label.clone());
+                }
+                keywords.push(label);
+                entries.push(
+                    CommandPaletteEntry::new(command_palette_label(&self.text), *command)
+                        .with_full_label(command_label)
+                        .with_keywords(keywords),
+                );
+            }
+            MenuItemKind::SubMenu(items) => {
+                path.push(label);
+                for item in items {
+                    item.collect_command_palette_entries(path, entries, seen_commands);
+                }
+                path.pop();
+            }
+            MenuItemKind::Separator => {}
+        }
+    }
+}
+
+fn command_palette_label(text: &str) -> String {
+    text.chars().filter(|ch| *ch != '~').collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3054,6 +3119,17 @@ impl MenuBar {
     pub const fn with_show_clock(mut self, show_clock: bool) -> Self {
         self.show_clock = show_clock;
         self
+    }
+
+    fn collect_command_palette_entries(
+        &self,
+        entries: &mut Vec<CommandPaletteEntry>,
+        seen_commands: &mut BTreeSet<CommandId>,
+    ) {
+        let mut path = Vec::new();
+        for item in &self.items {
+            item.collect_command_palette_entries(&mut path, entries, seen_commands);
+        }
     }
 
     fn item(&self, index: usize) -> Option<&MenuItem> {
@@ -8674,6 +8750,32 @@ impl Root {
             self.clipboard.is_some(),
             command,
         )
+    }
+
+    /// Builds command-palette entries from the installed menu bar and the
+    /// currently active status-line definition.
+    ///
+    /// Entries keep the user-visible, mnemonic-stripped captions from the
+    /// existing command surfaces. Static disabled menu/status items are skipped
+    /// here; dynamic command availability is still checked when the palette is
+    /// executed through [`crate::app::Application::command_palette_with_drivers`].
+    #[must_use]
+    pub fn command_palette_entries(&self) -> Vec<CommandPaletteEntry> {
+        let mut entries = Vec::new();
+        let mut seen_commands = BTreeSet::new();
+
+        if let Some(menu_bar) = &self.menu_bar {
+            menu_bar.collect_command_palette_entries(&mut entries, &mut seen_commands);
+        }
+        if let Some(status_line) = &self.status_line {
+            status_line.collect_command_palette_entries(
+                self.current_help_ctx(),
+                &mut entries,
+                &mut seen_commands,
+            );
+        }
+
+        entries
     }
 
     /// Reads the currently selected character from a special-character dialog
@@ -25855,6 +25957,7 @@ impl FilterInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandPaletteEntry {
     label: String,
+    full_label: Option<String>,
     command: CommandId,
     keywords: Vec<String>,
 }
@@ -25864,6 +25967,7 @@ impl CommandPaletteEntry {
     pub fn new(label: impl Into<String>, command: CommandId) -> Self {
         Self {
             label: label.into(),
+            full_label: None,
             command,
             keywords: Vec::new(),
         }
@@ -25880,13 +25984,32 @@ impl CommandPaletteEntry {
     }
 
     #[must_use]
+    pub fn with_full_label(mut self, label: impl Into<String>) -> Self {
+        self.full_label = Some(label.into());
+        self
+    }
+
+    #[must_use]
     pub fn label(&self) -> &str {
         &self.label
     }
 
     #[must_use]
+    pub fn full_label(&self) -> Option<&str> {
+        self.full_label.as_deref()
+    }
+
+    #[must_use]
     pub const fn command(&self) -> CommandId {
         self.command
+    }
+
+    fn display_label(&self, full_path: bool) -> &str {
+        if full_path {
+            self.full_label.as_deref().unwrap_or(&self.label)
+        } else {
+            &self.label
+        }
     }
 
     fn matches_label_query(&self, query: &str) -> bool {
@@ -25896,6 +26019,10 @@ impl CommandPaletteEntry {
 
         let query = query.to_ascii_lowercase();
         self.label.to_ascii_lowercase().contains(&query)
+            || self
+                .full_label
+                .as_ref()
+                .is_some_and(|label| label.to_ascii_lowercase().contains(&query))
     }
 
     fn matches_keyword_query(&self, query: &str) -> bool {
@@ -25914,6 +26041,8 @@ impl CommandPaletteEntry {
 pub struct CommandPaletteCaptions {
     pub filter: String,
     pub commands: String,
+    pub command_path: String,
+    pub full_command_path: String,
     pub open: String,
     pub cancel: String,
 }
@@ -25923,6 +26052,8 @@ impl Default for CommandPaletteCaptions {
         Self {
             filter: "Filter".into(),
             commands: "Commands".into(),
+            command_path: "Command path".into(),
+            full_command_path: "Full command path".into(),
             open: "~O~pen".into(),
             cancel: "Cancel".into(),
         }
@@ -25939,6 +26070,18 @@ impl CommandPaletteCaptions {
     #[must_use]
     pub fn with_commands(mut self, label: impl Into<String>) -> Self {
         self.commands = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_command_path(mut self, label: impl Into<String>) -> Self {
+        self.command_path = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_full_command_path(mut self, label: impl Into<String>) -> Self {
+        self.full_command_path = label.into();
         self
     }
 
@@ -25963,6 +26106,7 @@ pub struct CommandPalette {
     palette_family: PaletteFamily,
     filter: FilterInput,
     list: ListBox,
+    full_path: CheckBoxes,
     buttons: Vec<Button>,
     entries: Vec<CommandPaletteEntry>,
     visible_entries: Vec<usize>,
@@ -25972,6 +26116,7 @@ pub struct CommandPalette {
 impl CommandPalette {
     const FILTER_OFFSET: u64 = 1;
     const LIST_OFFSET: u64 = 2;
+    const FULL_PATH_OFFSET: u64 = 3;
     const BUTTON_BASE_OFFSET: u64 = 10;
 
     #[must_use]
@@ -25980,7 +26125,7 @@ impl CommandPalette {
         title: impl Into<String>,
         entries: impl IntoIterator<Item = CommandPaletteEntry>,
     ) -> Self {
-        Self::with_bounds(id, title, Rect::new(0, 0, 60, 16), entries)
+        Self::with_bounds(id, title, Rect::new(0, 0, 60, 19), entries)
     }
 
     #[must_use]
@@ -26012,6 +26157,11 @@ impl CommandPalette {
             )
             .without_divider()
             .with_vertical_scrollbar(),
+            full_path: CheckBoxes::new(
+                WidgetId::new(id.0 + Self::FULL_PATH_OFFSET),
+                Rect::new(1, 15, bounds.size.width.saturating_sub(16), 1),
+                [captions.full_command_path.as_str()],
+            ),
             buttons: build_command_palette_buttons(id, bounds.size.width as i32, &captions),
             entries: entries.into_iter().collect(),
             visible_entries: Vec::new(),
@@ -26053,6 +26203,7 @@ impl CommandPalette {
         self.window = self.window.with_help_ctx(help_ctx);
         self.filter = self.filter.with_help_ctx(help_ctx);
         self.list = self.list.with_help_ctx(help_ctx);
+        self.full_path = self.full_path.with_help_ctx(help_ctx);
         self
     }
 
@@ -26082,6 +26233,20 @@ impl CommandPalette {
     }
 
     #[must_use]
+    pub fn with_entries(mut self, entries: impl IntoIterator<Item = CommandPaletteEntry>) -> Self {
+        self.entries.extend(entries);
+        self.sync_visible_entries(None);
+        self
+    }
+
+    #[must_use]
+    pub fn with_full_command_path(mut self, enabled: bool) -> Self {
+        self.full_path.set_checked(0, enabled);
+        self.sync_visible_entries(self.selected_command());
+        self
+    }
+
+    #[must_use]
     pub fn with_filter_text(mut self, text: impl Into<String>) -> Self {
         self.filter = self.filter.with_text(text);
         self.sync_visible_entries(None);
@@ -26092,6 +26257,13 @@ impl CommandPalette {
     pub fn with_captions(mut self, captions: CommandPaletteCaptions) -> Self {
         set_button_label(&mut self.buttons, CM_OK, &captions.open);
         set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        self.full_path = CheckBoxes::new(
+            self.full_path.id(),
+            self.full_path.bounds(),
+            [captions.full_command_path.as_str()],
+        )
+        .with_help_ctx(self.help_ctx)
+        .with_checked_mask(self.full_path.checked_mask());
         self.captions = captions;
         self
     }
@@ -26103,6 +26275,7 @@ impl CommandPalette {
         let controls = theme.control_themes(context);
         self.filter.apply_control_theme(&controls);
         self.list.apply_theme_in_context(theme, context, &controls);
+        self.full_path.apply_control_theme(&controls);
         for button in &mut self.buttons {
             button.apply_control_theme(&controls);
         }
@@ -26126,6 +26299,7 @@ impl CommandPalette {
         id == self.id()
             || id == self.filter.id()
             || id == self.list.id()
+            || id == self.full_path.id()
             || self.buttons.iter().any(|button| button.id() == id)
     }
 
@@ -26137,6 +26311,9 @@ impl CommandPalette {
         ids.push(self.filter.id());
         if self.list.is_focusable() {
             ids.push(self.list.id());
+        }
+        if self.full_path.is_focusable() {
+            ids.push(self.full_path.id());
         }
         ids.extend(self.buttons.iter().map(Button::id));
     }
@@ -26226,6 +26403,13 @@ impl CommandPalette {
             surface_origin,
             content_clip,
         );
+        surface.write_text(
+            content_origin.offset(1, 14),
+            &self.captions.command_path,
+            label_style,
+            surface_origin,
+            content_clip,
+        );
 
         self.filter.draw(
             surface,
@@ -26235,6 +26419,13 @@ impl CommandPalette {
             focused,
         );
         self.list.draw(
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
+        self.full_path.draw(
             surface,
             content_origin,
             content_clip,
@@ -26280,6 +26471,14 @@ impl CommandPalette {
             self.filter.route_event_to(target, event)
         } else if target == self.list.id() {
             self.list.route_event_to(target, event)
+        } else if target == self.full_path.id() {
+            let before = self.full_path.checked_mask();
+            let result = self.full_path.route_event_to(target, event);
+            if self.full_path.checked_mask() != before {
+                EventResult::command(self.filter.change_command()).with_focus(target)
+            } else {
+                result
+            }
         } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
             button.route_event_to(target, event)
         } else {
@@ -26372,7 +26571,9 @@ impl CommandPalette {
     }
 
     fn sync_selection_side_effects(&mut self, target: WidgetId, result: &EventResult) {
-        if target == self.filter.id() && result.command_id() == Some(self.filter.change_command()) {
+        if (target == self.filter.id() || target == self.full_path.id())
+            && result.command_id() == Some(self.filter.change_command())
+        {
             self.sync_visible_entries(self.selected_command());
         }
     }
@@ -26487,12 +26688,23 @@ impl CommandPalette {
         } else if target == self.list.id() {
             self.list
                 .route_mouse_event_to(target, mouse, content_origin, content_clip)
+        } else if target == self.full_path.id() {
+            let before = self.full_path.checked_mask();
+            let result =
+                self.full_path
+                    .route_mouse_event_to(target, mouse, content_origin, content_clip);
+            if self.full_path.checked_mask() != before {
+                EventResult::command(self.filter.change_command()).with_focus(target)
+            } else {
+                result
+            }
         } else if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
             button.route_mouse_event_to(target, mouse, content_origin, content_clip)
         } else {
             EventResult::ignored()
         };
         self.sync_selection_side_effects(target, &result);
+        let result = self.absorb_internal_command(result);
         if let Some(command) = result.command_id() {
             return self.handle_button_command(command);
         }
@@ -26531,6 +26743,13 @@ impl CommandPalette {
             .is_some()
         {
             return Some(self.list.id());
+        }
+        if self
+            .full_path
+            .hit_test(point, content_origin, content_clip)
+            .is_some()
+        {
+            return Some(self.full_path.id());
         }
         if let Some(button_id) = self.buttons.iter().find_map(|button| {
             button
@@ -26575,6 +26794,13 @@ impl CommandPalette {
         {
             return Some(self.list.id());
         }
+        if self
+            .full_path
+            .hit_test(point, content_origin, content_clip)
+            .is_some()
+        {
+            return Some(self.full_path.id());
+        }
         if let Some(button_id) = self.buttons.iter().find_map(|button| {
             button
                 .hit_test(point, content_origin, content_clip)
@@ -26595,6 +26821,9 @@ impl CommandPalette {
         if target == self.list.id() {
             return self.list.cancel_pointer_interaction(target);
         }
+        if target == self.full_path.id() {
+            return self.full_path.cancel_pointer_interaction(target);
+        }
         if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
             return button.cancel_pointer_interaction(target);
         }
@@ -26612,6 +26841,7 @@ impl CommandPalette {
 
     fn sync_visible_entries(&mut self, preferred_command: Option<CommandId>) {
         let query = self.filter.text();
+        let show_full_path = self.full_path.is_checked(0);
         let label_matches: Vec<usize> = self
             .entries
             .iter()
@@ -26630,7 +26860,11 @@ impl CommandPalette {
         self.list.items = self
             .visible_entries
             .iter()
-            .filter_map(|index| self.entries.get(*index).map(|entry| entry.label.clone()))
+            .filter_map(|index| {
+                self.entries
+                    .get(*index)
+                    .map(|entry| entry.display_label(show_full_path).to_string())
+            })
             .collect();
         self.list.focused_item = preferred_command
             .and_then(|command| {
@@ -34865,6 +35099,89 @@ mod tests {
     }
 
     #[test]
+    fn root_command_palette_entries_follow_menu_and_active_status_surfaces() {
+        let open = CommandId::new(700);
+        let disabled = CommandId::new(701);
+        let message = CommandId::new(702);
+        let status_only = CommandId::new(703);
+        let inactive_status = CommandId::new(704);
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~F~ile",
+            10,
+            vec![
+                MenuItem::new("~O~pen", open, 11),
+                MenuItem::new("Disabled", disabled, 12).disabled(),
+                MenuItem::submenu(
+                    "~S~amples",
+                    13,
+                    vec![MenuItem::new("Message ~B~ox", message, 14)],
+                ),
+            ],
+        )]));
+        root.set_status_line(
+            StatusLine::new()
+                .with_def(StatusDef::new(
+                    0,
+                    10,
+                    vec![
+                        StatusItem::new(
+                            "~O~pen",
+                            KeyEvent {
+                                code: KeyCode::Char('o'),
+                                modifiers: Modifiers::default(),
+                            },
+                            open,
+                        ),
+                        StatusItem::new(
+                            "Status ~O~nly",
+                            KeyEvent {
+                                code: KeyCode::Char('s'),
+                                modifiers: Modifiers::default(),
+                            },
+                            status_only,
+                        ),
+                    ],
+                ))
+                .with_def(StatusDef::new(
+                    20,
+                    30,
+                    vec![StatusItem::new(
+                        "~I~nactive",
+                        KeyEvent {
+                            code: KeyCode::Char('i'),
+                            modifiers: Modifiers::default(),
+                        },
+                        inactive_status,
+                    )],
+                )),
+        );
+
+        let entries = root.command_palette_entries();
+        let labels = entries
+            .iter()
+            .map(|entry| (entry.label().to_string(), entry.command()))
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            labels,
+            vec![
+                ("Open".to_string(), open),
+                ("Message Box".to_string(), message),
+                ("Status Only".to_string(), status_only),
+            ]
+        );
+        assert_eq!(entries[0].full_label(), Some("File / Open"));
+        assert_eq!(
+            entries[1].full_label(),
+            Some("File / Samples / Message Box")
+        );
+        let palette = CommandPalette::new(WidgetId::new(900), "Commands", entries)
+            .with_filter_text("samples");
+        assert_eq!(palette.selected_command(), Some(message));
+    }
+
+    #[test]
     fn focused_button_emits_command_on_enter() {
         let mut root = Root::new(Rect::new(0, 0, 20, 8));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
@@ -34980,6 +35297,69 @@ mod tests {
         assert_eq!(result.command_id(), None);
         assert_eq!(result.focus(), Some(palette.filter.id()));
         assert_eq!(palette.selected_command(), Some(CommandId::new(70)));
+    }
+
+    #[test]
+    fn command_palette_full_path_checkbox_switches_visible_labels() {
+        let mut palette = CommandPalette::new(
+            WidgetId::new(1),
+            "Palette",
+            [
+                CommandPaletteEntry::new("Tile", CommandId::new(70))
+                    .with_full_label("Window / Tile"),
+                CommandPaletteEntry::new("Message Box", CommandId::new(71))
+                    .with_full_label("File / Samples / Message Box"),
+            ],
+        );
+
+        assert_eq!(
+            palette.list.items,
+            vec!["Tile".to_string(), "Message Box".to_string()]
+        );
+
+        let result = palette.route_event_to(
+            palette.full_path.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result.command_id(), None);
+        assert_eq!(
+            palette.list.items,
+            vec![
+                "Window / Tile".to_string(),
+                "File / Samples / Message Box".to_string()
+            ]
+        );
+        assert_eq!(palette.selected_command(), Some(CommandId::new(70)));
+    }
+
+    #[test]
+    fn command_palette_filters_against_full_path_when_showing_short_labels() {
+        let palette = CommandPalette::new(
+            WidgetId::new(1),
+            "Palette",
+            [
+                CommandPaletteEntry::new("Tile", CommandId::new(70))
+                    .with_full_label("Window / Tile"),
+                CommandPaletteEntry::new("Cascade", CommandId::new(71))
+                    .with_full_label("Window / Cascade"),
+                CommandPaletteEntry::new("Window List", CommandId::new(72))
+                    .with_full_label("Window / Window List"),
+            ],
+        )
+        .with_filter_text("window");
+
+        assert_eq!(
+            palette.list.items,
+            vec![
+                "Tile".to_string(),
+                "Cascade".to_string(),
+                "Window List".to_string()
+            ]
+        );
     }
 
     #[test]
@@ -41721,11 +42101,18 @@ mod tests {
         .with_captions(CommandPaletteCaptions {
             filter: "Suche".into(),
             commands: "Befehle".into(),
+            command_path: "Befehlspfad".into(),
+            full_command_path: "Voller Befehlspfad".into(),
             open: "~O~effnen".into(),
             cancel: "~A~bbruch".into(),
         });
         assert_eq!(command_palette.captions.filter, "Suche");
         assert_eq!(command_palette.captions.commands, "Befehle");
+        assert_eq!(command_palette.captions.command_path, "Befehlspfad");
+        assert_eq!(
+            command_palette.full_path.cluster.items[0].text,
+            "Voller Befehlspfad"
+        );
         assert_eq!(
             command_palette
                 .buttons

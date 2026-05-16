@@ -106,51 +106,12 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
     }
 }
 
-fn demo_command_palette_entries() -> Vec<CommandPaletteEntry> {
-    vec![
-        CommandPaletteEntry::new("Message Box", CM_DEMO_MESSAGE_BOX)
-            .with_keywords(["dialog", "message", "info"]),
-        CommandPaletteEntry::new("Input Box", CM_DEMO_INPUT_BOX)
-            .with_keywords(["dialog", "prompt", "text"]),
-        CommandPaletteEntry::new("File Dialog", CM_DEMO_FILE_DIALOG)
-            .with_keywords(["open", "file", "chooser"]),
-        CommandPaletteEntry::new("Save As", CM_DEMO_SAVE_AS)
-            .with_keywords(["save", "file", "write"]),
-        CommandPaletteEntry::new("Change Dir", CM_DEMO_CHANGE_DIR).with_keywords([
-            "directory",
-            "folder",
-            "cwd",
-        ]),
-        CommandPaletteEntry::new("List Dialog", CM_DEMO_LIST_DLG)
-            .with_keywords(["list", "edit", "items"]),
-        CommandPaletteEntry::new("Colors", CM_DEMO_COLORS)
-            .with_keywords(["palette", "theme", "rgb"]),
-        CommandPaletteEntry::new("Special Chars", CM_DEMO_SPECIAL_CHARS).with_keywords([
-            "unicode",
-            "emoji",
-            "characters",
-        ]),
-        CommandPaletteEntry::new("Timed Message Box", CM_DEMO_TIMED_BOX).with_keywords([
-            "timer",
-            "countdown",
-            "message",
-        ]),
-        CommandPaletteEntry::new("Tile Windows", CM_TILE).with_keywords(["window", "layout"]),
-        CommandPaletteEntry::new("Cascade Windows", CM_CASCADE).with_keywords(["window", "layout"]),
-        CommandPaletteEntry::new("Close All Windows", CM_CLOSE_ALL)
-            .with_keywords(["window", "desktop"]),
-        CommandPaletteEntry::new("Window List", CM_WINDOW_LIST)
-            .with_keywords(["window", "restore", "hidden"]),
-        CommandPaletteEntry::new("Hide Window", CM_HIDE).with_keywords(["window", "hide"]),
-        CommandPaletteEntry::new("Close Active Window", CM_CLOSE)
-            .with_keywords(["window", "close"]),
-        CommandPaletteEntry::new("Zoom Window", CM_ZOOM).with_keywords(["window", "maximize"]),
-        CommandPaletteEntry::new("Size/Move Window", CM_RESIZE)
-            .with_keywords(["window", "move", "resize"]),
-        CommandPaletteEntry::new("Inspect Saved Text", CM_DEMO_INSPECT_FILE)
-            .with_keywords(["file", "inspect", "preview"]),
-        CommandPaletteEntry::new("Quit", CM_QUIT).with_keywords(["exit", "close"]),
-    ]
+fn demo_command_palette(app: &Application) -> CommandPalette {
+    let entries = app
+        .command_palette_entries()
+        .into_iter()
+        .filter(|entry| entry.command() != CM_DEMO_COMMAND_PALETTE);
+    CommandPalette::new(WidgetId::new(595), "Command Palette", entries).with_help_ctx(358)
 }
 
 fn is_root_window_command(command: CommandId) -> bool {
@@ -182,16 +143,8 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         return Ok(true);
     }
     if command == CM_DEMO_COMMAND_PALETTE {
-        let selected = app.command_palette_with_drivers(
-            CommandPalette::new(
-                WidgetId::new(595),
-                "Command Palette",
-                demo_command_palette_entries(),
-            )
-            .with_help_ctx(358),
-            input,
-            output,
-        )?;
+        let selected =
+            app.command_palette_with_drivers(demo_command_palette(app), input, output)?;
         if let CommandPaletteResult::Selected(selected) = selected {
             return handle_demo_command(app, selected, input, output, sample_file_path);
         }

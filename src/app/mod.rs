@@ -11,9 +11,9 @@ use crate::{
     },
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
-        ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette, EventDispatch,
-        FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, FileDialogCaptions, HC_NO_CONTEXT, HistoryId,
-        InputBox, ListDialogOptions, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
+        ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette, CommandPaletteEntry,
+        EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, FileDialogCaptions, HC_NO_CONTEXT,
+        HistoryId, InputBox, ListDialogOptions, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
         MF_OK_CANCEL, MenuBar, MessageBox, MessageBoxCaptions, Root, SpecialCharDialog, StatusLine,
         TimedMessageBox, WidgetId, WidgetNode, WindowListEntry,
     },
@@ -979,6 +979,26 @@ impl Application {
         self.window_list_with_drivers_and_captions(&mut input, &mut output, captions)
     }
 
+    /// Builds command-palette entries from the current menu bar and active
+    /// status-line definition.
+    #[must_use]
+    pub fn command_palette_entries(&self) -> Vec<CommandPaletteEntry> {
+        self.root.command_palette_entries()
+    }
+
+    /// Creates a command palette from the current menu/status command surface.
+    ///
+    /// Applications can append custom commands with
+    /// [`CommandPalette::with_entries`] before executing the palette.
+    #[must_use]
+    pub fn command_palette_from_surfaces(
+        &self,
+        id: WidgetId,
+        title: impl Into<String>,
+    ) -> CommandPalette {
+        CommandPalette::new(id, title, self.command_palette_entries())
+    }
+
     /// Displays a live-filtered command palette and returns the selected
     /// command on `OK`.
     pub fn command_palette_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -1608,7 +1628,7 @@ mod tests {
         driver::{MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ClockView, CommandPaletteEntry, Dialog, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON,
-            MenuBar, MessageBox, TimedDialog, WidgetId, Window,
+            MenuBar, MenuItem, MessageBox, TimedDialog, WidgetId, Window,
         },
     };
 
@@ -2275,6 +2295,35 @@ mod tests {
             .expect("command_palette succeeds");
 
         assert_eq!(result, CommandPaletteResult::Selected(CM_WINDOW_LIST));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn command_palette_from_surfaces_uses_installed_menu_commands() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let command = CommandId::new(950);
+        app.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~F~ile",
+            1,
+            vec![MenuItem::new("~O~pen", command, 2)],
+        )]));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .command_palette_with_drivers(
+                app.command_palette_from_surfaces(WidgetId::new(711), "Commands"),
+                &mut input,
+                &mut output,
+            )
+            .expect("command_palette succeeds");
+
+        assert_eq!(result, CommandPaletteResult::Selected(command));
         assert_eq!(app.root().modal_child(), None);
     }
 

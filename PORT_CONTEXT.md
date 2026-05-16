@@ -3806,3 +3806,39 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - added an application-level regression proving the command palette filters
       FV window-manager commands from the pre-modal root state, e.g. hidden-only
       windows keep `Window List` visible while filtering out `Tile`
+
+2026-05-16: Command palette entries from command surfaces
+    - added `Root::command_palette_entries` and
+      `Application::command_palette_entries` to derive palette entries from the
+      installed menu bar plus the active status-line definition
+    - added `Application::command_palette_from_surfaces` as a convenience
+      builder for the standard modal command palette flow
+    - menu-derived labels now include their menu path, e.g. `Window / Tile`, so
+      filtering by a menu name remains deterministic without broadening keyword
+      matching globally
+    - static disabled menu/status items are skipped during extraction; dynamic
+      command availability is still applied by
+      `Application::command_palette_with_drivers` before the modal opens
+    - added `CommandPalette::with_entries` so applications can append custom
+      commands that do not live in menu/status chrome
+    - switched `hello_window` to derive its palette from the real command
+      surfaces and filter out only the palette command itself to avoid recursive
+      self-launching
+
+2026-05-16: Command palette short/full path display
+    - `CommandPaletteEntry` now keeps a short label plus an optional full label
+      for menu-derived paths
+    - menu/status extraction now uses short command captions by default while
+      still storing the full menu path for filtering and optional display
+    - the command palette dialog gained a `Full command path` checkbox, off by
+      default, which switches the list between short captions and full menu
+      paths without changing the selected command
+    - added `CommandPalette::with_full_command_path(bool)` for callers that
+      want to open the palette with full-path display preselected
+    - command filtering now checks both short and full labels so queries like
+      `window` still find all Window-menu commands even when the compact display
+      mode is active
+    - command palette default height is now taller so the `Command path` label
+      sits one blank row below the command list, the `Full command path`
+      checkbox sits below that label, and one blank row remains under the
+      checkbox
