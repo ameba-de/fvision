@@ -4043,3 +4043,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
       such as `File / Samples / Message Box`
     - locked that migrated sample command hints now come from `demo_actions`
       instead of the fallback `hint_for_context` match
+
+2026-05-17: Widgets action module extracted
+    - split the command action registry, command-palette action options, and
+      menu-path metadata out of the giant `src/widgets/mod.rs` into
+      `src/widgets/actions.rs`
+    - kept `widgets/mod.rs` as the public facade by re-exporting
+      `ActionRegistry`, `CommandAction`, `CommandPaletteOptions`, and
+      `MenuPathItem`, so existing application imports keep working
+    - left command-palette merge helpers internal to the `widgets` module tree
+      with `pub(super)` visibility; this keeps the current retained-root
+      aggregation path working without widening the public API
+    - this is intended as a purely mechanical readability refactor with no
+      behavior change
