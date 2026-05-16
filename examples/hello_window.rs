@@ -54,6 +54,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         247 => Some(
             "Open a modal list of ordinary top-level windows and activate the selected one.".into(),
         ),
+        248 => Some("Hide the active top-level window; use Window List to bring it back.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -548,6 +549,7 @@ fn main() -> std::io::Result<()> {
                     MenuItem::new("Cl~o~se all", CM_CLOSE_ALL, 246),
                     MenuItem::new("Window ~L~ist", CM_WINDOW_LIST, 247),
                     MenuItem::separator(),
+                    MenuItem::new("~H~ide", CM_HIDE, 248),
                     MenuItem::new("~C~lose", CM_CLOSE, 241).with_hotkey(
                         "Alt+F3",
                         KeyEvent {

@@ -15,8 +15,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use crate::core::{
     ButtonChrome, CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_CLOSE_ALL, CM_COPY, CM_CUT,
     CM_DELETE, CM_EDIT, CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE,
-    CM_FILTER_CHANGED, CM_HELP, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE,
-    CM_PREV, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS,
+    CM_FILTER_CHANGED, CM_HELP, CM_HIDE, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN,
+    CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS,
     CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color, CommandId,
     ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs,
     Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, TextEmphasis,
@@ -86,7 +86,10 @@ fn default_command_set() -> Vec<u32> {
 }
 
 const fn is_window_shell_command(command: CommandId) -> bool {
-    matches!(command, CM_CLOSE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV)
+    matches!(
+        command,
+        CM_CLOSE | CM_HIDE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV
+    )
 }
 
 const fn is_editor_command(command: CommandId) -> bool {
@@ -3972,6 +3975,34 @@ impl WidgetNode {
 
     const fn is_tileable_window_shell(&self) -> bool {
         matches!(self, Self::Window(_) | Self::EditWindow(_))
+    }
+
+    const fn is_hidden_window_shell(&self) -> bool {
+        match self {
+            Self::Window(window) => window.is_hidden(),
+            Self::EditWindow(edit_window) => edit_window.is_hidden(),
+            _ => false,
+        }
+    }
+
+    const fn is_visible_window_shell(&self) -> bool {
+        self.is_tileable_window_shell() && !self.is_hidden_window_shell()
+    }
+
+    fn hide_window_shell(&mut self) -> bool {
+        match self {
+            Self::Window(window) => window.hide(),
+            Self::EditWindow(edit_window) => edit_window.hide(),
+            _ => false,
+        }
+    }
+
+    fn show_window_shell(&mut self) -> bool {
+        match self {
+            Self::Window(window) => window.show(),
+            Self::EditWindow(edit_window) => edit_window.show(),
+            _ => false,
+        }
     }
 
     fn locate_tileable_window(&mut self, bounds: Rect) {
@@ -8578,12 +8609,18 @@ impl Root {
 
     /// Focuses and raises an ordinary top-level window/edit-window by id.
     pub fn activate_top_level_window(&mut self, id: WidgetId) -> bool {
-        let Some(focus) = self
+        let Some(index) = self
             .children
             .iter()
-            .find(|child| child.id() == id && child.is_tileable_window_shell())
-            .and_then(WidgetNode::first_focusable)
+            .position(|child| child.id() == id && child.is_tileable_window_shell())
         else {
+            return false;
+        };
+
+        if self.children[index].show_window_shell() {
+            self.mark_render_dirty();
+        }
+        let Some(focus) = self.children[index].first_focusable() else {
             return false;
         };
         self.activate_focus(Some(focus));
@@ -9024,7 +9061,7 @@ impl Root {
             return None;
         }
         let content_bounds = self.content_bounds();
-        self.children.iter().find_map(|child| {
+        self.iter_active_children().find_map(|child| {
             child.text_cursor_position(self.bounds.origin, content_bounds, self.focused)
         })
     }
@@ -9076,7 +9113,7 @@ impl Root {
         }
 
         if let Some(child_clip) = content_bounds.intersect(clip) {
-            for child in &self.children {
+            for child in self.iter_visible_children() {
                 child.draw(
                     surface,
                     self.bounds.origin,
@@ -9260,6 +9297,9 @@ impl Root {
 
         for ordered_id in &self.top_level_focus_order {
             if let Some(child) = self.children.iter().find(|child| child.id() == *ordered_id) {
+                if child.is_hidden_window_shell() {
+                    continue;
+                }
                 if let Some(focusable) = child.first_focusable() {
                     candidates.push((*ordered_id, focusable));
                 }
@@ -9272,6 +9312,9 @@ impl Root {
                 .iter()
                 .any(|ordered_id| *ordered_id == child.id())
             {
+                if child.is_hidden_window_shell() {
+                    continue;
+                }
                 if let Some(focusable) = child.first_focusable() {
                     candidates.push((child.id(), focusable));
                 }
@@ -9431,6 +9474,9 @@ impl Root {
             if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
                 continue;
             }
+            if self.children[index].is_hidden_window_shell() {
+                continue;
+            }
             let before = self.children[index].bounds();
             let result = self.children[index].route_event_to(target, event);
             if result.is_handled() {
@@ -9449,6 +9495,9 @@ impl Root {
         let modal_child = self.modal_child;
         for index in 0..self.children.len() {
             if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
+                continue;
+            }
+            if self.children[index].is_hidden_window_shell() {
                 continue;
             }
             let before = self.children[index].bounds();
@@ -9545,6 +9594,35 @@ impl Root {
         };
 
         match command {
+            CM_HIDE => {
+                if !self.children[target_index].is_visible_window_shell() {
+                    return false;
+                }
+                let hidden_id = self.children[target_index].id();
+                self.children[target_index].hide_window_shell();
+                if self
+                    .focused
+                    .is_some_and(|focused| self.children[target_index].contains_id(focused))
+                {
+                    self.focused = None;
+                }
+                if self
+                    .pointer_capture
+                    .is_some_and(|captured| self.children[target_index].contains_id(captured))
+                {
+                    self.pointer_capture = None;
+                }
+                if self.modal_child == Some(hidden_id) {
+                    self.modal_child = None;
+                }
+                let next_focus = self
+                    .iter_active_children()
+                    .rev()
+                    .find_map(WidgetNode::first_focusable);
+                self.change_focus(next_focus);
+                self.mark_render_dirty();
+                true
+            }
             CM_CLOSE => {
                 if matches!(
                     self.children.get(target_index),
@@ -9625,7 +9703,7 @@ impl Root {
         self.children
             .iter()
             .enumerate()
-            .filter_map(|(index, child)| child.is_tileable_window_shell().then_some(index))
+            .filter_map(|(index, child)| child.is_visible_window_shell().then_some(index))
             .collect()
     }
 
@@ -9765,6 +9843,9 @@ impl Root {
             if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
                 continue;
             }
+            if self.children[index].is_hidden_window_shell() {
+                continue;
+            }
             let before = self.children[index].bounds();
             let result =
                 self.children[index].route_command_to(target, command, &mut self.clipboard);
@@ -9806,6 +9887,7 @@ impl Root {
     ) -> Option<bool> {
         children
             .iter()
+            .filter(|child| !child.is_hidden_window_shell())
             .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
     }
 
@@ -9826,8 +9908,10 @@ impl Root {
         });
 
         match command {
-            CM_CLOSE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV | CM_CUT | CM_COPY | CM_PASTE
-            | CM_UNDO | CM_REDO | CM_SAVE | CM_SAVE_AS => focused_enabled.unwrap_or(false),
+            CM_CLOSE | CM_HIDE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV | CM_CUT | CM_COPY
+            | CM_PASTE | CM_UNDO | CM_REDO | CM_SAVE | CM_SAVE_AS => {
+                focused_enabled.unwrap_or(false)
+            }
             _ => focused_enabled.unwrap_or(true),
         }
     }
@@ -10339,6 +10423,7 @@ impl Root {
         self.children
             .iter()
             .rev()
+            .filter(|child| !child.is_hidden_window_shell())
             .find_map(|child| child.help_ctx_for(focused))
             .unwrap_or(HC_NO_CONTEXT)
     }
@@ -10771,9 +10856,16 @@ impl Root {
     }
 
     fn iter_active_children(&self) -> impl DoubleEndedIterator<Item = &WidgetNode> {
+        self.children.iter().filter(move |child| {
+            self.modal_child.is_none_or(|modal| child.id() == modal)
+                && !child.is_hidden_window_shell()
+        })
+    }
+
+    fn iter_visible_children(&self) -> impl DoubleEndedIterator<Item = &WidgetNode> {
         self.children
             .iter()
-            .filter(move |child| self.modal_child.is_none_or(|modal| child.id() == modal))
+            .filter(|child| !child.is_hidden_window_shell())
     }
 }
 
@@ -13613,6 +13705,18 @@ impl EditWindow {
 
     const fn bounds(&self) -> Rect {
         self.window.bounds()
+    }
+
+    const fn is_hidden(&self) -> bool {
+        self.window.is_hidden()
+    }
+
+    fn hide(&mut self) -> bool {
+        self.window.hide()
+    }
+
+    fn show(&mut self) -> bool {
+        self.window.show()
     }
 
     fn keep_grabbable_within(&mut self, desktop_bounds: Rect) {
@@ -30776,6 +30880,7 @@ pub struct Window {
     inactive_glyphs: Themed<FrameGlyphs>,
     dragging_glyphs: Themed<FrameGlyphs>,
     has_shadow: Themed<bool>,
+    hidden: bool,
     is_dragging: bool,
     drag_interaction: Option<DragInteraction>,
     close_pressed: bool,
@@ -30794,6 +30899,7 @@ impl Window {
     const fn command_enabled_here(&self, command: CommandId) -> bool {
         match command {
             CM_CLOSE => self.show_close,
+            CM_HIDE => !self.hidden,
             CM_ZOOM => self.show_zoom,
             CM_RESIZE => self.show_grow,
             CM_NEXT | CM_PREV => true,
@@ -30902,6 +31008,7 @@ impl Window {
                     .window_frame_theme(PaletteFamily::Primary)
                     .shadows_enabled,
             ),
+            hidden: false,
             is_dragging: false,
             drag_interaction: None,
             close_pressed: false,
@@ -30936,6 +31043,30 @@ impl Window {
     #[must_use]
     pub const fn bounds(&self) -> Rect {
         self.bounds
+    }
+
+    #[must_use]
+    pub const fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    pub fn hide(&mut self) -> bool {
+        if self.hidden {
+            return false;
+        }
+        self.hidden = true;
+        self.finish_drag();
+        self.close_pressed = false;
+        self.zoom_pressed = false;
+        true
+    }
+
+    pub fn show(&mut self) -> bool {
+        if !self.hidden {
+            return false;
+        }
+        self.hidden = false;
+        true
     }
 
     #[must_use]
@@ -40304,6 +40435,87 @@ mod tests {
     }
 
     #[test]
+    fn modal_child_does_not_hide_background_windows_when_rendering() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        let dialog = Dialog::new(WidgetId::new(10), "Dialog", Rect::new(25, 5, 18, 5)).with_child(
+            Button::new(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            )
+            .into(),
+        );
+        assert!(root.begin_modal(dialog.into()));
+
+        let surface = root.render();
+
+        assert_eq!(surface.get(1, 1).unwrap().symbol, "┌");
+    }
+
+    #[test]
+    fn hide_command_hides_active_window_and_moves_focus() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.set_focus(WidgetId::new(1));
+
+        let command = root.handle_event(&Event::Command(CM_HIDE));
+
+        assert_eq!(command, None);
+        assert!(
+            root.children
+                .iter()
+                .find(|child| child.id() == WidgetId::new(1))
+                .is_some_and(WidgetNode::is_hidden_window_shell)
+        );
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn tile_command_skips_hidden_windows() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.set_focus(WidgetId::new(1));
+        let _ = root.handle_event(&Event::Command(CM_HIDE));
+
+        let command = root.handle_event(&Event::Command(CM_TILE));
+
+        assert_eq!(command, None);
+        assert_eq!(
+            root.children
+                .iter()
+                .find(|child| child.id() == WidgetId::new(1))
+                .map(WidgetNode::bounds),
+            Some(Rect::new(1, 1, 16, 6))
+        );
+        assert_eq!(
+            root.children
+                .iter()
+                .find(|child| child.id() == WidgetId::new(2))
+                .map(WidgetNode::bounds),
+            Some(Rect::new(0, 0, 60, 20))
+        );
+    }
+
+    #[test]
+    fn top_level_focus_skips_hidden_windows() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(3), "Three", Rect::new(30, 3, 16, 6)).into());
+        root.set_focus(WidgetId::new(2));
+        let _ = root.handle_event(&Event::Command(CM_HIDE));
+        assert_eq!(root.focused(), Some(WidgetId::new(3)));
+
+        let _ = root.handle_event(&Event::Command(CM_PREV));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
+    }
+
+    #[test]
     fn window_list_entries_include_only_top_level_windows_in_stable_order() {
         let mut root = Root::new(Rect::new(0, 0, 60, 20));
         root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
@@ -40327,6 +40539,23 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn window_list_activation_restores_hidden_window() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.set_focus(WidgetId::new(1));
+        let _ = root.handle_event(&Event::Command(CM_HIDE));
+
+        let entries = root.top_level_window_entries();
+        assert_eq!(entries[0].id, WidgetId::new(1));
+        assert!(root.activate_top_level_window(WidgetId::new(1)));
+
+        assert!(!root.children[1].is_hidden_window_shell());
+        assert_eq!(root.children[1].id(), WidgetId::new(1));
+        assert_eq!(root.focused(), Some(WidgetId::new(1)));
     }
 
     #[test]

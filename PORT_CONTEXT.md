@@ -3691,3 +3691,31 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - activating a listed top-level window
       - modal Window List selecting and activating a window
       - no-window result without opening a modal dialog
+
+2026-05-16: FV-style hide window command
+    - ordinary top-level `Window` and `EditWindow` shells now have a hidden
+      state, exposed through `Window::hide`, `Window::show`, and
+      `Window::is_hidden`
+    - `Root` consumes `CM_HIDE` for the focused ordinary top-level window,
+      removes it from rendering, hit testing, focus traversal, command routing,
+      tile/cascade layout, and pointer capture, then moves focus to the
+      topmost remaining visible view
+    - hidden windows are intentionally kept in the retained tree and still
+      appear in `Root::top_level_window_entries`, so the Window List helper can
+      reactivate and show them again
+    - close-all still removes hidden ordinary windows, matching the idea that
+      hidden windows are present but not visible
+    - the `hello_window` demo's Window menu now includes `Hide`
+    - added regressions for:
+      - hiding the active window and moving focus
+      - tile skipping hidden windows
+      - F6-style top-level traversal skipping hidden windows
+      - Window List activation restoring a hidden window
+
+2026-05-16: Modal rendering after hidden-window support
+    - fixed a regression where modal dialogs such as Window List and
+      MessageBox visually hid all other top-level views
+    - rendering now draws all non-hidden children, while focus, hit testing,
+      and command routing still use the modal-confined active-child iterator
+    - added a regression proving a modal child does not erase a background
+      window during rendering
