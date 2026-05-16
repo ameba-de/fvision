@@ -3734,3 +3734,19 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - Ctrl+arrow movement in both axes
       - Ctrl+Shift+arrow resizing in both axes
       - `Esc` restoring zoom state after keyboard resize/move
+
+2026-05-16: Numbered window activation
+    - added `Window::number`, `EditWindow::number`, and
+      `Root::activate_top_level_window_number` around the existing
+      `Window::with_number(1..9)` drawing metadata
+    - `Alt+1` through `Alt+9` now activate and raise the visible ordinary
+      top-level window/edit-window with that number
+    - hidden numbered windows are intentionally not restored by `Alt+digit`;
+      Window List remains the explicit restore path for hidden windows
+    - modal dialogs continue to block numbered-window activation, matching the
+      rest of the modal command model
+    - added regressions for:
+      - activating a numbered window through the public root helper
+      - `Alt+digit` activation and raise behavior
+      - hidden numbered windows staying hidden on `Alt+digit`
+      - modal dialogs ignoring `Alt+digit`

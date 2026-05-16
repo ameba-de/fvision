@@ -4023,6 +4023,14 @@ impl WidgetNode {
         }
     }
 
+    const fn window_number(&self) -> u16 {
+        match self {
+            Self::Window(window) => window.number(),
+            Self::EditWindow(edit_window) => edit_window.number(),
+            _ => 0,
+        }
+    }
+
     #[must_use]
     pub const fn bounds(&self) -> Rect {
         match self {
@@ -8630,6 +8638,26 @@ impl Root {
         true
     }
 
+    /// Focuses and raises the visible ordinary top-level window/edit-window
+    /// carrying an FV-style window number.
+    pub fn activate_top_level_window_number(&mut self, number: u16) -> bool {
+        if !(1..10).contains(&number) {
+            return false;
+        }
+
+        let Some(id) = self
+            .children
+            .iter()
+            .rev()
+            .find(|child| child.is_visible_window_shell() && child.window_number() == number)
+            .map(WidgetNode::id)
+        else {
+            return false;
+        };
+
+        self.activate_top_level_window(id)
+    }
+
     /// Reports whether a command is currently enabled according to the same
     /// root-level availability logic used by menus and the status line.
     #[must_use]
@@ -8856,6 +8884,11 @@ impl Root {
             EventDispatch::Continue => {}
         }
 
+        if let Some(number) = Self::window_number_from_key(event) {
+            self.activate_top_level_window_number(number);
+            return EventDispatch::Consumed(None);
+        }
+
         if let Some(command) = Self::standard_window_key_command(event)
             && self.should_handle_standard_window_key(command)
         {
@@ -8932,6 +8965,25 @@ impl Root {
             } => Some(CM_RESIZE),
             _ => None,
         }
+    }
+
+    fn window_number_from_key(event: &Event) -> Option<u16> {
+        let Event::Key(KeyEvent {
+            code: KeyCode::Char(ch),
+            modifiers:
+                Modifiers {
+                    alt: true,
+                    shift: false,
+                    control: false,
+                },
+        }) = event
+        else {
+            return None;
+        };
+
+        ch.to_digit(10)
+            .and_then(|digit| u16::try_from(digit).ok())
+            .filter(|digit| (1..10).contains(digit))
     }
 
     fn should_handle_standard_window_key(&self, command: CommandId) -> bool {
@@ -13646,6 +13698,11 @@ impl EditWindow {
     pub fn with_number(mut self, number: u16) -> Self {
         self.window = self.window.with_number(number);
         self
+    }
+
+    #[must_use]
+    pub const fn number(&self) -> u16 {
+        self.window.number()
     }
 
     #[must_use]
@@ -31082,6 +31139,11 @@ impl Window {
         self
     }
 
+    #[must_use]
+    pub const fn number(&self) -> u16 {
+        self.number
+    }
+
     fn set_desktop_bounds(&mut self, desktop_bounds: Rect) {
         self.desktop_bounds = desktop_bounds;
     }
@@ -40670,6 +40732,135 @@ mod tests {
         assert!(!root.children[1].is_hidden_window_shell());
         assert_eq!(root.children[1].id(), WidgetId::new(1));
         assert_eq!(root.focused(), Some(WidgetId::new(1)));
+    }
+
+    #[test]
+    fn activate_top_level_window_number_focuses_and_raises_visible_window() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(
+            Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6))
+                .with_number(1)
+                .into(),
+        );
+        root.push_child(
+            Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6))
+                .with_number(2)
+                .into(),
+        );
+
+        assert!(root.activate_top_level_window_number(2));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert_eq!(
+            root.children.last().map(WidgetNode::id),
+            Some(WidgetId::new(2))
+        );
+    }
+
+    #[test]
+    fn alt_digit_activates_numbered_top_level_window() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(
+            Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6))
+                .with_number(1)
+                .into(),
+        );
+        root.push_child(
+            Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6))
+                .with_number(2)
+                .into(),
+        );
+        root.set_focus(WidgetId::new(1));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('2'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert_eq!(
+            root.children.last().map(WidgetNode::id),
+            Some(WidgetId::new(2))
+        );
+    }
+
+    #[test]
+    fn alt_digit_does_not_restore_hidden_numbered_window() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(
+            Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6))
+                .with_number(1)
+                .into(),
+        );
+        root.push_child(
+            Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6))
+                .with_number(2)
+                .into(),
+        );
+        root.set_focus(WidgetId::new(1));
+        let _ = root.handle_event(&Event::Command(CM_HIDE));
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('1'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert!(
+            root.children
+                .iter()
+                .find(|child| child.id() == WidgetId::new(1))
+                .is_some_and(WidgetNode::is_hidden_window_shell)
+        );
+    }
+
+    #[test]
+    fn alt_digit_is_ignored_while_modal_dialog_is_active() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(
+            Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6))
+                .with_number(1)
+                .into(),
+        );
+        root.push_child(
+            Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6))
+                .with_number(2)
+                .into(),
+        );
+        let dialog = Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(
+            Button::new(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            )
+            .into(),
+        );
+        assert!(root.begin_modal(dialog.into()));
+
+        let command = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Char('2'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(command, None);
+        assert_eq!(root.focused(), Some(WidgetId::new(11)));
+        assert_eq!(
+            root.children.last().map(WidgetNode::id),
+            Some(WidgetId::new(10))
+        );
     }
 
     #[test]
