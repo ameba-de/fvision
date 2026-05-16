@@ -3670,3 +3670,24 @@ That will turn the current analysis into a concrete, reviewable code structure.
       Tile, Cascade, Close all, separator, Size/Move/Zoom/Next/Previous/Close
     - added regressions for close-all preserving dialogs and for modal no-op
       behavior
+
+2026-05-16: FV-style window list helper
+    - added `WindowListEntry`, `WindowListCaptions`, and `WindowListResult`
+      for a typed Rust API around FV's `CM_WINDOW_LIST`
+    - `Root::top_level_window_entries` returns ordinary top-level
+      `Window`/`EditWindow` shells in stable traversal order and excludes
+      dialog-family views
+    - `Root::activate_top_level_window` focuses and raises a top-level
+      window/edit-window by id
+    - `Application::window_list_with_drivers` opens a modal `ListDlg`, maps
+      the selected row back to a window id, and activates the chosen window
+    - `Application::window_list_with_drivers_and_captions` and
+      `window_list_with_captions` allow applications to translate the dialog
+      title/label consistently with other standard dialogs
+    - the `hello_window` demo's Window menu now includes `Window List`, wired
+      to `CM_WINDOW_LIST`
+    - added regressions for:
+      - Root window-list entries excluding dialogs and preserving stable order
+      - activating a listed top-level window
+      - modal Window List selecting and activating a window
+      - no-window result without opening a modal dialog

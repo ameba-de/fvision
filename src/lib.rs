@@ -55,7 +55,7 @@ pub mod prelude {
         Application, ChDirDialogResult, ColorDialogResult, CommandPaletteResult, EditColorsResult,
         FileDialogResult, InputBoxResult, InsertSpecialCharacterResult, ListDialogResult,
         ListDialogState, MessageBoxResult, SaveAsCaptions, SaveAsResult, SelectDirCaptions,
-        SelectDirResult, SpecialCharDialogResult,
+        SelectDirResult, SpecialCharDialogResult, WindowListCaptions, WindowListResult,
     };
     pub use crate::core::*;
     pub use crate::driver::{
@@ -86,6 +86,7 @@ pub mod prelude {
         StatusDialogFlags, StatusItem, StatusLine, StatusMessageDialog, StatusText,
         StringLookupValidator, Tab, TabPage, TabRenderMode, TimedDialog, TimedDialogText,
         TimedMessageBox, TreeView, TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
+        WindowListEntry,
     };
 }
 

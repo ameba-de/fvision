@@ -13,9 +13,9 @@ use crate::{
     widgets::{
         ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette, EventDispatch,
         FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, FileDialogCaptions, HC_NO_CONTEXT, HistoryId,
-        InputBox, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar,
-        MessageBox, MessageBoxCaptions, Root, SpecialCharDialog, StatusLine, TimedMessageBox,
-        WidgetId, WidgetNode,
+        InputBox, ListDialogOptions, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
+        MF_OK_CANCEL, MenuBar, MessageBox, MessageBoxCaptions, Root, SpecialCharDialog, StatusLine,
+        TimedMessageBox, WidgetId, WidgetNode, WindowListEntry,
     },
 };
 
@@ -26,6 +26,7 @@ const SAVE_AS_MESSAGE_BOX_ID: u64 = u64::MAX - 200;
 const CHANGE_DIR_DIALOG_ID: u64 = u64::MAX - 300;
 const CHANGE_DIR_MESSAGE_BOX_ID: u64 = u64::MAX - 400;
 const COLOR_DIALOG_ID: u64 = u64::MAX - 500;
+const WINDOW_LIST_DIALOG_ID: u64 = u64::MAX - 600;
 const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -302,6 +303,53 @@ impl ListDialogResult {
             Self::Help(_) => Some(CM_HELP),
             Self::Command { command, .. } => Some(*command),
             Self::Dismissed(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowListCaptions {
+    pub title: String,
+    pub list_label: String,
+}
+
+impl Default for WindowListCaptions {
+    fn default() -> Self {
+        Self {
+            title: "Window List".into(),
+            list_label: "~W~indows".into(),
+        }
+    }
+}
+
+impl WindowListCaptions {
+    #[must_use]
+    pub fn with_title(mut self, title: impl Into<String>) -> Self {
+        self.title = title.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_list_label(mut self, label: impl Into<String>) -> Self {
+        self.list_label = label.into();
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WindowListResult {
+    Selected(WindowListEntry),
+    Cancel,
+    Dismissed,
+    NoWindows,
+}
+
+impl WindowListResult {
+    #[must_use]
+    pub const fn selected(&self) -> Option<&WindowListEntry> {
+        match self {
+            Self::Selected(entry) => Some(entry),
+            Self::Cancel | Self::Dismissed | Self::NoWindows => None,
         }
     }
 }
@@ -839,6 +887,82 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.list_dialog_with_drivers(list_dialog, &mut input, &mut output)
+    }
+
+    /// Displays an FV-style window list and raises the selected top-level
+    /// window/edit-window on `OK`.
+    pub fn window_list_with_drivers_and_captions<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        input: &mut I,
+        output: &mut O,
+        captions: WindowListCaptions,
+    ) -> io::Result<WindowListResult> {
+        let entries = self.root.top_level_window_entries();
+        if entries.is_empty() {
+            return Ok(WindowListResult::NoWindows);
+        }
+
+        let labels = entries
+            .iter()
+            .map(|entry| entry.title.clone())
+            .collect::<Vec<_>>();
+        let result = self.list_dialog_with_drivers(
+            ListDlg::new(
+                WidgetId::new(WINDOW_LIST_DIALOG_ID),
+                captions.title,
+                captions.list_label,
+                labels,
+                ListDialogOptions::empty(),
+            ),
+            input,
+            output,
+        )?;
+
+        match result {
+            ListDialogResult::Ok(state) => {
+                let Some(entry) = state.selected.and_then(|index| entries.get(index)).cloned()
+                else {
+                    return Ok(WindowListResult::Dismissed);
+                };
+                let _ = self.root.activate_top_level_window(entry.id);
+                Ok(WindowListResult::Selected(entry))
+            }
+            ListDialogResult::Cancel(_) => Ok(WindowListResult::Cancel),
+            ListDialogResult::Dismissed(_) => Ok(WindowListResult::Dismissed),
+            ListDialogResult::Help(_) | ListDialogResult::Command { .. } => {
+                Ok(WindowListResult::Dismissed)
+            }
+        }
+    }
+
+    /// Displays an FV-style window list using default English captions.
+    pub fn window_list_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<WindowListResult> {
+        self.window_list_with_drivers_and_captions(input, output, WindowListCaptions::default())
+    }
+
+    /// Displays an FV-style window list with the built-in ANSI drivers.
+    pub fn window_list(&mut self) -> io::Result<WindowListResult> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.window_list_with_drivers(&mut input, &mut output)
+    }
+
+    /// Displays an FV-style window list with custom captions using the
+    /// built-in ANSI drivers.
+    pub fn window_list_with_captions(
+        &mut self,
+        captions: WindowListCaptions,
+    ) -> io::Result<WindowListResult> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.window_list_with_drivers_and_captions(&mut input, &mut output, captions)
     }
 
     /// Displays a live-filtered command palette and returns the selected
@@ -1470,7 +1594,7 @@ mod tests {
         driver::{MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ClockView, CommandPaletteEntry, Dialog, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON,
-            MenuBar, MessageBox, TimedDialog, WidgetId,
+            MenuBar, MessageBox, TimedDialog, WidgetId, Window,
         },
     };
 
@@ -1946,6 +2070,54 @@ mod tests {
                 selected: Some(0),
             })
         );
+    }
+
+    #[test]
+    fn window_list_selects_and_activates_window() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.root_mut()
+            .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)).into());
+        app.root_mut()
+            .push_child(Window::new(WidgetId::new(2), "Two", Rect::new(25, 1, 20, 6)).into());
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+            Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .window_list_with_drivers(&mut input, &mut output)
+            .expect("window list succeeds");
+
+        assert_eq!(
+            result,
+            WindowListResult::Selected(WindowListEntry {
+                id: WidgetId::new(2),
+                title: "Two".to_string(),
+            })
+        );
+        assert_eq!(app.root().focused(), Some(WidgetId::new(2)));
+    }
+
+    #[test]
+    fn window_list_returns_no_windows_without_modal() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::new());
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .window_list_with_drivers(&mut input, &mut output)
+            .expect("window list succeeds");
+
+        assert_eq!(result, WindowListResult::NoWindows);
+        assert_eq!(app.root().modal_child(), None);
+        assert_eq!(output.render_count(), 0);
     }
 
     #[test]

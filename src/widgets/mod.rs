@@ -3982,6 +3982,14 @@ impl WidgetNode {
         }
     }
 
+    fn window_list_title(&self) -> Option<&str> {
+        match self {
+            Self::Window(window) => Some(window.title()),
+            Self::EditWindow(edit_window) => Some(edit_window.title()),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub const fn bounds(&self) -> Rect {
         match self {
@@ -8020,6 +8028,12 @@ impl From<Button> for WidgetNode {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowListEntry {
+    pub id: WidgetId,
+    pub title: String,
+}
+
 /// The root of the retained tree.
 ///
 /// The root establishes the coordinate space that a rendered surface covers and
@@ -8526,6 +8540,55 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.command_palette_selected_command_owned(target))
+    }
+
+    /// Returns ordinary top-level windows/edit-windows in stable traversal
+    /// order for FV-style Window List helpers.
+    #[must_use]
+    pub fn top_level_window_entries(&self) -> Vec<WindowListEntry> {
+        let mut entries = Vec::new();
+        for ordered_id in &self.top_level_focus_order {
+            if let Some(child) = self
+                .children
+                .iter()
+                .find(|child| child.id() == *ordered_id && child.is_tileable_window_shell())
+            {
+                if let Some(title) = child.window_list_title() {
+                    entries.push(WindowListEntry {
+                        id: child.id(),
+                        title: title.to_string(),
+                    });
+                }
+            }
+        }
+        for child in &self.children {
+            if child.is_tileable_window_shell()
+                && !entries.iter().any(|entry| entry.id == child.id())
+            {
+                if let Some(title) = child.window_list_title() {
+                    entries.push(WindowListEntry {
+                        id: child.id(),
+                        title: title.to_string(),
+                    });
+                }
+            }
+        }
+        entries
+    }
+
+    /// Focuses and raises an ordinary top-level window/edit-window by id.
+    pub fn activate_top_level_window(&mut self, id: WidgetId) -> bool {
+        let Some(focus) = self
+            .children
+            .iter()
+            .find(|child| child.id() == id && child.is_tileable_window_shell())
+            .and_then(WidgetNode::first_focusable)
+        else {
+            return false;
+        };
+        self.activate_focus(Some(focus));
+        self.mark_render_dirty();
+        true
     }
 
     /// Reports whether a command is currently enabled according to the same
@@ -13489,6 +13552,11 @@ impl EditWindow {
     pub fn with_number(mut self, number: u16) -> Self {
         self.window = self.window.with_number(number);
         self
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        self.window.title()
     }
 
     #[must_use]
@@ -40233,6 +40301,45 @@ mod tests {
         assert_eq!(root.children[0].id(), WidgetId::new(1));
         assert_eq!(root.children[1].id(), WidgetId::new(10));
         assert_eq!(root.focused(), Some(WidgetId::new(11)));
+    }
+
+    #[test]
+    fn window_list_entries_include_only_top_level_windows_in_stable_order() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.push_child(Dialog::new(WidgetId::new(3), "Dialog", Rect::new(5, 5, 18, 5)).into());
+        root.set_focus(WidgetId::new(2));
+        root.set_focus(WidgetId::new(1));
+
+        let entries = root.top_level_window_entries();
+
+        assert_eq!(
+            entries,
+            vec![
+                WindowListEntry {
+                    id: WidgetId::new(1),
+                    title: "One".to_string(),
+                },
+                WindowListEntry {
+                    id: WidgetId::new(2),
+                    title: "Two".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn activate_top_level_window_focuses_and_raises_it() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).into());
+        root.set_focus(WidgetId::new(1));
+
+        assert!(root.activate_top_level_window(WidgetId::new(2)));
+
+        assert_eq!(root.focused(), Some(WidgetId::new(2)));
+        assert_eq!(root.children[1].id(), WidgetId::new(2));
     }
 
     #[test]

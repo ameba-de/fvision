@@ -51,6 +51,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         244 => Some("Tile all ordinary top-level windows across the desktop area.".into()),
         245 => Some("Cascade all ordinary top-level windows across the desktop area.".into()),
         246 => Some("Close all ordinary top-level windows while leaving dialogs open.".into()),
+        247 => Some(
+            "Open a modal list of ordinary top-level windows and activate the selected one.".into(),
+        ),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -175,6 +178,17 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         let _ = app
             .root_mut()
             .set_status_text(WidgetId::new(35), "Command palette canceled");
+        return Ok(true);
+    }
+    if command == CM_WINDOW_LIST {
+        let result = app.window_list_with_drivers(input, output)?;
+        let message = match &result {
+            WindowListResult::Selected(entry) => format!("WindowList selected: {}", entry.title),
+            WindowListResult::Cancel => "WindowList canceled".to_string(),
+            WindowListResult::Dismissed => "WindowList dismissed".to_string(),
+            WindowListResult::NoWindows => "WindowList found no windows".to_string(),
+        };
+        let _ = app.root_mut().set_status_text(WidgetId::new(35), message);
         return Ok(true);
     }
     if command == CM_DEMO_MESSAGE_BOX {
@@ -532,6 +546,7 @@ fn main() -> std::io::Result<()> {
                     MenuItem::new("~T~ile", CM_TILE, 244),
                     MenuItem::new("C~a~scade", CM_CASCADE, 245),
                     MenuItem::new("Cl~o~se all", CM_CLOSE_ALL, 246),
+                    MenuItem::new("Window ~L~ist", CM_WINDOW_LIST, 247),
                     MenuItem::separator(),
                     MenuItem::new("~C~lose", CM_CLOSE, 241).with_hotkey(
                         "Alt+F3",
