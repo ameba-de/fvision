@@ -13,11 +13,11 @@ use std::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::core::{
-    ButtonChrome, CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_COPY, CM_CUT, CM_DELETE,
-    CM_EDIT, CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_FILTER_CHANGED,
-    CM_HELP, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_PREV,
-    CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, CM_TILE, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color, CommandId,
+    ButtonChrome, CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_CLOSE_ALL, CM_COPY, CM_CUT,
+    CM_DELETE, CM_EDIT, CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE,
+    CM_FILTER_CHANGED, CM_HELP, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE,
+    CM_PREV, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS,
+    CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color, CommandId,
     ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs,
     Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, TextEmphasis,
     Theme, ThemeMode, terminal_cell_width,
@@ -9451,7 +9451,11 @@ impl Root {
                 self.cascade_top_level_windows();
                 return true;
             }
-            CM_TILE | CM_CASCADE => return true,
+            CM_CLOSE_ALL if self.modal_child.is_none() => {
+                self.close_all_top_level_windows();
+                return true;
+            }
+            CM_TILE | CM_CASCADE | CM_CLOSE_ALL => return true,
             CM_NEXT if self.modal_child.is_none() => {
                 self.move_top_level_focus(1);
                 return true;
@@ -9515,6 +9519,43 @@ impl Root {
             },
             _ => false,
         }
+    }
+
+    fn close_all_top_level_windows(&mut self) {
+        let removed_ids = self
+            .children
+            .iter()
+            .filter(|child| child.is_tileable_window_shell())
+            .map(WidgetNode::id)
+            .collect::<Vec<_>>();
+        if removed_ids.is_empty() {
+            return;
+        }
+
+        let focused_removed = self.focused.is_some_and(|focused| {
+            self.children
+                .iter()
+                .any(|child| child.is_tileable_window_shell() && child.contains_id(focused))
+        });
+        let pointer_removed = self.pointer_capture.is_some_and(|captured| {
+            self.children
+                .iter()
+                .any(|child| child.is_tileable_window_shell() && child.contains_id(captured))
+        });
+
+        self.children
+            .retain(|child| !child.is_tileable_window_shell());
+        for id in removed_ids {
+            self.unregister_top_level_focus_order(id);
+        }
+        if focused_removed {
+            self.focused = None;
+        }
+        if pointer_removed {
+            self.pointer_capture = None;
+        }
+        self.mark_render_dirty();
+        self.ensure_focus();
     }
 
     fn tileable_top_level_indices(&self) -> Vec<usize> {
@@ -40138,6 +40179,60 @@ mod tests {
             }
             other => panic!("expected edit window, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn close_all_command_closes_top_level_windows_only() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(
+            EditWindow::new(WidgetId::new(2), "Edit", Rect::new(20, 2, 18, 8), "alpha").into(),
+        );
+        root.push_child(
+            Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5))
+                .with_child(
+                    Button::new(
+                        WidgetId::new(11),
+                        Rect::new(2, 2, 6, 1),
+                        "OK",
+                        CommandId::new(90),
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(2));
+
+        let command = root.handle_event(&Event::Command(CM_CLOSE_ALL));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children.len(), 1);
+        assert_eq!(root.children[0].id(), WidgetId::new(10));
+        assert_eq!(root.focused(), Some(WidgetId::new(11)));
+    }
+
+    #[test]
+    fn close_all_command_is_modal_noop() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        let dialog = Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(
+            Button::new(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            )
+            .into(),
+        );
+        assert!(root.begin_modal(dialog.into()));
+
+        let command = root.handle_event(&Event::Command(CM_CLOSE_ALL));
+
+        assert_eq!(command, None);
+        assert_eq!(root.children.len(), 2);
+        assert_eq!(root.children[0].id(), WidgetId::new(1));
+        assert_eq!(root.children[1].id(), WidgetId::new(10));
+        assert_eq!(root.focused(), Some(WidgetId::new(11)));
     }
 
     #[test]

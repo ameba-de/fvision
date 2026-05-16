@@ -3656,3 +3656,17 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - tile rearranging only top-level windows
       - cascade rearranging only top-level windows
       - tiled `EditWindow` resizing its hosted editor body/scrollbars
+
+2026-05-14: FV-style close-all window command
+    - `Root` now consumes `CM_CLOSE_ALL` as an internal window-management
+      command when no modal child is active
+    - close-all removes only ordinary top-level `Window` and `EditWindow`
+      shells; dialog-family views are preserved
+    - focus, pointer capture, and the stable top-level focus order are cleaned
+      up after removed windows
+    - while a modal child is active, close-all is consumed as a no-op so it
+      cannot remove background windows during modal interaction
+    - the `hello_window` demo's Window menu now matches FV's standard ordering:
+      Tile, Cascade, Close all, separator, Size/Move/Zoom/Next/Previous/Close
+    - added regressions for close-all preserving dialogs and for modal no-op
+      behavior

@@ -50,6 +50,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         243 => Some("Start keyboard size/move mode for the active top-level window.".into()),
         244 => Some("Tile all ordinary top-level windows across the desktop area.".into()),
         245 => Some("Cascade all ordinary top-level windows across the desktop area.".into()),
+        246 => Some("Close all ordinary top-level windows while leaving dialogs open.".into()),
         221 => Some("This first-level submenu opens a second popup.".into()),
         222 => Some("This second-level submenu opens a third popup.".into()),
         223 => Some("A plain submenu command for comparing row layout.".into()),
@@ -530,6 +531,7 @@ fn main() -> std::io::Result<()> {
                 vec![
                     MenuItem::new("~T~ile", CM_TILE, 244),
                     MenuItem::new("C~a~scade", CM_CASCADE, 245),
+                    MenuItem::new("Cl~o~se all", CM_CLOSE_ALL, 246),
                     MenuItem::separator(),
                     MenuItem::new("~C~lose", CM_CLOSE, 241).with_hotkey(
                         "Alt+F3",
