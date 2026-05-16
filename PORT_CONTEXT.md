@@ -3896,3 +3896,108 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `handle_demo_command`
     - added regression tests for consumed root commands, bubbled custom
       commands, and bubbled menu-derived surface commands
+
+2026-05-17: Command action registry started
+    - added `CommandAction` as Rust-native command metadata:
+      command id, short label, optional full path/full label, optional hotkey
+      key+label, optional status hint, help context, keywords, and static
+      enabled state
+    - added `ActionRegistry` as a small ordered command metadata collection
+      with duplicate-command metadata merging
+    - action registries can now produce command-palette entries directly,
+      respecting `CommandPaletteOptions::include_static_disabled`
+    - `Root::command_palette_entries_with_actions` builds entries from the
+      installed menu/status surfaces and then supplements them from an action
+      registry; surface labels keep precedence, registry metadata fills missing
+      full labels, hotkeys, and keywords, and registry-only commands are
+      appended
+    - `Application` gained helpers for building and dispatching command
+      palettes from actions alone or from menu/status surfaces plus actions
+    - the demo command palette now supplements its existing menu/status-derived
+      entries with a small action registry for extra command metadata, without
+      replacing the visible menu/status definitions yet
+    - added regressions for direct registry palette generation, disabled action
+      filtering, surface+registry merging, and action-backed dispatch
+
+2026-05-17: Action registry status-line generation
+    - `CommandAction` now has an optional compact status label separate from
+      its command-palette/menu label
+    - `CommandAction::status_item` converts actions with real hotkeys into
+      `StatusItem`s; actions without a `KeyEvent` intentionally produce no
+      status item
+    - action-derived status items preserve static disabled state, so disabled
+      actions remain visible/disabled when placed on the status line and do
+      not dispatch
+    - `ActionRegistry::status_items` and `ActionRegistry::status_def` build
+      ordered status-line entries from selected command ids
+    - `StatusDef::from_actions` supports direct construction from action
+      references, and `StatusItem` / `StatusDef` now expose read-only accessors
+      for application/testing code
+    - the demo status line now derives the Message Box and Special Chars
+      entries from the action registry while leaving the rest of the manual
+      status-line API unchanged
+    - added regressions for status item generation, no-hotkey behavior,
+      selected-command ordering, and disabled action shortcut suppression
+
+2026-05-17: Action registry menu generation
+    - added `MenuPathItem` so command actions can describe where they belong
+      in generated menu trees while preserving submenu help contexts
+    - `CommandAction` now carries optional menu path metadata and can produce
+      a `MenuItem` with command id, help context, static enabled state, and
+      advertised hotkey metadata
+    - `ActionRegistry::menu_items` folds selected actions into nested
+      `MenuItem` trees, reusing existing submenu nodes when multiple actions
+      share a path
+    - `ActionRegistry::menu_bar` wraps generated menu items in a `MenuBar`
+      for applications that want a fully action-derived menu surface
+    - `MenuItem` now exposes read-only accessors for text, help context,
+      enabled state, hotkey label, command id, and submenu children so
+      generated surfaces can be tested and inspected without reaching into
+      private fields
+    - the demo's File/Samples menu now uses action-generated menu items for
+      Message Box, Special Chars, and Inspect Saved Text while keeping the rest
+      of the mixed manual menu tree intact
+    - added regressions for action-to-menu-item metadata, nested action menu
+      generation, and command-palette full labels seeded from menu paths
+
+2026-05-17: Action registry status hints
+    - `ActionRegistry::hint_for_context` now returns a command action's
+      `status_hint` by matching its help context
+    - `ActionRegistry::hint_for_context_or_else` provides the composable
+      action-first/fallback-second lookup shape applications need while keeping
+      fallback providers simple
+    - `StatusLine` can now carry optional action hints with
+      `with_action_hints`; feedback still has highest priority, action hints
+      are checked next, and the existing `StatusHintProvider` remains the
+      fallback for non-action widget contexts
+    - the demo status line now uses the action registry for the Message Box,
+      Special Chars, and Inspect Saved Text help-context hints; those entries
+      were removed from the manual `hint_for_context` match
+    - added regressions for registry hint lookup, fallback lookup, action hints
+      taking precedence over the fallback provider, and feedback taking
+      precedence over action hints
+
+2026-05-17: Demo File/Samples actions consolidated
+    - expanded `demo_actions()` so the real File/Samples demo commands are
+      described as command actions instead of split across menu items,
+      command-palette metadata, status hints, and status-line snippets
+    - added a small `sample_action` helper to keep common File/Samples path
+      metadata readable
+    - added `sample_menu_items`, which generates the real sample commands from
+      the action registry and then appends the intentionally manual FV cascade
+      visual-test submenu/items
+    - File/Samples menu entries for Input Box, File Dialog, Save As, Change
+      Dir, Timed Msg Box, List Dialog, Colors, Command Palette, and Save File
+      Editor are now action-derived alongside the earlier Message Box, Special
+      Chars, and Inspect Saved Text entries
+    - the action registry now supplies the status hints for the whole real
+      File/Samples command group; those help contexts were removed from the
+      demo's fallback `hint_for_context` match
+    - this migration exercises the action API as a realistic command group
+      while keeping the intentionally odd/manual FV comparison menu items out
+      of the action registry
+    - follow-up correction: because the demo still wraps the generated command
+      items in a manual `File / Samples` submenu, `sample_menu_items` now emits
+      action-generated leaf `MenuItem`s directly instead of asking the registry
+      to generate a nested `Samples` submenu, avoiding `File / Samples /
+      Samples`

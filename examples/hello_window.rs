@@ -30,18 +30,6 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         200 => Some("Open the File menu from the menu bar.".into()),
         210 => Some("Quit the demo from the menu or with F3.".into()),
         220 => Some("Open a fake submenu tree for visual comparison with FV.".into()),
-        226 => Some("Open the standard FV-style MessageBox helper.".into()),
-        227 => Some("Open the standard FV-style InputBox helper.".into()),
-        228 => Some("Open the standard FV-style FileDialog helper.".into()),
-        229 => Some("Open the standard FV-style Save As helper.".into()),
-        230 => Some("Open the standard FV-style Change Directory helper.".into()),
-        231 => Some("Save the focused file-backed editor with the standard editor command.".into()),
-        232 => Some("Read the demo file from disk and show its first line in the status text.".into()),
-        233 => Some("Open the FV-style timed message box helper and watch the countdown cancel it automatically.".into()),
-        234 => Some("Open the FV-style editable list dialog helper.".into()),
-        235 => Some("Open the FV-style color dialog and apply a custom palette/theme.".into()),
-        236 => Some("Open the special-character picker and insert a curated Unicode character.".into()),
-        237 => Some("Open the live-filtered command palette and execute one of the demo commands.".into()),
         238 => Some("Select the next top-level window or dialog, matching FV's F6 behavior.".into()),
         239 => Some("Select the previous top-level window or dialog, matching FV's Shift-F6 behavior.".into()),
         240 => Some("Open FV-style top-level window management commands.".into()),
@@ -109,10 +97,138 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
 fn demo_command_palette(app: &Application) -> CommandPalette {
     let options = CommandPaletteOptions::default();
     let entries = app
-        .command_palette_entries_with_options(options)
+        .command_palette_entries_with_actions(&demo_actions(), options)
         .into_iter()
         .filter(|entry| entry.command() != CM_DEMO_COMMAND_PALETTE);
     CommandPalette::new(WidgetId::new(595), "Command Palette", entries).with_help_ctx(358)
+}
+
+fn sample_action(label: &str, command: CommandId, help_ctx: HelpContext) -> CommandAction {
+    CommandAction::new(label, command)
+        .with_help_ctx(help_ctx)
+        .with_menu_path_items([MenuPathItem::new("~S~amples", 220)])
+        .with_path(["File", "Samples"])
+}
+
+fn demo_actions() -> ActionRegistry {
+    ActionRegistry::new()
+        .with_action(
+            sample_action("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226)
+                .with_status_label("~B~ox")
+                .with_hotkey(
+                    "Alt+B",
+                    KeyEvent {
+                        code: KeyCode::Char('b'),
+                        modifiers: Modifiers {
+                            alt: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                )
+                .with_status_hint("Open the standard FV-style MessageBox helper")
+                .with_keyword("dialog"),
+        )
+        .with_action(
+            sample_action("~I~nput Box", CM_DEMO_INPUT_BOX, 227)
+                .with_status_hint("Open the standard FV-style InputBox helper"),
+        )
+        .with_action(
+            sample_action("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228)
+                .with_status_hint("Open the standard FV-style FileDialog helper"),
+        )
+        .with_action(
+            sample_action("Save ~A~s", CM_DEMO_SAVE_AS, 229)
+                .with_status_hint("Open the standard FV-style Save As helper"),
+        )
+        .with_action(
+            sample_action("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230)
+                .with_status_hint("Open the standard FV-style Change Directory helper"),
+        )
+        .with_action(
+            sample_action("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233).with_status_hint(
+                "Open the FV-style timed message box helper and watch the countdown cancel it automatically.",
+            ),
+        )
+        .with_action(
+            sample_action("~L~ist Dialog", CM_DEMO_LIST_DLG, 234)
+                .with_status_hint("Open the FV-style editable list dialog helper"),
+        )
+        .with_action(
+            sample_action("C~o~lors", CM_DEMO_COLORS, 235)
+                .with_status_hint("Open the FV-style color dialog and apply a custom palette/theme"),
+        )
+        .with_action(
+            sample_action("Special ~C~hars", CM_DEMO_SPECIAL_CHARS, 236)
+                .with_status_label("Ch~a~rs")
+                .with_hotkey(
+                    "Alt+A",
+                    KeyEvent {
+                        code: KeyCode::Char('a'),
+                        modifiers: Modifiers {
+                            alt: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                )
+                .with_status_hint("Insert a curated Unicode character")
+                .with_keyword("unicode"),
+        )
+        .with_action(
+            sample_action("Command ~P~alette", CM_DEMO_COMMAND_PALETTE, 237)
+                .with_status_hint("Open the live-filtered command palette and execute one of the demo commands"),
+        )
+        .with_action(
+            sample_action("~S~ave File Editor", CM_SAVE, 231)
+                .with_hotkey(
+                    "F2",
+                    KeyEvent {
+                        code: KeyCode::Function(2),
+                        modifiers: Modifiers::default(),
+                    },
+                )
+                .with_status_hint("Save the focused file-backed editor with the standard editor command"),
+        )
+        .with_action(
+            sample_action("Inspect Saved ~T~ext", CM_DEMO_INSPECT_FILE, 232)
+                .with_status_hint("Read back the demo file from disk")
+                .with_keyword("file-backed editor"),
+        )
+}
+
+fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
+    let mut items = [
+        CM_DEMO_MESSAGE_BOX,
+        CM_DEMO_INPUT_BOX,
+        CM_DEMO_FILE_DIALOG,
+        CM_DEMO_SAVE_AS,
+        CM_DEMO_CHANGE_DIR,
+        CM_DEMO_TIMED_BOX,
+        CM_DEMO_LIST_DLG,
+        CM_DEMO_COLORS,
+        CM_DEMO_SPECIAL_CHARS,
+        CM_DEMO_COMMAND_PALETTE,
+        CM_SAVE,
+        CM_DEMO_INSPECT_FILE,
+    ]
+    .into_iter()
+    .filter_map(|command| actions.action(command).map(CommandAction::menu_item))
+    .collect::<Vec<_>>();
+    items.push(MenuItem::separator());
+    items.push(MenuItem::submenu(
+        "~C~ascade",
+        221,
+        vec![
+            MenuItem::new("Leaf ~A~", CommandId::new(30), 223),
+            MenuItem::new("Leaf ~B~", CommandId::new(31), 224).disabled(),
+            MenuItem::submenu(
+                "~M~ore",
+                222,
+                vec![MenuItem::new("Deep ~I~tem", CommandId::new(32), 225)],
+            ),
+        ],
+    ));
+    items.push(MenuItem::new("Plain ~I~tem", CommandId::new(33), 223));
+    items
 }
 
 fn is_root_window_command(command: CommandId) -> bool {
@@ -468,51 +584,14 @@ fn main() -> std::io::Result<()> {
     // Keep the default color theme active here so palette work can be checked
     // across windows, dialogs, and popup menus in one screen.
     app.set_theme(Theme::default());
+    let action_registry = demo_actions();
     app.set_menu_bar(
         MenuBar::new(vec![
             MenuItem::submenu(
                 "~F~ile",
                 200,
                 vec![
-                    MenuItem::submenu(
-                        "~S~amples",
-                        220,
-                        vec![
-                            MenuItem::new("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226),
-                            MenuItem::new("~I~nput Box", CM_DEMO_INPUT_BOX, 227),
-                            MenuItem::new("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228),
-                            MenuItem::new("Save ~A~s", CM_DEMO_SAVE_AS, 229),
-                            MenuItem::new("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230),
-                            MenuItem::new("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233),
-                            MenuItem::new("~L~ist Dialog", CM_DEMO_LIST_DLG, 234),
-                            MenuItem::new("C~o~lors", CM_DEMO_COLORS, 235),
-                            MenuItem::new("Special ~C~hars", CM_DEMO_SPECIAL_CHARS, 236),
-                            MenuItem::new("Command ~P~alette", CM_DEMO_COMMAND_PALETTE, 237),
-                            MenuItem::new("~S~ave File Editor", CM_SAVE, 231).with_hotkey(
-                                "F2",
-                                KeyEvent {
-                                    code: KeyCode::Function(2),
-                                    modifiers: Modifiers::default(),
-                                },
-                            ),
-                            MenuItem::new("Inspect Saved ~T~ext", CM_DEMO_INSPECT_FILE, 232),
-                            MenuItem::separator(),
-                            MenuItem::submenu(
-                                "~C~ascade",
-                                221,
-                                vec![
-                                    MenuItem::new("Leaf ~A~", CommandId::new(30), 223),
-                                    MenuItem::new("Leaf ~B~", CommandId::new(31), 224).disabled(),
-                                    MenuItem::submenu(
-                                        "~M~ore",
-                                        222,
-                                        vec![MenuItem::new("Deep ~I~tem", CommandId::new(32), 225)],
-                                    ),
-                                ],
-                            ),
-                            MenuItem::new("Plain ~I~tem", CommandId::new(33), 223),
-                        ],
-                    ),
+                    MenuItem::submenu("~S~amples", 220, sample_menu_items(&action_registry)),
                     MenuItem::separator(),
                     MenuItem::new("~Q~uit", CM_QUIT, 210).with_hotkey(
                         "F3",
@@ -584,29 +663,17 @@ fn main() -> std::io::Result<()> {
     );
     app.set_status_line(
         StatusLine::new()
-            .with_def(StatusDef::new(
-                0,
-                u16::MAX,
-                vec![
-                    StatusItem::new(
-                        "~Q~uit",
-                        KeyEvent {
-                            code: KeyCode::Char('q'),
-                            modifiers: Modifiers::default(),
-                        },
-                        CM_QUIT,
-                    ),
-                    StatusItem::new(
-                        "~B~ox",
-                        KeyEvent {
-                            code: KeyCode::Char('b'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_MESSAGE_BOX,
-                    ),
+            .with_def(StatusDef::new(0, u16::MAX, {
+                let mut items = vec![StatusItem::new(
+                    "~Q~uit",
+                    KeyEvent {
+                        code: KeyCode::Char('q'),
+                        modifiers: Modifiers::default(),
+                    },
+                    CM_QUIT,
+                )];
+                items.extend(action_registry.status_items([CM_DEMO_MESSAGE_BOX]));
+                items.extend([
                     StatusItem::new(
                         "~I~nput",
                         KeyEvent {
@@ -670,17 +737,9 @@ fn main() -> std::io::Result<()> {
                         },
                         CM_DEMO_COMMAND_PALETTE,
                     ),
-                    StatusItem::new(
-                        "Ch~a~rs",
-                        KeyEvent {
-                            code: KeyCode::Char('a'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_SPECIAL_CHARS,
-                    ),
+                ]);
+                items.extend(action_registry.status_items([CM_DEMO_SPECIAL_CHARS]));
+                items.extend([
                     StatusItem::new(
                         "Ti~m~ed",
                         KeyEvent {
@@ -741,8 +800,10 @@ fn main() -> std::io::Result<()> {
                         },
                         CM_RESIZE,
                     ),
-                ],
-            ))
+                ]);
+                items
+            }))
+            .with_action_hints(action_registry.clone())
             .with_hint_provider(hint_for_context),
     );
 

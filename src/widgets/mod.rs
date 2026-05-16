@@ -1845,6 +1845,26 @@ impl StatusItem {
         self
     }
 
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    #[must_use]
+    pub const fn key(&self) -> KeyEvent {
+        self.key
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> CommandId {
+        self.command
+    }
+
+    #[must_use]
+    pub const fn enabled(&self) -> bool {
+        self.enabled
+    }
+
     fn is_effectively_enabled(&self, is_command_enabled: &dyn Fn(CommandId) -> bool) -> bool {
         self.enabled && is_command_enabled(self.command)
     }
@@ -1886,6 +1906,30 @@ impl StatusDef {
         }
     }
 
+    #[must_use]
+    pub fn from_actions<'a, MN, MX, I>(min: MN, max: MX, actions: I) -> Self
+    where
+        MN: TryInto<HelpContext>,
+        MX: TryInto<HelpContext>,
+        MN::Error: core::fmt::Debug,
+        MX::Error: core::fmt::Debug,
+        I: IntoIterator<Item = &'a CommandAction>,
+    {
+        Self::new(
+            min,
+            max,
+            actions
+                .into_iter()
+                .filter_map(CommandAction::status_item)
+                .collect(),
+        )
+    }
+
+    #[must_use]
+    pub fn items(&self) -> &[StatusItem] {
+        &self.items
+    }
+
     const fn matches(&self, help_ctx: HelpContext) -> bool {
         help_ctx >= self.min && help_ctx <= self.max
     }
@@ -1902,6 +1946,7 @@ pub type StatusHintProvider = fn(HelpContext) -> Option<Cow<'static, str>>;
 pub struct StatusLine {
     defs: Vec<StatusDef>,
     hint_provider: Option<StatusHintProvider>,
+    action_hints: Option<ActionRegistry>,
     normal_style: Themed<Style>,
     selected_style: Themed<Style>,
     disabled_style: Themed<Style>,
@@ -1921,6 +1966,7 @@ impl StatusLine {
         Self {
             defs: Vec::new(),
             hint_provider: None,
+            action_hints: None,
             normal_style: Themed::new(theme.status_line.normal_style),
             selected_style: Themed::new(theme.status_line.selected_style),
             disabled_style: Themed::new(theme.status_line.disabled_style),
@@ -1943,6 +1989,12 @@ impl StatusLine {
     #[must_use]
     pub fn with_hint_provider(mut self, hint_provider: StatusHintProvider) -> Self {
         self.hint_provider = Some(hint_provider);
+        self
+    }
+
+    #[must_use]
+    pub fn with_action_hints(mut self, actions: ActionRegistry) -> Self {
+        self.action_hints = Some(actions);
         self
     }
 
@@ -2004,6 +2056,12 @@ impl StatusLine {
     ) -> Option<Cow<'static, str>> {
         if let Some(feedback) = feedback {
             return Some(Cow::Owned(format!("Error: {}", feedback.message())));
+        }
+
+        if let Some(actions) = &self.action_hints {
+            return actions.hint_for_context_or_else(help_ctx, |help_ctx| {
+                self.hint_provider.and_then(|provider| provider(help_ctx))
+            });
         }
 
         self.hint_provider.and_then(|provider| provider(help_ctx))
@@ -2238,6 +2296,33 @@ struct MenuShortcut {
     label: String,
 }
 
+/// One submenu level used when deriving menus from command actions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MenuPathItem {
+    text: String,
+    help_ctx: HelpContext,
+}
+
+impl MenuPathItem {
+    #[must_use]
+    pub fn new(text: impl Into<String>, help_ctx: HelpContext) -> Self {
+        Self {
+            text: text.into(),
+            help_ctx,
+        }
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+}
+
 /// A top-level or popup menu item.
 ///
 /// This deliberately mirrors the Pascal menu record more closely than the
@@ -2301,6 +2386,34 @@ impl MenuItem {
         self
     }
 
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    #[must_use]
+    pub fn hotkey_label(&self) -> Option<&str> {
+        self.shortcut
+            .as_ref()
+            .map(|shortcut| shortcut.label.as_str())
+    }
+
+    #[must_use]
+    pub fn command_id(&self) -> Option<CommandId> {
+        self.command()
+    }
+
+    #[must_use]
     fn display_text(&self) -> Cow<'_, str> {
         if !self.text.contains('~') {
             return Cow::Borrowed(&self.text);
@@ -2326,8 +2439,16 @@ impl MenuItem {
         }
     }
 
-    fn submenu_items(&self) -> Option<&[MenuItem]> {
+    #[must_use]
+    pub fn submenu_items(&self) -> Option<&[MenuItem]> {
         match &self.kind {
+            MenuItemKind::Separator | MenuItemKind::Command(_) => None,
+            MenuItemKind::SubMenu(items) => Some(items),
+        }
+    }
+
+    fn submenu_items_mut(&mut self) -> Option<&mut Vec<MenuItem>> {
+        match &mut self.kind {
             MenuItemKind::Separator | MenuItemKind::Command(_) => None,
             MenuItemKind::SubMenu(items) => Some(items),
         }
@@ -2547,6 +2668,462 @@ impl CommandPaletteOptions {
 impl Default for CommandPaletteOptions {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Shared command metadata for menu/status/command-palette style surfaces.
+///
+/// The retained UI still owns actual command dispatch. This type is the
+/// Rust-facing place to describe the user-visible command once so future
+/// builders can derive several command surfaces from the same source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandAction {
+    command: CommandId,
+    label: String,
+    full_label: Option<String>,
+    status_label: Option<String>,
+    menu_path: Vec<MenuPathItem>,
+    hotkey: Option<KeyEvent>,
+    hotkey_label: Option<String>,
+    status_hint: Option<Cow<'static, str>>,
+    help_ctx: HelpContext,
+    keywords: Vec<String>,
+    enabled: bool,
+}
+
+impl CommandAction {
+    #[must_use]
+    pub fn new(label: impl Into<String>, command: CommandId) -> Self {
+        Self {
+            command,
+            label: label.into(),
+            full_label: None,
+            status_label: None,
+            menu_path: Vec::new(),
+            hotkey: None,
+            hotkey_label: None,
+            status_hint: None,
+            help_ctx: HC_NO_CONTEXT,
+            keywords: Vec::new(),
+            enabled: true,
+        }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> CommandId {
+        self.command
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    #[must_use]
+    pub fn full_label(&self) -> Option<&str> {
+        self.full_label.as_deref()
+    }
+
+    #[must_use]
+    pub fn status_label(&self) -> Option<&str> {
+        self.status_label.as_deref()
+    }
+
+    #[must_use]
+    pub fn menu_path(&self) -> &[MenuPathItem] {
+        &self.menu_path
+    }
+
+    #[must_use]
+    pub const fn hotkey(&self) -> Option<KeyEvent> {
+        self.hotkey
+    }
+
+    #[must_use]
+    pub fn hotkey_label(&self) -> Option<&str> {
+        self.hotkey_label.as_deref()
+    }
+
+    #[must_use]
+    pub fn status_hint(&self) -> Option<&Cow<'static, str>> {
+        self.status_hint.as_ref()
+    }
+
+    #[must_use]
+    pub const fn help_ctx(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn keywords(&self) -> &[String] {
+        &self.keywords
+    }
+
+    #[must_use]
+    pub const fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    #[must_use]
+    pub fn with_full_label(mut self, label: impl Into<String>) -> Self {
+        self.full_label = Some(command_palette_label(&label.into()));
+        self
+    }
+
+    #[must_use]
+    pub fn with_path<I, S>(mut self, path: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        let mut parts: Vec<String> = path
+            .into_iter()
+            .map(Into::into)
+            .map(|part| command_palette_label(&part))
+            .filter(|part| !part.is_empty())
+            .collect();
+        parts.push(command_palette_label(&self.label));
+        self.full_label = Some(parts.join(" / "));
+        self
+    }
+
+    #[must_use]
+    pub fn with_menu_path<I, S>(mut self, path: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.menu_path = path
+            .into_iter()
+            .map(|part| MenuPathItem::new(part, HC_NO_CONTEXT))
+            .collect();
+        self.update_full_label_from_menu_path();
+        self
+    }
+
+    #[must_use]
+    pub fn with_menu_path_items<I>(mut self, path: I) -> Self
+    where
+        I: IntoIterator<Item = MenuPathItem>,
+    {
+        self.menu_path = path.into_iter().collect();
+        self.update_full_label_from_menu_path();
+        self
+    }
+
+    #[must_use]
+    pub fn with_status_label(mut self, label: impl Into<String>) -> Self {
+        self.status_label = Some(label.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_hotkey(mut self, label: impl Into<String>, key: KeyEvent) -> Self {
+        self.hotkey = Some(key);
+        self.hotkey_label = Some(label.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_hotkey_label(mut self, label: impl Into<String>) -> Self {
+        let label = label.into();
+        if !label.is_empty() {
+            self.hotkey_label = Some(label);
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn with_status_hint(mut self, hint: impl Into<Cow<'static, str>>) -> Self {
+        self.status_hint = Some(hint.into());
+        self
+    }
+
+    #[must_use]
+    pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn with_keyword(mut self, keyword: impl Into<String>) -> Self {
+        self.keywords.push(keyword.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_keywords<I, S>(mut self, keywords: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.keywords.extend(keywords.into_iter().map(Into::into));
+        self
+    }
+
+    #[must_use]
+    pub const fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    #[must_use]
+    pub const fn disabled(mut self) -> Self {
+        self.enabled = false;
+        self
+    }
+
+    #[must_use]
+    pub fn command_palette_entry(&self) -> CommandPaletteEntry {
+        let mut keywords = self.keywords.clone();
+        if let Some(full_label) = &self.full_label {
+            keywords.push(full_label.clone());
+        }
+        if let Some(hotkey_label) = &self.hotkey_label {
+            keywords.push(hotkey_label.clone());
+        }
+        if let Some(status_hint) = &self.status_hint {
+            keywords.push(status_hint.to_string());
+        }
+
+        let mut entry = CommandPaletteEntry::new(command_palette_label(&self.label), self.command)
+            .with_keywords(keywords);
+        if let Some(full_label) = &self.full_label {
+            entry = entry.with_full_label(full_label.clone());
+        }
+        if let Some(hotkey_label) = &self.hotkey_label {
+            entry = entry.with_hotkey_label(hotkey_label.clone());
+        }
+        entry
+    }
+
+    #[must_use]
+    pub fn status_item(&self) -> Option<StatusItem> {
+        let key = self.hotkey?;
+        let item = StatusItem::new(
+            self.status_label.as_deref().unwrap_or(&self.label),
+            key,
+            self.command,
+        );
+        Some(if self.enabled { item } else { item.disabled() })
+    }
+
+    #[must_use]
+    pub fn menu_item(&self) -> MenuItem {
+        let mut item = MenuItem::new(&self.label, self.command, self.help_ctx);
+        if let (Some(label), Some(key)) = (&self.hotkey_label, self.hotkey) {
+            item = item.with_hotkey(label.clone(), key);
+        }
+        if self.enabled { item } else { item.disabled() }
+    }
+
+    fn update_full_label_from_menu_path(&mut self) {
+        if self.menu_path.is_empty() {
+            return;
+        }
+        let mut parts = self
+            .menu_path
+            .iter()
+            .map(|part| command_palette_label(&part.text))
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>();
+        parts.push(command_palette_label(&self.label));
+        self.full_label = Some(parts.join(" / "));
+    }
+
+    fn merge_missing_metadata(&mut self, other: CommandAction) {
+        if self.full_label.is_none() {
+            self.full_label = other.full_label;
+        }
+        if self.status_label.is_none() {
+            self.status_label = other.status_label;
+        }
+        if self.menu_path.is_empty() {
+            self.menu_path = other.menu_path;
+            self.update_full_label_from_menu_path();
+        }
+        if self.hotkey.is_none() {
+            self.hotkey = other.hotkey;
+        }
+        if self.hotkey_label.is_none() {
+            self.hotkey_label = other.hotkey_label;
+        }
+        if self.status_hint.is_none() {
+            self.status_hint = other.status_hint;
+        }
+        if self.help_ctx == HC_NO_CONTEXT {
+            self.help_ctx = other.help_ctx;
+        }
+        self.enabled |= other.enabled;
+        for keyword in other.keywords {
+            if !self.keywords.contains(&keyword) {
+                self.keywords.push(keyword);
+            }
+        }
+    }
+}
+
+/// A small registry of application commands and their user-visible metadata.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ActionRegistry {
+    actions: Vec<CommandAction>,
+}
+
+impl ActionRegistry {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            actions: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_action(mut self, action: CommandAction) -> Self {
+        self.add_action(action);
+        self
+    }
+
+    pub fn add_action(&mut self, action: CommandAction) {
+        if let Some(existing) = self
+            .actions
+            .iter_mut()
+            .find(|existing| existing.command == action.command)
+        {
+            existing.merge_missing_metadata(action);
+            return;
+        }
+        self.actions.push(action);
+    }
+
+    #[must_use]
+    pub fn actions(&self) -> &[CommandAction] {
+        &self.actions
+    }
+
+    #[must_use]
+    pub fn action(&self, command: CommandId) -> Option<&CommandAction> {
+        self.actions.iter().find(|action| action.command == command)
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.actions.is_empty()
+    }
+
+    #[must_use]
+    pub fn command_palette_entries(&self) -> Vec<CommandPaletteEntry> {
+        self.command_palette_entries_with_options(CommandPaletteOptions::default())
+    }
+
+    #[must_use]
+    pub fn command_palette_entries_with_options(
+        &self,
+        options: CommandPaletteOptions,
+    ) -> Vec<CommandPaletteEntry> {
+        let mut entries = Vec::new();
+        let mut seen_commands = BTreeMap::new();
+        self.collect_command_palette_entries(options, &mut entries, &mut seen_commands);
+        entries
+    }
+
+    #[must_use]
+    pub fn status_items<I>(&self, commands: I) -> Vec<StatusItem>
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        commands
+            .into_iter()
+            .filter_map(|command| self.action(command).and_then(CommandAction::status_item))
+            .collect()
+    }
+
+    #[must_use]
+    pub fn status_def<MN, MX, I>(&self, min: MN, max: MX, commands: I) -> StatusDef
+    where
+        MN: TryInto<HelpContext>,
+        MX: TryInto<HelpContext>,
+        MN::Error: core::fmt::Debug,
+        MX::Error: core::fmt::Debug,
+        I: IntoIterator<Item = CommandId>,
+    {
+        StatusDef::new(min, max, self.status_items(commands))
+    }
+
+    #[must_use]
+    pub fn menu_items<I>(&self, commands: I) -> Vec<MenuItem>
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        let mut items = Vec::new();
+        for command in commands {
+            let Some(action) = self.action(command) else {
+                continue;
+            };
+            insert_action_menu_item(&mut items, action.menu_path(), action.menu_item());
+        }
+        items
+    }
+
+    #[must_use]
+    pub fn menu_bar<I>(&self, commands: I) -> MenuBar
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        MenuBar::new(self.menu_items(commands))
+    }
+
+    #[must_use]
+    pub fn hint_for_context(&self, help_ctx: HelpContext) -> Option<Cow<'static, str>> {
+        self.actions
+            .iter()
+            .find(|action| action.help_ctx == help_ctx)
+            .and_then(|action| action.status_hint.clone())
+    }
+
+    #[must_use]
+    pub fn hint_for_context_or_else(
+        &self,
+        help_ctx: HelpContext,
+        fallback: impl FnOnce(HelpContext) -> Option<Cow<'static, str>>,
+    ) -> Option<Cow<'static, str>> {
+        self.hint_for_context(help_ctx)
+            .or_else(|| fallback(help_ctx))
+    }
+
+    fn collect_command_palette_entries(
+        &self,
+        options: CommandPaletteOptions,
+        entries: &mut Vec<CommandPaletteEntry>,
+        seen_commands: &mut BTreeMap<CommandId, usize>,
+    ) {
+        for action in &self.actions {
+            if !action.enabled && !options.include_static_disabled {
+                continue;
+            }
+            push_command_palette_entry(entries, seen_commands, action.command_palette_entry());
+        }
+    }
+}
+
+fn insert_action_menu_item(items: &mut Vec<MenuItem>, path: &[MenuPathItem], item: MenuItem) {
+    let Some((first, rest)) = path.split_first() else {
+        items.push(item);
+        return;
+    };
+
+    let index = items
+        .iter()
+        .position(|item| item.text == first.text && matches!(item.kind, MenuItemKind::SubMenu(_)))
+        .unwrap_or_else(|| {
+            items.push(MenuItem::submenu(
+                first.text.clone(),
+                first.help_ctx,
+                Vec::new(),
+            ));
+            items.len() - 1
+        });
+    if let Some(children) = items[index].submenu_items_mut() {
+        insert_action_menu_item(children, rest, item);
     }
 }
 
@@ -8927,6 +9504,29 @@ impl Root {
         &self,
         options: CommandPaletteOptions,
     ) -> Vec<CommandPaletteEntry> {
+        self.collect_command_palette_entries(options, None)
+    }
+
+    /// Builds command-palette entries from the installed command surfaces and
+    /// then supplements them with registry metadata/actions.
+    ///
+    /// Entries already present on menu/status surfaces keep their visible
+    /// captions; registry metadata fills missing full labels, hotkeys, and
+    /// keywords. Registry-only commands are appended after surface commands.
+    #[must_use]
+    pub fn command_palette_entries_with_actions(
+        &self,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+    ) -> Vec<CommandPaletteEntry> {
+        self.collect_command_palette_entries(options, Some(actions))
+    }
+
+    fn collect_command_palette_entries(
+        &self,
+        options: CommandPaletteOptions,
+        actions: Option<&ActionRegistry>,
+    ) -> Vec<CommandPaletteEntry> {
         let mut entries = Vec::new();
         let mut seen_commands = BTreeMap::new();
 
@@ -8944,6 +9544,9 @@ impl Root {
                     &mut seen_commands,
                 );
             }
+        }
+        if let Some(actions) = actions {
+            actions.collect_command_palette_entries(options, &mut entries, &mut seen_commands);
         }
 
         entries
@@ -35483,6 +36086,353 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![status]
         );
+    }
+
+    #[test]
+    fn action_registry_builds_command_palette_entries() {
+        let command = CommandId::new(720);
+        let registry = ActionRegistry::new().with_action(
+            CommandAction::new("Message ~B~ox", command)
+                .with_path(["File", "Samples"])
+                .with_hotkey(
+                    "Alt+B",
+                    KeyEvent {
+                        code: KeyCode::Char('b'),
+                        modifiers: Modifiers {
+                            alt: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                )
+                .with_status_hint("Open the message box helper")
+                .with_help_ctx(226)
+                .with_keyword("dialog"),
+        );
+
+        let entries = registry.command_palette_entries();
+
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].label(), "Message Box");
+        assert_eq!(
+            entries[0].full_label(),
+            Some("File / Samples / Message Box")
+        );
+        assert_eq!(entries[0].hotkey_label(), Some("Alt+B"));
+        assert_eq!(entries[0].command(), command);
+        let palette =
+            CommandPalette::new(WidgetId::new(900), "Commands", entries).with_filter_text("helper");
+        assert_eq!(palette.selected_command(), Some(command));
+    }
+
+    #[test]
+    fn action_registry_respects_static_disabled_option() {
+        let enabled = CommandId::new(730);
+        let disabled = CommandId::new(731);
+        let registry = ActionRegistry::new()
+            .with_action(CommandAction::new("Enabled", enabled))
+            .with_action(CommandAction::new("Disabled", disabled).disabled());
+
+        assert_eq!(
+            registry
+                .command_palette_entries()
+                .iter()
+                .map(CommandPaletteEntry::command)
+                .collect::<Vec<_>>(),
+            vec![enabled]
+        );
+        assert_eq!(
+            registry
+                .command_palette_entries_with_options(
+                    CommandPaletteOptions::default().with_static_disabled(true),
+                )
+                .iter()
+                .map(CommandPaletteEntry::command)
+                .collect::<Vec<_>>(),
+            vec![enabled, disabled]
+        );
+    }
+
+    #[test]
+    fn command_action_builds_status_item_from_hotkey() {
+        let command = CommandId::new(735);
+        let key = KeyEvent {
+            code: KeyCode::Char('b'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        };
+        let action = CommandAction::new("Message ~B~ox", command)
+            .with_status_label("~B~ox")
+            .with_hotkey("Alt+B", key);
+
+        let item = action.status_item().expect("hotkey should produce item");
+
+        assert_eq!(item.text(), "~B~ox");
+        assert_eq!(item.key(), key);
+        assert_eq!(item.command(), command);
+        assert!(item.enabled());
+    }
+
+    #[test]
+    fn command_action_without_hotkey_has_no_status_item() {
+        let action = CommandAction::new("No Hotkey", CommandId::new(736));
+
+        assert_eq!(action.status_item(), None);
+    }
+
+    #[test]
+    fn action_registry_builds_status_def_for_selected_commands() {
+        let first = CommandId::new(737);
+        let second = CommandId::new(738);
+        let third = CommandId::new(739);
+        let registry = ActionRegistry::new()
+            .with_action(CommandAction::new("First", first).with_hotkey(
+                "F1",
+                KeyEvent {
+                    code: KeyCode::Function(1),
+                    modifiers: Modifiers::default(),
+                },
+            ))
+            .with_action(CommandAction::new("Second", second).with_hotkey(
+                "F2",
+                KeyEvent {
+                    code: KeyCode::Function(2),
+                    modifiers: Modifiers::default(),
+                },
+            ))
+            .with_action(CommandAction::new("Third", third).with_hotkey(
+                "F3",
+                KeyEvent {
+                    code: KeyCode::Function(3),
+                    modifiers: Modifiers::default(),
+                },
+            ));
+
+        let def = registry.status_def(0, 10, [second, first]);
+
+        assert_eq!(
+            def.items()
+                .iter()
+                .map(StatusItem::command)
+                .collect::<Vec<_>>(),
+            vec![second, first]
+        );
+    }
+
+    #[test]
+    fn action_built_status_items_dispatch_and_respect_disabled_state() {
+        let enabled = CommandId::new(745);
+        let disabled = CommandId::new(746);
+        let enabled_key = KeyEvent {
+            code: KeyCode::Char('e'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        };
+        let disabled_key = KeyEvent {
+            code: KeyCode::Char('d'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        };
+        let registry = ActionRegistry::new()
+            .with_action(CommandAction::new("~E~nabled", enabled).with_hotkey("Alt+E", enabled_key))
+            .with_action(
+                CommandAction::new("~D~isabled", disabled)
+                    .with_hotkey("Alt+D", disabled_key)
+                    .disabled(),
+            );
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_status_line(StatusLine::new().with_def(registry.status_def(
+            0,
+            u16::MAX,
+            [enabled, disabled],
+        )));
+
+        assert_eq!(root.handle_event(&Event::Key(enabled_key)), Some(enabled));
+        assert_eq!(root.handle_event(&Event::Key(disabled_key)), None);
+    }
+
+    #[test]
+    fn command_action_builds_menu_item_with_metadata() {
+        let command = CommandId::new(747);
+        let key = KeyEvent {
+            code: KeyCode::Function(2),
+            modifiers: Modifiers::default(),
+        };
+        let action = CommandAction::new("~S~ave", command)
+            .with_help_ctx(231)
+            .with_hotkey("F2", key)
+            .disabled();
+
+        let item = action.menu_item();
+
+        assert_eq!(item.text(), "~S~ave");
+        assert_eq!(item.command_id(), Some(command));
+        assert_eq!(item.help_ctx(), 231);
+        assert_eq!(item.hotkey_label(), Some("F2"));
+        assert!(!item.enabled());
+    }
+
+    #[test]
+    fn action_registry_builds_nested_menu_items() {
+        let open = CommandId::new(748);
+        let save = CommandId::new(749);
+        let registry = ActionRegistry::new()
+            .with_action(
+                CommandAction::new("~O~pen", open)
+                    .with_menu_path_items([MenuPathItem::new("~F~ile", 200)]),
+            )
+            .with_action(CommandAction::new("~S~ave", save).with_menu_path_items([
+                MenuPathItem::new("~F~ile", 200),
+                MenuPathItem::new("~R~ecent", 201),
+            ]));
+
+        let menu = registry.menu_bar([open, save]);
+        let file = &menu.items()[0];
+        let file_items = file.submenu_items().expect("file submenu");
+        let recent = &file_items[1];
+        let recent_items = recent.submenu_items().expect("recent submenu");
+
+        assert_eq!(menu.items().len(), 1);
+        assert_eq!(file.text(), "~F~ile");
+        assert_eq!(file.help_ctx(), 200);
+        assert_eq!(file_items[0].command_id(), Some(open));
+        assert_eq!(recent.text(), "~R~ecent");
+        assert_eq!(recent.help_ctx(), 201);
+        assert_eq!(recent_items[0].command_id(), Some(save));
+    }
+
+    #[test]
+    fn action_menu_path_can_seed_command_palette_full_label() {
+        let command = CommandId::new(750);
+        let registry = ActionRegistry::new().with_action(
+            CommandAction::new("Message ~B~ox", command).with_menu_path_items([
+                MenuPathItem::new("~F~ile", 200),
+                MenuPathItem::new("~S~amples", 220),
+            ]),
+        );
+
+        let entries = registry.command_palette_entries();
+
+        assert_eq!(
+            entries[0].full_label(),
+            Some("File / Samples / Message Box")
+        );
+    }
+
+    #[test]
+    fn action_registry_returns_hints_by_help_context() {
+        let registry = ActionRegistry::new().with_action(
+            CommandAction::new("Message ~B~ox", CommandId::new(751))
+                .with_help_ctx(226)
+                .with_status_hint("Open the message box"),
+        );
+
+        assert_eq!(
+            registry.hint_for_context(226).as_deref(),
+            Some("Open the message box")
+        );
+        assert_eq!(registry.hint_for_context(999), None);
+    }
+
+    #[test]
+    fn action_registry_hint_helper_falls_back() {
+        let registry = ActionRegistry::new().with_action(
+            CommandAction::new("Message ~B~ox", CommandId::new(752))
+                .with_help_ctx(226)
+                .with_status_hint("Action hint"),
+        );
+
+        assert_eq!(
+            registry
+                .hint_for_context_or_else(226, |_| Some("Fallback hint".into()))
+                .as_deref(),
+            Some("Action hint")
+        );
+        assert_eq!(
+            registry
+                .hint_for_context_or_else(227, |_| Some("Fallback hint".into()))
+                .as_deref(),
+            Some("Fallback hint")
+        );
+    }
+
+    #[test]
+    fn status_line_action_hints_win_before_fallback_provider() {
+        let registry = ActionRegistry::new().with_action(
+            CommandAction::new("Message ~B~ox", CommandId::new(753))
+                .with_help_ctx(200)
+                .with_status_hint("Action file hint"),
+        );
+        let status_line = StatusLine::new()
+            .with_action_hints(registry)
+            .with_hint_provider(test_hint);
+
+        assert_eq!(
+            status_line.hint_text(200, None).as_deref(),
+            Some("Action file hint")
+        );
+        assert_eq!(
+            status_line.hint_text(210, None).as_deref(),
+            Some("Help hint")
+        );
+    }
+
+    #[test]
+    fn status_line_feedback_still_wins_over_action_hints() {
+        let registry = ActionRegistry::new().with_action(
+            CommandAction::new("Message ~B~ox", CommandId::new(754))
+                .with_help_ctx(200)
+                .with_status_hint("Action file hint"),
+        );
+        let status_line = StatusLine::new().with_action_hints(registry);
+
+        assert_eq!(
+            status_line
+                .hint_text(200, Some(&Feedback::error("Invalid value")))
+                .as_deref(),
+            Some("Error: Invalid value")
+        );
+    }
+
+    #[test]
+    fn root_command_palette_entries_with_actions_supplements_surfaces() {
+        let open = CommandId::new(740);
+        let custom = CommandId::new(741);
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~F~ile",
+            10,
+            vec![MenuItem::new("~O~pen", open, 11)],
+        )]));
+        let registry = ActionRegistry::new()
+            .with_action(
+                CommandAction::new("Open", open)
+                    .with_hotkey_label("Ctrl+O")
+                    .with_status_hint("Open a document"),
+            )
+            .with_action(CommandAction::new("Custom", custom).with_keyword("extra"));
+
+        let entries =
+            root.command_palette_entries_with_actions(&registry, CommandPaletteOptions::default());
+
+        assert_eq!(
+            entries
+                .iter()
+                .map(CommandPaletteEntry::command)
+                .collect::<Vec<_>>(),
+            vec![open, custom]
+        );
+        assert_eq!(entries[0].label(), "Open");
+        assert_eq!(entries[0].full_label(), Some("File / Open"));
+        assert_eq!(entries[0].hotkey_label(), Some("Ctrl+O"));
+        let palette =
+            CommandPalette::new(WidgetId::new(900), "Commands", entries).with_filter_text("extra");
+        assert_eq!(palette.selected_command(), Some(custom));
     }
 
     #[test]

@@ -11,10 +11,10 @@ use crate::{
     },
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
-        ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette, CommandPaletteEntry,
-        CommandPaletteOptions, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog,
-        FileDialogCaptions, HC_NO_CONTEXT, HistoryId, InputBox, ListDialogOptions, ListDlg,
-        MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox,
+        ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
+        CommandPaletteEntry, CommandPaletteOptions, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
+        FileDialog, FileDialogCaptions, HC_NO_CONTEXT, HistoryId, InputBox, ListDialogOptions,
+        ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox,
         MessageBoxCaptions, Root, SpecialCharDialog, StatusLine, TimedMessageBox, WidgetId,
         WidgetNode, WindowListEntry,
     },
@@ -1005,6 +1005,28 @@ impl Application {
         self.root.command_palette_entries_with_options(options)
     }
 
+    /// Builds command-palette entries from application action metadata.
+    #[must_use]
+    pub fn command_palette_entries_from_actions(
+        &self,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+    ) -> Vec<CommandPaletteEntry> {
+        actions.command_palette_entries_with_options(options)
+    }
+
+    /// Builds command-palette entries from menu/status surfaces and then
+    /// supplements them with action-registry metadata.
+    #[must_use]
+    pub fn command_palette_entries_with_actions(
+        &self,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+    ) -> Vec<CommandPaletteEntry> {
+        self.root
+            .command_palette_entries_with_actions(actions, options)
+    }
+
     /// Creates a command palette from the current menu/status command surface.
     ///
     /// Applications can append custom commands with
@@ -1030,6 +1052,43 @@ impl Application {
             id,
             title,
             self.command_palette_entries_with_options(options),
+        )
+        .with_full_command_path(options.show_full_command_path())
+        .with_hotkeys(options.show_hotkeys())
+    }
+
+    /// Creates a command palette from application action metadata.
+    #[must_use]
+    pub fn command_palette_from_actions(
+        &self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+    ) -> CommandPalette {
+        CommandPalette::new(
+            id,
+            title,
+            self.command_palette_entries_from_actions(actions, options),
+        )
+        .with_full_command_path(options.show_full_command_path())
+        .with_hotkeys(options.show_hotkeys())
+    }
+
+    /// Creates a command palette from menu/status surfaces plus action
+    /// registry metadata.
+    #[must_use]
+    pub fn command_palette_from_surfaces_and_actions(
+        &self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+    ) -> CommandPalette {
+        CommandPalette::new(
+            id,
+            title,
+            self.command_palette_entries_with_actions(actions, options),
         )
         .with_full_command_path(options.show_full_command_path())
         .with_hotkeys(options.show_hotkeys())
@@ -1140,6 +1199,43 @@ impl Application {
         self.dispatch_command_palette_with_drivers(command_palette, input, output)
     }
 
+    /// Displays an action-registry command palette and dispatches the selected
+    /// command through the retained root command path.
+    pub fn dispatch_command_palette_from_actions_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let command_palette = self.command_palette_from_actions(id, title, actions, options);
+        self.dispatch_command_palette_with_drivers(command_palette, input, output)
+    }
+
+    /// Displays a surface/action-derived command palette and dispatches the
+    /// selected command through the retained root command path.
+    pub fn dispatch_command_palette_from_surfaces_and_actions_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let command_palette =
+            self.command_palette_from_surfaces_and_actions(id, title, actions, options);
+        self.dispatch_command_palette_with_drivers(command_palette, input, output)
+    }
+
     /// Displays a surface-derived command palette with the built-in ANSI
     /// drivers and dispatches the selected command through the retained root
     /// command path.
@@ -1154,6 +1250,50 @@ impl Application {
         self.dispatch_command_palette_from_surfaces_with_drivers(
             id,
             title,
+            options,
+            &mut input,
+            &mut output,
+        )
+    }
+
+    /// Displays an action-registry command palette with the built-in ANSI
+    /// drivers and dispatches the selected command through the retained root
+    /// command path.
+    pub fn dispatch_command_palette_from_actions(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.dispatch_command_palette_from_actions_with_drivers(
+            id,
+            title,
+            actions,
+            options,
+            &mut input,
+            &mut output,
+        )
+    }
+
+    /// Displays a surface/action-derived command palette with the built-in ANSI
+    /// drivers and dispatches the selected command through the retained root
+    /// command path.
+    pub fn dispatch_command_palette_from_surfaces_and_actions(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
+        options: CommandPaletteOptions,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.dispatch_command_palette_from_surfaces_and_actions_with_drivers(
+            id,
+            title,
+            actions,
             options,
             &mut input,
             &mut output,
@@ -1745,8 +1885,9 @@ mod tests {
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
         driver::{MemoryInputDriver, MemoryOutputDriver},
         widgets::{
-            ClockView, CommandPaletteEntry, Dialog, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON,
-            MenuBar, MenuItem, MessageBox, TimedDialog, WidgetId, Window,
+            ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
+            LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, TimedDialog, WidgetId,
+            Window,
         },
     };
 
@@ -2530,6 +2671,62 @@ mod tests {
                 &mut output,
             )
             .expect("command_palette dispatch succeeds");
+
+        assert_eq!(result, CommandPaletteDispatchResult::Bubbled(command));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn command_palette_from_actions_uses_registry_metadata() {
+        let app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let command = CommandId::new(953);
+        let actions = ActionRegistry::new().with_action(
+            CommandAction::new("Message ~B~ox", command)
+                .with_path(["File", "Samples"])
+                .with_hotkey_label("Alt+B")
+                .with_keyword("dialog"),
+        );
+
+        let palette = app.command_palette_from_actions(
+            WidgetId::new(715),
+            "Commands",
+            &actions,
+            CommandPaletteOptions::default().with_full_command_path(true),
+        );
+
+        assert_eq!(palette.selected_command(), Some(command));
+        let entries =
+            app.command_palette_entries_from_actions(&actions, CommandPaletteOptions::default());
+        assert_eq!(
+            entries[0].full_label(),
+            Some("File / Samples / Message Box")
+        );
+        assert_eq!(entries[0].hotkey_label(), Some("Alt+B"));
+    }
+
+    #[test]
+    fn dispatch_command_palette_from_actions_reports_bubbled_commands() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let command = CommandId::new(954);
+        let actions = ActionRegistry::new().with_action(CommandAction::new("App Command", command));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .dispatch_command_palette_from_actions_with_drivers(
+                WidgetId::new(716),
+                "Commands",
+                &actions,
+                CommandPaletteOptions::default(),
+                &mut input,
+                &mut output,
+            )
+            .expect("action command palette dispatch succeeds");
 
         assert_eq!(result, CommandPaletteDispatchResult::Bubbled(command));
         assert_eq!(app.root().modal_child(), None);
