@@ -1978,11 +1978,14 @@ impl StatusLine {
     fn collect_command_palette_entries(
         &self,
         help_ctx: HelpContext,
+        options: CommandPaletteOptions,
         entries: &mut Vec<CommandPaletteEntry>,
         seen_commands: &mut BTreeSet<CommandId>,
     ) {
         for item in self.active_items(help_ctx) {
-            if !item.enabled || !seen_commands.insert(item.command) {
+            if (!item.enabled && !options.include_static_disabled)
+                || !seen_commands.insert(item.command)
+            {
                 continue;
             }
             entries.push(
@@ -2364,10 +2367,11 @@ impl MenuItem {
     fn collect_command_palette_entries(
         &self,
         path: &mut Vec<String>,
+        options: CommandPaletteOptions,
         entries: &mut Vec<CommandPaletteEntry>,
         seen_commands: &mut BTreeSet<CommandId>,
     ) {
-        if !self.enabled || self.is_separator() {
+        if self.is_separator() || (!self.enabled && !options.include_static_disabled) {
             return;
         }
 
@@ -2397,7 +2401,7 @@ impl MenuItem {
             MenuItemKind::SubMenu(items) => {
                 path.push(label);
                 for item in items {
-                    item.collect_command_palette_entries(path, entries, seen_commands);
+                    item.collect_command_palette_entries(path, options, entries, seen_commands);
                 }
                 path.pop();
             }
@@ -2408,6 +2412,86 @@ impl MenuItem {
 
 fn command_palette_label(text: &str) -> String {
     text.chars().filter(|ch| *ch != '~').collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandPaletteOptions {
+    include_menu: bool,
+    include_status_line: bool,
+    include_static_disabled: bool,
+    show_full_command_path: bool,
+}
+
+impl CommandPaletteOptions {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            include_menu: true,
+            include_status_line: true,
+            include_static_disabled: false,
+            show_full_command_path: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn menu_only() -> Self {
+        Self::new().with_status_line(false)
+    }
+
+    #[must_use]
+    pub const fn status_line_only() -> Self {
+        Self::new().with_menu(false)
+    }
+
+    #[must_use]
+    pub const fn include_menu(self) -> bool {
+        self.include_menu
+    }
+
+    #[must_use]
+    pub const fn include_status_line(self) -> bool {
+        self.include_status_line
+    }
+
+    #[must_use]
+    pub const fn include_static_disabled(self) -> bool {
+        self.include_static_disabled
+    }
+
+    #[must_use]
+    pub const fn show_full_command_path(self) -> bool {
+        self.show_full_command_path
+    }
+
+    #[must_use]
+    pub const fn with_menu(mut self, include: bool) -> Self {
+        self.include_menu = include;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_status_line(mut self, include: bool) -> Self {
+        self.include_status_line = include;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_static_disabled(mut self, include: bool) -> Self {
+        self.include_static_disabled = include;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_full_command_path(mut self, show: bool) -> Self {
+        self.show_full_command_path = show;
+        self
+    }
+}
+
+impl Default for CommandPaletteOptions {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3123,12 +3207,13 @@ impl MenuBar {
 
     fn collect_command_palette_entries(
         &self,
+        options: CommandPaletteOptions,
         entries: &mut Vec<CommandPaletteEntry>,
         seen_commands: &mut BTreeSet<CommandId>,
     ) {
         let mut path = Vec::new();
         for item in &self.items {
-            item.collect_command_palette_entries(&mut path, entries, seen_commands);
+            item.collect_command_palette_entries(&mut path, options, entries, seen_commands);
         }
     }
 
@@ -8753,7 +8838,7 @@ impl Root {
     }
 
     /// Builds command-palette entries from the installed menu bar and the
-    /// currently active status-line definition.
+    /// currently active status-line definition using default options.
     ///
     /// Entries keep the user-visible, mnemonic-stripped captions from the
     /// existing command surfaces. Static disabled menu/status items are skipped
@@ -8761,18 +8846,32 @@ impl Root {
     /// executed through [`crate::app::Application::command_palette_with_drivers`].
     #[must_use]
     pub fn command_palette_entries(&self) -> Vec<CommandPaletteEntry> {
+        self.command_palette_entries_with_options(CommandPaletteOptions::default())
+    }
+
+    /// Builds command-palette entries from the installed command surfaces.
+    #[must_use]
+    pub fn command_palette_entries_with_options(
+        &self,
+        options: CommandPaletteOptions,
+    ) -> Vec<CommandPaletteEntry> {
         let mut entries = Vec::new();
         let mut seen_commands = BTreeSet::new();
 
-        if let Some(menu_bar) = &self.menu_bar {
-            menu_bar.collect_command_palette_entries(&mut entries, &mut seen_commands);
+        if options.include_menu {
+            if let Some(menu_bar) = &self.menu_bar {
+                menu_bar.collect_command_palette_entries(options, &mut entries, &mut seen_commands);
+            }
         }
-        if let Some(status_line) = &self.status_line {
-            status_line.collect_command_palette_entries(
-                self.current_help_ctx(),
-                &mut entries,
-                &mut seen_commands,
-            );
+        if options.include_status_line {
+            if let Some(status_line) = &self.status_line {
+                status_line.collect_command_palette_entries(
+                    self.current_help_ctx(),
+                    options,
+                    &mut entries,
+                    &mut seen_commands,
+                );
+            }
         }
 
         entries
@@ -35182,6 +35281,55 @@ mod tests {
     }
 
     #[test]
+    fn command_palette_options_select_surfaces_and_static_disabled_entries() {
+        let open = CommandId::new(710);
+        let disabled = CommandId::new(711);
+        let status = CommandId::new(712);
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~F~ile",
+            10,
+            vec![
+                MenuItem::new("~O~pen", open, 11),
+                MenuItem::new("Disabled", disabled, 12).disabled(),
+            ],
+        )]));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![StatusItem::new(
+                "~S~tatus",
+                KeyEvent {
+                    code: KeyCode::Char('s'),
+                    modifiers: Modifiers::default(),
+                },
+                status,
+            )],
+        )));
+
+        let menu_only = root.command_palette_entries_with_options(
+            CommandPaletteOptions::menu_only().with_static_disabled(true),
+        );
+        assert_eq!(
+            menu_only
+                .iter()
+                .map(CommandPaletteEntry::command)
+                .collect::<Vec<_>>(),
+            vec![open, disabled]
+        );
+
+        let status_only =
+            root.command_palette_entries_with_options(CommandPaletteOptions::status_line_only());
+        assert_eq!(
+            status_only
+                .iter()
+                .map(CommandPaletteEntry::command)
+                .collect::<Vec<_>>(),
+            vec![status]
+        );
+    }
+
+    #[test]
     fn focused_button_emits_command_on_enter() {
         let mut root = Root::new(Rect::new(0, 0, 20, 8));
         let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
@@ -35360,6 +35508,28 @@ mod tests {
                 "Window List".to_string()
             ]
         );
+    }
+
+    #[test]
+    fn command_palette_surface_options_can_preselect_full_path_display() {
+        let command = CommandId::new(80);
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~F~ile",
+            1,
+            vec![MenuItem::new("~O~pen", command, 2)],
+        )]));
+        let options = CommandPaletteOptions::default().with_full_command_path(true);
+
+        let palette = CommandPalette::new(
+            WidgetId::new(1),
+            "Palette",
+            root.command_palette_entries_with_options(options),
+        )
+        .with_full_command_path(options.show_full_command_path());
+
+        assert_eq!(palette.list.items, vec!["File / Open".to_string()]);
+        assert_eq!(palette.selected_command(), Some(command));
     }
 
     #[test]

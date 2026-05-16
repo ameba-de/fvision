@@ -12,10 +12,11 @@ use crate::{
     driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
     widgets::{
         ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette, CommandPaletteEntry,
-        EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog, FileDialogCaptions, HC_NO_CONTEXT,
-        HistoryId, InputBox, ListDialogOptions, ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON,
-        MF_OK_CANCEL, MenuBar, MessageBox, MessageBoxCaptions, Root, SpecialCharDialog, StatusLine,
-        TimedMessageBox, WidgetId, WidgetNode, WindowListEntry,
+        CommandPaletteOptions, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON, FileDialog,
+        FileDialogCaptions, HC_NO_CONTEXT, HistoryId, InputBox, ListDialogOptions, ListDlg,
+        MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox,
+        MessageBoxCaptions, Root, SpecialCharDialog, StatusLine, TimedMessageBox, WidgetId,
+        WidgetNode, WindowListEntry,
     },
 };
 
@@ -983,7 +984,16 @@ impl Application {
     /// status-line definition.
     #[must_use]
     pub fn command_palette_entries(&self) -> Vec<CommandPaletteEntry> {
-        self.root.command_palette_entries()
+        self.command_palette_entries_with_options(CommandPaletteOptions::default())
+    }
+
+    /// Builds command-palette entries from selected command surfaces.
+    #[must_use]
+    pub fn command_palette_entries_with_options(
+        &self,
+        options: CommandPaletteOptions,
+    ) -> Vec<CommandPaletteEntry> {
+        self.root.command_palette_entries_with_options(options)
     }
 
     /// Creates a command palette from the current menu/status command surface.
@@ -996,7 +1006,23 @@ impl Application {
         id: WidgetId,
         title: impl Into<String>,
     ) -> CommandPalette {
-        CommandPalette::new(id, title, self.command_palette_entries())
+        self.command_palette_from_surfaces_with_options(id, title, CommandPaletteOptions::default())
+    }
+
+    /// Creates a command palette from selected command surfaces.
+    #[must_use]
+    pub fn command_palette_from_surfaces_with_options(
+        &self,
+        id: WidgetId,
+        title: impl Into<String>,
+        options: CommandPaletteOptions,
+    ) -> CommandPalette {
+        CommandPalette::new(
+            id,
+            title,
+            self.command_palette_entries_with_options(options),
+        )
+        .with_full_command_path(options.show_full_command_path())
     }
 
     /// Displays a live-filtered command palette and returns the selected

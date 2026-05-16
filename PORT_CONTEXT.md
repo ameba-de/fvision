@@ -3842,3 +3842,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
       sits one blank row below the command list, the `Full command path`
       checkbox sits below that label, and one blank row remains under the
       checkbox
+
+2026-05-16: Command palette extraction options
+    - added `CommandPaletteOptions` with builder-style switches for menu
+      inclusion, status-line inclusion, static-disabled entry inclusion, and
+      initial full-path display
+    - `Root::command_palette_entries` and `Application::command_palette_entries`
+      remain default wrappers for the current menu+status, skip-static-disabled,
+      short-label behavior
+    - added `command_palette_entries_with_options` on both `Root` and
+      `Application`
+    - added `Application::command_palette_from_surfaces_with_options`, which
+      also applies the requested initial full-path checkbox state
+    - exported `CommandPaletteOptions` through the prelude for application code
