@@ -3750,3 +3750,23 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `Alt+digit` activation and raise behavior
       - hidden numbered windows staying hidden on `Alt+digit`
       - modal dialogs ignoring `Alt+digit`
+
+2026-05-16: Window command enabled-state polish
+    - root-level command availability now knows about modal state and ordinary
+      top-level window counts instead of defaulting desktop/window-manager
+      commands to enabled
+    - `Tile` and `Cascade` require at least one visible ordinary
+      `Window`/`EditWindow`
+    - `Close all` and `Window List` require at least one retained ordinary
+      window, so hidden windows still keep restore/cleanup commands available
+    - `Hide` requires focus inside a visible ordinary window/edit-window; it is
+      disabled for dialogs and hidden windows
+    - modal dialogs disable desktop/window-manager commands behind them,
+      including tile/cascade/close-all/window-list/close/hide/zoom/resize/F6
+    - nonmodal dialogs still allow desktop layout commands, and `Close`
+      remains enabled so the existing dialog-close-to-cancel path keeps working
+    - added regressions for:
+      - no-window command disabling
+      - hidden-only window state
+      - focused nonmodal dialog command state
+      - modal command blocking

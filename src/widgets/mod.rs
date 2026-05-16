@@ -17,10 +17,10 @@ use crate::core::{
     CM_DELETE, CM_EDIT, CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE,
     CM_FILTER_CHANGED, CM_HELP, CM_HIDE, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_OPEN_DROP_DOWN,
     CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE, CM_REVERT, CM_SAVE, CM_SAVE_AS,
-    CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE, CM_UNDO, CM_YES, CM_ZOOM, Cell, Color, CommandId,
-    ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, MenuPopupGlyphs,
-    Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, TextEmphasis,
-    Theme, ThemeMode, terminal_cell_width,
+    CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE, CM_UNDO, CM_WINDOW_LIST, CM_YES, CM_ZOOM, Cell,
+    Color, CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent,
+    MenuPopupGlyphs, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style,
+    Surface, TextEmphasis, Theme, ThemeMode, terminal_cell_width,
 };
 
 const SHADOW_OFFSET_X: i32 = 2;
@@ -8667,6 +8667,7 @@ impl Root {
             self.command_set_default_enabled,
             &self.children,
             self.focused,
+            self.modal_child,
             self.clipboard.is_some(),
             command,
         )
@@ -9146,6 +9147,7 @@ impl Root {
                 let command_set = self.command_set.clone();
                 let command_set_default_enabled = self.command_set_default_enabled;
                 let focused = self.focused;
+                let modal_child = self.modal_child;
                 let clipboard_available = self.clipboard.is_some();
                 let children = &self.children;
                 menu_bar.draw(
@@ -9158,6 +9160,7 @@ impl Root {
                             command_set_default_enabled,
                             children,
                             focused,
+                            modal_child,
                             clipboard_available,
                             command,
                         )
@@ -9189,6 +9192,7 @@ impl Root {
                 let command_set = self.command_set.clone();
                 let command_set_default_enabled = self.command_set_default_enabled;
                 let focused = self.focused;
+                let modal_child = self.modal_child;
                 let clipboard_available = self.clipboard.is_some();
                 let children = &self.children;
                 menu_popup.draw(surface, self.bounds.origin, popup_clip, &|command| {
@@ -9197,6 +9201,7 @@ impl Root {
                         command_set_default_enabled,
                         children,
                         focused,
+                        modal_child,
                         clipboard_available,
                         command,
                     )
@@ -9209,6 +9214,7 @@ impl Root {
                 let command_set = self.command_set.clone();
                 let command_set_default_enabled = self.command_set_default_enabled;
                 let focused = self.focused;
+                let modal_child = self.modal_child;
                 let clipboard_available = self.clipboard.is_some();
                 let children = &self.children;
                 status_line.draw(
@@ -9223,6 +9229,7 @@ impl Root {
                             command_set_default_enabled,
                             children,
                             focused,
+                            modal_child,
                             clipboard_available,
                             command,
                         )
@@ -9928,6 +9935,7 @@ impl Root {
             self.command_set_default_enabled,
             &self.children,
             Some(target),
+            self.modal_child,
             self.clipboard.is_some(),
             command,
         )
@@ -9950,11 +9958,23 @@ impl Root {
         command_set_default_enabled: bool,
         children: &[WidgetNode],
         focused: Option<WidgetId>,
+        modal_child: Option<WidgetId>,
         clipboard_available: bool,
         command: CommandId,
     ) -> bool {
         if !command_set_contains(command_set, command_set_default_enabled, command) {
             return false;
+        }
+
+        if Self::modal_blocks_command(modal_child, command) {
+            return false;
+        }
+
+        match command {
+            CM_TILE | CM_CASCADE => return Self::visible_window_shell_count(children) > 0,
+            CM_CLOSE_ALL | CM_WINDOW_LIST => return Self::window_shell_count(children) > 0,
+            CM_HIDE => return Self::focused_visible_window_shell(children, focused),
+            _ => {}
         }
 
         let focused_enabled = focused.and_then(|target| {
@@ -9970,6 +9990,45 @@ impl Root {
         }
     }
 
+    const fn modal_blocks_command(modal_child: Option<WidgetId>, command: CommandId) -> bool {
+        modal_child.is_some()
+            && matches!(
+                command,
+                CM_TILE
+                    | CM_CASCADE
+                    | CM_CLOSE_ALL
+                    | CM_WINDOW_LIST
+                    | CM_CLOSE
+                    | CM_HIDE
+                    | CM_NEXT
+                    | CM_PREV
+                    | CM_ZOOM
+                    | CM_RESIZE
+            )
+    }
+
+    fn window_shell_count(children: &[WidgetNode]) -> usize {
+        children
+            .iter()
+            .filter(|child| child.is_tileable_window_shell())
+            .count()
+    }
+
+    fn visible_window_shell_count(children: &[WidgetNode]) -> usize {
+        children
+            .iter()
+            .filter(|child| child.is_visible_window_shell())
+            .count()
+    }
+
+    fn focused_visible_window_shell(children: &[WidgetNode], focused: Option<WidgetId>) -> bool {
+        focused.is_some_and(|focused| {
+            children
+                .iter()
+                .any(|child| child.is_visible_window_shell() && child.contains_id(focused))
+        })
+    }
+
     fn handle_command_output(&mut self, command: CommandId) -> Option<CommandId> {
         // FV popups are transient command surfaces: once a command is chosen,
         // the menu chrome should disappear whether the command is consumed
@@ -9981,6 +10040,7 @@ impl Root {
             self.command_set_default_enabled,
             &self.children,
             self.focused,
+            self.modal_child,
             self.clipboard.is_some(),
             command,
         ) {
@@ -10488,6 +10548,7 @@ impl Root {
         let command_set = self.command_set.clone();
         let command_set_default_enabled = self.command_set_default_enabled;
         let focused = self.focused;
+        let modal_child = self.modal_child;
         let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
         let Some(status_line) = self.status_line.as_mut() else {
@@ -10501,6 +10562,7 @@ impl Root {
                     command_set_default_enabled,
                     children,
                     focused,
+                    modal_child,
                     clipboard_available,
                     command,
                 )
@@ -10512,6 +10574,7 @@ impl Root {
                         command_set_default_enabled,
                         children,
                         focused,
+                        modal_child,
                         clipboard_available,
                         command,
                     )
@@ -10536,6 +10599,7 @@ impl Root {
         let command_set = self.command_set.clone();
         let command_set_default_enabled = self.command_set_default_enabled;
         let focused = self.focused;
+        let modal_child = self.modal_child;
         let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
         let Some(menu_bar) = self.menu_bar.as_mut() else {
@@ -10549,6 +10613,7 @@ impl Root {
                     command_set_default_enabled,
                     children,
                     focused,
+                    modal_child,
                     clipboard_available,
                     command,
                 )
@@ -10559,6 +10624,7 @@ impl Root {
                     command_set_default_enabled,
                     children,
                     focused,
+                    modal_child,
                     clipboard_available,
                     command,
                 )
@@ -10600,6 +10666,7 @@ impl Root {
         let focused = self.focused;
         let command_set = self.command_set.clone();
         let command_set_default_enabled = self.command_set_default_enabled;
+        let modal_child = self.modal_child;
         let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
 
@@ -10614,6 +10681,7 @@ impl Root {
                         command_set_default_enabled,
                         children,
                         focused,
+                        modal_child,
                         clipboard_available,
                         command,
                     )
@@ -10624,6 +10692,7 @@ impl Root {
                         command_set_default_enabled,
                         children,
                         focused,
+                        modal_child,
                         clipboard_available,
                         command,
                     )
@@ -10737,6 +10806,7 @@ impl Root {
                         let command_set = self.command_set.clone();
                         let command_set_default_enabled = self.command_set_default_enabled;
                         let focused = self.focused;
+                        let modal_child = self.modal_child;
                         let clipboard_available = self.clipboard.is_some();
                         let children = &self.children;
                         menu_bar.activate_relative(-1, &|command| {
@@ -10745,6 +10815,7 @@ impl Root {
                                 command_set_default_enabled,
                                 children,
                                 focused,
+                                modal_child,
                                 clipboard_available,
                                 command,
                             )
@@ -10771,6 +10842,7 @@ impl Root {
                         let command_set = self.command_set.clone();
                         let command_set_default_enabled = self.command_set_default_enabled;
                         let focused = self.focused;
+                        let modal_child = self.modal_child;
                         let clipboard_available = self.clipboard.is_some();
                         let children = &self.children;
                         menu_bar.activate_relative(1, &|command| {
@@ -10779,6 +10851,7 @@ impl Root {
                                 command_set_default_enabled,
                                 children,
                                 focused,
+                                modal_child,
                                 clipboard_available,
                                 command,
                             )
@@ -40501,6 +40574,96 @@ mod tests {
 
         assert_eq!(command, None);
         assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 21, 6));
+    }
+
+    #[test]
+    fn desktop_window_commands_require_applicable_windows() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+
+        assert!(!root.is_command_enabled(CM_TILE));
+        assert!(!root.is_command_enabled(CM_CASCADE));
+        assert!(!root.is_command_enabled(CM_CLOSE_ALL));
+        assert!(!root.is_command_enabled(CM_WINDOW_LIST));
+
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+
+        assert!(root.is_command_enabled(CM_TILE));
+        assert!(root.is_command_enabled(CM_CASCADE));
+        assert!(root.is_command_enabled(CM_CLOSE_ALL));
+        assert!(root.is_command_enabled(CM_WINDOW_LIST));
+    }
+
+    #[test]
+    fn hidden_windows_count_for_window_list_and_close_all_only() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+
+        let _ = root.handle_event(&Event::Command(CM_HIDE));
+
+        assert!(!root.is_command_enabled(CM_TILE));
+        assert!(!root.is_command_enabled(CM_CASCADE));
+        assert!(!root.is_command_enabled(CM_HIDE));
+        assert!(root.is_command_enabled(CM_CLOSE_ALL));
+        assert!(root.is_command_enabled(CM_WINDOW_LIST));
+    }
+
+    #[test]
+    fn focused_dialog_disables_window_specific_commands_but_not_desktop_layout() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(
+            Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5))
+                .with_child(
+                    Button::new(
+                        WidgetId::new(11),
+                        Rect::new(2, 2, 6, 1),
+                        "OK",
+                        CommandId::new(90),
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(11));
+
+        assert!(!root.is_command_enabled(CM_HIDE));
+        assert!(!root.is_command_enabled(CM_ZOOM));
+        assert!(!root.is_command_enabled(CM_RESIZE));
+        assert!(root.is_command_enabled(CM_CLOSE));
+        assert!(root.is_command_enabled(CM_TILE));
+        assert!(root.is_command_enabled(CM_CASCADE));
+        assert!(root.is_command_enabled(CM_WINDOW_LIST));
+    }
+
+    #[test]
+    fn modal_dialog_disables_desktop_window_commands() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 20));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        let dialog = Dialog::new(WidgetId::new(10), "Modal", Rect::new(20, 5, 18, 5)).with_child(
+            Button::new(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            )
+            .into(),
+        );
+        assert!(root.begin_modal(dialog.into()));
+
+        for command in [
+            CM_TILE,
+            CM_CASCADE,
+            CM_CLOSE_ALL,
+            CM_WINDOW_LIST,
+            CM_HIDE,
+            CM_CLOSE,
+            CM_ZOOM,
+            CM_RESIZE,
+            CM_NEXT,
+            CM_PREV,
+        ] {
+            assert!(!root.is_command_enabled(command), "{command:?}");
+        }
     }
 
     #[test]
