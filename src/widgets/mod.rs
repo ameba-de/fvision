@@ -40670,6 +40670,154 @@ mod tests {
     }
 
     #[test]
+    fn window_menu_draws_desktop_commands_disabled_without_windows() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~W~indow",
+            240,
+            vec![
+                MenuItem::new("~T~ile", CM_TILE, 244),
+                MenuItem::new("C~a~scade", CM_CASCADE, 245),
+                MenuItem::new("Cl~o~se all", CM_CLOSE_ALL, 246),
+                MenuItem::new("Window ~L~ist", CM_WINDOW_LIST, 247),
+            ],
+        )]));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        let popup = root.menu_popup.as_ref().expect("expected popup");
+        let bounds = popup.bounds;
+        let surface = root.render();
+        let cascade_hotkey = surface
+            .get((bounds.left() + 4) as u16, (bounds.top() + 2) as u16)
+            .unwrap();
+        let list_hotkey = surface
+            .get((bounds.left() + 10) as u16, (bounds.top() + 4) as u16)
+            .unwrap();
+
+        assert_eq!(cascade_hotkey.symbol, "a");
+        assert_eq!(cascade_hotkey.style.foreground, test_palette_color(8));
+        assert_eq!(cascade_hotkey.style.background, test_palette_color(7));
+        assert_eq!(list_hotkey.symbol, "L");
+        assert_eq!(list_hotkey.style.foreground, test_palette_color(8));
+        assert_eq!(list_hotkey.style.background, test_palette_color(7));
+    }
+
+    #[test]
+    fn window_menu_draws_hide_disabled_but_tile_enabled_for_dialog_focus() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 14));
+        root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~W~indow",
+            240,
+            vec![
+                MenuItem::new("~T~ile", CM_TILE, 244),
+                MenuItem::new("C~a~scade", CM_CASCADE, 245),
+                MenuItem::separator(),
+                MenuItem::new("~H~ide", CM_HIDE, 248),
+            ],
+        )]));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(
+            Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5))
+                .with_child(
+                    Button::new(
+                        WidgetId::new(11),
+                        Rect::new(2, 2, 6, 1),
+                        "OK",
+                        CommandId::new(90),
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(11));
+
+        let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 0),
+        }));
+
+        let popup = root.menu_popup.as_ref().expect("expected popup");
+        let bounds = popup.bounds;
+        let surface = root.render();
+        let cascade_hotkey = surface
+            .get((bounds.left() + 4) as u16, (bounds.top() + 2) as u16)
+            .unwrap();
+        let hide_hotkey = surface
+            .get((bounds.left() + 3) as u16, (bounds.top() + 4) as u16)
+            .unwrap();
+
+        assert_eq!(cascade_hotkey.symbol, "a");
+        assert_eq!(cascade_hotkey.style.foreground, test_palette_color(1));
+        assert_eq!(cascade_hotkey.style.background, test_palette_color(7));
+        assert_eq!(hide_hotkey.symbol, "H");
+        assert_eq!(hide_hotkey.style.foreground, test_palette_color(8));
+        assert_eq!(hide_hotkey.style.background, test_palette_color(7));
+    }
+
+    #[test]
+    fn status_line_window_commands_use_runtime_enabled_styles() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 12));
+        root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+            0,
+            u16::MAX,
+            vec![
+                StatusItem::new(
+                    "~H~ide",
+                    KeyEvent {
+                        code: KeyCode::Char('h'),
+                        modifiers: Modifiers {
+                            alt: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                    CM_HIDE,
+                ),
+                StatusItem::new(
+                    "~T~ile",
+                    KeyEvent {
+                        code: KeyCode::Char('t'),
+                        modifiers: Modifiers {
+                            alt: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                    CM_TILE,
+                ),
+            ],
+        )));
+        root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
+        root.push_child(
+            Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 4, 18, 5))
+                .with_child(
+                    Button::new(
+                        WidgetId::new(11),
+                        Rect::new(2, 2, 6, 1),
+                        "OK",
+                        CommandId::new(90),
+                    )
+                    .into(),
+                )
+                .into(),
+        );
+        root.set_focus(WidgetId::new(11));
+
+        let surface = root.render();
+        let hide_hotkey = surface.get(1, 11).unwrap();
+        let tile_hotkey = surface.get(7, 11).unwrap();
+
+        assert_eq!(hide_hotkey.symbol, "H");
+        assert_eq!(hide_hotkey.style.foreground, test_palette_color(8));
+        assert_eq!(hide_hotkey.style.background, test_palette_color(7));
+        assert_eq!(tile_hotkey.symbol, "T");
+        assert_eq!(tile_hotkey.style.foreground, test_palette_color(1));
+        assert_eq!(tile_hotkey.style.background, test_palette_color(7));
+    }
+
+    #[test]
     fn tile_command_tiles_top_level_windows_only() {
         let mut root = Root::new(Rect::new(0, 0, 60, 20));
         root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());

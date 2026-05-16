@@ -3783,3 +3783,26 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `Root::activate_top_level_window`
     - added regressions for hidden entry metadata, rendered marker text, and
       selecting/restoring a hidden window from Window List
+
+2026-05-16: Window command UI disabled-state coverage
+    - added menu/status rendering regressions proving the visible command
+      surfaces use the same runtime availability checks as command dispatch
+    - Window menu rows now have coverage for disabled desktop commands when no
+      ordinary windows exist
+    - Window menu rows now have mixed-state coverage where nonmodal dialog
+      focus disables `Hide` but leaves desktop layout commands enabled
+    - status-line window command items now have mixed-state coverage for the
+      same dialog-focus scenario
+
+2026-05-16: Command palette window-command polish
+    - the demo command palette now includes the ordinary Window-menu actions
+      for tile, cascade, close all, window list, hide, close, zoom, and
+      size/move
+    - selected root window commands from the demo palette now dispatch through
+      `Root::handle_event(Event::Command(...))` instead of being swallowed by
+      the demo-only command handler
+    - `Window List` still uses the modal helper path so hidden windows can be
+      restored with the same captions/result behavior as the menu/status item
+    - added an application-level regression proving the command palette filters
+      FV window-manager commands from the pre-modal root state, e.g. hidden-only
+      windows keep `Window List` visible while filtering out `Tile`

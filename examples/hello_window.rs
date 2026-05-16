@@ -135,10 +135,29 @@ fn demo_command_palette_entries() -> Vec<CommandPaletteEntry> {
             "countdown",
             "message",
         ]),
+        CommandPaletteEntry::new("Tile Windows", CM_TILE).with_keywords(["window", "layout"]),
+        CommandPaletteEntry::new("Cascade Windows", CM_CASCADE).with_keywords(["window", "layout"]),
+        CommandPaletteEntry::new("Close All Windows", CM_CLOSE_ALL)
+            .with_keywords(["window", "desktop"]),
+        CommandPaletteEntry::new("Window List", CM_WINDOW_LIST)
+            .with_keywords(["window", "restore", "hidden"]),
+        CommandPaletteEntry::new("Hide Window", CM_HIDE).with_keywords(["window", "hide"]),
+        CommandPaletteEntry::new("Close Active Window", CM_CLOSE)
+            .with_keywords(["window", "close"]),
+        CommandPaletteEntry::new("Zoom Window", CM_ZOOM).with_keywords(["window", "maximize"]),
+        CommandPaletteEntry::new("Size/Move Window", CM_RESIZE)
+            .with_keywords(["window", "move", "resize"]),
         CommandPaletteEntry::new("Inspect Saved Text", CM_DEMO_INSPECT_FILE)
             .with_keywords(["file", "inspect", "preview"]),
         CommandPaletteEntry::new("Quit", CM_QUIT).with_keywords(["exit", "close"]),
     ]
+}
+
+fn is_root_window_command(command: CommandId) -> bool {
+    matches!(
+        command,
+        CM_TILE | CM_CASCADE | CM_CLOSE_ALL | CM_HIDE | CM_CLOSE | CM_ZOOM | CM_RESIZE
+    )
 }
 
 fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDriver + ?Sized>(
@@ -190,6 +209,12 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             WindowListResult::NoWindows => "WindowList found no windows".to_string(),
         };
         let _ = app.root_mut().set_status_text(WidgetId::new(35), message);
+        return Ok(true);
+    }
+    if is_root_window_command(command) {
+        if let Some(bubbled) = app.root_mut().handle_event(&Event::Command(command)) {
+            return handle_demo_command(app, bubbled, input, output, sample_file_path);
+        }
         return Ok(true);
     }
     if command == CM_DEMO_MESSAGE_BOX {

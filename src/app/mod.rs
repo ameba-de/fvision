@@ -1604,7 +1604,7 @@ mod tests {
     };
 
     use crate::{
-        core::{CM_HIDE, Point},
+        core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
         driver::{MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ClockView, CommandPaletteEntry, Dialog, InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON,
@@ -2241,6 +2241,40 @@ mod tests {
             .expect("command_palette succeeds");
 
         assert_eq!(result, CommandPaletteResult::Selected(CommandId::new(901)));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn command_palette_filters_window_commands_from_current_root_state() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.root_mut()
+            .push_child(Window::new(WidgetId::new(1), "Hidden", Rect::new(1, 1, 20, 6)).into());
+        app.root_mut().set_focus(WidgetId::new(1));
+        let _ = app.root_mut().handle_event(&Event::Command(CM_HIDE));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .command_palette_with_drivers(
+                CommandPalette::new(
+                    WidgetId::new(710),
+                    "Commands",
+                    [
+                        CommandPaletteEntry::new("Tile Windows", CM_TILE),
+                        CommandPaletteEntry::new("Window List", CM_WINDOW_LIST),
+                    ],
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("command_palette succeeds");
+
+        assert_eq!(result, CommandPaletteResult::Selected(CM_WINDOW_LIST));
         assert_eq!(app.root().modal_child(), None);
     }
 
