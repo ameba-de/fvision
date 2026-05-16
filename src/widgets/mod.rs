@@ -188,6 +188,8 @@ enum DragInteraction {
     },
     KeyboardResizeMove {
         original_bounds: Rect,
+        original_zoom_rect: Option<Rect>,
+        allow_resize: bool,
     },
 }
 
@@ -31970,6 +31972,8 @@ impl Window {
         if self.drag_interaction.is_none() {
             self.drag_interaction = Some(DragInteraction::KeyboardResizeMove {
                 original_bounds: self.bounds,
+                original_zoom_rect: self.zoom_rect,
+                allow_resize: self.show_grow,
             });
         }
         self.is_dragging = true;
@@ -32072,7 +32076,12 @@ impl Window {
         let Some(drag_interaction) = self.drag_interaction else {
             return EventResult::ignored();
         };
-        let DragInteraction::KeyboardResizeMove { original_bounds } = drag_interaction else {
+        let DragInteraction::KeyboardResizeMove {
+            original_bounds,
+            original_zoom_rect,
+            allow_resize,
+        } = drag_interaction
+        else {
             return EventResult::ignored();
         };
 
@@ -32089,6 +32098,8 @@ impl Window {
                 modifiers,
             } if modifiers == Modifiers::default() => {
                 self.bounds = original_bounds;
+                self.zoom_rect = original_zoom_rect;
+                self.sync_standard_scrollbar_bindings();
                 self.finish_drag();
                 EventResult::handled()
             }
@@ -32097,7 +32108,7 @@ impl Window {
                 modifiers,
             } => {
                 let delta: i16 = if modifiers.control { -8 } else { -1 };
-                if modifiers.shift {
+                if modifiers.shift && allow_resize {
                     self.update_drag_size(crate::core::Size::new(
                         self.bounds.size.width.saturating_add_signed(delta),
                         self.bounds.size.height,
@@ -32112,7 +32123,7 @@ impl Window {
                 modifiers,
             } => {
                 let delta: i16 = if modifiers.control { 8 } else { 1 };
-                if modifiers.shift {
+                if modifiers.shift && allow_resize {
                     self.update_drag_size(crate::core::Size::new(
                         self.bounds.size.width.saturating_add_signed(delta),
                         self.bounds.size.height,
@@ -32125,28 +32136,30 @@ impl Window {
             KeyEvent {
                 code: KeyCode::Up,
                 modifiers,
-            } if !modifiers.alt && !modifiers.control => {
-                if modifiers.shift {
+            } if !modifiers.alt => {
+                let delta: i16 = if modifiers.control { -8 } else { -1 };
+                if modifiers.shift && allow_resize {
                     self.update_drag_size(crate::core::Size::new(
                         self.bounds.size.width,
-                        self.bounds.size.height.saturating_sub(1),
+                        self.bounds.size.height.saturating_add_signed(delta),
                     ));
                 } else {
-                    self.update_drag_position(self.bounds.origin.offset(0, -1));
+                    self.update_drag_position(self.bounds.origin.offset(0, delta as i32));
                 }
                 EventResult::handled()
             }
             KeyEvent {
                 code: KeyCode::Down,
                 modifiers,
-            } if !modifiers.alt && !modifiers.control => {
-                if modifiers.shift {
+            } if !modifiers.alt => {
+                let delta: i16 = if modifiers.control { 8 } else { 1 };
+                if modifiers.shift && allow_resize {
                     self.update_drag_size(crate::core::Size::new(
                         self.bounds.size.width,
-                        self.bounds.size.height.saturating_add(1),
+                        self.bounds.size.height.saturating_add_signed(delta),
                     ));
                 } else {
-                    self.update_drag_position(self.bounds.origin.offset(0, 1));
+                    self.update_drag_position(self.bounds.origin.offset(0, delta as i32));
                 }
                 EventResult::handled()
             }
@@ -39054,6 +39067,107 @@ mod tests {
             modifiers: Modifiers::default(),
         }));
         assert_eq!(root.children[0].bounds(), Rect::new(1, 1, 16, 5));
+    }
+
+    #[test]
+    fn dialog_keyboard_move_does_not_resize_with_shift_arrows() {
+        let mut root = Root::new(Rect::new(0, 0, 40, 12));
+        let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
+            .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).into());
+        root.push_child(dialog.into());
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers {
+                shift: false,
+                control: true,
+                alt: false,
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(root.children[0].bounds(), Rect::new(2, 1, 16, 5));
+    }
+
+    #[test]
+    fn keyboard_drag_ctrl_arrows_move_window_in_both_axes() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 24));
+        root.push_child(Window::new(WidgetId::new(1), "Demo", Rect::new(20, 10, 20, 6)).into());
+
+        let _ = root.handle_event(&Event::Command(CM_RESIZE));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Left,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Up,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(root.children[0].bounds(), Rect::new(12, 2, 20, 6));
+    }
+
+    #[test]
+    fn keyboard_resize_ctrl_shift_arrows_resize_window_in_both_axes() {
+        let mut root = Root::new(Rect::new(0, 0, 60, 24));
+        root.push_child(Window::new(WidgetId::new(1), "Demo", Rect::new(20, 10, 20, 6)).into());
+
+        let _ = root.handle_event(&Event::Command(CM_RESIZE));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                shift: true,
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers {
+                shift: true,
+                control: true,
+                ..Modifiers::default()
+            },
+        }));
+
+        assert_eq!(root.children[0].bounds(), Rect::new(20, 10, 28, 14));
+    }
+
+    #[test]
+    fn keyboard_resize_escape_restores_zoom_state() {
+        let mut root = Root::new(Rect::new(0, 0, 50, 16));
+        root.push_child(Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6)).into());
+
+        let _ = root.handle_event(&Event::Command(CM_ZOOM));
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 50, 16));
+
+        let _ = root.handle_event(&Event::Command(CM_RESIZE));
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 50, 16));
+
+        let _ = root.handle_event(&Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }));
+        assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 50, 16));
+
+        let _ = root.handle_event(&Event::Command(CM_ZOOM));
+        assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 20, 6));
     }
 
     #[test]

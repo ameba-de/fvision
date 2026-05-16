@@ -3719,3 +3719,18 @@ That will turn the current analysis into a concrete, reviewable code structure.
       and command routing still use the modal-confined active-child iterator
     - added a regression proving a modal child does not erase a background
       window during rendering
+
+2026-05-16: Keyboard size/move polish
+    - keyboard size/move now records the original zoom state as well as the
+      original bounds, so `Esc` truly cancels back to the pre-drag state
+    - cancelling keyboard size/move resyncs standard-scrollbar bindings after
+      restoring bounds
+    - dialogs still use Ctrl+F5 as keyboard move mode, but Shift+arrow no
+      longer resizes them because dialog frames have no grow control
+    - Ctrl+Up/Ctrl+Down now match Ctrl+Left/Ctrl+Right by moving eight cells;
+      Ctrl+Shift+Up/Down resize vertically by eight cells for sizeable windows
+    - added regressions for:
+      - dialog keyboard move ignoring resize gestures
+      - Ctrl+arrow movement in both axes
+      - Ctrl+Shift+arrow resizing in both axes
+      - `Esc` restoring zoom state after keyboard resize/move
