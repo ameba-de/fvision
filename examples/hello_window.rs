@@ -144,14 +144,18 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         return Ok(true);
     }
     if command == CM_DEMO_COMMAND_PALETTE {
-        let selected =
-            app.command_palette_with_drivers(demo_command_palette(app), input, output)?;
-        if let CommandPaletteResult::Selected(selected) = selected {
-            return handle_demo_command(app, selected, input, output, sample_file_path);
+        let result =
+            app.dispatch_command_palette_with_drivers(demo_command_palette(app), input, output)?;
+        if let CommandPaletteDispatchResult::Bubbled(command)
+        | CommandPaletteDispatchResult::Command(command) = result
+        {
+            return handle_demo_command(app, command, input, output, sample_file_path);
         }
-        let _ = app
-            .root_mut()
-            .set_status_text(WidgetId::new(35), "Command palette canceled");
+        if !matches!(result, CommandPaletteDispatchResult::Dispatched(_)) {
+            let _ = app
+                .root_mut()
+                .set_status_text(WidgetId::new(35), "Command palette canceled");
+        }
         return Ok(true);
     }
     if command == CM_WINDOW_LIST {

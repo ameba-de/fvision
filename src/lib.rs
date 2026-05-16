@@ -52,10 +52,11 @@ pub mod widgets;
 /// without making the crate root an undifferentiated list of every control.
 pub mod prelude {
     pub use crate::app::{
-        Application, ChDirDialogResult, ColorDialogResult, CommandPaletteResult, EditColorsResult,
-        FileDialogResult, InputBoxResult, InsertSpecialCharacterResult, ListDialogResult,
-        ListDialogState, MessageBoxResult, SaveAsCaptions, SaveAsResult, SelectDirCaptions,
-        SelectDirResult, SpecialCharDialogResult, WindowListCaptions, WindowListResult,
+        Application, ChDirDialogResult, ColorDialogResult, CommandPaletteDispatchResult,
+        CommandPaletteResult, EditColorsResult, FileDialogResult, InputBoxResult,
+        InsertSpecialCharacterResult, ListDialogResult, ListDialogState, MessageBoxResult,
+        SaveAsCaptions, SaveAsResult, SelectDirCaptions, SelectDirResult, SpecialCharDialogResult,
+        WindowListCaptions, WindowListResult,
     };
     pub use crate::core::*;
     pub use crate::driver::{

@@ -372,6 +372,15 @@ pub enum CommandPaletteResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandPaletteDispatchResult {
+    Dispatched(CommandId),
+    Bubbled(CommandId),
+    Cancel,
+    Dismissed,
+    Command(CommandId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ColorDialogResult {
     Ok(Theme),
     Cancel(Theme),
@@ -1026,6 +1035,16 @@ impl Application {
         .with_hotkeys(options.show_hotkeys())
     }
 
+    fn dispatch_command_palette_selection(
+        &mut self,
+        command: CommandId,
+    ) -> CommandPaletteDispatchResult {
+        match self.root.handle_event(&Event::Command(command)) {
+            Some(bubbled) => CommandPaletteDispatchResult::Bubbled(bubbled),
+            None => CommandPaletteDispatchResult::Dispatched(command),
+        }
+    }
+
     /// Displays a live-filtered command palette and returns the selected
     /// command on `OK`.
     pub fn command_palette_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -1067,6 +1086,78 @@ impl Application {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
         self.command_palette_with_drivers(command_palette, &mut input, &mut output)
+    }
+
+    /// Displays a command palette and dispatches the selected command through
+    /// the retained root command path.
+    pub fn dispatch_command_palette_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        command_palette: CommandPalette,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let result = self.command_palette_with_drivers(command_palette, input, output)?;
+        Ok(match result {
+            CommandPaletteResult::Selected(command) => {
+                self.dispatch_command_palette_selection(command)
+            }
+            CommandPaletteResult::Cancel => CommandPaletteDispatchResult::Cancel,
+            CommandPaletteResult::Dismissed => CommandPaletteDispatchResult::Dismissed,
+            CommandPaletteResult::Command(command) => {
+                CommandPaletteDispatchResult::Command(command)
+            }
+        })
+    }
+
+    /// Displays a command palette with the built-in ANSI drivers and dispatches
+    /// the selected command through the retained root command path.
+    pub fn dispatch_command_palette(
+        &mut self,
+        command_palette: CommandPalette,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.dispatch_command_palette_with_drivers(command_palette, &mut input, &mut output)
+    }
+
+    /// Displays a surface-derived command palette and dispatches the selected
+    /// command through the retained root command path.
+    pub fn dispatch_command_palette_from_surfaces_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        options: CommandPaletteOptions,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let command_palette = self.command_palette_from_surfaces_with_options(id, title, options);
+        self.dispatch_command_palette_with_drivers(command_palette, input, output)
+    }
+
+    /// Displays a surface-derived command palette with the built-in ANSI
+    /// drivers and dispatches the selected command through the retained root
+    /// command path.
+    pub fn dispatch_command_palette_from_surfaces(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        options: CommandPaletteOptions,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let mut input = AnsiInputDriver::new();
+        let mut output = AnsiOutputDriver::new();
+        self.dispatch_command_palette_from_surfaces_with_drivers(
+            id,
+            title,
+            options,
+            &mut input,
+            &mut output,
+        )
     }
 
     /// Displays an FV-style color dialog and returns a typed result with the
@@ -2351,6 +2442,96 @@ mod tests {
             .expect("command_palette succeeds");
 
         assert_eq!(result, CommandPaletteResult::Selected(command));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn dispatch_command_palette_dispatches_root_consumed_commands() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        app.root_mut()
+            .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)).into());
+        app.root_mut().set_focus(WidgetId::new(1));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .dispatch_command_palette_with_drivers(
+                CommandPalette::new(
+                    WidgetId::new(712),
+                    "Commands",
+                    [CommandPaletteEntry::new("Hide", CM_HIDE)],
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("command_palette dispatch succeeds");
+
+        assert_eq!(result, CommandPaletteDispatchResult::Dispatched(CM_HIDE));
+        assert!(!app.root().is_command_enabled(CM_HIDE));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn dispatch_command_palette_reports_bubbled_commands() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let command = CommandId::new(951);
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .dispatch_command_palette_with_drivers(
+                CommandPalette::new(
+                    WidgetId::new(713),
+                    "Commands",
+                    [CommandPaletteEntry::new("App Command", command)],
+                ),
+                &mut input,
+                &mut output,
+            )
+            .expect("command_palette dispatch succeeds");
+
+        assert_eq!(result, CommandPaletteDispatchResult::Bubbled(command));
+        assert_eq!(app.root().modal_child(), None);
+    }
+
+    #[test]
+    fn dispatch_command_palette_from_surfaces_reports_bubbled_menu_commands() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let command = CommandId::new(952);
+        app.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+            "~F~ile",
+            1,
+            vec![MenuItem::new("~O~pen", command, 2)],
+        )]));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+            KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            },
+        )]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .dispatch_command_palette_from_surfaces_with_drivers(
+                WidgetId::new(714),
+                "Commands",
+                CommandPaletteOptions::default(),
+                &mut input,
+                &mut output,
+            )
+            .expect("command_palette dispatch succeeds");
+
+        assert_eq!(result, CommandPaletteDispatchResult::Bubbled(command));
         assert_eq!(app.root().modal_child(), None);
     }
 

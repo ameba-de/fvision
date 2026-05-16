@@ -3875,3 +3875,24 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - `hello_window` keeps hotkey metadata available but opens with `Show
       hotkeys` unchecked, so hotkey visibility can be toggled manually in the
       demo
+
+2026-05-17: Command palette dispatch helpers
+    - added `CommandPaletteDispatchResult` to distinguish selected commands
+      that were consumed by the retained root from commands that bubbled back
+      to application code
+    - added `Application::dispatch_command_palette_with_drivers` and
+      `Application::dispatch_command_palette` for apps that want the standard
+      "open palette, select command, route through normal command handling"
+      flow in one call
+    - added surface-derived dispatch helpers so applications can derive the
+      palette from menu/status command surfaces and dispatch the result without
+      manual result plumbing
+    - selected root/window-manager commands are dispatched through
+      `Root::handle_event(Event::Command(...))`; app-specific commands return
+      `Bubbled(command)` so callers can handle them with their existing command
+      switch
+    - the demo command palette now uses the dispatch helper, keeping root
+      commands automatic while forwarding bubbled demo commands to
+      `handle_demo_command`
+    - added regression tests for consumed root commands, bubbled custom
+      commands, and bubbled menu-derived surface commands
