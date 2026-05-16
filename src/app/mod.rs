@@ -1010,6 +1010,19 @@ impl Application {
     pub fn command_palette_entries_from_actions(
         &self,
         actions: &ActionRegistry,
+    ) -> Vec<CommandPaletteEntry> {
+        self.command_palette_entries_from_actions_with_options(
+            actions,
+            CommandPaletteOptions::default(),
+        )
+    }
+
+    /// Builds command-palette entries from application action metadata with
+    /// explicit palette options.
+    #[must_use]
+    pub fn command_palette_entries_from_actions_with_options(
+        &self,
+        actions: &ActionRegistry,
         options: CommandPaletteOptions,
     ) -> Vec<CommandPaletteEntry> {
         actions.command_palette_entries_with_options(options)
@@ -1019,6 +1032,20 @@ impl Application {
     /// supplements them with action-registry metadata.
     #[must_use]
     pub fn command_palette_entries_with_actions(
+        &self,
+        actions: &ActionRegistry,
+    ) -> Vec<CommandPaletteEntry> {
+        self.command_palette_entries_with_actions_and_options(
+            actions,
+            CommandPaletteOptions::default(),
+        )
+    }
+
+    /// Builds command-palette entries from menu/status surfaces and then
+    /// supplements them with action-registry metadata using explicit palette
+    /// options.
+    #[must_use]
+    pub fn command_palette_entries_with_actions_and_options(
         &self,
         actions: &ActionRegistry,
         options: CommandPaletteOptions,
@@ -1064,12 +1091,29 @@ impl Application {
         id: WidgetId,
         title: impl Into<String>,
         actions: &ActionRegistry,
+    ) -> CommandPalette {
+        self.command_palette_from_actions_with_options(
+            id,
+            title,
+            actions,
+            CommandPaletteOptions::default(),
+        )
+    }
+
+    /// Creates a command palette from application action metadata with
+    /// explicit palette options.
+    #[must_use]
+    pub fn command_palette_from_actions_with_options(
+        &self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
         options: CommandPaletteOptions,
     ) -> CommandPalette {
         CommandPalette::new(
             id,
             title,
-            self.command_palette_entries_from_actions(actions, options),
+            self.command_palette_entries_from_actions_with_options(actions, options),
         )
         .with_full_command_path(options.show_full_command_path())
         .with_hotkeys(options.show_hotkeys())
@@ -1083,12 +1127,29 @@ impl Application {
         id: WidgetId,
         title: impl Into<String>,
         actions: &ActionRegistry,
+    ) -> CommandPalette {
+        self.command_palette_from_surfaces_and_actions_with_options(
+            id,
+            title,
+            actions,
+            CommandPaletteOptions::default(),
+        )
+    }
+
+    /// Creates a command palette from menu/status surfaces plus action
+    /// registry metadata with explicit palette options.
+    #[must_use]
+    pub fn command_palette_from_surfaces_and_actions_with_options(
+        &self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
         options: CommandPaletteOptions,
     ) -> CommandPalette {
         CommandPalette::new(
             id,
             title,
-            self.command_palette_entries_with_actions(actions, options),
+            self.command_palette_entries_with_actions_and_options(actions, options),
         )
         .with_full_command_path(options.show_full_command_path())
         .with_hotkeys(options.show_hotkeys())
@@ -1191,6 +1252,23 @@ impl Application {
         &mut self,
         id: WidgetId,
         title: impl Into<String>,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let command_palette = self.command_palette_from_surfaces(id, title);
+        self.dispatch_command_palette_with_drivers(command_palette, input, output)
+    }
+
+    /// Displays a surface-derived command palette with explicit palette
+    /// options and dispatches the selected command through the retained root
+    /// command path.
+    pub fn dispatch_command_palette_from_surfaces_with_options_and_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
         options: CommandPaletteOptions,
         input: &mut I,
         output: &mut O,
@@ -1209,11 +1287,30 @@ impl Application {
         id: WidgetId,
         title: impl Into<String>,
         actions: &ActionRegistry,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let command_palette = self.command_palette_from_actions(id, title, actions);
+        self.dispatch_command_palette_with_drivers(command_palette, input, output)
+    }
+
+    /// Displays an action-registry command palette with explicit palette
+    /// options and dispatches the selected command through the retained root
+    /// command path.
+    pub fn dispatch_command_palette_from_actions_with_options_and_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
         options: CommandPaletteOptions,
         input: &mut I,
         output: &mut O,
     ) -> io::Result<CommandPaletteDispatchResult> {
-        let command_palette = self.command_palette_from_actions(id, title, actions, options);
+        let command_palette =
+            self.command_palette_from_actions_with_options(id, title, actions, options);
         self.dispatch_command_palette_with_drivers(command_palette, input, output)
     }
 
@@ -1227,12 +1324,30 @@ impl Application {
         id: WidgetId,
         title: impl Into<String>,
         actions: &ActionRegistry,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let command_palette = self.command_palette_from_surfaces_and_actions(id, title, actions);
+        self.dispatch_command_palette_with_drivers(command_palette, input, output)
+    }
+
+    /// Displays a surface/action-derived command palette with explicit palette
+    /// options and dispatches the selected command through the retained root
+    /// command path.
+    pub fn dispatch_command_palette_from_surfaces_and_actions_with_options_and_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
         options: CommandPaletteOptions,
         input: &mut I,
         output: &mut O,
     ) -> io::Result<CommandPaletteDispatchResult> {
-        let command_palette =
-            self.command_palette_from_surfaces_and_actions(id, title, actions, options);
+        let command_palette = self
+            .command_palette_from_surfaces_and_actions_with_options(id, title, actions, options);
         self.dispatch_command_palette_with_drivers(command_palette, input, output)
     }
 
@@ -1243,11 +1358,26 @@ impl Application {
         &mut self,
         id: WidgetId,
         title: impl Into<String>,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        self.dispatch_command_palette_from_surfaces_with_options(
+            id,
+            title,
+            CommandPaletteOptions::default(),
+        )
+    }
+
+    /// Displays a surface-derived command palette with the built-in ANSI
+    /// drivers and explicit palette options, then dispatches the selected
+    /// command through the retained root command path.
+    pub fn dispatch_command_palette_from_surfaces_with_options(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
         options: CommandPaletteOptions,
     ) -> io::Result<CommandPaletteDispatchResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
-        self.dispatch_command_palette_from_surfaces_with_drivers(
+        self.dispatch_command_palette_from_surfaces_with_options_and_drivers(
             id,
             title,
             options,
@@ -1264,11 +1394,28 @@ impl Application {
         id: WidgetId,
         title: impl Into<String>,
         actions: &ActionRegistry,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        self.dispatch_command_palette_from_actions_with_options(
+            id,
+            title,
+            actions,
+            CommandPaletteOptions::default(),
+        )
+    }
+
+    /// Displays an action-registry command palette with the built-in ANSI
+    /// drivers and explicit palette options, then dispatches the selected
+    /// command through the retained root command path.
+    pub fn dispatch_command_palette_from_actions_with_options(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
         options: CommandPaletteOptions,
     ) -> io::Result<CommandPaletteDispatchResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
-        self.dispatch_command_palette_from_actions_with_drivers(
+        self.dispatch_command_palette_from_actions_with_options_and_drivers(
             id,
             title,
             actions,
@@ -1286,11 +1433,28 @@ impl Application {
         id: WidgetId,
         title: impl Into<String>,
         actions: &ActionRegistry,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        self.dispatch_command_palette_from_surfaces_and_actions_with_options(
+            id,
+            title,
+            actions,
+            CommandPaletteOptions::default(),
+        )
+    }
+
+    /// Displays a surface/action-derived command palette with the built-in ANSI
+    /// drivers and explicit palette options, then dispatches the selected
+    /// command through the retained root command path.
+    pub fn dispatch_command_palette_from_surfaces_and_actions_with_options(
+        &mut self,
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
         options: CommandPaletteOptions,
     ) -> io::Result<CommandPaletteDispatchResult> {
         let mut input = AnsiInputDriver::new();
         let mut output = AnsiOutputDriver::new();
-        self.dispatch_command_palette_from_surfaces_and_actions_with_drivers(
+        self.dispatch_command_palette_from_surfaces_and_actions_with_options_and_drivers(
             id,
             title,
             actions,
@@ -2666,7 +2830,6 @@ mod tests {
             .dispatch_command_palette_from_surfaces_with_drivers(
                 WidgetId::new(714),
                 "Commands",
-                CommandPaletteOptions::default(),
                 &mut input,
                 &mut output,
             )
@@ -2682,12 +2845,12 @@ mod tests {
         let command = CommandId::new(953);
         let actions = ActionRegistry::new().with_action(
             CommandAction::new("Message ~B~ox", command)
-                .with_path(["File", "Samples"])
+                .with_full_label_path(["File", "Samples"])
                 .with_hotkey_label("Alt+B")
                 .with_keyword("dialog"),
         );
 
-        let palette = app.command_palette_from_actions(
+        let palette = app.command_palette_from_actions_with_options(
             WidgetId::new(715),
             "Commands",
             &actions,
@@ -2695,8 +2858,7 @@ mod tests {
         );
 
         assert_eq!(palette.selected_command(), Some(command));
-        let entries =
-            app.command_palette_entries_from_actions(&actions, CommandPaletteOptions::default());
+        let entries = app.command_palette_entries_from_actions(&actions);
         assert_eq!(
             entries[0].full_label(),
             Some("File / Samples / Message Box")
@@ -2722,7 +2884,6 @@ mod tests {
                 WidgetId::new(716),
                 "Commands",
                 &actions,
-                CommandPaletteOptions::default(),
                 &mut input,
                 &mut output,
             )

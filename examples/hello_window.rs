@@ -97,7 +97,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
 fn demo_command_palette(app: &Application) -> CommandPalette {
     let options = CommandPaletteOptions::default();
     let entries = app
-        .command_palette_entries_with_actions(&demo_actions(), options)
+        .command_palette_entries_with_actions_and_options(&demo_actions(), options)
         .into_iter()
         .filter(|entry| entry.command() != CM_DEMO_COMMAND_PALETTE);
     CommandPalette::new(WidgetId::new(595), "Command Palette", entries).with_help_ctx(358)
@@ -107,7 +107,7 @@ fn sample_action(label: &str, command: CommandId, help_ctx: HelpContext) -> Comm
     CommandAction::new(label, command)
         .with_help_ctx(help_ctx)
         .with_menu_path_items([MenuPathItem::new("~S~amples", 220)])
-        .with_path(["File", "Samples"])
+        .with_full_label_path(["File", "Samples"])
 }
 
 fn demo_actions() -> ActionRegistry {
@@ -196,7 +196,7 @@ fn demo_actions() -> ActionRegistry {
 }
 
 fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
-    let mut items = [
+    let mut items = actions.menu_leaf_items([
         CM_DEMO_MESSAGE_BOX,
         CM_DEMO_INPUT_BOX,
         CM_DEMO_FILE_DIALOG,
@@ -209,10 +209,7 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
         CM_DEMO_COMMAND_PALETTE,
         CM_SAVE,
         CM_DEMO_INSPECT_FILE,
-    ]
-    .into_iter()
-    .filter_map(|command| actions.action(command).map(CommandAction::menu_item))
-    .collect::<Vec<_>>();
+    ]);
     items.push(MenuItem::separator());
     items.push(MenuItem::submenu(
         "~C~ascade",
@@ -229,6 +226,83 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
     ));
     items.push(MenuItem::new("Plain ~I~tem", CommandId::new(33), 223));
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sample_menu_items_are_leaf_commands_until_manual_visual_section() {
+        let actions = demo_actions();
+        let items = sample_menu_items(&actions);
+        let commands = items
+            .iter()
+            .take(12)
+            .map(MenuItem::command_id)
+            .collect::<Vec<_>>();
+
+        assert_eq!(
+            commands,
+            vec![
+                Some(CM_DEMO_MESSAGE_BOX),
+                Some(CM_DEMO_INPUT_BOX),
+                Some(CM_DEMO_FILE_DIALOG),
+                Some(CM_DEMO_SAVE_AS),
+                Some(CM_DEMO_CHANGE_DIR),
+                Some(CM_DEMO_TIMED_BOX),
+                Some(CM_DEMO_LIST_DLG),
+                Some(CM_DEMO_COLORS),
+                Some(CM_DEMO_SPECIAL_CHARS),
+                Some(CM_DEMO_COMMAND_PALETTE),
+                Some(CM_SAVE),
+                Some(CM_DEMO_INSPECT_FILE),
+            ]
+        );
+        assert!(
+            items
+                .iter()
+                .take(12)
+                .all(|item| item.submenu_items().is_none())
+        );
+        assert_eq!(items[12].command_id(), None);
+        assert_eq!(items[13].text(), "~C~ascade");
+        assert!(items[13].submenu_items().is_some());
+    }
+
+    #[test]
+    fn sample_actions_carry_palette_paths_without_nested_sample_menu_items() {
+        let actions = demo_actions();
+        let items = sample_menu_items(&actions);
+
+        assert_eq!(
+            actions
+                .action(CM_DEMO_MESSAGE_BOX)
+                .and_then(CommandAction::full_label),
+            Some("File / Samples / Message Box")
+        );
+        assert_eq!(items[0].text(), "Message ~B~ox");
+        assert_eq!(items[0].command_id(), Some(CM_DEMO_MESSAGE_BOX));
+        assert!(items[0].submenu_items().is_none());
+    }
+
+    #[test]
+    fn sample_action_hints_cover_migrated_contexts() {
+        let actions = demo_actions();
+
+        assert_eq!(
+            actions.hint_for_context(227).as_deref(),
+            Some("Open the standard FV-style InputBox helper")
+        );
+        assert_eq!(
+            actions.hint_for_context(237).as_deref(),
+            Some("Open the live-filtered command palette and execute one of the demo commands")
+        );
+        assert_eq!(
+            hint_for_context(227).as_deref(),
+            Some("Palette inspection mode: compare windows, dialog controls, and cascading menus.")
+        );
+    }
 }
 
 fn is_root_window_command(command: CommandId) -> bool {

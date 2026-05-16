@@ -2771,7 +2771,7 @@ impl CommandAction {
     }
 
     #[must_use]
-    pub fn with_path<I, S>(mut self, path: I) -> Self
+    pub fn with_full_label_path<I, S>(mut self, path: I) -> Self
     where
         I: IntoIterator<Item = S>,
         S: Into<String>,
@@ -3062,6 +3062,17 @@ impl ActionRegistry {
             insert_action_menu_item(&mut items, action.menu_path(), action.menu_item());
         }
         items
+    }
+
+    #[must_use]
+    pub fn menu_leaf_items<I>(&self, commands: I) -> Vec<MenuItem>
+    where
+        I: IntoIterator<Item = CommandId>,
+    {
+        commands
+            .into_iter()
+            .filter_map(|command| self.action(command).map(CommandAction::menu_item))
+            .collect()
     }
 
     #[must_use]
@@ -36093,7 +36104,7 @@ mod tests {
         let command = CommandId::new(720);
         let registry = ActionRegistry::new().with_action(
             CommandAction::new("Message ~B~ox", command)
-                .with_path(["File", "Samples"])
+                .with_full_label_path(["File", "Samples"])
                 .with_hotkey(
                     "Alt+B",
                     KeyEvent {
@@ -36304,6 +36315,28 @@ mod tests {
         assert_eq!(recent.text(), "~R~ecent");
         assert_eq!(recent.help_ctx(), 201);
         assert_eq!(recent_items[0].command_id(), Some(save));
+    }
+
+    #[test]
+    fn action_registry_builds_leaf_menu_items_for_existing_submenus() {
+        let open = CommandId::new(755);
+        let save = CommandId::new(756);
+        let registry = ActionRegistry::new()
+            .with_action(
+                CommandAction::new("~O~pen", open)
+                    .with_menu_path_items([MenuPathItem::new("~F~ile", 200)]),
+            )
+            .with_action(
+                CommandAction::new("~S~ave", save)
+                    .with_menu_path_items([MenuPathItem::new("~F~ile", 200)]),
+            );
+
+        let items = registry.menu_leaf_items([open, save]);
+
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].command_id(), Some(open));
+        assert_eq!(items[1].command_id(), Some(save));
+        assert!(items.iter().all(|item| item.submenu_items().is_none()));
     }
 
     #[test]

@@ -4001,3 +4001,45 @@ That will turn the current analysis into a concrete, reviewable code structure.
       action-generated leaf `MenuItem`s directly instead of asking the registry
       to generate a nested `Samples` submenu, avoiding `File / Samples /
       Samples`
+
+2026-05-17: Action API naming cleanup
+    - renamed the ambiguous `CommandAction::with_path` builder to
+      `with_full_label_path` so command-palette display paths are not confused
+      with menu placement paths
+    - added `ActionRegistry::menu_leaf_items` for callers that already own the
+      submenu/container and only need action-generated command rows
+    - kept `ActionRegistry::menu_items` as the nested tree builder that honors
+      each action's `menu_path`
+    - the demo's `sample_menu_items` now uses `menu_leaf_items`, making the
+      intended mixed manual/generated menu shape explicit
+
+2026-05-17: Action command-palette helper defaults
+    - aligned action-backed `Application` command-palette helpers with the
+      existing surfaces helper naming pattern
+    - short action helper names now use `CommandPaletteOptions::default()`
+      instead of forcing every caller to pass options:
+      `command_palette_entries_from_actions`,
+      `command_palette_entries_with_actions`,
+      `command_palette_from_actions`,
+      `command_palette_from_surfaces_and_actions`, and the matching dispatch
+      helpers
+    - explicit configuration variants now carry `with_options` in the name,
+      including `command_palette_from_actions_with_options` and
+      `command_palette_from_surfaces_and_actions_with_options`
+    - helper variants that also accept caller-provided drivers use the more
+      explicit `with_options_and_drivers` suffix when both knobs are present
+    - surface dispatch helpers were brought into the same shape:
+      `dispatch_command_palette_from_surfaces` now uses default options, while
+      `dispatch_command_palette_from_surfaces_with_options` exposes the
+      configurable built-in-driver form
+
+2026-05-17: Demo action-registry regression coverage
+    - added example-local tests for the `hello_window` action-backed Samples
+      menu shape
+    - locked that the real File/Samples action items are emitted as leaf
+      commands inside the existing manual Samples submenu, preventing another
+      accidental `File / Samples / Samples` nesting regression
+    - locked that action metadata still carries command-palette full labels
+      such as `File / Samples / Message Box`
+    - locked that migrated sample command hints now come from `demo_actions`
+      instead of the fallback `hint_for_context` match
