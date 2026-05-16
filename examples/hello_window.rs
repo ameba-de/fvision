@@ -107,8 +107,9 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
 }
 
 fn demo_command_palette(app: &Application) -> CommandPalette {
+    let options = CommandPaletteOptions::default();
     let entries = app
-        .command_palette_entries()
+        .command_palette_entries_with_options(options)
         .into_iter()
         .filter(|entry| entry.command() != CM_DEMO_COMMAND_PALETTE);
     CommandPalette::new(WidgetId::new(595), "Command Palette", entries).with_help_ctx(358)

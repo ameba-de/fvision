@@ -3838,10 +3838,8 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - command filtering now checks both short and full labels so queries like
       `window` still find all Window-menu commands even when the compact display
       mode is active
-    - command palette default height is now taller so the `Command path` label
-      sits one blank row below the command list, the `Full command path`
-      checkbox sits below that label, and one blank row remains under the
-      checkbox
+    - command palette default height is now taller so the display-options label
+      and related checkboxes sit below the command list with breathing room
 
 2026-05-16: Command palette extraction options
     - added `CommandPaletteOptions` with builder-style switches for menu
@@ -3855,3 +3853,25 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - added `Application::command_palette_from_surfaces_with_options`, which
       also applies the requested initial full-path checkbox state
     - exported `CommandPaletteOptions` through the prelude for application code
+
+2026-05-17: Command palette hotkey display option
+    - `CommandPaletteEntry` now carries an optional hotkey label in addition to
+      short and full command labels
+    - menu-derived entries use the menu item's advertised shortcut label, while
+      status-line-derived entries format their `KeyEvent` into labels such as
+      `F2`, `Alt+B`, or `Ctrl+O`
+    - hotkeys remain searchable keywords regardless of whether they are visible
+      in the list
+    - added `CommandPaletteOptions::with_hotkeys(bool)` and
+      `CommandPalette::with_hotkeys(bool)` so generated palettes can display
+      rows like `Message Box    Alt+B` or
+      `File / Samples / Message Box    Alt+B`
+    - command-surface extraction now merges metadata for duplicate commands, so
+      a menu-derived entry can pick up a status-line hotkey instead of losing it
+      during deduplication
+    - command palette display options now include two checkboxes:
+      `Full command path` and `Show hotkeys`; both default to unchecked
+    - the display-options section label was renamed to `Display options`
+    - `hello_window` keeps hotkey metadata available but opens with `Show
+      hotkeys` unchecked, so hotkey visibility can be toggled manually in the
+      demo

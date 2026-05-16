@@ -1023,6 +1023,7 @@ impl Application {
             self.command_palette_entries_with_options(options),
         )
         .with_full_command_path(options.show_full_command_path())
+        .with_hotkeys(options.show_hotkeys())
     }
 
     /// Displays a live-filtered command palette and returns the selected

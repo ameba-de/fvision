@@ -3,7 +3,7 @@
 use std::{
     borrow::Cow,
     cell::{Cell as FlagCell, RefCell},
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
@@ -1980,17 +1980,19 @@ impl StatusLine {
         help_ctx: HelpContext,
         options: CommandPaletteOptions,
         entries: &mut Vec<CommandPaletteEntry>,
-        seen_commands: &mut BTreeSet<CommandId>,
+        seen_commands: &mut BTreeMap<CommandId, usize>,
     ) {
         for item in self.active_items(help_ctx) {
-            if (!item.enabled && !options.include_static_disabled)
-                || !seen_commands.insert(item.command)
-            {
+            if !item.enabled && !options.include_static_disabled {
                 continue;
             }
-            entries.push(
+            let hotkey = command_palette_key_label(item.key);
+            push_command_palette_entry(
+                entries,
+                seen_commands,
                 CommandPaletteEntry::new(command_palette_label(&item.text), item.command)
-                    .with_keywords(["status"]),
+                    .with_hotkey_label(hotkey.clone())
+                    .with_keywords(["status".to_string(), hotkey]),
             );
         }
     }
@@ -2369,7 +2371,7 @@ impl MenuItem {
         path: &mut Vec<String>,
         options: CommandPaletteOptions,
         entries: &mut Vec<CommandPaletteEntry>,
-        seen_commands: &mut BTreeSet<CommandId>,
+        seen_commands: &mut BTreeMap<CommandId, usize>,
     ) {
         if self.is_separator() || (!self.enabled && !options.include_static_disabled) {
             return;
@@ -2378,10 +2380,6 @@ impl MenuItem {
         let label = command_palette_label(&self.text);
         match &self.kind {
             MenuItemKind::Command(command) => {
-                if !seen_commands.insert(*command) {
-                    return;
-                }
-
                 let command_label = if path.is_empty() {
                     label.clone()
                 } else {
@@ -2392,9 +2390,17 @@ impl MenuItem {
                     keywords.push(shortcut.label.clone());
                 }
                 keywords.push(label);
-                entries.push(
+                push_command_palette_entry(
+                    entries,
+                    seen_commands,
                     CommandPaletteEntry::new(command_palette_label(&self.text), *command)
                         .with_full_label(command_label)
+                        .with_hotkey_label(
+                            self.shortcut
+                                .as_ref()
+                                .map(|shortcut| shortcut.label.clone())
+                                .unwrap_or_default(),
+                        )
                         .with_keywords(keywords),
                 );
             }
@@ -2414,12 +2420,50 @@ fn command_palette_label(text: &str) -> String {
     text.chars().filter(|ch| *ch != '~').collect()
 }
 
+fn command_palette_key_label(key: KeyEvent) -> String {
+    if key.code == KeyCode::BackTab {
+        return "Shift+Tab".to_string();
+    }
+
+    let mut parts = Vec::new();
+    if key.modifiers.control {
+        parts.push("Ctrl".to_string());
+    }
+    if key.modifiers.alt {
+        parts.push("Alt".to_string());
+    }
+    if key.modifiers.shift {
+        parts.push("Shift".to_string());
+    }
+    parts.push(match key.code {
+        KeyCode::Char(ch) => ch.to_ascii_uppercase().to_string(),
+        KeyCode::Escape => "Esc".to_string(),
+        KeyCode::Enter => "Enter".to_string(),
+        KeyCode::Tab => "Tab".to_string(),
+        KeyCode::BackTab => "Shift+Tab".to_string(),
+        KeyCode::Backspace => "Backspace".to_string(),
+        KeyCode::Up => "Up".to_string(),
+        KeyCode::Down => "Down".to_string(),
+        KeyCode::Left => "Left".to_string(),
+        KeyCode::Right => "Right".to_string(),
+        KeyCode::Home => "Home".to_string(),
+        KeyCode::End => "End".to_string(),
+        KeyCode::PageUp => "PgUp".to_string(),
+        KeyCode::PageDown => "PgDn".to_string(),
+        KeyCode::Insert => "Ins".to_string(),
+        KeyCode::Delete => "Del".to_string(),
+        KeyCode::Function(number) => format!("F{number}"),
+    });
+    parts.join("+")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CommandPaletteOptions {
     include_menu: bool,
     include_status_line: bool,
     include_static_disabled: bool,
     show_full_command_path: bool,
+    show_hotkeys: bool,
 }
 
 impl CommandPaletteOptions {
@@ -2430,6 +2474,7 @@ impl CommandPaletteOptions {
             include_status_line: true,
             include_static_disabled: false,
             show_full_command_path: false,
+            show_hotkeys: false,
         }
     }
 
@@ -2464,6 +2509,11 @@ impl CommandPaletteOptions {
     }
 
     #[must_use]
+    pub const fn show_hotkeys(self) -> bool {
+        self.show_hotkeys
+    }
+
+    #[must_use]
     pub const fn with_menu(mut self, include: bool) -> Self {
         self.include_menu = include;
         self
@@ -2486,12 +2536,34 @@ impl CommandPaletteOptions {
         self.show_full_command_path = show;
         self
     }
+
+    #[must_use]
+    pub const fn with_hotkeys(mut self, show: bool) -> Self {
+        self.show_hotkeys = show;
+        self
+    }
 }
 
 impl Default for CommandPaletteOptions {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn push_command_palette_entry(
+    entries: &mut Vec<CommandPaletteEntry>,
+    seen_commands: &mut BTreeMap<CommandId, usize>,
+    entry: CommandPaletteEntry,
+) {
+    if let Some(index) = seen_commands.get(&entry.command).copied() {
+        if let Some(existing) = entries.get_mut(index) {
+            existing.merge_missing_metadata(entry);
+        }
+        return;
+    }
+
+    seen_commands.insert(entry.command, entries.len());
+    entries.push(entry);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3209,7 +3281,7 @@ impl MenuBar {
         &self,
         options: CommandPaletteOptions,
         entries: &mut Vec<CommandPaletteEntry>,
-        seen_commands: &mut BTreeSet<CommandId>,
+        seen_commands: &mut BTreeMap<CommandId, usize>,
     ) {
         let mut path = Vec::new();
         for item in &self.items {
@@ -8856,7 +8928,7 @@ impl Root {
         options: CommandPaletteOptions,
     ) -> Vec<CommandPaletteEntry> {
         let mut entries = Vec::new();
-        let mut seen_commands = BTreeSet::new();
+        let mut seen_commands = BTreeMap::new();
 
         if options.include_menu {
             if let Some(menu_bar) = &self.menu_bar {
@@ -26057,6 +26129,7 @@ impl FilterInput {
 pub struct CommandPaletteEntry {
     label: String,
     full_label: Option<String>,
+    hotkey_label: Option<String>,
     command: CommandId,
     keywords: Vec<String>,
 }
@@ -26067,6 +26140,7 @@ impl CommandPaletteEntry {
         Self {
             label: label.into(),
             full_label: None,
+            hotkey_label: None,
             command,
             keywords: Vec::new(),
         }
@@ -26089,6 +26163,15 @@ impl CommandPaletteEntry {
     }
 
     #[must_use]
+    pub fn with_hotkey_label(mut self, label: impl Into<String>) -> Self {
+        let label = label.into();
+        if !label.is_empty() {
+            self.hotkey_label = Some(label);
+        }
+        self
+    }
+
+    #[must_use]
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -26099,15 +26182,40 @@ impl CommandPaletteEntry {
     }
 
     #[must_use]
+    pub fn hotkey_label(&self) -> Option<&str> {
+        self.hotkey_label.as_deref()
+    }
+
+    #[must_use]
     pub const fn command(&self) -> CommandId {
         self.command
     }
 
-    fn display_label(&self, full_path: bool) -> &str {
-        if full_path {
+    fn display_label(&self, full_path: bool, show_hotkey: bool) -> String {
+        let label = if full_path {
             self.full_label.as_deref().unwrap_or(&self.label)
         } else {
             &self.label
+        };
+        if show_hotkey {
+            if let Some(hotkey) = &self.hotkey_label {
+                return format!("{label}    {hotkey}");
+            }
+        }
+        label.to_string()
+    }
+
+    fn merge_missing_metadata(&mut self, other: CommandPaletteEntry) {
+        if self.full_label.is_none() {
+            self.full_label = other.full_label;
+        }
+        if self.hotkey_label.is_none() {
+            self.hotkey_label = other.hotkey_label;
+        }
+        for keyword in other.keywords {
+            if !self.keywords.contains(&keyword) {
+                self.keywords.push(keyword);
+            }
         }
     }
 
@@ -26140,8 +26248,9 @@ impl CommandPaletteEntry {
 pub struct CommandPaletteCaptions {
     pub filter: String,
     pub commands: String,
-    pub command_path: String,
+    pub display_options: String,
     pub full_command_path: String,
+    pub show_hotkeys: String,
     pub open: String,
     pub cancel: String,
 }
@@ -26151,8 +26260,9 @@ impl Default for CommandPaletteCaptions {
         Self {
             filter: "Filter".into(),
             commands: "Commands".into(),
-            command_path: "Command path".into(),
+            display_options: "Display options".into(),
             full_command_path: "Full command path".into(),
+            show_hotkeys: "Show hotkeys".into(),
             open: "~O~pen".into(),
             cancel: "Cancel".into(),
         }
@@ -26173,14 +26283,20 @@ impl CommandPaletteCaptions {
     }
 
     #[must_use]
-    pub fn with_command_path(mut self, label: impl Into<String>) -> Self {
-        self.command_path = label.into();
+    pub fn with_display_options(mut self, label: impl Into<String>) -> Self {
+        self.display_options = label.into();
         self
     }
 
     #[must_use]
     pub fn with_full_command_path(mut self, label: impl Into<String>) -> Self {
         self.full_command_path = label.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_show_hotkeys(mut self, label: impl Into<String>) -> Self {
+        self.show_hotkeys = label.into();
         self
     }
 
@@ -26205,7 +26321,7 @@ pub struct CommandPalette {
     palette_family: PaletteFamily,
     filter: FilterInput,
     list: ListBox,
-    full_path: CheckBoxes,
+    display_options: CheckBoxes,
     buttons: Vec<Button>,
     entries: Vec<CommandPaletteEntry>,
     visible_entries: Vec<usize>,
@@ -26224,7 +26340,7 @@ impl CommandPalette {
         title: impl Into<String>,
         entries: impl IntoIterator<Item = CommandPaletteEntry>,
     ) -> Self {
-        Self::with_bounds(id, title, Rect::new(0, 0, 60, 19), entries)
+        Self::with_bounds(id, title, Rect::new(0, 0, 60, 20), entries)
     }
 
     #[must_use]
@@ -26256,10 +26372,13 @@ impl CommandPalette {
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            full_path: CheckBoxes::new(
+            display_options: CheckBoxes::new(
                 WidgetId::new(id.0 + Self::FULL_PATH_OFFSET),
-                Rect::new(1, 15, bounds.size.width.saturating_sub(16), 1),
-                [captions.full_command_path.as_str()],
+                Rect::new(1, 15, bounds.size.width.saturating_sub(16), 2),
+                [
+                    captions.full_command_path.as_str(),
+                    captions.show_hotkeys.as_str(),
+                ],
             ),
             buttons: build_command_palette_buttons(id, bounds.size.width as i32, &captions),
             entries: entries.into_iter().collect(),
@@ -26302,7 +26421,7 @@ impl CommandPalette {
         self.window = self.window.with_help_ctx(help_ctx);
         self.filter = self.filter.with_help_ctx(help_ctx);
         self.list = self.list.with_help_ctx(help_ctx);
-        self.full_path = self.full_path.with_help_ctx(help_ctx);
+        self.display_options = self.display_options.with_help_ctx(help_ctx);
         self
     }
 
@@ -26340,7 +26459,14 @@ impl CommandPalette {
 
     #[must_use]
     pub fn with_full_command_path(mut self, enabled: bool) -> Self {
-        self.full_path.set_checked(0, enabled);
+        self.display_options.set_checked(0, enabled);
+        self.sync_visible_entries(self.selected_command());
+        self
+    }
+
+    #[must_use]
+    pub fn with_hotkeys(mut self, enabled: bool) -> Self {
+        self.display_options.set_checked(1, enabled);
         self.sync_visible_entries(self.selected_command());
         self
     }
@@ -26356,13 +26482,16 @@ impl CommandPalette {
     pub fn with_captions(mut self, captions: CommandPaletteCaptions) -> Self {
         set_button_label(&mut self.buttons, CM_OK, &captions.open);
         set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
-        self.full_path = CheckBoxes::new(
-            self.full_path.id(),
-            self.full_path.bounds(),
-            [captions.full_command_path.as_str()],
+        self.display_options = CheckBoxes::new(
+            self.display_options.id(),
+            self.display_options.bounds(),
+            [
+                captions.full_command_path.as_str(),
+                captions.show_hotkeys.as_str(),
+            ],
         )
         .with_help_ctx(self.help_ctx)
-        .with_checked_mask(self.full_path.checked_mask());
+        .with_checked_mask(self.display_options.checked_mask());
         self.captions = captions;
         self
     }
@@ -26374,7 +26503,7 @@ impl CommandPalette {
         let controls = theme.control_themes(context);
         self.filter.apply_control_theme(&controls);
         self.list.apply_theme_in_context(theme, context, &controls);
-        self.full_path.apply_control_theme(&controls);
+        self.display_options.apply_control_theme(&controls);
         for button in &mut self.buttons {
             button.apply_control_theme(&controls);
         }
@@ -26398,7 +26527,7 @@ impl CommandPalette {
         id == self.id()
             || id == self.filter.id()
             || id == self.list.id()
-            || id == self.full_path.id()
+            || id == self.display_options.id()
             || self.buttons.iter().any(|button| button.id() == id)
     }
 
@@ -26411,8 +26540,8 @@ impl CommandPalette {
         if self.list.is_focusable() {
             ids.push(self.list.id());
         }
-        if self.full_path.is_focusable() {
-            ids.push(self.full_path.id());
+        if self.display_options.is_focusable() {
+            ids.push(self.display_options.id());
         }
         ids.extend(self.buttons.iter().map(Button::id));
     }
@@ -26504,7 +26633,7 @@ impl CommandPalette {
         );
         surface.write_text(
             content_origin.offset(1, 14),
-            &self.captions.command_path,
+            &self.captions.display_options,
             label_style,
             surface_origin,
             content_clip,
@@ -26524,7 +26653,7 @@ impl CommandPalette {
             surface_origin,
             focused,
         );
-        self.full_path.draw(
+        self.display_options.draw(
             surface,
             content_origin,
             content_clip,
@@ -26570,10 +26699,10 @@ impl CommandPalette {
             self.filter.route_event_to(target, event)
         } else if target == self.list.id() {
             self.list.route_event_to(target, event)
-        } else if target == self.full_path.id() {
-            let before = self.full_path.checked_mask();
-            let result = self.full_path.route_event_to(target, event);
-            if self.full_path.checked_mask() != before {
+        } else if target == self.display_options.id() {
+            let before = self.display_options.checked_mask();
+            let result = self.display_options.route_event_to(target, event);
+            if self.display_options.checked_mask() != before {
                 EventResult::command(self.filter.change_command()).with_focus(target)
             } else {
                 result
@@ -26670,7 +26799,7 @@ impl CommandPalette {
     }
 
     fn sync_selection_side_effects(&mut self, target: WidgetId, result: &EventResult) {
-        if (target == self.filter.id() || target == self.full_path.id())
+        if (target == self.filter.id() || target == self.display_options.id())
             && result.command_id() == Some(self.filter.change_command())
         {
             self.sync_visible_entries(self.selected_command());
@@ -26787,12 +26916,15 @@ impl CommandPalette {
         } else if target == self.list.id() {
             self.list
                 .route_mouse_event_to(target, mouse, content_origin, content_clip)
-        } else if target == self.full_path.id() {
-            let before = self.full_path.checked_mask();
-            let result =
-                self.full_path
-                    .route_mouse_event_to(target, mouse, content_origin, content_clip);
-            if self.full_path.checked_mask() != before {
+        } else if target == self.display_options.id() {
+            let before = self.display_options.checked_mask();
+            let result = self.display_options.route_mouse_event_to(
+                target,
+                mouse,
+                content_origin,
+                content_clip,
+            );
+            if self.display_options.checked_mask() != before {
                 EventResult::command(self.filter.change_command()).with_focus(target)
             } else {
                 result
@@ -26844,11 +26976,11 @@ impl CommandPalette {
             return Some(self.list.id());
         }
         if self
-            .full_path
+            .display_options
             .hit_test(point, content_origin, content_clip)
             .is_some()
         {
-            return Some(self.full_path.id());
+            return Some(self.display_options.id());
         }
         if let Some(button_id) = self.buttons.iter().find_map(|button| {
             button
@@ -26894,11 +27026,11 @@ impl CommandPalette {
             return Some(self.list.id());
         }
         if self
-            .full_path
+            .display_options
             .hit_test(point, content_origin, content_clip)
             .is_some()
         {
-            return Some(self.full_path.id());
+            return Some(self.display_options.id());
         }
         if let Some(button_id) = self.buttons.iter().find_map(|button| {
             button
@@ -26920,8 +27052,8 @@ impl CommandPalette {
         if target == self.list.id() {
             return self.list.cancel_pointer_interaction(target);
         }
-        if target == self.full_path.id() {
-            return self.full_path.cancel_pointer_interaction(target);
+        if target == self.display_options.id() {
+            return self.display_options.cancel_pointer_interaction(target);
         }
         if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
             return button.cancel_pointer_interaction(target);
@@ -26940,7 +27072,8 @@ impl CommandPalette {
 
     fn sync_visible_entries(&mut self, preferred_command: Option<CommandId>) {
         let query = self.filter.text();
-        let show_full_path = self.full_path.is_checked(0);
+        let show_full_path = self.display_options.is_checked(0);
+        let show_hotkeys = self.display_options.is_checked(1);
         let label_matches: Vec<usize> = self
             .entries
             .iter()
@@ -26962,7 +27095,7 @@ impl CommandPalette {
             .filter_map(|index| {
                 self.entries
                     .get(*index)
-                    .map(|entry| entry.display_label(show_full_path).to_string())
+                    .map(|entry| entry.display_label(show_full_path, show_hotkeys))
             })
             .collect();
         self.list.focused_item = preferred_command
@@ -35209,7 +35342,16 @@ mod tests {
             "~F~ile",
             10,
             vec![
-                MenuItem::new("~O~pen", open, 11),
+                MenuItem::new("~O~pen", open, 11).with_hotkey(
+                    "Ctrl+O",
+                    KeyEvent {
+                        code: KeyCode::Char('o'),
+                        modifiers: Modifiers {
+                            control: true,
+                            ..Modifiers::default()
+                        },
+                    },
+                ),
                 MenuItem::new("Disabled", disabled, 12).disabled(),
                 MenuItem::submenu(
                     "~S~amples",
@@ -35231,6 +35373,17 @@ mod tests {
                                 modifiers: Modifiers::default(),
                             },
                             open,
+                        ),
+                        StatusItem::new(
+                            "Message ~B~ox",
+                            KeyEvent {
+                                code: KeyCode::Char('b'),
+                                modifiers: Modifiers {
+                                    alt: true,
+                                    ..Modifiers::default()
+                                },
+                            },
+                            message,
                         ),
                         StatusItem::new(
                             "Status ~O~nly",
@@ -35271,10 +35424,13 @@ mod tests {
             ]
         );
         assert_eq!(entries[0].full_label(), Some("File / Open"));
+        assert_eq!(entries[0].hotkey_label(), Some("Ctrl+O"));
         assert_eq!(
             entries[1].full_label(),
             Some("File / Samples / Message Box")
         );
+        assert_eq!(entries[1].hotkey_label(), Some("Alt+B"));
+        assert_eq!(entries[2].hotkey_label(), Some("S"));
         let palette = CommandPalette::new(WidgetId::new(900), "Commands", entries)
             .with_filter_text("samples");
         assert_eq!(palette.selected_command(), Some(message));
@@ -35466,7 +35622,7 @@ mod tests {
         );
 
         let result = palette.route_event_to(
-            palette.full_path.id(),
+            palette.display_options.id(),
             &Event::Key(KeyEvent {
                 code: KeyCode::Char(' '),
                 modifiers: Modifiers::default(),
@@ -35482,6 +35638,82 @@ mod tests {
             ]
         );
         assert_eq!(palette.selected_command(), Some(CommandId::new(70)));
+    }
+
+    #[test]
+    fn command_palette_can_show_hotkey_labels_in_visible_rows() {
+        let palette = CommandPalette::new(
+            WidgetId::new(1),
+            "Palette",
+            [
+                CommandPaletteEntry::new("Tile", CommandId::new(70))
+                    .with_full_label("Window / Tile")
+                    .with_hotkey_label("Alt+T"),
+                CommandPaletteEntry::new("Message Box", CommandId::new(71))
+                    .with_full_label("File / Samples / Message Box")
+                    .with_hotkey_label("Alt+B"),
+            ],
+        )
+        .with_hotkeys(true);
+
+        assert_eq!(
+            palette.list.items,
+            vec![
+                "Tile    Alt+T".to_string(),
+                "Message Box    Alt+B".to_string()
+            ]
+        );
+
+        let palette = palette.with_full_command_path(true);
+        assert_eq!(
+            palette.list.items,
+            vec![
+                "Window / Tile    Alt+T".to_string(),
+                "File / Samples / Message Box    Alt+B".to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn command_palette_show_hotkeys_checkbox_switches_visible_rows() {
+        let mut palette = CommandPalette::new(
+            WidgetId::new(1),
+            "Palette",
+            [
+                CommandPaletteEntry::new("Tile", CommandId::new(70)).with_hotkey_label("Alt+T"),
+                CommandPaletteEntry::new("Message Box", CommandId::new(71))
+                    .with_hotkey_label("Alt+B"),
+            ],
+        );
+
+        assert_eq!(
+            palette.list.items,
+            vec!["Tile".to_string(), "Message Box".to_string()]
+        );
+
+        let _ = palette.route_event_to(
+            palette.display_options.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        );
+        let result = palette.route_event_to(
+            palette.display_options.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: Modifiers::default(),
+            }),
+        );
+
+        assert_eq!(result.command_id(), None);
+        assert_eq!(
+            palette.list.items,
+            vec![
+                "Tile    Alt+T".to_string(),
+                "Message Box    Alt+B".to_string()
+            ]
+        );
     }
 
     #[test]
@@ -35517,18 +35749,33 @@ mod tests {
         root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
             "~F~ile",
             1,
-            vec![MenuItem::new("~O~pen", command, 2)],
+            vec![MenuItem::new("~O~pen", command, 2).with_hotkey(
+                "Ctrl+O",
+                KeyEvent {
+                    code: KeyCode::Char('o'),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                },
+            )],
         )]));
-        let options = CommandPaletteOptions::default().with_full_command_path(true);
+        let options = CommandPaletteOptions::default()
+            .with_full_command_path(true)
+            .with_hotkeys(true);
 
         let palette = CommandPalette::new(
             WidgetId::new(1),
             "Palette",
             root.command_palette_entries_with_options(options),
         )
-        .with_full_command_path(options.show_full_command_path());
+        .with_full_command_path(options.show_full_command_path())
+        .with_hotkeys(options.show_hotkeys());
 
-        assert_eq!(palette.list.items, vec!["File / Open".to_string()]);
+        assert_eq!(
+            palette.list.items,
+            vec!["File / Open    Ctrl+O".to_string()]
+        );
         assert_eq!(palette.selected_command(), Some(command));
     }
 
@@ -42271,17 +42518,22 @@ mod tests {
         .with_captions(CommandPaletteCaptions {
             filter: "Suche".into(),
             commands: "Befehle".into(),
-            command_path: "Befehlspfad".into(),
+            display_options: "Anzeigeoptionen".into(),
             full_command_path: "Voller Befehlspfad".into(),
+            show_hotkeys: "Tastenkuerzel anzeigen".into(),
             open: "~O~effnen".into(),
             cancel: "~A~bbruch".into(),
         });
         assert_eq!(command_palette.captions.filter, "Suche");
         assert_eq!(command_palette.captions.commands, "Befehle");
-        assert_eq!(command_palette.captions.command_path, "Befehlspfad");
+        assert_eq!(command_palette.captions.display_options, "Anzeigeoptionen");
         assert_eq!(
-            command_palette.full_path.cluster.items[0].text,
+            command_palette.display_options.cluster.items[0].text,
             "Voller Befehlspfad"
+        );
+        assert_eq!(
+            command_palette.display_options.cluster.items[1].text,
+            "Tastenkuerzel anzeigen"
         );
         assert_eq!(
             command_palette
