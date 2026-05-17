@@ -805,6 +805,61 @@ mod tests {
     }
 
     #[test]
+    fn terminal_capabilities_classify_freebsd_console_conservatively() {
+        let capabilities = terminal_capabilities_from_values("cons25", "", "C");
+        assert_eq!(capabilities.family, TerminalFamily::FreeBsdConsole);
+        assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(
+            capabilities.glyph_mode,
+            TerminalGlyphMode::AlternateCharacterSet
+        );
+        assert!(!capabilities.cursor_shape);
+        assert!(!capabilities.focus_reporting);
+        assert!(!capabilities.mouse_reporting);
+        assert!(!capabilities.sgr_mouse);
+        assert!(!capabilities.bracketed_paste);
+        assert!(!capabilities.alternate_screen);
+        assert!(!capabilities.autowrap_control);
+    }
+
+    #[test]
+    fn terminal_capabilities_classify_dumb_and_missing_terms_conservatively() {
+        let missing = terminal_capabilities_from_values("", "", "en_US.UTF-8");
+        assert_eq!(missing.family, TerminalFamily::Unknown);
+        assert_eq!(missing.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(missing.glyph_mode, TerminalGlyphMode::Unicode);
+        assert!(!missing.cursor_shape);
+        assert!(!missing.focus_reporting);
+        assert!(!missing.mouse_reporting);
+        assert!(!missing.bracketed_paste);
+        assert!(!missing.autowrap_control);
+
+        let dumb = terminal_capabilities_from_values("dumb", "truecolor", "en_US.UTF-8");
+        assert_eq!(dumb.family, TerminalFamily::Unknown);
+        assert_eq!(dumb.color_mode, TerminalColorMode::Monochrome);
+        assert_eq!(dumb.glyph_mode, TerminalGlyphMode::Unicode);
+        assert!(!dumb.cursor_shape);
+        assert!(!dumb.focus_reporting);
+        assert!(!dumb.mouse_reporting);
+        assert!(!dumb.bracketed_paste);
+        assert!(!dumb.autowrap_control);
+    }
+
+    #[test]
+    fn terminal_capabilities_classify_vt_terms_as_basic_ansi() {
+        let capabilities = terminal_capabilities_from_values("vt100", "", "en_US.UTF-8");
+        assert_eq!(capabilities.family, TerminalFamily::Unknown);
+        assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::Unicode);
+        assert!(!capabilities.cursor_shape);
+        assert!(!capabilities.focus_reporting);
+        assert!(!capabilities.mouse_reporting);
+        assert!(!capabilities.bracketed_paste);
+        assert!(!capabilities.alternate_screen);
+        assert!(!capabilities.autowrap_control);
+    }
+
+    #[test]
     fn terminal_capabilities_classify_truecolor_xterm() {
         let capabilities =
             terminal_capabilities_from_values("xterm-256color", "truecolor", "en_US.UTF-8");

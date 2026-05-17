@@ -102,6 +102,29 @@ impl TerminalCapabilities {
     }
 
     #[must_use]
+    pub const fn basic_ansi(family: TerminalFamily) -> Self {
+        Self {
+            family,
+            color_mode: TerminalColorMode::Ansi16,
+            glyph_mode: TerminalGlyphMode::Unicode,
+            cursor_shape: false,
+            focus_reporting: false,
+            mouse_reporting: false,
+            mouse_drag_reporting: false,
+            mouse_all_motion_reporting: false,
+            sgr_mouse: false,
+            bracketed_paste: false,
+            alternate_screen: false,
+            autowrap_control: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn unknown() -> Self {
+        Self::basic_ansi(TerminalFamily::Unknown)
+    }
+
+    #[must_use]
     pub fn from_environment() -> Self {
         let term = env::var("TERM").unwrap_or_default();
         let color_term = env::var("COLORTERM").unwrap_or_default();
@@ -119,46 +142,41 @@ pub(super) fn terminal_capabilities_from_values(
     color_term: &str,
     lang: &str,
 ) -> TerminalCapabilities {
-    let mut capabilities = TerminalCapabilities::xterm_like();
-
     let term_lower = term.to_ascii_lowercase();
-    if term_lower == "linux" {
-        capabilities.family = TerminalFamily::LinuxConsole;
-        capabilities.cursor_shape = false;
-        capabilities.focus_reporting = false;
-        capabilities.mouse_reporting = false;
-        capabilities.mouse_drag_reporting = false;
-        capabilities.mouse_all_motion_reporting = false;
-        capabilities.sgr_mouse = false;
-        capabilities.bracketed_paste = false;
-        capabilities.alternate_screen = false;
-        capabilities.autowrap_control = false;
-        capabilities.glyph_mode = TerminalGlyphMode::CodePage437;
+    let mut capabilities = if term_lower.is_empty() || term_lower == "dumb" {
+        TerminalCapabilities::unknown()
+    } else if term_lower == "linux" {
+        TerminalCapabilities {
+            family: TerminalFamily::LinuxConsole,
+            glyph_mode: TerminalGlyphMode::CodePage437,
+            ..TerminalCapabilities::basic_ansi(TerminalFamily::LinuxConsole)
+        }
     } else if term_lower.starts_with("cons") || term_lower.starts_with("freebsd") {
-        capabilities.family = TerminalFamily::FreeBsdConsole;
-        capabilities.cursor_shape = false;
-        capabilities.focus_reporting = false;
-        capabilities.mouse_reporting = false;
-        capabilities.mouse_drag_reporting = false;
-        capabilities.mouse_all_motion_reporting = false;
-        capabilities.sgr_mouse = false;
-        capabilities.bracketed_paste = false;
-        capabilities.alternate_screen = false;
-        capabilities.autowrap_control = false;
-        capabilities.glyph_mode = TerminalGlyphMode::AlternateCharacterSet;
-    }
+        TerminalCapabilities {
+            family: TerminalFamily::FreeBsdConsole,
+            glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
+            ..TerminalCapabilities::basic_ansi(TerminalFamily::FreeBsdConsole)
+        }
+    } else if term_lower.starts_with("vt")
+        || term_lower == "ansi"
+        || term_lower == "pcansi"
+        || term_lower == "wyse"
+    {
+        TerminalCapabilities::basic_ansi(TerminalFamily::Unknown)
+    } else {
+        TerminalCapabilities::xterm_like()
+    };
 
     let color_term_lower = color_term.to_ascii_lowercase();
-    capabilities.color_mode =
-        if color_term_lower.contains("truecolor") || color_term_lower.contains("24bit") {
-            TerminalColorMode::TrueColor
-        } else if term_lower.contains("256color") {
-            TerminalColorMode::Ansi256
-        } else if term_lower == "dumb" {
-            TerminalColorMode::Monochrome
-        } else {
-            TerminalColorMode::Ansi16
-        };
+    capabilities.color_mode = if term_lower == "dumb" {
+        TerminalColorMode::Monochrome
+    } else if color_term_lower.contains("truecolor") || color_term_lower.contains("24bit") {
+        TerminalColorMode::TrueColor
+    } else if term_lower.contains("256color") {
+        TerminalColorMode::Ansi256
+    } else {
+        TerminalColorMode::Ansi16
+    };
 
     let lang_upper = lang.to_ascii_uppercase();
     if !lang_upper.contains("UTF-8") && !lang_upper.contains("UTF8") {
