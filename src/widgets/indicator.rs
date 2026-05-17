@@ -128,3 +128,9 @@ impl Indicator {
         );
     }
 }
+
+impl Default for Indicator {
+    fn default() -> Self {
+        Self::new()
+    }
+}

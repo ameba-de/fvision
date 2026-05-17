@@ -4,17 +4,12 @@
 ///
 /// Supporting both indexed and RGB colors keeps the core model flexible while
 /// we figure out exactly how much terminal capability we want to expose later.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Color {
+    #[default]
     Default,
     Indexed(u8),
     Rgb(u8, u8, u8),
-}
-
-impl Default for Color {
-    fn default() -> Self {
-        Self::Default
-    }
 }
 
 /// The visual style of a rendered cell.

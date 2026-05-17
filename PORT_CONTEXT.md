@@ -4678,3 +4678,15 @@ That will turn the current analysis into a concrete, reviewable code structure.
       and the test module hook
     - this is intended as a mechanical readability refactor with no behavior
       change
+
+2026-05-17: Clippy cleanup pass
+    - ran `cargo clippy --fix --all-targets` and applied the machine-applicable
+      cleanup suggestions across backend, app, core, and widget modules
+    - manually resolved the remaining simple lints: redundant branches,
+      optional `?` conversions, default-initializer cleanup, `Indicator`
+      `Default`, leftover spacing, and a mutable test option binding
+    - kept architecture-affecting lints intentionally non-invasive by adding
+      targeted allows for retained-tree/declarative enum size and internal
+      drawing helper argument counts, rather than boxing public enum variants
+      or reshaping draw APIs during a cleanup pass
+    - `cargo clippy --all-targets` now completes without warnings

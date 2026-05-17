@@ -1071,10 +1071,10 @@ impl ChDirDialog {
         clipboard: &mut Option<String>,
     ) -> EventResult {
         let _ = clipboard;
-        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
-            if button.command() == command {
-                return self.handle_internal_command(command);
-            }
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target)
+            && button.command() == command
+        {
+            return self.handle_internal_command(command);
         }
         EventResult::ignored()
     }
@@ -1138,18 +1138,17 @@ impl ChDirDialog {
                 code: KeyCode::Enter,
                 ..
             }) => {
-                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
-                    if let Some(button) = self
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
+                    && let Some(button) = self
                         .buttons
                         .iter_mut()
                         .find(|button| button.id() == default_button)
-                    {
-                        let result = button.route_event_to(default_button, event);
-                        if let Some(command) = result.command_id() {
-                            return self.handle_internal_command(command);
-                        }
-                        return result;
+                {
+                    let result = button.route_event_to(default_button, event);
+                    if let Some(command) = result.command_id() {
+                        return self.handle_internal_command(command);
                     }
+                    return result;
                 }
             }
             Event::Key(KeyEvent {

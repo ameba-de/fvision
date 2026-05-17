@@ -428,7 +428,7 @@ impl ArrowGauge {
         let arrow = if self.right { ">" } else { "<" };
         for offset in 0..width {
             let symbol = if self.right {
-                (offset < fill_width).then_some(arrow).unwrap_or(" ")
+                if offset < fill_width { arrow } else { " " }
             } else if offset >= width.saturating_sub(fill_width) {
                 arrow
             } else {

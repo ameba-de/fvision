@@ -241,7 +241,7 @@ impl ColorDialog {
             edited_theme: theme,
             captions,
         };
-        let edited_theme = dialog.edited_theme.clone();
+        let edited_theme = dialog.edited_theme;
         dialog.apply_theme(&edited_theme);
         dialog.sync_items_from_group();
         dialog.sync_rgb_inputs_from_theme();
@@ -299,7 +299,7 @@ impl ColorDialog {
 
     #[must_use]
     pub fn theme(&self) -> Theme {
-        self.edited_theme.clone()
+        self.edited_theme
     }
 
     fn current_group_index(&self) -> usize {
@@ -375,7 +375,7 @@ impl ColorDialog {
                 Color::Rgb(br as u8, bg as u8, bb as u8),
             ),
         );
-        let edited_theme = self.edited_theme.clone();
+        let edited_theme = self.edited_theme;
         self.apply_theme(&edited_theme);
         EventResult::handled()
     }
@@ -813,10 +813,10 @@ impl ColorDialog {
                     }
                     return result;
                 }
-                if let Some(button_id) = self.button_hotkey_target(*key) {
-                    if let Some(command) = self.command_for(button_id) {
-                        return self.handle_button_command(command);
-                    }
+                if let Some(button_id) = self.button_hotkey_target(*key)
+                    && let Some(command) = self.command_for(button_id)
+                {
+                    return self.handle_button_command(command);
                 }
                 return result;
             }
@@ -827,10 +827,10 @@ impl ColorDialog {
                 code: KeyCode::Escape,
                 ..
             }) => {
-                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
-                    if let Some(command) = self.command_for(cancel_button) {
-                        return EventResult::command(command);
-                    }
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel)
+                    && let Some(command) = self.command_for(cancel_button)
+                {
+                    return EventResult::command(command);
                 }
             }
             Event::Key(KeyEvent {
@@ -849,10 +849,10 @@ impl ColorDialog {
                     self.sync_selection_side_effects(target);
                     return result;
                 }
-                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
-                    if let Some(command) = self.command_for(default_button) {
-                        return self.handle_button_command(command);
-                    }
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
+                    && let Some(command) = self.command_for(default_button)
+                {
+                    return self.handle_button_command(command);
                 }
             }
             _ => {}

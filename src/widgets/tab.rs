@@ -430,14 +430,15 @@ impl Tab {
         }
 
         if let Event::Key(key) = event {
-            if let Some(index) = self.tab_shortcut_index(*key) {
-                if index < self.pages.len() && !self.pages[index].disabled {
-                    return self
-                        .select_tab(index)
-                        .map_or_else(EventResult::handled, |focus| {
-                            EventResult::handled().with_focus(focus)
-                        });
-                }
+            if let Some(index) = self.tab_shortcut_index(*key)
+                && index < self.pages.len()
+                && !self.pages[index].disabled
+            {
+                return self
+                    .select_tab(index)
+                    .map_or_else(EventResult::handled, |focus| {
+                        EventResult::handled().with_focus(focus)
+                    });
             }
             match key.code {
                 KeyCode::PageUp if key.modifiers.control => {
@@ -530,16 +531,15 @@ impl Tab {
                 button: MouseButton::Left,
                 position,
             } = mouse
+                && let Some(index) = self.tab_index_at(position, parent_origin, clip)
+                && index < self.pages.len()
+                && !self.pages[index].disabled
             {
-                if let Some(index) = self.tab_index_at(position, parent_origin, clip) {
-                    if index < self.pages.len() && !self.pages[index].disabled {
-                        return self
-                            .select_tab(index)
-                            .map_or_else(EventResult::handled, |focus| {
-                                EventResult::handled().with_focus(focus)
-                            });
-                    }
-                }
+                return self
+                    .select_tab(index)
+                    .map_or_else(EventResult::handled, |focus| {
+                        EventResult::handled().with_focus(focus)
+                    });
             }
             return EventResult::ignored();
         }

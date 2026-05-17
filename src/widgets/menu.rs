@@ -750,10 +750,10 @@ impl MenuPopup {
             MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if self.contains(position) {
                     let Some(index) = self.mouse_hover_index(position, &is_command_enabled) else {
-                        if let Some(active_index) = self.active_submenu_index() {
-                            if self.row_index_at(position) == Some(active_index) {
-                                return PopupAction::OpenSubMenu(active_index);
-                            }
+                        if let Some(active_index) = self.active_submenu_index()
+                            && self.row_index_at(position) == Some(active_index)
+                        {
+                            return PopupAction::OpenSubMenu(active_index);
                         }
                         return PopupAction::Handled;
                     };
@@ -1077,14 +1077,14 @@ impl MenuBar {
             return MenuBarAction::Command(command);
         }
 
-        if key.modifiers.alt {
-            if let Some(index) = self.items.iter().position(|item| match key.code {
+        if key.modifiers.alt
+            && let Some(index) = self.items.iter().position(|item| match key.code {
                 KeyCode::Char(ch) => item.matches_mnemonic(ch),
                 _ => false,
-            }) {
-                self.active_index = Some(index);
-                return self.item_action(index, &is_command_enabled);
-            }
+            })
+        {
+            self.active_index = Some(index);
+            return self.item_action(index, &is_command_enabled);
         }
 
         if !self.is_active() {
@@ -1366,10 +1366,10 @@ fn find_hotkey_in_items(
         if item.matches_hotkey(key) && item.is_effectively_enabled(&is_command_enabled) {
             return item.command();
         }
-        if let Some(children) = item.submenu_items() {
-            if let Some(command) = find_hotkey_in_items(children, key, &is_command_enabled) {
-                return Some(command);
-            }
+        if let Some(children) = item.submenu_items()
+            && let Some(command) = find_hotkey_in_items(children, key, &is_command_enabled)
+        {
+            return Some(command);
         }
     }
 

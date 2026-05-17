@@ -398,7 +398,7 @@ impl InputLine {
             Feedback::error(
                 self.validation_message
                     .clone()
-                    .unwrap_or_else(|| Cow::Borrowed("Input is not valid.")),
+                    .unwrap_or(Cow::Borrowed("Input is not valid.")),
             )
             .with_source(self.id)
         })
@@ -515,9 +515,7 @@ impl InputLine {
             ),
             None => (Some(candidate), Some(cursor)),
         };
-        let Some(candidate) = validated_candidate else {
-            return None;
-        };
+        let candidate = validated_candidate?;
 
         self.text = candidate;
         self.cursor = validated_cursor.unwrap_or(cursor);

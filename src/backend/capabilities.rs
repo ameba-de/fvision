@@ -5,9 +5,10 @@ use std::env;
 /// The value is intentionally coarse. Detailed behavior still belongs in
 /// [`TerminalCapabilities`], but this gives future Linux console, FreeBSD
 /// console, and Windows drivers a stable place in the model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TerminalFamily {
     /// A POSIX pseudo-terminal or serial-style terminal using escape sequences.
+    #[default]
     PosixTerminal,
     /// The Linux virtual console.
     LinuxConsole,
@@ -21,31 +22,21 @@ pub enum TerminalFamily {
     Unknown,
 }
 
-impl Default for TerminalFamily {
-    fn default() -> Self {
-        Self::PosixTerminal
-    }
-}
-
 /// Maximum color detail the terminal output path should assume.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TerminalColorMode {
     Monochrome,
     Ansi16,
     Ansi256,
+    #[default]
     TrueColor,
 }
 
-impl Default for TerminalColorMode {
-    fn default() -> Self {
-        Self::TrueColor
-    }
-}
-
 /// Preferred way to render non-ASCII frame and text glyphs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TerminalGlyphMode {
     /// Render UTF-8 directly.
+    #[default]
     Unicode,
     /// Use the terminal alternate character set for line drawing where needed.
     AlternateCharacterSet,
@@ -55,27 +46,16 @@ pub enum TerminalGlyphMode {
     Ascii,
 }
 
-impl Default for TerminalGlyphMode {
-    fn default() -> Self {
-        Self::Unicode
-    }
-}
-
 /// Mouse tracking level requested for terminal input sessions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TerminalMouseTrackingMode {
     /// Report button presses and releases only.
     ButtonOnly,
     /// Report button presses/releases plus movement while a button is held.
     Drag,
     /// Report all pointer movement, including hover movement with no button.
+    #[default]
     AllMotion,
-}
-
-impl Default for TerminalMouseTrackingMode {
-    fn default() -> Self {
-        Self::AllMotion
-    }
 }
 
 /// Capabilities discovered from the environment, terminfo, probes, or a host.

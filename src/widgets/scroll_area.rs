@@ -834,9 +834,7 @@ impl Scroller {
     pub fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
         self.lines = text.lines().map(str::to_owned).collect();
-        if text.is_empty() {
-            self.lines.push(String::new());
-        } else if text.ends_with('\n') {
+        if text.is_empty() || text.ends_with('\n') {
             self.lines.push(String::new());
         }
         self.recalculate_limit();

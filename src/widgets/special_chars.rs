@@ -1441,10 +1441,10 @@ impl SpecialCharDialog {
                     self.sync_selection_side_effects(target);
                     return result;
                 }
-                if let Some(button_id) = self.button_hotkey_target(*key) {
-                    if let Some(command) = self.command_for(button_id) {
-                        return self.handle_button_command(command);
-                    }
+                if let Some(button_id) = self.button_hotkey_target(*key)
+                    && let Some(command) = self.command_for(button_id)
+                {
+                    return self.handle_button_command(command);
                 }
                 return result;
             }
@@ -1455,10 +1455,10 @@ impl SpecialCharDialog {
                 code: KeyCode::Escape,
                 ..
             }) => {
-                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
-                    if let Some(command) = self.command_for(cancel_button) {
-                        return EventResult::command(command);
-                    }
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel)
+                    && let Some(command) = self.command_for(cancel_button)
+                {
+                    return EventResult::command(command);
                 }
             }
             Event::Key(KeyEvent {
@@ -1477,10 +1477,10 @@ impl SpecialCharDialog {
                 if result.is_handled() {
                     return EventResult::command(CM_OK);
                 }
-                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
-                    if let Some(command) = self.command_for(default_button) {
-                        return self.handle_button_command(command);
-                    }
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
+                    && let Some(command) = self.command_for(default_button)
+                {
+                    return self.handle_button_command(command);
                 }
             }
             _ => {}

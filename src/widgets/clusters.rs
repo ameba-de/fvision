@@ -272,6 +272,7 @@ impl ClusterState {
         true
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_multibox(
         &self,
         surface: &mut Surface,

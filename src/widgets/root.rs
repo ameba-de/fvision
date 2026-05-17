@@ -330,10 +330,10 @@ impl Root {
         self.modal_child = None;
         let restore_focus = self.pre_modal_focus.take().flatten();
         self.ensure_focus();
-        if let Some(restore_focus) = restore_focus {
-            if self.focusable_ids().contains(&restore_focus) {
-                self.change_focus(Some(restore_focus));
-            }
+        if let Some(restore_focus) = restore_focus
+            && self.focusable_ids().contains(&restore_focus)
+        {
+            self.change_focus(Some(restore_focus));
         }
         true
     }
@@ -549,27 +549,25 @@ impl Root {
                 .children
                 .iter()
                 .find(|child| child.id() == *ordered_id && child.is_tileable_window_shell())
+                && let Some(title) = child.window_list_title()
             {
-                if let Some(title) = child.window_list_title() {
-                    entries.push(WindowListEntry {
-                        id: child.id(),
-                        title: title.to_string(),
-                        hidden: child.is_hidden_window_shell(),
-                    });
-                }
+                entries.push(WindowListEntry {
+                    id: child.id(),
+                    title: title.to_string(),
+                    hidden: child.is_hidden_window_shell(),
+                });
             }
         }
         for child in &self.children {
             if child.is_tileable_window_shell()
                 && !entries.iter().any(|entry| entry.id == child.id())
+                && let Some(title) = child.window_list_title()
             {
-                if let Some(title) = child.window_list_title() {
-                    entries.push(WindowListEntry {
-                        id: child.id(),
-                        title: title.to_string(),
-                        hidden: child.is_hidden_window_shell(),
-                    });
-                }
+                entries.push(WindowListEntry {
+                    id: child.id(),
+                    title: title.to_string(),
+                    hidden: child.is_hidden_window_shell(),
+                });
             }
         }
         entries
@@ -675,20 +673,20 @@ impl Root {
         let mut entries = Vec::new();
         let mut seen_commands = BTreeMap::new();
 
-        if options.include_menu {
-            if let Some(menu_bar) = &self.menu_bar {
-                menu_bar.collect_command_palette_entries(options, &mut entries, &mut seen_commands);
-            }
+        if options.include_menu
+            && let Some(menu_bar) = &self.menu_bar
+        {
+            menu_bar.collect_command_palette_entries(options, &mut entries, &mut seen_commands);
         }
-        if options.include_status_line {
-            if let Some(status_line) = &self.status_line {
-                status_line.collect_command_palette_entries(
-                    self.current_help_ctx(),
-                    options,
-                    &mut entries,
-                    &mut seen_commands,
-                );
-            }
+        if options.include_status_line
+            && let Some(status_line) = &self.status_line
+        {
+            status_line.collect_command_palette_entries(
+                self.current_help_ctx(),
+                options,
+                &mut entries,
+                &mut seen_commands,
+            );
         }
         if let Some(actions) = actions {
             actions.collect_command_palette_entries(options, &mut entries, &mut seen_commands);
@@ -855,10 +853,10 @@ impl Root {
             return EventDispatch::Consumed(self.handle_command_output(*command));
         }
 
-        if self.should_handle_menu_control_key(event) {
-            if let Some(dispatch) = self.handle_menu_control_key(event) {
-                return dispatch;
-            }
+        if self.should_handle_menu_control_key(event)
+            && let Some(dispatch) = self.handle_menu_control_key(event)
+        {
+            return dispatch;
         }
 
         if let Event::Mouse(mouse) = event {
@@ -925,12 +923,12 @@ impl Root {
             return EventDispatch::Consumed(None);
         }
 
-        if let Some(focused) = self.focused {
-            if self.is_target_command_enabled(focused) {
-                let focused_result = self.route_event_to(focused, event);
-                if focused_result.is_handled() {
-                    return EventDispatch::Consumed(self.apply_event_result(focused_result));
-                }
+        if let Some(focused) = self.focused
+            && self.is_target_command_enabled(focused)
+        {
+            let focused_result = self.route_event_to(focused, event);
+            if focused_result.is_handled() {
+                return EventDispatch::Consumed(self.apply_event_result(focused_result));
             }
         }
 
@@ -1166,31 +1164,31 @@ impl Root {
 
         let content_bounds = self.content_bounds();
 
-        if let Some(menu_bar) = &self.menu_bar {
-            if self.menu_bar_bounds().intersect(clip).is_some() {
-                let command_set = self.command_set.clone();
-                let command_set_default_enabled = self.command_set_default_enabled;
-                let focused = self.focused;
-                let modal_child = self.modal_child;
-                let clipboard_available = self.clipboard.is_some();
-                let children = &self.children;
-                menu_bar.draw(
-                    surface,
-                    self.menu_bar_bounds(),
-                    self.bounds.origin,
-                    &|command| {
-                        Self::is_command_enabled_for_children(
-                            &command_set,
-                            command_set_default_enabled,
-                            children,
-                            focused,
-                            modal_child,
-                            clipboard_available,
-                            command,
-                        )
-                    },
-                );
-            }
+        if let Some(menu_bar) = &self.menu_bar
+            && self.menu_bar_bounds().intersect(clip).is_some()
+        {
+            let command_set = self.command_set.clone();
+            let command_set_default_enabled = self.command_set_default_enabled;
+            let focused = self.focused;
+            let modal_child = self.modal_child;
+            let clipboard_available = self.clipboard.is_some();
+            let children = &self.children;
+            menu_bar.draw(
+                surface,
+                self.menu_bar_bounds(),
+                self.bounds.origin,
+                &|command| {
+                    Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
+                        children,
+                        focused,
+                        modal_child,
+                        clipboard_available,
+                        command,
+                    )
+                },
+            );
         }
 
         if let Some(child_clip) = content_bounds.intersect(clip) {
@@ -1205,10 +1203,10 @@ impl Root {
             }
         }
 
-        if let Some(history_popup) = &self.history_popup {
-            if let Some(popup_clip) = self.content_bounds().intersect(clip) {
-                history_popup.draw(surface, self.bounds.origin, popup_clip, &self.theme);
-            }
+        if let Some(history_popup) = &self.history_popup
+            && let Some(popup_clip) = self.content_bounds().intersect(clip)
+        {
+            history_popup.draw(surface, self.bounds.origin, popup_clip, &self.theme);
         }
 
         if let Some(popup_clip) = self.content_bounds().intersect(clip) {
@@ -1233,33 +1231,33 @@ impl Root {
             }
         }
 
-        if let Some(status_line) = &self.status_line {
-            if self.status_line_bounds().intersect(clip).is_some() {
-                let command_set = self.command_set.clone();
-                let command_set_default_enabled = self.command_set_default_enabled;
-                let focused = self.focused;
-                let modal_child = self.modal_child;
-                let clipboard_available = self.clipboard.is_some();
-                let children = &self.children;
-                status_line.draw(
-                    surface,
-                    self.status_line_bounds(),
-                    self.bounds.origin,
-                    self.current_help_ctx(),
-                    self.feedback.as_ref(),
-                    &|command| {
-                        Self::is_command_enabled_for_children(
-                            &command_set,
-                            command_set_default_enabled,
-                            children,
-                            focused,
-                            modal_child,
-                            clipboard_available,
-                            command,
-                        )
-                    },
-                );
-            }
+        if let Some(status_line) = &self.status_line
+            && self.status_line_bounds().intersect(clip).is_some()
+        {
+            let command_set = self.command_set.clone();
+            let command_set_default_enabled = self.command_set_default_enabled;
+            let focused = self.focused;
+            let modal_child = self.modal_child;
+            let clipboard_available = self.clipboard.is_some();
+            let children = &self.children;
+            status_line.draw(
+                surface,
+                self.status_line_bounds(),
+                self.bounds.origin,
+                self.current_help_ctx(),
+                self.feedback.as_ref(),
+                &|command| {
+                    Self::is_command_enabled_for_children(
+                        &command_set,
+                        command_set_default_enabled,
+                        children,
+                        focused,
+                        modal_child,
+                        clipboard_available,
+                        command,
+                    )
+                },
+            );
         }
     }
 
@@ -1439,14 +1437,13 @@ impl Root {
 
     pub(super) fn activate_focus(&mut self, new_focus: Option<WidgetId>) {
         self.change_focus(new_focus);
-        if let Some(focused) = new_focus {
-            if let Some(index) = self
+        if let Some(focused) = new_focus
+            && let Some(index) = self
                 .children
                 .iter()
                 .position(|child| child.contains_id(focused))
-            {
-                self.bring_top_level_to_front(index);
-            }
+        {
+            self.bring_top_level_to_front(index);
         }
     }
 
@@ -1806,7 +1803,7 @@ impl Root {
 
     pub(super) fn most_equal_divisors(value: usize, favor_rows: bool) -> (usize, usize) {
         let mut divisor = Self::integer_square_root(value).max(1);
-        if value % divisor != 0 && value % (divisor + 1) == 0 {
+        if !value.is_multiple_of(divisor) && value.is_multiple_of(divisor + 1) {
             divisor += 1;
         }
         if divisor < value / divisor {
@@ -2081,17 +2078,15 @@ impl Root {
             return None;
         }
 
-        if command == CM_CLOSE {
-            if let Some(focused) = self.focused {
-                if self
-                    .children
-                    .iter()
-                    .find(|child| child.id() == focused || child.contains_id(focused))
-                    .is_some_and(WidgetNode::is_dialog_shell)
-                {
-                    return Some(CM_CANCEL);
-                }
-            }
+        if command == CM_CLOSE
+            && let Some(focused) = self.focused
+            && self
+                .children
+                .iter()
+                .find(|child| child.id() == focused || child.contains_id(focused))
+                .is_some_and(WidgetNode::is_dialog_shell)
+        {
+            return Some(CM_CANCEL);
         }
 
         if command == CM_RECORD_HISTORY {
@@ -2099,20 +2094,18 @@ impl Root {
             return None;
         }
 
-        if command == CM_FILE_HISTORY {
-            if let Some(focused) = self.focused {
-                if self.open_history_for_input(focused) {
-                    return None;
-                }
-            }
+        if command == CM_FILE_HISTORY
+            && let Some(focused) = self.focused
+            && self.open_history_for_input(focused)
+        {
+            return None;
         }
 
-        if command == CM_OPEN_DROP_DOWN {
-            if let Some(focused) = self.focused {
-                if self.open_drop_down(focused) {
-                    return None;
-                }
-            }
+        if command == CM_OPEN_DROP_DOWN
+            && let Some(focused) = self.focused
+            && self.open_drop_down(focused)
+        {
+            return None;
         }
 
         if self.handle_internal_window_command(command) {
@@ -2585,9 +2578,7 @@ impl Root {
         let modal_child = self.modal_child;
         let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
-        let Some(status_line) = self.status_line.as_mut() else {
-            return None;
-        };
+        let status_line = self.status_line.as_mut()?;
 
         let result = match event {
             Event::Key(key) => status_line.handle_key_event(*key, help_ctx, &|command| {
@@ -2705,9 +2696,7 @@ impl Root {
         let children = &self.children;
 
         let action = {
-            let Some(menu_popup) = self.menu_popup.get_mut(popup_index) else {
-                return None;
-            };
+            let menu_popup = self.menu_popup.get_mut(popup_index)?;
             match event {
                 Event::Key(key) => menu_popup.handle_key_event(*key, &|command| {
                     Self::is_command_enabled_for_children(

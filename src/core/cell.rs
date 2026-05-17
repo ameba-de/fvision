@@ -45,8 +45,7 @@ pub fn terminal_cell_width(symbol: &str) -> usize {
         return 2;
     }
 
-    let width = UnicodeWidthStr::width(symbol);
-    width
+    UnicodeWidthStr::width(symbol)
 }
 
 fn terminal_wide_emoji_sequence(symbol: &str) -> bool {

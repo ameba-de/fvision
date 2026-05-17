@@ -942,6 +942,7 @@ impl Window {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_frame(
         &self,
         surface: &mut Surface,
@@ -1067,6 +1068,7 @@ impl Window {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_border_controls(
         &self,
         surface: &mut Surface,
@@ -1424,26 +1426,22 @@ impl Window {
             } => {
                 if let (Some(scrollbar), Some(bounds)) =
                     (&mut self.horizontal_scrollbar, horizontal_scrollbar_bounds)
+                    && scrollbar.handle_mouse(mouse, bounds)
                 {
-                    if scrollbar.handle_mouse(mouse, bounds) {
-                        self.sync_bound_scroller_from_standard_scrollbars();
-                        return EventResult::handled();
-                    }
+                    self.sync_bound_scroller_from_standard_scrollbars();
+                    return EventResult::handled();
                 }
                 if let (Some(scrollbar), Some(bounds)) =
                     (&mut self.vertical_scrollbar, vertical_scrollbar_bounds)
+                    && scrollbar.handle_mouse(mouse, bounds)
                 {
-                    if scrollbar.handle_mouse(mouse, bounds) {
-                        self.sync_bound_scroller_from_standard_scrollbars();
-                        return EventResult::handled();
-                    }
+                    self.sync_bound_scroller_from_standard_scrollbars();
+                    return EventResult::handled();
                 }
                 self.close_pressed =
                     close_hit_bounds.is_some_and(|bounds| bounds.contains(position));
                 self.zoom_pressed = zoom_hit_bounds.is_some_and(|bounds| bounds.contains(position));
-                if self.close_pressed {
-                    EventResult::handled()
-                } else if self.zoom_pressed {
+                if self.close_pressed || self.zoom_pressed {
                     EventResult::handled()
                 } else if grow_hit_bounds.is_some_and(|bounds| bounds.contains(position)) {
                     self.drag_interaction = Some(DragInteraction::MouseGrow {
@@ -1471,19 +1469,17 @@ impl Window {
             MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
                 if let (Some(scrollbar), Some(bounds)) =
                     (&mut self.horizontal_scrollbar, horizontal_scrollbar_bounds)
+                    && scrollbar.handle_mouse(mouse, bounds)
                 {
-                    if scrollbar.handle_mouse(mouse, bounds) {
-                        self.sync_bound_scroller_from_standard_scrollbars();
-                        return EventResult::handled();
-                    }
+                    self.sync_bound_scroller_from_standard_scrollbars();
+                    return EventResult::handled();
                 }
                 if let (Some(scrollbar), Some(bounds)) =
                     (&mut self.vertical_scrollbar, vertical_scrollbar_bounds)
+                    && scrollbar.handle_mouse(mouse, bounds)
                 {
-                    if scrollbar.handle_mouse(mouse, bounds) {
-                        self.sync_bound_scroller_from_standard_scrollbars();
-                        return EventResult::handled();
-                    }
+                    self.sync_bound_scroller_from_standard_scrollbars();
+                    return EventResult::handled();
                 }
                 if self.close_pressed {
                     self.close_pressed =
@@ -1517,19 +1513,17 @@ impl Window {
             } => {
                 if let (Some(scrollbar), Some(bounds)) =
                     (&mut self.horizontal_scrollbar, horizontal_scrollbar_bounds)
+                    && scrollbar.handle_mouse(mouse, bounds)
                 {
-                    if scrollbar.handle_mouse(mouse, bounds) {
-                        self.sync_bound_scroller_from_standard_scrollbars();
-                        return EventResult::handled();
-                    }
+                    self.sync_bound_scroller_from_standard_scrollbars();
+                    return EventResult::handled();
                 }
                 if let (Some(scrollbar), Some(bounds)) =
                     (&mut self.vertical_scrollbar, vertical_scrollbar_bounds)
+                    && scrollbar.handle_mouse(mouse, bounds)
                 {
-                    if scrollbar.handle_mouse(mouse, bounds) {
-                        self.sync_bound_scroller_from_standard_scrollbars();
-                        return EventResult::handled();
-                    }
+                    self.sync_bound_scroller_from_standard_scrollbars();
+                    return EventResult::handled();
                 }
                 let close_was_pressed = self.close_pressed;
                 let zoom_was_pressed = self.zoom_pressed;

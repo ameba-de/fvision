@@ -252,15 +252,15 @@ impl TreeView {
             );
         }
 
-        if self.has_active_horizontal_scrollbar() {
-            if let Some(scrollbar) = &self.horizontal_scrollbar {
-                scrollbar.draw(
-                    surface,
-                    self.horizontal_scrollbar_bounds(absolute_bounds),
-                    clip,
-                    surface_origin,
-                );
-            }
+        if self.has_active_horizontal_scrollbar()
+            && let Some(scrollbar) = &self.horizontal_scrollbar
+        {
+            scrollbar.draw(
+                surface,
+                self.horizontal_scrollbar_bounds(absolute_bounds),
+                clip,
+                surface_origin,
+            );
         }
     }
 
@@ -451,15 +451,15 @@ impl TreeView {
             } => {
                 let was_pressed = self.pressed_item.take();
                 let graph_pressed = self.graph_pressed_item.take();
-                if hit_bounds.contains(position) {
-                    if let Some(item) = self.item_at_position(position, absolute_bounds) {
-                        let _ = self.focus_item(item);
-                        if graph_pressed == Some(item) && was_pressed == Some(item) {
-                            let _ = self.toggle_item_expanded(item);
-                        }
-                        if was_pressed.is_some() {
-                            return EventResult::handled().with_focus(self.id);
-                        }
+                if hit_bounds.contains(position)
+                    && let Some(item) = self.item_at_position(position, absolute_bounds)
+                {
+                    let _ = self.focus_item(item);
+                    if graph_pressed == Some(item) && was_pressed == Some(item) {
+                        let _ = self.toggle_item_expanded(item);
+                    }
+                    if was_pressed.is_some() {
+                        return EventResult::handled().with_focus(self.id);
                     }
                 }
                 EventResult::ignored()

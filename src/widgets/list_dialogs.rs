@@ -303,10 +303,10 @@ impl ListDlg {
         if target == self.id() {
             return Some(self.help_ctx);
         }
-        if let Some(label) = &self.list_label {
-            if target == label.id() {
-                return Some(label.help_ctx());
-            }
+        if let Some(label) = &self.list_label
+            && target == label.id()
+        {
+            return Some(label.help_ctx());
         }
         if target == self.list_box.id() {
             return Some(self.list_box.help_ctx());
@@ -534,10 +534,10 @@ impl ListDlg {
                     }
                     return result;
                 }
-                if let Some(button_id) = self.button_hotkey_target(*key) {
-                    if let Some(command) = self.command_for(button_id) {
-                        return self.handle_button_command(command);
-                    }
+                if let Some(button_id) = self.button_hotkey_target(*key)
+                    && let Some(command) = self.command_for(button_id)
+                {
+                    return self.handle_button_command(command);
                 }
                 return result;
             }
@@ -578,18 +578,17 @@ impl ListDlg {
                 }
                 return result;
             }
-            if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
-                if let Some(button) = self
+            if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
+                && let Some(button) = self
                     .buttons
                     .iter_mut()
                     .find(|button| button.id() == default_button)
-                {
-                    let result = button.route_event_to(default_button, event);
-                    if let Some(command) = result.command_id() {
-                        return self.handle_button_command(command);
-                    }
-                    return result;
+            {
+                let result = button.route_event_to(default_button, event);
+                if let Some(command) = result.command_id() {
+                    return self.handle_button_command(command);
                 }
+                return result;
             }
         }
 

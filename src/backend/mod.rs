@@ -914,9 +914,11 @@ mod tests {
     #[test]
     fn mouse_tracking_sequence_respects_requested_mode_and_capabilities() {
         let capabilities = TerminalCapabilities::xterm_like();
-        let mut options = TerminalSessionOptions::default();
+        let mut options = TerminalSessionOptions {
+            mouse_tracking: TerminalMouseTrackingMode::AllMotion,
+            ..TerminalSessionOptions::default()
+        };
 
-        options.mouse_tracking = TerminalMouseTrackingMode::AllMotion;
         assert_eq!(
             mouse_reporting_tracking_control(capabilities, options),
             Some(TerminalControl::EnableMouseAllMotionReporting)

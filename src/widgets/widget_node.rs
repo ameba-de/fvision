@@ -21,6 +21,7 @@ use super::{
 ///
 /// This starts as an enum because it keeps the first rendering path simple
 /// while we are still learning what abstraction the runtime really wants.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum WidgetNode {
     Window(Window),

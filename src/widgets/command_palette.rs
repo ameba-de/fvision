@@ -84,10 +84,8 @@ impl CommandPaletteEntry {
         } else {
             &self.label
         };
-        if show_hotkey {
-            if let Some(hotkey) = &self.hotkey_label {
-                return format!("{label}    {hotkey}");
-            }
+        if show_hotkey && let Some(hotkey) = &self.hotkey_label {
+            return format!("{label}    {hotkey}");
         }
         label.to_string()
     }
@@ -621,10 +619,10 @@ impl CommandPalette {
                     }
                     return result;
                 }
-                if let Some(button_id) = self.button_hotkey_target(*key) {
-                    if let Some(command) = self.command_for(button_id) {
-                        return self.handle_button_command(command);
-                    }
+                if let Some(button_id) = self.button_hotkey_target(*key)
+                    && let Some(command) = self.command_for(button_id)
+                {
+                    return self.handle_button_command(command);
                 }
                 return result;
             }
@@ -641,10 +639,10 @@ impl CommandPalette {
                 if result.is_handled() {
                     return result;
                 }
-                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
-                    if let Some(command) = self.command_for(cancel_button) {
-                        return EventResult::command(command);
-                    }
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel)
+                    && let Some(command) = self.command_for(cancel_button)
+                {
+                    return EventResult::command(command);
                 }
             }
             Event::Key(KeyEvent {
@@ -667,10 +665,10 @@ impl CommandPalette {
                 if self.selected_command().is_some() {
                     return EventResult::command(CM_OK);
                 }
-                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
-                    if let Some(command) = self.command_for(default_button) {
-                        return self.handle_button_command(command);
-                    }
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
+                    && let Some(command) = self.command_for(default_button)
+                {
+                    return self.handle_button_command(command);
                 }
             }
             _ => {}
@@ -1022,14 +1020,14 @@ fn build_command_palette_buttons(
     vec![
         Button::new(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET),
-            Rect::new((dialog_width - 13) as i32, 2, 10, 2),
+            Rect::new(dialog_width - 13, 2, 10, 2),
             captions.open.as_str(),
             CM_OK,
         )
         .default(),
         Button::new(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET + 1),
-            Rect::new((dialog_width - 13) as i32, 5, 10, 2),
+            Rect::new(dialog_width - 13, 5, 10, 2),
             captions.cancel.as_str(),
             CM_CANCEL,
         )

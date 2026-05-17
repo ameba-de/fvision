@@ -549,10 +549,8 @@ impl<'a> PictureEngine<'a> {
                         }
                     }
                     let expected = self.picture[self.i];
-                    if !expected.eq_ignore_ascii_case(&ch) {
-                        if ch != ' ' {
-                            return PictureStatus::Error;
-                        }
+                    if !expected.eq_ignore_ascii_case(&ch) && ch != ' ' {
+                        return PictureStatus::Error;
                     }
                     self.consume(expected);
                 }

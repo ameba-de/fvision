@@ -746,10 +746,7 @@ impl Application {
         let child = child.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
 
         let result = self.run_with_loop(input, output, |_| true);
@@ -816,10 +813,7 @@ impl Application {
         let child: WidgetNode = input_box.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
         let value = self
@@ -850,10 +844,7 @@ impl Application {
         let child: WidgetNode = file_dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
         let value = self
@@ -884,10 +875,7 @@ impl Application {
         let child: WidgetNode = list_dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
         let items = self
@@ -1179,10 +1167,7 @@ impl Application {
         let child: WidgetNode = command_palette.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
         let selected = self.root.command_palette_selected_value(dialog_id);
@@ -1482,16 +1467,13 @@ impl Application {
         let child: WidgetNode = color_dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
         let theme = self
             .root
             .color_dialog_theme_value(dialog_id)
-            .unwrap_or_else(|| self.root.theme().clone());
+            .unwrap_or_else(|| *self.root.theme());
         let _ = self.root.end_modal(child_id);
         let result = result?;
         Ok(ColorDialogResult::from_command(result, theme))
@@ -1516,10 +1498,7 @@ impl Application {
         let child: WidgetNode = special_char_dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
         let selected = self.root.special_char_dialog_selected_value(dialog_id);
@@ -1596,10 +1575,7 @@ impl Application {
         let child: WidgetNode = ch_dir_dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
         let value = self
@@ -1841,22 +1817,19 @@ impl Application {
         input: &mut I,
         output: &mut O,
     ) -> io::Result<EditColorsResult> {
-        let original_theme = self.root.theme().clone();
+        let original_theme = *self.root.theme();
         if original_theme.mode != ThemeMode::Color {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "color dialog is only available when the application uses ThemeMode::Color",
             ));
         }
-        let dialog = ColorDialog::new(WidgetId::new(COLOR_DIALOG_ID), original_theme.clone());
+        let dialog = ColorDialog::new(WidgetId::new(COLOR_DIALOG_ID), original_theme);
         let dialog_id = dialog.id();
         let child: WidgetNode = dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
-            return Err(io::Error::new(
-                io::ErrorKind::Other,
-                "a modal dialog is already active",
-            ));
+            return Err(io::Error::other("a modal dialog is already active"));
         }
 
         loop {
@@ -1864,7 +1837,7 @@ impl Application {
             let theme = self
                 .root
                 .color_dialog_theme_value(dialog_id)
-                .unwrap_or_else(|| original_theme.clone());
+                .unwrap_or(original_theme);
 
             match result {
                 Some(CM_COLOR_APPLY) => {
@@ -1872,12 +1845,12 @@ impl Application {
                 }
                 Some(CM_OK) => {
                     let _ = self.root.end_modal(child_id);
-                    self.set_theme(theme.clone());
+                    self.set_theme(theme);
                     return Ok(EditColorsResult::Accepted(theme));
                 }
                 Some(CM_CANCEL) | None => {
                     let _ = self.root.end_modal(child_id);
-                    self.set_theme(original_theme.clone());
+                    self.set_theme(original_theme);
                     return Ok(EditColorsResult::Cancel(original_theme));
                 }
                 Some(_) => {}
@@ -2422,7 +2395,7 @@ mod tests {
     #[test]
     fn edit_colors_cancel_restores_original_theme_and_clears_modal() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-        let original = app.root().theme().clone();
+        let original = *app.root().theme();
         let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
             KeyEvent {
                 code: KeyCode::Escape,
@@ -2435,7 +2408,7 @@ mod tests {
             .edit_colors_with_drivers(&mut input, &mut output)
             .expect("edit_colors succeeds");
 
-        assert_eq!(result, EditColorsResult::Cancel(original.clone()));
+        assert_eq!(result, EditColorsResult::Cancel(original));
         assert_eq!(app.root().theme(), &original);
         assert_eq!(app.root().modal_child(), None);
     }
@@ -2443,7 +2416,7 @@ mod tests {
     #[test]
     fn edit_colors_ok_keeps_modal_result_theme_and_clears_modal() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-        let original = app.root().theme().clone();
+        let original = *app.root().theme();
         let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
             KeyEvent {
                 code: KeyCode::Enter,
@@ -2456,7 +2429,7 @@ mod tests {
             .edit_colors_with_drivers(&mut input, &mut output)
             .expect("edit_colors succeeds");
 
-        assert_eq!(result, EditColorsResult::Accepted(original.clone()));
+        assert_eq!(result, EditColorsResult::Accepted(original));
         assert_eq!(app.root().theme(), &original);
         assert_eq!(app.root().modal_child(), None);
     }

@@ -343,9 +343,7 @@ impl Editor {
     pub(super) fn set_text(&mut self, text: impl Into<String>) {
         let text = text.into();
         self.lines = text.lines().map(str::to_owned).collect();
-        if self.lines.is_empty() {
-            self.lines.push(String::new());
-        } else if text.ends_with('\n') {
+        if self.lines.is_empty() || text.ends_with('\n') {
             self.lines.push(String::new());
         }
         self.cursor = Point::new(0, 0);
@@ -991,9 +989,7 @@ impl Editor {
     }
 
     pub(super) fn finish_selection_if_needed(&mut self, extend: bool) {
-        if !extend {
-            self.selection_anchor = None;
-        } else if !self.has_selection() {
+        if !extend || !self.has_selection() {
             self.selection_anchor = None;
         }
     }
@@ -1903,23 +1899,21 @@ impl EditWindow {
             let vertical_bounds = self
                 .vertical_scrollbar_bounds(absolute_bounds)
                 .intersect(window_clip);
-            if let Some(bounds) = horizontal_bounds {
-                if self.horizontal_scrollbar.handle_mouse(mouse, bounds) {
-                    self.body.apply_standard_scrollbar_values(
-                        Some(self.horizontal_scrollbar.value),
-                        None,
-                    );
-                    self.sync_editor_scrollbars();
-                    return EventResult::handled();
-                }
+            if let Some(bounds) = horizontal_bounds
+                && self.horizontal_scrollbar.handle_mouse(mouse, bounds)
+            {
+                self.body
+                    .apply_standard_scrollbar_values(Some(self.horizontal_scrollbar.value), None);
+                self.sync_editor_scrollbars();
+                return EventResult::handled();
             }
-            if let Some(bounds) = vertical_bounds {
-                if self.vertical_scrollbar.handle_mouse(mouse, bounds) {
-                    self.body
-                        .apply_standard_scrollbar_values(None, Some(self.vertical_scrollbar.value));
-                    self.sync_editor_scrollbars();
-                    return EventResult::handled();
-                }
+            if let Some(bounds) = vertical_bounds
+                && self.vertical_scrollbar.handle_mouse(mouse, bounds)
+            {
+                self.body
+                    .apply_standard_scrollbar_values(None, Some(self.vertical_scrollbar.value));
+                self.sync_editor_scrollbars();
+                return EventResult::handled();
             }
             let result = self
                 .window

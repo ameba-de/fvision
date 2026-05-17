@@ -430,13 +430,13 @@ impl StatusLine {
             } => {
                 let released = self.item_index_at(position, bounds, help_ctx, &is_command_enabled);
                 let pressed = self.pressed_index.take();
-                if let Some(index) = pressed.filter(|index| Some(*index) == released) {
-                    if let Some(item) = self.active_items(help_ctx).get(index) {
-                        if item.is_effectively_enabled(&is_command_enabled) {
-                            return EventResult::command(item.command);
-                        }
-                        return EventResult::handled();
+                if let Some(index) = pressed.filter(|index| Some(*index) == released)
+                    && let Some(item) = self.active_items(help_ctx).get(index)
+                {
+                    if item.is_effectively_enabled(&is_command_enabled) {
+                        return EventResult::command(item.command);
                     }
+                    return EventResult::handled();
                 }
                 EventResult::handled()
             }

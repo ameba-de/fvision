@@ -96,8 +96,10 @@ fn cached_root_surface_updates_after_theme_change() {
         assert_eq!(surface.get(0, 0).unwrap().symbol, "░");
     });
 
-    let mut theme = Theme::default();
-    theme.background_pattern = '.';
+    let theme = Theme {
+        background_pattern: '.',
+        ..Theme::default()
+    };
     root.set_theme(theme);
 
     root.render_cached_with(|surface| {
@@ -178,7 +180,7 @@ fn cached_root_surface_reports_rebuild_reuse_and_damage_metrics() {
     }));
 
     root.render_cached_with_observer(|_| {}, |observed| metrics = observed);
-    assert_eq!(metrics.rebuilt, false);
+    assert!(!metrics.rebuilt);
     assert_eq!(metrics.damage_regions, 1);
     assert_eq!(metrics.damage_cells, 65);
 }

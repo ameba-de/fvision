@@ -148,13 +148,13 @@ impl Dialog {
                 if result.is_handled() {
                     return self.finalize_dialog_result(target, result);
                 }
-                if let Some(button_id) = self.button_hotkey_target(*key) {
-                    if let Some(command) = self.command_for(button_id) {
-                        return self.finalize_dialog_result(
-                            button_id,
-                            EventResult::command(command).with_record_history(),
-                        );
-                    }
+                if let Some(button_id) = self.button_hotkey_target(*key)
+                    && let Some(command) = self.command_for(button_id)
+                {
+                    return self.finalize_dialog_result(
+                        button_id,
+                        EventResult::command(command).with_record_history(),
+                    );
                 }
                 return self.finalize_dialog_result(target, result);
             }
@@ -193,10 +193,10 @@ impl Dialog {
                 if result.is_handled() {
                     return self.finalize_dialog_result(target, result);
                 }
-                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
-                    if let Some(command) = self.command_for(cancel_button) {
-                        return EventResult::command(command);
-                    }
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel)
+                    && let Some(command) = self.command_for(cancel_button)
+                {
+                    return EventResult::command(command);
                 }
                 return self.finalize_dialog_result(target, result);
             }

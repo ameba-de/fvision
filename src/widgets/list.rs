@@ -225,15 +225,15 @@ impl ListBox {
             }
         }
 
-        if self.has_active_horizontal_scrollbar() {
-            if let Some(scrollbar) = &self.horizontal_scrollbar {
-                scrollbar.draw(
-                    surface,
-                    self.horizontal_scrollbar_bounds(absolute_bounds),
-                    clip,
-                    surface_origin,
-                );
-            }
+        if self.has_active_horizontal_scrollbar()
+            && let Some(scrollbar) = &self.horizontal_scrollbar
+        {
+            scrollbar.draw(
+                surface,
+                self.horizontal_scrollbar_bounds(absolute_bounds),
+                clip,
+                surface_origin,
+            );
         }
         if let Some(scrollbar) = &self.vertical_scrollbar {
             scrollbar.draw(
@@ -473,8 +473,7 @@ impl ListBox {
         // When the explicit divider is suppressed, we still leave a matching
         // trailing margin so long entries do not butt directly against the
         // right edge or an attached scrollbar.
-        let reserved_columns = if self.show_divider { 2 } else { 2 };
-        self.bounds.size.width.saturating_sub(reserved_columns) as usize
+        self.bounds.size.width.saturating_sub(2) as usize
     }
 
     pub(super) fn horizontal_scrollbar_bounds(&self, absolute_bounds: Rect) -> Rect {

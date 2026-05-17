@@ -432,7 +432,7 @@ impl FileDialog {
 
     pub(super) fn sync_list_focus_to_input(&mut self) {
         if let Some(entry) = self.focused_entry() {
-            let _ = self.file_name.set_text_content(&entry.display_name());
+            let _ = self.file_name.set_text_content(entry.display_name());
         }
     }
 
@@ -786,10 +786,10 @@ impl FileDialog {
         clipboard: &mut Option<String>,
     ) -> EventResult {
         let _ = clipboard;
-        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target) {
-            if button.command() == command {
-                return self.handle_submit(command);
-            }
+        if let Some(button) = self.buttons.iter_mut().find(|button| button.id() == target)
+            && button.command() == command
+        {
+            return self.handle_submit(command);
         }
         EventResult::ignored()
     }
@@ -850,29 +850,27 @@ impl FileDialog {
                 code: KeyCode::Enter,
                 ..
             }) => {
-                if self.command_for(target).is_some() {
-                    if let Some(button) =
+                if self.command_for(target).is_some()
+                    && let Some(button) =
                         self.buttons.iter_mut().find(|button| button.id() == target)
-                    {
-                        let result = button.route_event_to(target, event);
-                        if let Some(command) = result.command_id() {
-                            return self.handle_submit(command);
-                        }
-                        return result;
+                {
+                    let result = button.route_event_to(target, event);
+                    if let Some(command) = result.command_id() {
+                        return self.handle_submit(command);
                     }
+                    return result;
                 }
-                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default) {
-                    if let Some(button) = self
+                if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
+                    && let Some(button) = self
                         .buttons
                         .iter_mut()
                         .find(|button| button.id() == default_button)
-                    {
-                        let result = button.route_event_to(default_button, event);
-                        if let Some(command) = result.command_id() {
-                            return self.handle_submit(command);
-                        }
-                        return result;
+                {
+                    let result = button.route_event_to(default_button, event);
+                    if let Some(command) = result.command_id() {
+                        return self.handle_submit(command);
                     }
+                    return result;
                 }
             }
             Event::Key(KeyEvent {
@@ -880,10 +878,10 @@ impl FileDialog {
                 ..
             }) => {
                 self.last_clicked_item = None;
-                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel) {
-                    if let Some(command) = self.command_for(cancel_button) {
-                        return EventResult::command(command);
-                    }
+                if let Some(cancel_button) = self.find_button_by_role(ButtonRole::Cancel)
+                    && let Some(command) = self.command_for(cancel_button)
+                {
+                    return EventResult::command(command);
                 }
             }
             _ => {}
