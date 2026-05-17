@@ -3,8 +3,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 use crate::core::{CommandId, KeyCode, KeyEvent};
 
 use super::{
-    CommandPaletteEntry, HC_NO_CONTEXT, HelpContext, MenuBar, MenuItem, MenuItemKind, StatusDef,
-    StatusItem,
+    CommandPaletteEntry, HC_NO_CONTEXT, HelpContext, MenuBar, MenuItem, StatusDef, StatusItem,
 };
 
 pub(super) fn command_palette_label(text: &str) -> String {
@@ -621,11 +620,11 @@ fn insert_action_menu_item(items: &mut Vec<MenuItem>, path: &[MenuPathItem], ite
 
     let index = items
         .iter()
-        .position(|item| item.text == first.text && matches!(item.kind, MenuItemKind::SubMenu(_)))
+        .position(|item| item.text() == first.text() && item.submenu_items().is_some())
         .unwrap_or_else(|| {
             items.push(MenuItem::submenu(
-                first.text.clone(),
-                first.help_ctx,
+                first.text().to_string(),
+                first.help_ctx(),
                 Vec::new(),
             ));
             items.len() - 1
@@ -640,13 +639,13 @@ pub(super) fn push_command_palette_entry(
     seen_commands: &mut BTreeMap<CommandId, usize>,
     entry: CommandPaletteEntry,
 ) {
-    if let Some(index) = seen_commands.get(&entry.command).copied() {
+    if let Some(index) = seen_commands.get(&entry.command()).copied() {
         if let Some(existing) = entries.get_mut(index) {
             existing.merge_missing_metadata(entry);
         }
         return;
     }
 
-    seen_commands.insert(entry.command, entries.len());
+    seen_commands.insert(entry.command(), entries.len());
     entries.push(entry);
 }

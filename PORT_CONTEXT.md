@@ -4056,3 +4056,625 @@ That will turn the current analysis into a concrete, reviewable code structure.
       aggregation path working without widening the public API
     - this is intended as a purely mechanical readability refactor with no
       behavior change
+
+2026-05-17: Widgets menu module extracted
+    - split the retained menu bar, menu item model, popup menu stack, popup
+      dispatch enums, and menu sizing/navigation helpers out of
+      `src/widgets/mod.rs` into `src/widgets/menu.rs`
+    - kept `MenuBar` and `MenuItem` re-exported from `widgets` so application
+      code still imports them exactly as before
+    - kept popup/menu dispatch internals restricted to the `widgets` module
+      tree with `pub(super)` visibility; no new public API was added for the
+      extraction
+    - left shared marked-text helpers such as `draw_menu_text`,
+      `marked_text_width`, and `text_mnemonic` in `widgets/mod.rs` for now
+      because they are used by many non-menu controls
+
+2026-05-17: Widgets status-line module extracted
+    - split `StatusItem`, `StatusDef`, `StatusHintProvider`, and `StatusLine`
+      out of `src/widgets/mod.rs` into `src/widgets/status.rs`
+    - kept the status-line public types re-exported from `widgets`, preserving
+      the existing application-facing import path
+    - kept rendering, dispatch, palette aggregation, and hint lookup helpers
+      restricted to the `widgets` module tree with `pub(super)` visibility
+    - left the shared marked-text drawing helper in `widgets/mod.rs` because
+      it is still used by status lines, menus, buttons, labels, and other
+      controls
+
+2026-05-17: Widgets scrollbar module extracted
+    - split standard scrollbar orientation/options plus the internal
+      `StandardScrollBar` implementation out of `src/widgets/mod.rs` into
+      `src/widgets/scrollbar.rs`
+    - kept `ScrollBarOrientation` and `StandardScrollBarOptions` re-exported
+      from `widgets`, preserving the current application-facing API
+    - kept the scrollbar implementation private to the `widgets` module tree
+      with `pub(super)` access for existing window, list, editor, scroll-area,
+      and test code
+    - this remains a mechanical extraction; direct internal reads of scrollbar
+      value/context/drag state were preserved rather than redesigned in this
+      slice
+
+2026-05-17: Widgets event/feedback module extracted
+    - split internal `EventResult`, public `Feedback`/`FeedbackLevel`, and
+      internal `FeedbackUpdate` out of `src/widgets/mod.rs` into
+      `src/widgets/events.rs`
+    - kept `Feedback` and `FeedbackLevel` re-exported from `widgets`, so the
+      application-facing API remains unchanged
+    - kept `EventResult` and `FeedbackUpdate` internal to the `widgets` module
+      tree; status-line dispatch and widget routing still use the same result
+      model without exposing it as public API
+    - this extraction intentionally leaves `WidgetId`, help contexts,
+      validators, and history popup data in `widgets/mod.rs` for later,
+      smaller slices
+
+2026-05-17: Widgets identity/context module extracted
+    - split `WidgetId`, `ButtonRole`, `HelpContext`, `HistoryId`, and
+      `HC_NO_CONTEXT` out of `src/widgets/mod.rs` into
+      `src/widgets/identity.rs`
+    - kept all of these types/constants re-exported from `widgets`, preserving
+      the current application-facing import path
+    - the already-extracted action, menu, status, and event modules continue
+      to consume these names through the `widgets` facade
+    - validators, history popup data, and concrete controls remain in
+      `widgets/mod.rs` for later slices
+
+2026-05-17: Widgets validator module extracted
+    - split `ValidationResult`, the built-in `InputValidator` family, and the
+      internal picture-validation engine out of `src/widgets/mod.rs` into
+      `src/widgets/validators.rs`
+    - kept the public validator API re-exported from `widgets`, preserving the
+      current application-facing import path
+    - kept the parser/engine and validation/apply helpers restricted to the
+      `widgets` module tree with `pub(super)` visibility; no new public API
+      was added for this extraction
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets history popup module extracted
+    - split `HistorySpec`, `DropDownPopupData`, `PopupTarget`,
+      `HistoryViewer`, and `HistoryWindow` out of `src/widgets/mod.rs` into
+      `src/widgets/history.rs`
+    - kept `HistoryViewer` and `HistoryWindow` re-exported from `widgets`,
+      preserving the current application-facing import path
+    - kept popup routing data and history-window interaction state restricted
+      to the `widgets` module tree with `pub(super)` visibility, matching the
+      old `Root` integration without adding public API
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets color-field module extracted
+    - split the color-dialog palette field metadata, theme-style accessors,
+      and small RGB/style helpers out of `src/widgets/mod.rs` into
+      `src/widgets/color_fields.rs`
+    - kept all of these helpers private to the `widgets` module tree because
+      they are implementation details of the current palette editor rather
+      than application-facing API
+    - left `ColorDialog` itself in `widgets/mod.rs`; this slice only moves
+      the dense field table and helper methods so the dialog can be extracted
+      later with less noise
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets command-state module extracted
+    - split sparse command-set helpers and command classification predicates
+      out of `src/widgets/mod.rs` into `src/widgets/commands.rs`
+    - kept the helpers private to the `widgets` module tree with `pub(super)`
+      visibility because they are internal plumbing for command enablement and
+      widget routing, not application-facing API
+    - this keeps the post-u32 command-id machinery in one focused place and
+      makes later command/accelerator cleanup easier
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets visual helper module extracted
+    - split shared visual plumbing out of `src/widgets/mod.rs` into
+      `src/widgets/visuals.rs`: `Themed`, frame visual state, drag
+      interaction state, shadow overlay drawing, and top-level origin clamping
+    - kept the module private to the `widgets` tree with `pub(super)`
+      visibility because these are implementation details used by many
+      controls and shells, not application-facing API
+    - left concrete window/dialog/control implementations in `widgets/mod.rs`;
+      this slice only moves common support machinery
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets text helper module extracted
+    - split marked/hotkey text rendering helpers and DOS `ColoredText`
+      attribute-to-style mapping out of `src/widgets/mod.rs` into
+      `src/widgets/text.rs`
+    - kept these helpers private to the `widgets` module tree because they are
+      shared rendering utilities used by menus, status lines, labels, tabs,
+      buttons, and `ColoredText`
+    - preserved the existing child-module access path by importing the helpers
+      into the `widgets` facade; no application-facing API was added
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets progress bar module extracted
+    - split the Rust-extension `ProgressBar` control out of
+      `src/widgets/mod.rs` into `src/widgets/progress.rs`
+    - kept `ProgressBar` re-exported from `widgets`, preserving the current
+      application-facing import path
+    - kept its render/theme/hit-test/update hooks restricted to the `widgets`
+      module tree with `pub(super)` visibility so `WidgetNode` and `Root`
+      continue to route it exactly as before
+    - left the FV-style gauge family in `widgets/mod.rs`; it shares a separate
+      `GaugeState` and will be a cleaner follow-up slice
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets gauge module extracted
+    - split `GaugeState`, `Gauge`, `PercentGauge`, `BarGauge`, `ArrowGauge`,
+      and `SpinnerGauge` out of `src/widgets/mod.rs` into
+      `src/widgets/gauges.rs`
+    - kept the public gauge controls re-exported from `widgets`, preserving
+      the current application-facing import path
+    - replaced the old `WidgetNode` direct access to `gauge.state` with
+      `pub(super)` `set_current` hooks on each gauge type, keeping mutable
+      gauge state encapsulated inside the gauge module
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets display text module extracted
+    - split `StaticText`, `ParamTextArg`, `ParamText`, and `ColoredText` out of
+      `src/widgets/mod.rs` into `src/widgets/display_text.rs`
+    - kept the public text controls re-exported from `widgets`, preserving the
+      current application-facing import path
+    - moved static text wrapping and `ColoredText` DOS/RGB style selection with
+      the controls, while leaving shared grapheme/editor helpers in
+      `src/widgets/mod.rs` for now
+    - kept draw/theme hooks restricted to the `widgets` module tree with
+      `pub(super)` visibility so `WidgetNode` dispatch remains unchanged
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets status view module extracted
+    - split `StatusText`, `AppStatusText`, `ClockView`, and the shared local
+      time formatting helper out of `src/widgets/mod.rs` into
+      `src/widgets/status_views.rs`
+    - kept the public status/clock view controls re-exported from `widgets`,
+      preserving the current application-facing import path
+    - kept the clock helper private to the `widgets` module tree and re-used it
+      from the menu bar clock path, avoiding duplicate time formatting logic
+    - kept draw/theme/update hooks restricted to the `widgets` module tree with
+      `pub(super)` visibility so `WidgetNode` dispatch remains unchanged
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets label module extracted
+    - split the linked/mnemonic `Label` control out of `src/widgets/mod.rs`
+      into `src/widgets/label.rs`
+    - kept `Label` re-exported from `widgets`, preserving the current
+      application-facing import path
+    - replaced the remaining internal direct label-bounds mutations with a
+      narrow `pub(super)` `set_width` hook used by localized standard-dialog
+      caption updates
+    - kept draw/theme/hit-test/mnemonic/mouse hooks restricted to the `widgets`
+      module tree with `pub(super)` visibility so `WidgetNode` dispatch remains
+      unchanged
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets editor indicator module extracted
+    - split the editor `Indicator` status gadget out of `src/widgets/mod.rs`
+      into `src/widgets/indicator.rs`
+    - kept `Indicator` re-exported from `widgets`, preserving the current
+      application-facing import path used by `EditWindow::indicator`
+    - kept the rendering hook restricted to the `widgets` module tree with
+      `pub(super)` visibility so `EditWindow` owns placement and styling
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets history trigger module extracted
+    - split the linked `History` trigger control out of `src/widgets/mod.rs`
+      into `src/widgets/history_trigger.rs`
+    - kept `History` re-exported from `widgets`, preserving the current
+      application-facing import path used by file/directory dialogs and tests
+    - replaced direct pressed-state resets in standard dialogs with a narrow
+      `pub(super)` `cancel_pointer_interaction` hook, matching other pressable
+      controls
+    - kept draw/theme/event/mouse/hit-test/focus hooks restricted to the
+      `widgets` module tree with `pub(super)` visibility so `WidgetNode`
+      dispatch and popup discovery remain unchanged
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets dropdown module extracted
+    - split the read-only `DropDown` chooser control out of
+      `src/widgets/mod.rs` into `src/widgets/drop_down.rs`
+    - kept `DropDown` re-exported from `widgets`, preserving the current
+      application-facing import path
+    - kept popup-coordination hooks such as `set_selected`,
+      `set_text_selection`, and `cancel_pointer_interaction` restricted to the
+      `widgets` module tree with `pub(super)` visibility
+    - kept draw/theme/event/mouse/hit-test/focus hooks inside the dropdown
+      module while leaving popup creation/selection orchestration in
+      `WidgetNode`/`Root`
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets button module extracted
+    - split the core command `Button`, `BrowseButton`, and standard-dialog
+      `set_button_label` helper out of `src/widgets/mod.rs` into
+      `src/widgets/buttons.rs`
+    - kept `Button` and `BrowseButton` re-exported from `widgets`, preserving
+      the current application-facing import paths
+    - kept button draw/theme/event/mouse/hit-test/mnemonic/disable hooks
+      restricted to the `widgets` module tree with `pub(super)` visibility so
+      `WidgetNode` and standard dialogs can continue coordinating them
+    - retained restricted `label` and `role` field access for existing
+      standard-dialog caption and focus-role updates; this keeps the move
+      mechanical and leaves a cleaner setter-based API pass for later
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets command-control module extracted
+    - split `CommandRadioButtons`, `CommandCheckBoxes`, and `CommandIcon` out
+      of `src/widgets/mod.rs` into `src/widgets/command_controls.rs`
+    - kept the public command controls re-exported from `widgets`, preserving
+      the current application-facing import paths
+    - kept command wrapper draw/theme/event/mouse/hit-test/focus hooks
+      restricted to the `widgets` module tree with `pub(super)` visibility so
+      `WidgetNode` dispatch remains unchanged
+    - widened the ordinary `RadioButtons`/`CheckBoxes` internal hooks used by
+      the command wrappers to `pub(super)`, preserving encapsulation outside
+      the `widgets` tree while allowing the new sibling module to delegate
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets cluster module extracted
+    - split shared `ClusterState`/`ClusterItem` plus `RadioButtons`,
+      `CheckBoxes`, and `MultiCheckBoxes` out of `src/widgets/mod.rs` into
+      `src/widgets/clusters.rs`
+    - kept the public cluster controls re-exported from `widgets`, preserving
+      the current application-facing import paths
+    - kept draw/theme/event/mouse/hit-test/focus hooks restricted to the
+      `widgets` module tree with `pub(super)` visibility so `WidgetNode` and
+      command-control wrappers can continue delegating without exposing the
+      mechanics outside the crate module
+    - kept `CheckBoxes::set_checked` as a restricted hook for the command
+      palette display-options control, matching the existing internal update
+      path
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets file dialog support module extracted
+    - split `FileDialogEntry`, `FileInfoPane`, and the pane-specific path/entry
+      summary formatting helpers out of `src/widgets/mod.rs` into
+      `src/widgets/file_dialog_support.rs`
+    - kept `FileInfoPane` re-exported from `widgets`, preserving the current
+      application-facing import path
+    - kept `FileDialogEntry` and file-info update/render hooks restricted to
+      the `widgets` module tree with `pub(super)` visibility because they are
+      file-dialog implementation plumbing
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets scroll area module extracted
+    - split `ScrollArea` and the text `Scroller` control out of
+      `src/widgets/mod.rs` into `src/widgets/scroll_area.rs`
+    - kept both controls re-exported from `widgets`, preserving the current
+      application-facing import paths
+    - kept scroll/event/draw/focus hooks restricted to the `widgets` module
+      tree with `pub(super)` visibility so `WidgetNode` and root traversal
+      dispatch remain unchanged
+    - retained restricted child-list access for existing root helper traversal;
+      a later dispatch-cleanup pass can replace those direct walks with a
+      narrower iterator/hook API
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets tab module extracted
+    - split `TabPage`, `TabRenderMode`, and the `Tab` container out of
+      `src/widgets/mod.rs` into `src/widgets/tab.rs`
+    - kept the tab types re-exported from `widgets`, preserving the current
+      application-facing import paths
+    - kept tab draw/theme/event/focus/command hooks restricted to the
+      `widgets` module tree with `pub(super)` visibility so `WidgetNode`
+      dispatch remains unchanged
+    - retained restricted access to tab bounds, pages, and page children for
+      existing root helper traversal and special-character dialog setup; a
+      later traversal/API cleanup can replace those direct reads with narrower
+      hooks
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets Unicode text helper module cleanup
+    - moved shared character-index, grapheme-cell, and display-column helpers
+      out of `src/widgets/mod.rs` into the existing `src/widgets/text.rs`
+      helper module
+    - kept the helpers restricted to the `widgets` module tree with
+      `pub(super)` visibility because they are implementation support for the
+      editor and input-line controls, not public API
+    - this prepares the next input-control extraction by giving both the full
+      editor and single-line input controls a shared home for terminal-width
+      aware Unicode logic
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets input module extracted
+    - split `InputLine`, `ModalInputLine`, `BrowseInputLine`, `FilterInput`,
+      and `InputLong` out of `src/widgets/mod.rs` into
+      `src/widgets/input.rs`
+    - kept all input controls re-exported from `widgets`, preserving the
+      current application-facing import paths
+    - kept draw/theme/event/mouse/focus/validation hooks restricted to the
+      `widgets` module tree with `pub(super)` visibility so `WidgetNode`,
+      standard dialogs, the command palette, and `EditListBox` keep their
+      existing behavior
+    - retained restricted access to the wrapped `InputLine` internals where
+      sibling controls and tests already inspect cursor, selection, style, and
+      validation state; a later API cleanup can replace those with narrower
+      test/debug hooks
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets list module extracted
+    - split `ListBox` and `EditListBox` out of `src/widgets/mod.rs` into
+      `src/widgets/list.rs`
+    - kept both list controls re-exported from `widgets`, preserving the
+      current application-facing import paths
+    - kept draw/theme/event/mouse/focus/editing hooks restricted to the
+      `widgets` module tree with `pub(super)` visibility so `WidgetNode`,
+      standard dialogs, popups, color/file dialogs, and tests keep their
+      existing behavior
+    - retained restricted access to list contents, focus/top-item state,
+      scroll offsets, styles, and inline editor state because several standard
+      dialogs currently coordinate list state directly; a later cleanup can
+      replace those direct field writes with focused setters
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets tree module extracted
+    - split `TreeViewNode`, `OutlineVisibleEntry`, and `TreeView` out of
+      `src/widgets/mod.rs` into `src/widgets/tree.rs`
+    - kept `TreeView` and `TreeViewNode` re-exported from `widgets`,
+      preserving the current application-facing import paths
+    - kept tree draw/theme/event/mouse/focus/scroll hooks restricted to the
+      `widgets` module tree with `pub(super)` visibility so `WidgetNode`,
+      directory dialogs, and tests keep their existing behavior
+    - retained restricted access to tree node fields, visible-entry metadata,
+      focus/top-item state, and scroll offsets because directory-tree helpers
+      currently coordinate outline contents directly
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets message/input dialog module extracted
+    - split `MessageBoxCaptions`, `MessageBox`, `InputBoxCaptions`,
+      `InputBox`, and shared message-button layout helpers out of
+      `src/widgets/mod.rs` into `src/widgets/message_dialogs.rs`
+    - kept the public dialog wrappers and captions re-exported from
+      `widgets`, preserving current application-facing import paths
+    - left `MessageBoxOptions` and `MF_*` flags in `mod.rs` for now because
+      the timed-message-box implementation still shares those option
+      definitions
+    - kept `message_box_buttons`, `centered_button_row_start`, and
+      `MessageBoxCaptions::title_for` restricted to the `widgets` module tree
+      so the timed dialog cluster can continue using them until it is
+      extracted
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets list dialog module extracted
+    - split `ListDialogCaptions`, `ListDlg`, its private help-context
+      constant, and the standard list-dialog button layout helper out of
+      `src/widgets/mod.rs` into `src/widgets/list_dialogs.rs`
+    - kept `ListDlg` and `ListDialogCaptions` re-exported from `widgets`,
+      preserving current application-facing import paths
+    - left `ListDialogOptions` and `LD_*` flags in `mod.rs` for now because
+      application helpers, examples, and tests still reference those option
+      definitions directly
+    - kept list-dialog draw/event/focus/command hooks and the button vector
+      restricted to the `widgets` module tree so the existing `WidgetNode`
+      dispatch and command-state synchronization logic remains unchanged
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets color dialog module extracted
+    - split `ColorGroupList`, `ColorDialogCaptions`, `ColorDialog`, the
+      internal color-apply command, and the color-dialog button layout helper
+      out of `src/widgets/mod.rs` into `src/widgets/color_dialogs.rs`
+    - kept `ColorDialog`, `ColorDialogCaptions`, and `ColorGroupList`
+      re-exported from `widgets`, preserving current application-facing import
+      paths
+    - kept the color-field table and RGB/style helper logic in
+      `src/widgets/color_fields.rs`, imported only by the color-dialog module
+      after this slice
+    - kept color-dialog draw/event/focus/command hooks and the fields still
+      inspected by `WidgetNode` dispatch/tests restricted to the `widgets`
+      module tree
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets special-character dialog module extracted
+    - split the official Unicode special-character parser, official emoji
+      parser, `EmojiGrid`, `SpecialCharDialogCaptions`, `SpecialCharDialog`,
+      and the picker button layout helper out of `src/widgets/mod.rs` into
+      `src/widgets/special_chars.rs`
+    - kept `SpecialCharDialog` and `SpecialCharDialogCaptions` re-exported
+      from `widgets`, preserving current application-facing import paths
+    - moved the emoji-grid cell-width constants into the special-character
+      module because they are implementation details of `EmojiGrid`
+    - kept the Unicode/emoji parsed data model and picker draw/event/focus
+      hooks restricted to the `widgets` module tree so existing `WidgetNode`
+      dispatch and regression tests can continue to inspect them
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets file dialog module extracted
+    - split `FileDialogCaptions`, `FileDialog`, the file-dialog side-button
+      builder, wildcard parsing/matching, directory-entry loading, and file
+      path normalization helpers out of `src/widgets/mod.rs` into
+      `src/widgets/file_dialogs.rs`
+    - kept `FileDialog` and `FileDialogCaptions` re-exported from `widgets`,
+      preserving current application-facing import paths
+    - left `FileDialogOptions` and `FD_*` flags in `mod.rs` for now because
+      application helpers, examples, and tests still reference those option
+      definitions directly
+    - kept path normalization and filename comparison restricted to the
+      `widgets` module tree because the file-backed editor and directory tree
+      still share those helpers
+    - kept file-dialog draw/event/focus/command hooks and the fields still
+      inspected by `WidgetNode` dispatch/tests restricted to the `widgets`
+      module tree
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets change-directory dialog module extracted
+    - split `ChDirDialogCaptions`, `DirListBox`, `ChDirDialog`,
+      `EditChDirDialog`, the change-directory button builder, and directory
+      outline/path helpers out of `src/widgets/mod.rs` into
+      `src/widgets/chdir_dialogs.rs`
+    - kept `ChDirDialog`, `ChDirDialogCaptions`, `DirListBox`, and
+      `EditChDirDialog` re-exported from `widgets`, preserving current
+      application-facing import paths
+    - kept directory-string helpers and directory-list internals restricted to
+      the `widgets` module tree because existing regression tests inspect the
+      selected/current directory state directly
+    - kept change-directory draw/event/focus/command hooks and the fields
+      still inspected by `WidgetNode` dispatch restricted to the `widgets`
+      module tree
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets command palette module extracted
+    - split `CommandPaletteEntry`, `CommandPaletteCaptions`,
+      `CommandPalette`, its live-filtering logic, display-option toggles, and
+      side-button layout helper out of `src/widgets/mod.rs` into
+      `src/widgets/command_palette.rs`
+    - kept `CommandPalette`, `CommandPaletteCaptions`, and
+      `CommandPaletteEntry` re-exported from `widgets`, preserving current
+      application-facing import paths
+    - kept command-palette draw/event/focus/command hooks and the fields still
+      inspected by `WidgetNode` dispatch/tests restricted to the `widgets`
+      module tree
+    - changed action de-duplication to use `CommandPaletteEntry::command()`
+      instead of direct field access now that command-palette entry internals
+      live in their own module
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets status dialog module extracted
+    - split `StatusDialogCaptions`, `StatusDialog`, and
+      `StatusMessageDialog` out of `src/widgets/mod.rs` into
+      `src/widgets/status_dialogs.rs`
+    - kept `StatusDialog`, `StatusDialogCaptions`, and
+      `StatusMessageDialog` re-exported from `widgets`, preserving current
+      application-facing import paths
+    - left `StatusDialogFlags` and `SD_*` constants in `mod.rs` for now,
+      matching the current pattern for the other standard-dialog option flag
+      groups
+    - kept the wrapped dialog fields restricted to the `widgets` module tree
+      because existing regression tests inspect the generated button row and
+      help context directly
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets dialog/timed-dialog module extracted
+    - split `Dialog`, `TimedDialogText`, `TimedDialog`, `TimedMessageBox`,
+      and the countdown deadline helpers out of `src/widgets/mod.rs` into
+      `src/widgets/dialogs.rs`
+    - kept `Dialog`, `TimedDialog`, `TimedDialogText`, and `TimedMessageBox`
+      re-exported from `widgets`, preserving current application-facing
+      import paths
+    - kept dialog/timed-dialog draw/event/focus/command hooks and wrapped
+      window fields restricted to the `widgets` module tree because
+      `WidgetNode` dispatch and regression tests still inspect these internals
+    - moved the timed-message-box button construction to consume the existing
+      message-dialog helper functions from the new dialog module instead of
+      through `widgets/mod.rs`
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets window module extracted
+    - split the top-level `Window` shell, frame drawing, window drag/resize
+      handling, standard scrollbar binding, and child routing helpers out of
+      `src/widgets/mod.rs` into `src/widgets/window.rs`
+    - kept `Window` re-exported from `widgets`, preserving the current
+      application-facing import path
+    - kept window fields and shell hooks restricted to the `widgets` module
+      tree with `pub(super)` visibility because dialogs, editor windows,
+      standard dialogs, and `WidgetNode` dispatch intentionally share the FV
+      window chrome implementation
+    - left `WindowListEntry` and root-level window-list/cascade/tile logic in
+      `mod.rs` for now because those are desktop/root responsibilities rather
+      than frame-shell responsibilities
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets editor family module extracted
+    - split `Editor`, `FileEditor`, `EditWindow`, `EditorTabInput`,
+      `EditorSnapshot`, `EditWindowBody`, the `Memo` alias, and editor document
+      point comparison out of `src/widgets/mod.rs` into `src/widgets/editor.rs`
+    - kept `Editor`, `FileEditor`, `EditWindow`, `EditorTabInput`, and `Memo`
+      re-exported from `widgets`, preserving current application-facing import
+      paths
+    - kept editor draw/event/focus/command hooks, editor-window shell fields,
+      and test debug helpers restricted to the `widgets` module tree with
+      `pub(super)` visibility so `WidgetNode` and root dispatch remain
+      behaviorally unchanged
+    - moved file-backed editor path normalization and save/load handling to use
+      the existing file-dialog helper directly from the editor module
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets standard option flags module extracted
+    - split the dependency-free typed option flag wrappers and the standard
+      dialog/list/file flag constants (`SD_*`, `MF_*`, `LD_*`, `FD_*`) out of
+      `src/widgets/mod.rs` into `src/widgets/options.rs`
+    - kept `StatusDialogFlags`, `MessageBoxOptions`, `ListDialogOptions`,
+      `FileDialogOptions`, and all existing flag constants re-exported from
+      `widgets`, preserving current application-facing import paths
+    - left all call sites unchanged; standard dialogs and examples continue to
+      consume the same public names through `widgets`
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets regression tests module extracted
+    - split the large `#[cfg(test)] mod tests` block out of
+      `src/widgets/mod.rs` into `src/widgets/tests.rs`
+    - kept the module private and test-only through `#[cfg(test)] mod tests;`
+      so production exports and runtime behavior are unchanged
+    - preserved the existing `use super::*` test access pattern, keeping the
+      move mechanical while reducing production-source noise substantially
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets root module extracted
+    - split `WindowListEntry`, `Root`, root render-cache metrics, desktop
+      command routing, modal/menu/status/history popup orchestration, top-level
+      focus management, and cached rendering out of `src/widgets/mod.rs` into
+      `src/widgets/root.rs`
+    - kept `Root` and `WindowListEntry` re-exported from `widgets`, preserving
+      current application-facing import paths
+    - kept root internals and test-only render-cache metrics restricted to the
+      `widgets` module tree with `pub(super)` visibility so existing regression
+      tests can continue probing desktop state without widening public API
+    - left `WidgetNode` dispatch in `mod.rs` for now; it remains the shared
+      retained-tree enum used by the root and the already extracted controls
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets retained-node module extracted
+    - split `WidgetNode`, its draw/event/focus/command routing helpers, nested
+      child traversal, widget-specific getter/setter forwarding, and all
+      `From<T> for WidgetNode` conversions out of `src/widgets/mod.rs` into
+      `src/widgets/widget_node.rs`
+    - kept `WidgetNode` re-exported from `widgets`, preserving current
+      application-facing import paths and existing `.into()` conversions
+    - kept dispatcher helpers restricted to the `widgets` module tree with
+      `pub(super)` visibility so the extracted `root` module can continue to
+      orchestrate the retained tree without widening public API
+    - this is intended as a mechanical readability refactor with no behavior
+      change
+
+2026-05-17: Widgets test imports localized
+    - moved the test-only imports that remained in `src/widgets/mod.rs` after
+      extracting the regression suite into `src/widgets/tests.rs`
+    - kept tests using private sibling modules directly where needed, rather
+      than retaining test scaffolding in the production-facing module shell
+    - this leaves `src/widgets/mod.rs` focused on module declarations,
+      application-facing re-exports, shared internal helper imports, constants,
+      and the test module hook
+    - this is intended as a mechanical readability refactor with no behavior
+      change

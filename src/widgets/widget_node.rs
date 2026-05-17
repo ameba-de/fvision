@@ -1,0 +1,4726 @@
+use crate::core::{
+    CommandId, ControlThemeContext, ControlThemeSet, Event, KeyEvent, MouseEvent, Point, Rect,
+    Surface, Theme,
+};
+
+use super::commands::{command_set_contains, is_editor_command, is_file_editor_command};
+use super::events::{EventResult, Feedback, FeedbackUpdate};
+use super::history::{DropDownPopupData, HistorySpec};
+use super::identity::{ButtonRole, HelpContext, WidgetId};
+use super::{
+    ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button, ChDirDialog, CheckBoxes,
+    ClockView, ColorDialog, ColoredText, CommandCheckBoxes, CommandIcon, CommandPalette,
+    CommandRadioButtons, Dialog, DropDown, EditListBox, EditWindow, Editor, EditorTabInput,
+    FileDialog, FileEditor, FileInfoPane, FilterInput, Gauge, History, InputLine, InputLong, Label,
+    ListBox, ListDlg, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg, PercentGauge,
+    ProgressBar, RadioButtons, ScrollArea, Scroller, SpecialCharDialog, SpinnerGauge, StaticText,
+    StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox, TreeView, Window,
+};
+
+/// The current retained widget tree.
+///
+/// This starts as an enum because it keeps the first rendering path simple
+/// while we are still learning what abstraction the runtime really wants.
+#[derive(Debug, Clone)]
+pub enum WidgetNode {
+    Window(Window),
+    Dialog(Dialog),
+    TimedDialog(TimedDialog),
+    Tab(Tab),
+    ScrollArea(ScrollArea),
+    Editor(Editor),
+    FileEditor(FileEditor),
+    EditWindow(EditWindow),
+    ListDlg(ListDlg),
+    CommandPalette(CommandPalette),
+    ColorDialog(ColorDialog),
+    SpecialCharDialog(SpecialCharDialog),
+    FileDialog(FileDialog),
+    ChDirDialog(ChDirDialog),
+    Scroller(Scroller),
+    StaticText(StaticText),
+    ParamText(ParamText),
+    TimedDialogText(TimedDialogText),
+    ColoredText(ColoredText),
+    FileInfoPane(FileInfoPane),
+    StatusText(StatusText),
+    ClockView(ClockView),
+    Label(Label),
+    History(History),
+    BrowseInputLine(BrowseInputLine),
+    FilterInput(FilterInput),
+    BrowseButton(BrowseButton),
+    DropDown(DropDown),
+    ProgressBar(ProgressBar),
+    Gauge(Gauge),
+    PercentGauge(PercentGauge),
+    BarGauge(BarGauge),
+    ArrowGauge(ArrowGauge),
+    SpinnerGauge(SpinnerGauge),
+    InputLong(InputLong),
+    InputLine(InputLine),
+    ModalInputLine(ModalInputLine),
+    ListBox(ListBox),
+    EditListBox(EditListBox),
+    TreeView(TreeView),
+    CommandRadioButtons(CommandRadioButtons),
+    CommandCheckBoxes(CommandCheckBoxes),
+    CommandIcon(CommandIcon),
+    RadioButtons(RadioButtons),
+    CheckBoxes(CheckBoxes),
+    MultiCheckBoxes(MultiCheckBoxes),
+    Button(Button),
+}
+
+impl WidgetNode {
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        match self {
+            Self::Window(window) => window.id(),
+            Self::Dialog(dialog) => dialog.id(),
+            Self::TimedDialog(dialog) => dialog.id(),
+            Self::Tab(tab) => tab.id(),
+            Self::ScrollArea(scroll_area) => scroll_area.id(),
+            Self::Editor(editor) => editor.id(),
+            Self::FileEditor(file_editor) => file_editor.id(),
+            Self::EditWindow(edit_window) => edit_window.id(),
+            Self::ListDlg(list_dlg) => list_dlg.id(),
+            Self::CommandPalette(command_palette) => command_palette.id(),
+            Self::ColorDialog(color_dialog) => color_dialog.id(),
+            Self::SpecialCharDialog(dialog) => dialog.id(),
+            Self::FileDialog(file_dialog) => file_dialog.id(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
+            Self::Scroller(scroller) => scroller.id(),
+            Self::StaticText(text) => text.id(),
+            Self::ParamText(text) => text.id(),
+            Self::TimedDialogText(text) => text.id(),
+            Self::ColoredText(text) => text.id(),
+            Self::FileInfoPane(pane) => pane.id(),
+            Self::StatusText(text) => text.id(),
+            Self::ClockView(clock) => clock.id(),
+            Self::Label(label) => label.id(),
+            Self::History(history) => history.id(),
+            Self::BrowseInputLine(input_line) => input_line.id(),
+            Self::FilterInput(input_line) => input_line.id(),
+            Self::BrowseButton(button) => button.id(),
+            Self::DropDown(drop_down) => drop_down.id(),
+            Self::ProgressBar(progress_bar) => progress_bar.id(),
+            Self::Gauge(gauge) => gauge.id(),
+            Self::PercentGauge(gauge) => gauge.id(),
+            Self::BarGauge(gauge) => gauge.id(),
+            Self::ArrowGauge(gauge) => gauge.id(),
+            Self::SpinnerGauge(gauge) => gauge.id(),
+            Self::InputLong(input_long) => input_long.id(),
+            Self::InputLine(input_line) => input_line.id(),
+            Self::ModalInputLine(input_line) => input_line.id(),
+            Self::ListBox(list_box) => list_box.id(),
+            Self::EditListBox(edit_list_box) => edit_list_box.id(),
+            Self::TreeView(outline) => outline.id(),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.id(),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.id(),
+            Self::CommandIcon(icon) => icon.id(),
+            Self::RadioButtons(radio_buttons) => radio_buttons.id(),
+            Self::CheckBoxes(check_boxes) => check_boxes.id(),
+            Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.id(),
+            Self::Button(button) => button.id(),
+        }
+    }
+
+    pub(super) const fn is_dialog_shell(&self) -> bool {
+        matches!(
+            self,
+            Self::Dialog(_)
+                | Self::TimedDialog(_)
+                | Self::ListDlg(_)
+                | Self::CommandPalette(_)
+                | Self::ColorDialog(_)
+                | Self::SpecialCharDialog(_)
+                | Self::FileDialog(_)
+                | Self::ChDirDialog(_)
+        )
+    }
+
+    pub(super) const fn is_tileable_window_shell(&self) -> bool {
+        matches!(self, Self::Window(_) | Self::EditWindow(_))
+    }
+
+    pub(super) const fn is_hidden_window_shell(&self) -> bool {
+        match self {
+            Self::Window(window) => window.is_hidden(),
+            Self::EditWindow(edit_window) => edit_window.is_hidden(),
+            _ => false,
+        }
+    }
+
+    pub(super) const fn is_visible_window_shell(&self) -> bool {
+        self.is_tileable_window_shell() && !self.is_hidden_window_shell()
+    }
+
+    pub(super) fn hide_window_shell(&mut self) -> bool {
+        match self {
+            Self::Window(window) => window.hide(),
+            Self::EditWindow(edit_window) => edit_window.hide(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn show_window_shell(&mut self) -> bool {
+        match self {
+            Self::Window(window) => window.show(),
+            Self::EditWindow(edit_window) => edit_window.show(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn locate_tileable_window(&mut self, bounds: Rect) {
+        match self {
+            Self::Window(window) => window.locate(bounds),
+            Self::EditWindow(edit_window) => edit_window.locate(bounds),
+            _ => {}
+        }
+    }
+
+    pub(super) fn window_list_title(&self) -> Option<&str> {
+        match self {
+            Self::Window(window) => Some(window.title()),
+            Self::EditWindow(edit_window) => Some(edit_window.title()),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn window_number(&self) -> u16 {
+        match self {
+            Self::Window(window) => window.number(),
+            Self::EditWindow(edit_window) => edit_window.number(),
+            _ => 0,
+        }
+    }
+
+    #[must_use]
+    pub const fn bounds(&self) -> Rect {
+        match self {
+            Self::Window(window) => window.bounds(),
+            Self::Dialog(dialog) => dialog.bounds(),
+            Self::TimedDialog(dialog) => dialog.bounds(),
+            Self::Tab(tab) => tab.bounds(),
+            Self::ScrollArea(scroll_area) => scroll_area.bounds(),
+            Self::Editor(editor) => editor.bounds(),
+            Self::FileEditor(file_editor) => file_editor.bounds(),
+            Self::EditWindow(edit_window) => edit_window.bounds(),
+            Self::ListDlg(list_dlg) => list_dlg.bounds(),
+            Self::CommandPalette(command_palette) => command_palette.bounds(),
+            Self::ColorDialog(color_dialog) => color_dialog.bounds(),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.bounds(),
+            Self::FileDialog(file_dialog) => file_dialog.bounds(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
+            Self::Scroller(scroller) => scroller.bounds(),
+            Self::StaticText(text) => text.bounds(),
+            Self::ParamText(text) => text.bounds(),
+            Self::TimedDialogText(text) => text.bounds(),
+            Self::ColoredText(text) => text.bounds(),
+            Self::FileInfoPane(pane) => pane.bounds(),
+            Self::StatusText(text) => text.bounds(),
+            Self::ClockView(clock) => clock.bounds(),
+            Self::Label(label) => label.bounds(),
+            Self::History(history) => history.bounds(),
+            Self::BrowseInputLine(input_line) => input_line.bounds(),
+            Self::FilterInput(input_line) => input_line.bounds(),
+            Self::BrowseButton(button) => button.bounds(),
+            Self::DropDown(drop_down) => drop_down.bounds(),
+            Self::ProgressBar(progress_bar) => progress_bar.bounds(),
+            Self::Gauge(gauge) => gauge.bounds(),
+            Self::PercentGauge(gauge) => gauge.bounds(),
+            Self::BarGauge(gauge) => gauge.bounds(),
+            Self::ArrowGauge(gauge) => gauge.bounds(),
+            Self::SpinnerGauge(gauge) => gauge.bounds(),
+            Self::InputLong(input_long) => input_long.bounds(),
+            Self::InputLine(input_line) => input_line.bounds(),
+            Self::ModalInputLine(input_line) => input_line.bounds(),
+            Self::ListBox(list_box) => list_box.bounds(),
+            Self::EditListBox(edit_list_box) => edit_list_box.bounds(),
+            Self::TreeView(outline) => outline.bounds(),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.bounds(),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.bounds(),
+            Self::CommandIcon(icon) => icon.bounds(),
+            Self::RadioButtons(radio_buttons) => radio_buttons.bounds(),
+            Self::CheckBoxes(check_boxes) => check_boxes.bounds(),
+            Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.bounds(),
+            Self::Button(button) => button.bounds(),
+        }
+    }
+
+    pub(super) fn apply_root_resize(&mut self, desktop_bounds: Rect) {
+        match self {
+            Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
+            Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
+            Self::TimedDialog(dialog) => dialog.recenter_within(desktop_bounds),
+            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
+            Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
+            Self::ListDlg(list_dlg) => list_dlg.recenter_within(desktop_bounds),
+            Self::CommandPalette(command_palette) => {
+                command_palette.recenter_within(desktop_bounds)
+            }
+            Self::ColorDialog(color_dialog) => color_dialog.recenter_within(desktop_bounds),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.recenter_within(desktop_bounds)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => {}
+        }
+    }
+
+    pub(super) fn update_desktop_bounds(&mut self, desktop_bounds: Rect) {
+        match self {
+            Self::Window(window) => window.set_desktop_bounds(desktop_bounds),
+            Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::TimedDialog(dialog) => dialog.dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
+            Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
+            Self::ListDlg(list_dlg) => list_dlg.window.set_desktop_bounds(desktop_bounds),
+            Self::CommandPalette(command_palette) => {
+                command_palette.window.set_desktop_bounds(desktop_bounds)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.window.set_desktop_bounds(desktop_bounds)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog
+                .window
+                .set_desktop_bounds(desktop_bounds),
+            Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.window.set_desktop_bounds(desktop_bounds)
+            }
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => {}
+        }
+    }
+
+    pub(super) fn apply_theme(&mut self, theme: &Theme) {
+        self.apply_theme_in_context(theme, ControlThemeContext::Desktop);
+    }
+
+    pub(super) fn apply_theme_with_controls(
+        &mut self,
+        theme: &Theme,
+        context: ControlThemeContext,
+        controls: &ControlThemeSet,
+    ) {
+        match self {
+            Self::Window(window) => window.apply_theme(theme),
+            Self::Dialog(dialog) => dialog.apply_theme(theme),
+            Self::TimedDialog(dialog) => dialog.apply_theme(theme),
+            Self::Tab(tab) => tab.apply_theme_with_controls(theme, context, *controls),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.apply_theme_with_controls(theme, context, *controls)
+            }
+            Self::Editor(editor) => editor.apply_theme_in_context(theme, context, controls),
+            Self::FileEditor(file_editor) => {
+                file_editor.apply_theme_in_context(theme, context, controls)
+            }
+            Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
+            Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
+            Self::CommandPalette(command_palette) => command_palette.apply_theme(theme),
+            Self::ColorDialog(color_dialog) => color_dialog.apply_theme(theme),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.apply_theme(theme),
+            Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
+            Self::Scroller(scroller) => scroller.apply_control_theme(controls),
+            Self::StaticText(text) => text.apply_control_theme(controls),
+            Self::ParamText(text) => text.apply_control_theme(controls),
+            Self::TimedDialogText(text) => text.apply_control_theme(controls),
+            Self::ColoredText(text) => text.apply_theme(theme, controls),
+            Self::FileInfoPane(pane) => pane.apply_theme(controls),
+            Self::StatusText(text) => text.apply_control_theme(controls),
+            Self::ClockView(clock) => clock.apply_control_theme(controls),
+            Self::Label(label) => label.apply_control_theme(controls),
+            Self::History(history) => history.apply_control_theme(controls),
+            Self::BrowseInputLine(input_line) => input_line.apply_control_theme(controls),
+            Self::FilterInput(input_line) => input_line.apply_control_theme(controls),
+            Self::BrowseButton(button) => button.apply_control_theme(controls),
+            Self::DropDown(drop_down) => drop_down.apply_control_theme(controls),
+            Self::ProgressBar(progress_bar) => progress_bar.apply_control_theme(controls),
+            Self::Gauge(gauge) => gauge.apply_control_theme(controls),
+            Self::PercentGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::BarGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::ArrowGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::SpinnerGauge(gauge) => gauge.apply_control_theme(controls),
+            Self::InputLong(input_long) => input_long.apply_control_theme(controls),
+            Self::InputLine(input_line) => input_line.apply_control_theme(controls),
+            Self::ModalInputLine(input_line) => input_line.apply_control_theme(controls),
+            Self::ListBox(list_box) => list_box.apply_theme_in_context(theme, context, controls),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.apply_theme_in_context(theme, context, controls)
+            }
+            Self::TreeView(outline) => outline.apply_theme_in_context(theme, context, controls),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.apply_control_theme(controls),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.apply_control_theme(controls),
+            Self::CommandIcon(icon) => icon.apply_control_theme(controls),
+            Self::RadioButtons(radio_buttons) => radio_buttons.apply_control_theme(controls),
+            Self::CheckBoxes(check_boxes) => check_boxes.apply_control_theme(controls),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.apply_control_theme(controls)
+            }
+            Self::Button(button) => button.apply_control_theme(controls),
+        }
+    }
+
+    pub(super) fn apply_theme_in_context(&mut self, theme: &Theme, context: ControlThemeContext) {
+        let controls = theme.control_themes(context);
+        match self {
+            Self::Window(window) => window.apply_theme(theme),
+            Self::Dialog(dialog) => dialog.apply_theme(theme),
+            Self::TimedDialog(dialog) => dialog.apply_theme(theme),
+            Self::Tab(tab) => tab.apply_theme(theme, context),
+            Self::ScrollArea(scroll_area) => scroll_area.apply_theme(theme, context),
+            Self::Editor(editor) => editor.apply_theme_in_context(theme, context, &controls),
+            Self::FileEditor(file_editor) => {
+                file_editor.apply_theme_in_context(theme, context, &controls)
+            }
+            Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
+            Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
+            Self::CommandPalette(command_palette) => command_palette.apply_theme(theme),
+            Self::ColorDialog(color_dialog) => color_dialog.apply_theme(theme),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.apply_theme(theme),
+            Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
+            Self::Scroller(scroller) => scroller.apply_control_theme(&controls),
+            Self::StaticText(text) => text.apply_control_theme(&controls),
+            Self::ParamText(text) => text.apply_control_theme(&controls),
+            Self::TimedDialogText(text) => text.apply_control_theme(&controls),
+            Self::ColoredText(text) => text.apply_theme(theme, &controls),
+            Self::FileInfoPane(pane) => pane.apply_theme(&controls),
+            Self::StatusText(text) => text.apply_control_theme(&controls),
+            Self::ClockView(clock) => clock.apply_control_theme(&controls),
+            Self::Label(label) => label.apply_control_theme(&controls),
+            Self::History(history) => history.apply_control_theme(&controls),
+            Self::BrowseInputLine(input_line) => input_line.apply_control_theme(&controls),
+            Self::FilterInput(input_line) => input_line.apply_control_theme(&controls),
+            Self::BrowseButton(button) => button.apply_control_theme(&controls),
+            Self::DropDown(drop_down) => drop_down.apply_control_theme(&controls),
+            Self::ProgressBar(progress_bar) => progress_bar.apply_control_theme(&controls),
+            Self::Gauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::PercentGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::BarGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::ArrowGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::SpinnerGauge(gauge) => gauge.apply_control_theme(&controls),
+            Self::InputLong(input_long) => input_long.apply_control_theme(&controls),
+            Self::InputLine(input_line) => input_line.apply_control_theme(&controls),
+            Self::ModalInputLine(input_line) => input_line.apply_control_theme(&controls),
+            Self::ListBox(list_box) => list_box.apply_theme_in_context(theme, context, &controls),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.apply_theme_in_context(theme, context, &controls)
+            }
+            Self::TreeView(outline) => outline.apply_theme_in_context(theme, context, &controls),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.apply_control_theme(&controls)
+            }
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.apply_control_theme(&controls),
+            Self::CommandIcon(icon) => icon.apply_control_theme(&controls),
+            Self::RadioButtons(radio_buttons) => radio_buttons.apply_control_theme(&controls),
+            Self::CheckBoxes(check_boxes) => check_boxes.apply_control_theme(&controls),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.apply_control_theme(&controls)
+            }
+            Self::Button(button) => button.apply_control_theme(&controls),
+        }
+    }
+
+    pub(super) fn draw(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+    ) {
+        match self {
+            Self::Window(window) => {
+                window.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::Dialog(dialog) => {
+                dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::TimedDialog(dialog) => {
+                dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::Tab(tab) => {
+                tab.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::Editor(editor) => {
+                editor.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::FileEditor(file_editor) => {
+                file_editor.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::EditWindow(edit_window) => {
+                edit_window.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CommandPalette(command_palette) => {
+                command_palette.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::Scroller(scroller) => {
+                scroller.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::StaticText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::ParamText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::TimedDialogText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::ColoredText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::FileInfoPane(pane) => {
+                pane.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::StatusText(text) => {
+                text.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::ClockView(clock) => {
+                clock.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::Label(label) => label.draw(surface, parent_origin, clip, surface_origin, focused),
+            Self::History(history) => {
+                history.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::BrowseInputLine(input_line) => {
+                input_line.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::FilterInput(input_line) => {
+                input_line.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::BrowseButton(button) => {
+                button.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::DropDown(drop_down) => {
+                drop_down.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ProgressBar(progress_bar) => {
+                progress_bar.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::Gauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::PercentGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::BarGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::ArrowGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::SpinnerGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
+            Self::InputLong(input_long) => {
+                input_long.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::InputLine(input_line) => {
+                input_line.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ModalInputLine(input_line) => {
+                input_line.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::ListBox(list_box) => {
+                list_box.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::TreeView(outline) => {
+                outline.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CommandIcon(icon) => {
+                icon.draw(surface, parent_origin, clip, surface_origin);
+            }
+            Self::RadioButtons(radio_buttons) => {
+                radio_buttons.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::CheckBoxes(check_boxes) => {
+                check_boxes.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::Button(button) => {
+                button.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+        }
+    }
+
+    pub(super) fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
+        match self {
+            Self::Window(window) => window.collect_focusable_ids(ids),
+            Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
+            Self::TimedDialog(dialog) => dialog.collect_focusable_ids(ids),
+            Self::Tab(tab) => tab.collect_focusable_ids(ids),
+            Self::ScrollArea(scroll_area) => scroll_area.collect_focusable_ids(ids),
+            Self::Editor(editor) => ids.push(editor.id()),
+            Self::FileEditor(file_editor) => ids.push(file_editor.id()),
+            Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
+            Self::ListDlg(list_dlg) => list_dlg.collect_focusable_ids(ids),
+            Self::CommandPalette(command_palette) => command_palette.collect_focusable_ids(ids),
+            Self::ColorDialog(color_dialog) => color_dialog.collect_focusable_ids(ids),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.collect_focusable_ids(ids)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
+            Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => {}
+            Self::DropDown(drop_down) => ids.push(drop_down.id()),
+            Self::Scroller(scroller) => ids.push(scroller.id()),
+            Self::InputLong(input_long) => ids.push(input_long.id()),
+            Self::InputLine(input_line) => ids.push(input_line.id()),
+            Self::BrowseInputLine(input_line) => ids.push(input_line.id()),
+            Self::ModalInputLine(input_line) => ids.push(input_line.id()),
+            Self::ListBox(list_box) => {
+                if list_box.is_focusable() {
+                    ids.push(list_box.id());
+                }
+            }
+            Self::EditListBox(edit_list_box) => {
+                if edit_list_box.is_focusable() {
+                    ids.push(edit_list_box.id());
+                }
+            }
+            Self::TreeView(outline) => {
+                if outline.is_focusable() {
+                    ids.push(outline.id());
+                }
+            }
+            Self::CommandRadioButtons(radio_buttons) => {
+                if radio_buttons.is_focusable() {
+                    ids.push(radio_buttons.id());
+                }
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                if check_boxes.is_focusable() {
+                    ids.push(check_boxes.id());
+                }
+            }
+            Self::CommandIcon(_) => {}
+            Self::RadioButtons(radio_buttons) => {
+                if radio_buttons.is_focusable() {
+                    ids.push(radio_buttons.id());
+                }
+            }
+            Self::CheckBoxes(check_boxes) => {
+                if check_boxes.is_focusable() {
+                    ids.push(check_boxes.id());
+                }
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                if multi_check_boxes.is_focusable() {
+                    ids.push(multi_check_boxes.id());
+                }
+            }
+            Self::FilterInput(input_line) => ids.push(input_line.id()),
+            Self::BrowseButton(button) => ids.push(button.id()),
+            Self::Button(button) => ids.push(button.id()),
+        }
+    }
+
+    pub(super) fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
+        match self {
+            Self::Window(window) => window.route_event_to(target, event),
+            Self::Dialog(dialog) => dialog.route_event_to(target, event),
+            Self::TimedDialog(dialog) => dialog.route_event_to(target, event),
+            Self::Tab(tab) => tab.route_event_to(target, event),
+            Self::ScrollArea(scroll_area) => scroll_area.route_event_to(target, event),
+            Self::Editor(editor) => editor.route_event_to(target, event),
+            Self::FileEditor(file_editor) => file_editor.route_event_to(target, event),
+            Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
+            Self::ListDlg(list_dlg) => list_dlg.route_event_to(target, event),
+            Self::CommandPalette(command_palette) => command_palette.route_event_to(target, event),
+            Self::ColorDialog(color_dialog) => color_dialog.route_event_to(target, event),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.route_event_to(target, event)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
+            Self::Scroller(scroller) => scroller.route_event_to(target, event),
+            Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => EventResult::ignored(),
+            Self::History(history) => history.route_event_to(target, event),
+            Self::BrowseInputLine(input_line) => input_line.route_event_to(target, event),
+            Self::FilterInput(input_line) => input_line.route_event_to(target, event),
+            Self::BrowseButton(button) => button.route_event_to(target, event),
+            Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
+            Self::InputLong(input_long) => input_long.route_event_to(target, event),
+            Self::InputLine(input_line) => input_line.route_event_to(target, event),
+            Self::ModalInputLine(input_line) => input_line.route_event_to(target, event),
+            Self::ListBox(list_box) => list_box.route_event_to(target, event),
+            Self::EditListBox(edit_list_box) => edit_list_box.route_event_to(target, event),
+            Self::TreeView(outline) => outline.route_event_to(target, event),
+            Self::CommandRadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
+            Self::CommandIcon(icon) => icon.route_event_to(target, event),
+            Self::RadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
+            Self::CheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.route_event_to(target, event)
+            }
+            Self::Button(button) => button.route_event_to(target, event),
+        }
+    }
+
+    pub(super) fn route_mouse_event_to(
+        &mut self,
+        target: WidgetId,
+        mouse: MouseEvent,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> EventResult {
+        match self {
+            Self::Window(window) => window.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::Dialog(dialog) => dialog.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::TimedDialog(dialog) => {
+                dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::Tab(tab) => tab.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::Editor(editor) => editor.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::FileEditor(file_editor) => {
+                file_editor.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::EditWindow(edit_window) => {
+                edit_window.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::CommandPalette(command_palette) => {
+                command_palette.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::Scroller(scroller) => {
+                scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_) => EventResult::ignored(),
+            Self::Label(label) => label.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::History(history) => {
+                history.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::BrowseInputLine(input_line) => {
+                input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::FilterInput(input_line) => {
+                input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::BrowseButton(button) => {
+                button.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::DropDown(drop_down) => {
+                drop_down.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => EventResult::ignored(),
+            Self::InputLong(input_long) => {
+                input_long.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::InputLine(input_line) => {
+                input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ModalInputLine(input_line) => {
+                input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::ListBox(list_box) => {
+                list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::TreeView(outline) => {
+                outline.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::CommandIcon(icon) => {
+                icon.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::RadioButtons(radio_buttons) => {
+                radio_buttons.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::CheckBoxes(check_boxes) => {
+                check_boxes.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
+            Self::Button(button) => button.route_mouse_event_to(target, mouse, parent_origin, clip),
+        }
+    }
+
+    pub(super) fn hit_test(
+        &self,
+        point: Point,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.hit_test(point, parent_origin, clip),
+            Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
+            Self::TimedDialog(dialog) => dialog.hit_test(point, parent_origin, clip),
+            Self::Tab(tab) => tab.hit_test(point, parent_origin, clip),
+            Self::ScrollArea(scroll_area) => scroll_area.hit_test(point, parent_origin, clip),
+            Self::Editor(editor) => editor.hit_test(point, parent_origin, clip),
+            Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
+            Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
+            Self::ListDlg(list_dlg) => list_dlg.hit_test(point, parent_origin, clip),
+            Self::CommandPalette(command_palette) => {
+                command_palette.hit_test(point, parent_origin, clip)
+            }
+            Self::ColorDialog(color_dialog) => color_dialog.hit_test(point, parent_origin, clip),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.hit_test(point, parent_origin, clip)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
+            Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
+            Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_) => None,
+            Self::Label(label) => label.hit_test(point, parent_origin, clip),
+            Self::History(history) => history.hit_test(point, parent_origin, clip),
+            Self::BrowseInputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::FilterInput(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::BrowseButton(button) => button.hit_test(point, parent_origin, clip),
+            Self::DropDown(drop_down) => drop_down.hit_test(point, parent_origin, clip),
+            Self::ProgressBar(progress_bar) => progress_bar.hit_test(point, parent_origin, clip),
+            Self::Gauge(_) => None,
+            Self::PercentGauge(_) => None,
+            Self::BarGauge(_) => None,
+            Self::ArrowGauge(_) => None,
+            Self::SpinnerGauge(_) => None,
+            Self::InputLong(input_long) => input_long.hit_test(point, parent_origin, clip),
+            Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::ModalInputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
+            Self::EditListBox(edit_list_box) => edit_list_box.hit_test(point, parent_origin, clip),
+            Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.hit_test(point, parent_origin, clip)
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.hit_test(point, parent_origin, clip)
+            }
+            Self::CommandIcon(icon) => icon.hit_test(point, parent_origin, clip),
+            Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
+            Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.hit_test(point, parent_origin, clip)
+            }
+            Self::Button(button) => button.hit_test(point, parent_origin, clip),
+        }
+    }
+
+    pub(super) fn focus_target_at(
+        &self,
+        point: Point,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.focus_target_at(point, parent_origin, clip),
+            Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
+            Self::TimedDialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
+            Self::Tab(tab) => tab.focus_target_at(point, parent_origin, clip),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.focus_target_at(point, parent_origin, clip)
+            }
+            Self::Editor(editor) => editor.hit_test(point, parent_origin, clip),
+            Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
+            Self::EditWindow(edit_window) => {
+                edit_window.focus_target_at(point, parent_origin, clip)
+            }
+            Self::ListDlg(list_dlg) => list_dlg.focus_target_at(point, parent_origin, clip),
+            Self::CommandPalette(command_palette) => {
+                command_palette.focus_target_at(point, parent_origin, clip)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.focus_target_at(point, parent_origin, clip)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.focus_target_at(point, parent_origin, clip)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.focus_target_at(point, parent_origin, clip)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.focus_target_at(point, parent_origin, clip)
+            }
+            Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
+            Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => None,
+            Self::History(history) => history.focus_target_at(point, parent_origin, clip),
+            Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
+            Self::InputLong(input_long) => input_long.focus_target_at(point, parent_origin, clip),
+            Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
+            Self::BrowseInputLine(input_line) => {
+                input_line.focus_target_at(point, parent_origin, clip)
+            }
+            Self::FilterInput(input_line) => input_line.focus_target_at(point, parent_origin, clip),
+            Self::ModalInputLine(input_line) => {
+                input_line.focus_target_at(point, parent_origin, clip)
+            }
+            Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.focus_target_at(point, parent_origin, clip)
+            }
+            Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.focus_target_at(point, parent_origin, clip)
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.focus_target_at(point, parent_origin, clip)
+            }
+            Self::CommandIcon(icon) => icon.focus_target_at(point, parent_origin, clip),
+            Self::RadioButtons(radio_buttons) => radio_buttons.hit_test(point, parent_origin, clip),
+            Self::CheckBoxes(check_boxes) => check_boxes.hit_test(point, parent_origin, clip),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.hit_test(point, parent_origin, clip)
+            }
+            Self::BrowseButton(button) => button.hit_test(point, parent_origin, clip),
+            Self::Button(button) => button.hit_test(point, parent_origin, clip),
+        }
+    }
+
+    pub(super) fn cancel_pointer_interaction(&mut self, target: WidgetId) -> bool {
+        match self {
+            Self::Window(window) => window.cancel_pointer_interaction(target),
+            Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
+            Self::TimedDialog(dialog) => dialog.cancel_pointer_interaction(target),
+            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => false,
+            Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
+            Self::ListDlg(list_dlg) => list_dlg.cancel_pointer_interaction(target),
+            Self::CommandPalette(command_palette) => {
+                command_palette.cancel_pointer_interaction(target)
+            }
+            Self::ColorDialog(color_dialog) => color_dialog.cancel_pointer_interaction(target),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.cancel_pointer_interaction(target)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_) => false,
+            Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => false,
+            Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
+            Self::InputLong(_) => false,
+            Self::InputLine(_) => false,
+            Self::BrowseInputLine(_) => false,
+            Self::FilterInput(_) => false,
+            Self::ModalInputLine(_) => false,
+            Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
+            Self::EditListBox(edit_list_box) => edit_list_box.cancel_pointer_interaction(target),
+            Self::TreeView(outline) => outline.cancel_pointer_interaction(target),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.cancel_pointer_interaction(target)
+            }
+            Self::CommandCheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
+            Self::CommandIcon(icon) => icon.cancel_pointer_interaction(target),
+            Self::RadioButtons(radio_buttons) => radio_buttons.cancel_pointer_interaction(target),
+            Self::CheckBoxes(check_boxes) => check_boxes.cancel_pointer_interaction(target),
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                multi_check_boxes.cancel_pointer_interaction(target)
+            }
+            Self::BrowseButton(button) => button.cancel_pointer_interaction(target),
+            Self::Button(button) => button.cancel_pointer_interaction(target),
+        }
+    }
+
+    pub(super) fn first_focusable(&self) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.first_focusable(),
+            Self::Dialog(dialog) => dialog.first_focusable(),
+            Self::TimedDialog(dialog) => dialog.first_focusable(),
+            Self::Tab(tab) => tab.first_focusable(),
+            Self::ScrollArea(scroll_area) => scroll_area.first_focusable(),
+            Self::Editor(editor) => Some(editor.id()),
+            Self::FileEditor(file_editor) => Some(file_editor.id()),
+            Self::EditWindow(edit_window) => edit_window.first_focusable(),
+            Self::ListDlg(list_dlg) => list_dlg.first_focusable(),
+            Self::CommandPalette(command_palette) => command_palette.first_focusable(),
+            Self::ColorDialog(color_dialog) => color_dialog.first_focusable(),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.first_focusable(),
+            Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
+            Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => None,
+            Self::DropDown(drop_down) => Some(drop_down.id()),
+            Self::Scroller(scroller) => Some(scroller.id()),
+            Self::InputLong(input_long) => Some(input_long.id()),
+            Self::InputLine(input_line) => Some(input_line.id()),
+            Self::BrowseInputLine(input_line) => Some(input_line.id()),
+            Self::FilterInput(input_line) => Some(input_line.id()),
+            Self::ModalInputLine(input_line) => Some(input_line.id()),
+            Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.is_focusable().then_some(edit_list_box.id())
+            }
+            Self::TreeView(outline) => outline.is_focusable().then_some(outline.id()),
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.is_focusable().then_some(radio_buttons.id())
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.is_focusable().then_some(check_boxes.id())
+            }
+            Self::CommandIcon(_) => None,
+            Self::RadioButtons(radio_buttons) => {
+                radio_buttons.is_focusable().then_some(radio_buttons.id())
+            }
+            Self::CheckBoxes(check_boxes) => check_boxes.is_focusable().then_some(check_boxes.id()),
+            Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes
+                .is_focusable()
+                .then_some(multi_check_boxes.id()),
+            Self::BrowseButton(button) => Some(button.id()),
+            Self::Button(button) => Some(button.id()),
+        }
+    }
+
+    pub(super) fn find_button_by_role(&self, role: ButtonRole) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.find_button_by_role(role),
+            Self::Dialog(dialog) => dialog.find_button_by_role(role),
+            Self::TimedDialog(dialog) => dialog.find_button_by_role(role),
+            Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
+            Self::ScrollArea(scroll_area) => scroll_area.find_button_by_role(role),
+            Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
+            Self::ListDlg(list_dlg) => list_dlg.find_button_by_role(role),
+            Self::CommandPalette(command_palette) => command_palette.find_button_by_role(role),
+            Self::ColorDialog(color_dialog) => color_dialog.find_button_by_role(role),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.find_button_by_role(role)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
+            Self::Button(button) => (button.role() == role).then_some(button.id()),
+        }
+    }
+
+    pub(super) fn button_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.button_hotkey_target(key),
+            Self::Dialog(dialog) => dialog.button_hotkey_target(key),
+            Self::TimedDialog(dialog) => dialog.button_hotkey_target(key),
+            Self::Tab(tab) => tab.button_hotkey_target(key),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.button_hotkey_target(key)),
+            Self::ListDlg(list_dlg) => list_dlg.button_hotkey_target(key),
+            Self::CommandPalette(command_palette) => command_palette.button_hotkey_target(key),
+            Self::ColorDialog(color_dialog) => color_dialog.button_hotkey_target(key),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.button_hotkey_target(key)
+            }
+            Self::BrowseButton(button) => button.matches_mnemonic(key).then_some(button.id()),
+            Self::Button(button) => button.matches_mnemonic(key).then_some(button.id()),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
+        }
+    }
+
+    pub(super) fn command_for(&self, target: WidgetId) -> Option<CommandId> {
+        match self {
+            Self::Window(window) => window.command_for(target),
+            Self::Dialog(dialog) => dialog.command_for(target),
+            Self::TimedDialog(dialog) => dialog.command_for(target),
+            Self::Tab(tab) => tab.command_for(target),
+            Self::ScrollArea(scroll_area) => scroll_area.command_for(target),
+            Self::Editor(_) => None,
+            Self::FileEditor(_) => None,
+            Self::EditWindow(edit_window) => edit_window.command_for(target),
+            Self::ListDlg(list_dlg) => list_dlg.command_for(target),
+            Self::CommandPalette(command_palette) => command_palette.command_for(target),
+            Self::ColorDialog(color_dialog) => color_dialog.command_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.command_for(target),
+            Self::FileDialog(file_dialog) => file_dialog.command_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
+            Self::CommandIcon(icon) => (icon.id() == target).then_some(icon.command()),
+            Self::BrowseButton(button) => (button.id() == target).then_some(button.command()),
+            Self::Button(button) => (button.id() == target).then_some(button.command()),
+        }
+    }
+
+    pub(super) fn role_for(&self, target: WidgetId) -> Option<ButtonRole> {
+        match self {
+            Self::Window(window) => window.role_for(target),
+            Self::Dialog(dialog) => dialog.role_for(target),
+            Self::TimedDialog(dialog) => dialog.role_for(target),
+            Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
+            Self::ScrollArea(scroll_area) => scroll_area.role_for(target),
+            Self::EditWindow(edit_window) => edit_window.role_for(target),
+            Self::ListDlg(list_dlg) => list_dlg.role_for(target),
+            Self::CommandPalette(command_palette) => command_palette.role_for(target),
+            Self::ColorDialog(color_dialog) => color_dialog.role_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.role_for(target),
+            Self::FileDialog(file_dialog) => file_dialog.role_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
+            Self::Button(button) => (button.id() == target).then_some(button.role()),
+        }
+    }
+
+    pub(super) fn first_invalid(&mut self) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.first_invalid(),
+            Self::Dialog(dialog) => dialog.first_invalid(),
+            Self::TimedDialog(dialog) => dialog.first_invalid(),
+            Self::Tab(tab) => tab.first_invalid(),
+            Self::ScrollArea(scroll_area) => scroll_area.first_invalid(),
+            Self::Editor(_) => None,
+            Self::FileEditor(_) => None,
+            Self::EditWindow(edit_window) => edit_window.first_invalid(),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::RadioButtons(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => None,
+            Self::InputLong(input_long) => input_long.first_invalid(),
+            Self::InputLine(input_line) => input_line.first_invalid(),
+            Self::BrowseInputLine(input_line) => input_line.first_invalid(),
+            Self::FilterInput(input_line) => input_line.first_invalid(),
+            Self::ModalInputLine(input_line) => input_line.first_invalid(),
+        }
+    }
+
+    pub(super) fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
+        match self {
+            Self::Window(window) => window.feedback_for(target),
+            Self::Dialog(dialog) => dialog.feedback_for(target),
+            Self::TimedDialog(dialog) => dialog.feedback_for(target),
+            Self::Tab(tab) => tab.feedback_for(target),
+            Self::ScrollArea(scroll_area) => scroll_area.feedback_for(target),
+            Self::Editor(_) => None,
+            Self::FileEditor(_) => None,
+            Self::EditWindow(edit_window) => edit_window.feedback_for(target),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(command_palette) => command_palette.feedback_for(target),
+            Self::ColorDialog(color_dialog) => color_dialog.feedback_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.feedback_for(target)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => None,
+            Self::InputLong(input_long) => input_long.feedback_for(target),
+            Self::InputLine(input_line) => input_line.feedback_for(target),
+            Self::BrowseInputLine(input_line) => input_line.feedback_for(target),
+            Self::FilterInput(input_line) => input_line.feedback_for(target),
+            Self::ModalInputLine(input_line) => input_line.feedback_for(target),
+            Self::ListBox(_) => None,
+            Self::EditListBox(edit_list_box) => edit_list_box.feedback_for(target),
+            Self::TreeView(_) => None,
+        }
+    }
+
+    pub(super) fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
+        match self {
+            Self::Window(window) => window.help_ctx_for(target),
+            Self::Dialog(dialog) => dialog.help_ctx_for(target),
+            Self::TimedDialog(dialog) => dialog.help_ctx_for(target),
+            Self::Tab(tab) => tab.help_ctx_for(target),
+            Self::ScrollArea(scroll_area) => scroll_area.help_ctx_for(target),
+            Self::Editor(editor) => (editor.id() == target).then_some(editor.help_ctx()),
+            Self::FileEditor(file_editor) => {
+                (file_editor.id() == target).then_some(file_editor.help_ctx())
+            }
+            Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
+            Self::ListDlg(list_dlg) => list_dlg.help_ctx_for(target),
+            Self::CommandPalette(command_palette) => command_palette.help_ctx_for(target),
+            Self::ColorDialog(color_dialog) => color_dialog.help_ctx_for(target),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.help_ctx_for(target)
+            }
+            Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
+            Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
+            Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::ParamText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::TimedDialogText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::ColoredText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::FileInfoPane(pane) => (pane.id() == target).then_some(pane.help_ctx()),
+            Self::StatusText(text) => (text.id() == target).then_some(text.help_ctx()),
+            Self::ClockView(clock) => (clock.id() == target).then_some(clock.help_ctx()),
+            Self::Label(label) => (label.id() == target).then_some(label.help_ctx()),
+            Self::History(history) => (history.id() == target).then_some(history.help_ctx()),
+            Self::BrowseInputLine(input_line) => {
+                (input_line.id() == target).then_some(input_line.help_ctx())
+            }
+            Self::FilterInput(input_line) => {
+                (input_line.id() == target).then_some(input_line.help_ctx())
+            }
+            Self::BrowseButton(button) => (button.id() == target).then_some(button.help_ctx()),
+            Self::DropDown(drop_down) => (drop_down.id() == target).then_some(drop_down.help_ctx()),
+            Self::ProgressBar(progress_bar) => {
+                (progress_bar.id() == target).then_some(progress_bar.help_ctx())
+            }
+            Self::Gauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::PercentGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::BarGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::ArrowGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::SpinnerGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
+            Self::InputLong(input_long) => {
+                (input_long.id() == target).then_some(input_long.help_ctx())
+            }
+            Self::InputLine(input_line) => {
+                (input_line.id() == target).then_some(input_line.help_ctx())
+            }
+            Self::ModalInputLine(input_line) => {
+                (input_line.id() == target).then_some(input_line.help_ctx())
+            }
+            Self::ListBox(list_box) => (list_box.id() == target).then_some(list_box.help_ctx()),
+            Self::EditListBox(edit_list_box) => {
+                (edit_list_box.id() == target).then_some(edit_list_box.help_ctx())
+            }
+            Self::TreeView(outline) => (outline.id() == target).then_some(outline.help_ctx()),
+            Self::CommandRadioButtons(radio_buttons) => {
+                (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                (check_boxes.id() == target).then_some(check_boxes.help_ctx())
+            }
+            Self::CommandIcon(icon) => (icon.id() == target).then_some(icon.help_ctx()),
+            Self::RadioButtons(radio_buttons) => {
+                (radio_buttons.id() == target).then_some(radio_buttons.help_ctx())
+            }
+            Self::CheckBoxes(check_boxes) => {
+                (check_boxes.id() == target).then_some(check_boxes.help_ctx())
+            }
+            Self::MultiCheckBoxes(multi_check_boxes) => {
+                (multi_check_boxes.id() == target).then_some(multi_check_boxes.help_ctx())
+            }
+            Self::Button(button) => (button.id() == target).then_some(button.help_ctx()),
+        }
+    }
+
+    pub(super) fn text_cursor_position(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+        focused: Option<WidgetId>,
+    ) -> Option<Point> {
+        match self {
+            Self::Window(window) => window.text_cursor_position(parent_origin, clip, focused),
+            Self::Dialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
+            Self::TimedDialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
+            Self::Tab(tab) => tab.text_cursor_position(parent_origin, clip, focused),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::Editor(editor) => editor.text_cursor_position(parent_origin, clip, focused),
+            Self::FileEditor(file_editor) => {
+                file_editor.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::EditWindow(edit_window) => {
+                edit_window.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::ListDlg(list_dlg) => list_dlg.text_cursor_position(parent_origin, clip, focused),
+            Self::CommandPalette(command_palette) => {
+                command_palette.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::ListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => None,
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::InputLong(input_long) => {
+                input_long.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::InputLine(input_line) => {
+                input_line.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::BrowseInputLine(input_line) => {
+                input_line.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::FilterInput(input_line) => {
+                input_line.text_cursor_position(parent_origin, clip, focused)
+            }
+            Self::ModalInputLine(input_line) => {
+                input_line.text_cursor_position(parent_origin, clip, focused)
+            }
+        }
+    }
+
+    pub(super) fn label_hotkey_target(&self, key: KeyEvent) -> Option<WidgetId> {
+        match self {
+            Self::Window(window) => window.label_hotkey_target(key),
+            Self::Dialog(dialog) => dialog.label_hotkey_target(key),
+            Self::TimedDialog(dialog) => dialog.label_hotkey_target(key),
+            Self::Tab(tab) => tab.label_hotkey_target(key),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.label_hotkey_target(key)),
+            Self::Editor(_) | Self::FileEditor(_) => None,
+            Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
+            Self::ListDlg(list_dlg) => list_dlg.label_hotkey_target(key),
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => None,
+            Self::Label(label) => label.matches_mnemonic(key),
+            Self::History(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::BrowseInputLine(_) => None,
+            Self::FilterInput(_) => None,
+            Self::BrowseButton(_) => None,
+            Self::DropDown(_) => None,
+            Self::InputLong(_) => None,
+            Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => None,
+        }
+    }
+
+    pub(super) fn route_command_to(
+        &mut self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard: &mut Option<String>,
+    ) -> EventResult {
+        match self {
+            Self::Window(window) => window.route_command_to(target, command, clipboard),
+            Self::Dialog(dialog) => dialog.route_command_to(target, command, clipboard),
+            Self::TimedDialog(dialog) => dialog.route_command_to(target, command, clipboard),
+            Self::Tab(tab) => tab.route_command_to(target, command, clipboard),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.route_command_to(target, command, clipboard)
+            }
+            Self::Editor(editor) => {
+                if editor.id() == target {
+                    editor.handle_command(command, clipboard)
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            Self::FileEditor(file_editor) => {
+                if file_editor.id() == target {
+                    file_editor.handle_command(command, clipboard)
+                } else {
+                    EventResult::ignored()
+                }
+            }
+            Self::EditWindow(edit_window) => {
+                edit_window.route_command_to(target, command, clipboard)
+            }
+            Self::ListDlg(list_dlg) => list_dlg.route_command_to(target, command, clipboard),
+            Self::CommandPalette(command_palette) => {
+                command_palette.route_command_to(target, command, clipboard)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.route_command_to(target, command, clipboard)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.route_command_to(target, command, clipboard)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.route_command_to(target, command, clipboard)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.route_command_to(target, command, clipboard)
+            }
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => EventResult::ignored(),
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.route_command_to(target, command, clipboard)
+            }
+            Self::Button(_) => EventResult::ignored(),
+        }
+    }
+
+    pub(super) fn command_enabled_for(
+        &self,
+        target: WidgetId,
+        command: CommandId,
+        clipboard_available: bool,
+    ) -> Option<bool> {
+        match self {
+            Self::Window(window) => {
+                window.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::Dialog(dialog) => {
+                dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::TimedDialog(dialog) => {
+                dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::Tab(tab) => tab.command_enabled_for(target, command, clipboard_available),
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::Editor(editor) => (editor.id() == target && is_editor_command(command))
+                .then_some(editor.command_enabled_for(command, clipboard_available)),
+            Self::FileEditor(file_editor) => (file_editor.id() == target
+                && (is_editor_command(command) || is_file_editor_command(command)))
+            .then_some(file_editor.command_enabled_for(command, clipboard_available)),
+            Self::EditWindow(edit_window) => {
+                edit_window.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::CommandPalette(command_palette) => {
+                command_palette.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => None,
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.command_enabled_for(target, command, clipboard_available)
+            }
+            Self::Button(_) => None,
+        }
+    }
+
+    pub(super) fn as_scroller_mut(&mut self) -> Option<&mut Scroller> {
+        match self {
+            Self::Scroller(scroller) => Some(scroller),
+            _ => None,
+        }
+    }
+
+    pub(super) fn history_spec_for_linked_input(
+        &self,
+        linked_input: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<HistorySpec> {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                window.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog.window.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::TimedDialog(dialog) => {
+                let origin = dialog
+                    .dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog.dialog.window.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let child_clip = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip)?;
+                tab.active_page_ref()?.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::ScrollArea(scroll_area) => {
+                let (origin, child_clip) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)?;
+                scroll_area.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::FileDialog(file_dialog)
+                if file_dialog.file_history.linked_to() == linked_input =>
+            {
+                let content_origin = file_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = file_dialog
+                    .file_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                absolute_bounds.intersect(clip).map(|_| HistorySpec {
+                    widget_id: file_dialog.file_history.id(),
+                    linked_input,
+                    history_id: file_dialog.file_history.history_id(),
+                    help_ctx: file_dialog.file_history.help_ctx(),
+                })
+            }
+            Self::ChDirDialog(ch_dir_dialog)
+                if ch_dir_dialog.dir_history.linked_to() == linked_input =>
+            {
+                let content_origin = ch_dir_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = ch_dir_dialog
+                    .dir_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                absolute_bounds.intersect(clip).map(|_| HistorySpec {
+                    widget_id: ch_dir_dialog.dir_history.id(),
+                    linked_input,
+                    history_id: ch_dir_dialog.dir_history.history_id(),
+                    help_ctx: ch_dir_dialog.dir_history.help_ctx(),
+                })
+            }
+            Self::FileDialog(_) => None,
+            Self::ChDirDialog(_) => None,
+            Self::History(history) if history.linked_to() == linked_input => {
+                let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
+                absolute_bounds.intersect(clip).map(|_| HistorySpec {
+                    widget_id: history.id(),
+                    linked_input,
+                    history_id: history.history_id(),
+                    help_ctx: history.help_ctx(),
+                })
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_)
+            | Self::InputLong(_)
+            | Self::History(_) => None,
+        }
+    }
+
+    pub(super) fn collect_history_specs(
+        &self,
+        specs: &mut Vec<HistorySpec>,
+        parent_origin: Point,
+        clip: Rect,
+    ) {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let Some(child_clip) = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip) else {
+                    return;
+                };
+                for child in &window.children {
+                    child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let Some(child_clip) = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip) else {
+                    return;
+                };
+                for child in &dialog.window.children {
+                    child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
+            Self::TimedDialog(dialog) => {
+                let origin = dialog
+                    .dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let Some(child_clip) = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip) else {
+                    return;
+                };
+                for child in &dialog.dialog.window.children {
+                    child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let Some(child_clip) = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip) else {
+                    return;
+                };
+                if let Some(page) = tab.active_page_ref() {
+                    for child in &page.children {
+                        child.collect_history_specs(specs, origin, child_clip);
+                    }
+                }
+            }
+            Self::ScrollArea(scroll_area) => {
+                let Some((origin, child_clip)) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)
+                else {
+                    return;
+                };
+                for child in &scroll_area.children {
+                    child.collect_history_specs(specs, origin, child_clip);
+                }
+            }
+            Self::ListDlg(_) => {}
+            Self::CommandPalette(_) => {}
+            Self::ColorDialog(_) => {}
+            Self::SpecialCharDialog(_) => {}
+            Self::FileDialog(file_dialog) => {
+                let content_origin = file_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = file_dialog
+                    .file_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: file_dialog.file_history.id(),
+                        linked_input: file_dialog.file_history.linked_to(),
+                        history_id: file_dialog.file_history.history_id(),
+                        help_ctx: file_dialog.file_history.help_ctx(),
+                    });
+                }
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                let content_origin = ch_dir_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                let absolute_bounds = ch_dir_dialog
+                    .dir_history
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: ch_dir_dialog.dir_history.id(),
+                        linked_input: ch_dir_dialog.dir_history.linked_to(),
+                        history_id: ch_dir_dialog.dir_history.history_id(),
+                        help_ctx: ch_dir_dialog.dir_history.help_ctx(),
+                    });
+                }
+            }
+            Self::History(history) => {
+                let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: history.id(),
+                        linked_input: history.linked_to(),
+                        history_id: history.history_id(),
+                        help_ctx: history.help_ctx(),
+                    });
+                }
+            }
+            Self::BrowseInputLine(input_line) => {
+                let absolute_bounds = input_line
+                    .bounds()
+                    .translate(parent_origin.x, parent_origin.y);
+                if absolute_bounds.intersect(clip).is_some() {
+                    specs.push(HistorySpec {
+                        widget_id: input_line.id(),
+                        linked_input: input_line.id(),
+                        history_id: input_line.history_id(),
+                        help_ctx: input_line.help_ctx(),
+                    });
+                }
+            }
+            Self::FilterInput(_) => {}
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => {}
+        }
+    }
+
+    pub(super) fn drop_down_popup_data(
+        &self,
+        target: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<DropDownPopupData> {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                window
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
+            Self::TimedDialog(dialog) => {
+                let origin = dialog
+                    .dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog
+                    .dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let child_clip = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip)?;
+                tab.active_page_ref()?
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
+            Self::ScrollArea(scroll_area) => {
+                let (origin, child_clip) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)?;
+                scroll_area
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::FileDialog(_) => None,
+            Self::ChDirDialog(_) => None,
+            Self::DropDown(drop_down) if drop_down.id() == target => drop_down
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip)
+                .map(|bounds| DropDownPopupData {
+                    widget_id: drop_down.id(),
+                    bounds,
+                    help_ctx: drop_down.help_ctx(),
+                    items: drop_down.items().to_vec(),
+                    selected: drop_down.selected_index(),
+                }),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::DropDown(_) => None,
+        }
+    }
+
+    pub(super) fn input_line_bounds_for(
+        &self,
+        target: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<Rect> {
+        match self {
+            Self::Window(window) => {
+                let origin = window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    window.bounds.size.width.saturating_sub(2),
+                    window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                window
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::Dialog(dialog) => {
+                let origin = dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::TimedDialog(dialog) => {
+                let origin = dialog
+                    .dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin;
+                let child_clip = Rect::new(
+                    origin.x + 1,
+                    origin.y + 1,
+                    dialog.dialog.window.bounds.size.width.saturating_sub(2),
+                    dialog.dialog.window.bounds.size.height.saturating_sub(2),
+                )
+                .intersect(clip)?;
+                dialog
+                    .dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::Tab(tab) => {
+                let origin = tab
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, Tab::HEADER_HEIGHT as i32);
+                let child_clip = Rect::new(
+                    origin.x,
+                    origin.y,
+                    tab.bounds.size.width.saturating_sub(2),
+                    tab.bounds
+                        .size
+                        .height
+                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
+                )
+                .intersect(clip)?;
+                tab.active_page_ref()?
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::ScrollArea(scroll_area) => {
+                let (origin, child_clip) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)?;
+                scroll_area
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(command_palette) if command_palette.filter.id() == target => {
+                let content_origin = command_palette
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                command_palette
+                    .filter
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(color_dialog) if color_dialog.fg_r.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .fg_r
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_g.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .fg_g
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_b.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .fg_b
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_r.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .bg_r
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_g.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .bg_g
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_b.id() == target => {
+                let content_origin = color_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                color_dialog
+                    .bg_b
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
+                let content_origin = file_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                file_dialog
+                    .file_name
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::FileDialog(_) => None,
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
+                let content_origin = ch_dir_dialog
+                    .window
+                    .bounds
+                    .translate(parent_origin.x, parent_origin.y)
+                    .origin
+                    .offset(1, 1);
+                ch_dir_dialog
+                    .dir_input
+                    .bounds()
+                    .translate(content_origin.x, content_origin.y)
+                    .intersect(clip)
+            }
+            Self::ChDirDialog(_) => None,
+            Self::InputLong(input_long) if input_long.id() == target => input_long
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::InputLine(input_line) if input_line.id() == target => input_line
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::BrowseInputLine(input_line) if input_line.id() == target => input_line
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::FilterInput(input_line) if input_line.id() == target => input_line
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::ModalInputLine(input_line) if input_line.id() == target => input_line
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::EditListBox(edit_list_box) if edit_list_box.id() == target => edit_list_box
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::DropDown(drop_down) if drop_down.id() == target => drop_down
+                .bounds()
+                .translate(parent_origin.x, parent_origin.y)
+                .intersect(clip),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_)
+            | Self::History(_) => None,
+        }
+    }
+
+    pub(super) fn input_line_text_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
+            Self::ListDlg(list_dlg) if list_dlg.id() == target => {
+                list_dlg.selected_text().map(str::to_string)
+            }
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(command_palette) if command_palette.filter.id() == target => {
+                Some(command_palette.filter.text().to_string())
+            }
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(color_dialog) if color_dialog.fg_r.id() == target => {
+                Some(color_dialog.fg_r.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_g.id() == target => {
+                Some(color_dialog.fg_g.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_b.id() == target => {
+                Some(color_dialog.fg_b.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_r.id() == target => {
+                Some(color_dialog.bg_r.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_g.id() == target => {
+                Some(color_dialog.bg_g.text().to_string())
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_b.id() == target => {
+                Some(color_dialog.bg_b.text().to_string())
+            }
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
+                Some(file_dialog.file_name.text().to_string())
+            }
+            Self::FileDialog(_) => None,
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
+                Some(ch_dir_dialog.dir_input.text().to_string())
+            }
+            Self::ChDirDialog(_) => None,
+            Self::InputLong(input_long) if input_long.id() == target => {
+                Some(input_long.text().to_string())
+            }
+            Self::InputLine(input_line) if input_line.id() == target => {
+                Some(input_line.text().to_string())
+            }
+            Self::BrowseInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.text().to_string())
+            }
+            Self::FilterInput(input_line) if input_line.id() == target => {
+                Some(input_line.text().to_string())
+            }
+            Self::ModalInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.text().to_string())
+            }
+            Self::EditListBox(edit_list_box) if edit_list_box.id() == target => {
+                edit_list_box.selected_text().map(str::to_string)
+            }
+            Self::DropDown(drop_down) if drop_down.id() == target => {
+                Some(drop_down.selected_text().unwrap_or_default().to_string())
+            }
+            Self::Editor(editor) if editor.id() == target => Some(editor.text()),
+            Self::FileEditor(file_editor) if file_editor.id() == target => Some(file_editor.text()),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::ListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => None,
+            Self::EditListBox(_) => None,
+            Self::DropDown(_) => None,
+            Self::InputLong(_) => None,
+            Self::InputLine(_) => None,
+            Self::BrowseInputLine(_) => None,
+            Self::FilterInput(_) => None,
+            Self::ModalInputLine(_) => None,
+        }
+    }
+
+    pub(super) fn radio_buttons_selected_owned(&self, target: WidgetId) -> Option<usize> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::CommandRadioButtons(radio_buttons) if radio_buttons.id() == target => {
+                radio_buttons.selected()
+            }
+            Self::RadioButtons(radio_buttons) if radio_buttons.id() == target => {
+                radio_buttons.selected()
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
+            Self::CommandRadioButtons(_) | Self::RadioButtons(_) => None,
+        }
+    }
+
+    pub(super) fn check_boxes_checked_mask_owned(&self, target: WidgetId) -> Option<u32> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::CommandCheckBoxes(check_boxes) if check_boxes.id() == target => {
+                Some(check_boxes.checked_mask())
+            }
+            Self::CheckBoxes(check_boxes) if check_boxes.id() == target => {
+                Some(check_boxes.checked_mask())
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::RadioButtons(_)
+            | Self::CommandRadioButtons(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::CommandIcon(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
+            Self::CommandCheckBoxes(_) | Self::CheckBoxes(_) => None,
+        }
+    }
+
+    pub(super) fn file_dialog_selected_path_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::FileDialog(file_dialog) if file_dialog.id() == target => {
+                Some(file_dialog.selected_path())
+            }
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
+                Some(ch_dir_dialog.selected_directory())
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
+        }
+    }
+
+    pub(super) fn ch_dir_dialog_selected_directory_owned(
+        &self,
+        target: WidgetId,
+    ) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
+                Some(ch_dir_dialog.selected_directory())
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => None,
+        }
+    }
+
+    pub(super) fn list_dlg_items_owned(&self, target: WidgetId) -> Option<Vec<String>> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::ListDlg(list_dlg) if list_dlg.id() == target => Some(list_dlg.items().to_vec()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn list_dlg_selected_owned(&self, target: WidgetId) -> Option<usize> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::ListDlg(list_dlg) if list_dlg.id() == target => list_dlg.selected(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn color_dialog_theme_owned(&self, target: WidgetId) -> Option<Theme> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::ColorDialog(color_dialog) if color_dialog.id() == target => {
+                Some(color_dialog.theme())
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn command_palette_selected_command_owned(
+        &self,
+        target: WidgetId,
+    ) -> Option<CommandId> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.command_palette_selected_command_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.command_palette_selected_command_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.command_palette_selected_command_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.command_palette_selected_command_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.command_palette_selected_command_owned(target)),
+            Self::CommandPalette(command_palette) if command_palette.id() == target => {
+                command_palette.selected_command()
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn special_char_dialog_selected_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::SpecialCharDialog(dialog) if dialog.id() == target => dialog.selected_text(),
+            _ => None,
+        }
+    }
+
+    pub(in crate::widgets) fn set_input_line_text(
+        &mut self,
+        target: WidgetId,
+        text: &str,
+    ) -> Option<Option<FeedbackUpdate>> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::Tab(tab) => tab
+                .active_page_mut()?
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(command_palette) if command_palette.filter.id() == target => {
+                Some(command_palette.filter.set_text_content(text))
+            }
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(color_dialog) if color_dialog.fg_r.id() == target => {
+                Some(color_dialog.fg_r.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_g.id() == target => {
+                Some(color_dialog.fg_g.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.fg_b.id() == target => {
+                Some(color_dialog.fg_b.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_r.id() == target => {
+                Some(color_dialog.bg_r.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_g.id() == target => {
+                Some(color_dialog.bg_g.set_text_content(text))
+            }
+            Self::ColorDialog(color_dialog) if color_dialog.bg_b.id() == target => {
+                Some(color_dialog.bg_b.set_text_content(text))
+            }
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::FileDialog(file_dialog) if file_dialog.file_name.id() == target => {
+                Some(file_dialog.file_name.set_text_content(text))
+            }
+            Self::FileDialog(_) => None,
+            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
+                Some(ch_dir_dialog.dir_input.set_text_content(text))
+            }
+            Self::ChDirDialog(_) => None,
+            Self::InputLong(input_long) if input_long.id() == target => {
+                Some(input_long.set_text_content(text))
+            }
+            Self::InputLine(input_line) if input_line.id() == target => {
+                Some(input_line.set_text_content(text))
+            }
+            Self::BrowseInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.set_text_content(text))
+            }
+            Self::FilterInput(input_line) if input_line.id() == target => {
+                Some(input_line.set_text_content(text))
+            }
+            Self::ModalInputLine(input_line) if input_line.id() == target => {
+                Some(input_line.set_text_content(text))
+            }
+            Self::EditListBox(_) => None,
+            Self::DropDown(drop_down) if drop_down.id() == target => {
+                Some(Some(drop_down.set_text_selection(text)))
+            }
+            Self::Editor(editor) if editor.id() == target => {
+                editor.set_text_content(text);
+                Some(None)
+            }
+            Self::FileEditor(file_editor) if file_editor.id() == target => {
+                file_editor.set_text_content(text);
+                Some(None)
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::ListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => None,
+            Self::DropDown(_) => None,
+            Self::InputLong(_) => None,
+            Self::InputLine(_) => None,
+            Self::BrowseInputLine(_) => None,
+            Self::FilterInput(_) => None,
+            Self::ModalInputLine(_) => None,
+        }
+    }
+
+    pub(super) fn set_editor_tab_input(
+        &mut self,
+        target: WidgetId,
+        tab_input: EditorTabInput,
+    ) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_editor_tab_input(target, tab_input))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
+            Self::Editor(editor) if editor.id() == target => {
+                editor.set_tab_input(tab_input);
+                true
+            }
+            Self::FileEditor(file_editor) if file_editor.id() == target => {
+                file_editor.set_tab_input(tab_input);
+                true
+            }
+            Self::EditWindow(edit_window)
+                if edit_window.id() == target || edit_window.editor_id() == target =>
+            {
+                edit_window.set_tab_input(tab_input);
+                true
+            }
+            Self::ListDlg(_)
+            | Self::CommandPalette(_)
+            | Self::ColorDialog(_)
+            | Self::SpecialCharDialog(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_)
+            | Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn set_drop_down_selected(&mut self, target: WidgetId, index: usize) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_drop_down_selected(target, index))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
+            Self::ListDlg(_) => false,
+            Self::CommandPalette(_) => false,
+            Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
+            Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
+            Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_)
+            | Self::DropDown(_) => false,
+            _ => false,
+        }
+    }
+
+    pub(super) fn set_status_text(&mut self, target: WidgetId, text: &str) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_status_text(target, text))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
+            Self::ListDlg(_) => false,
+            Self::CommandPalette(_) => false,
+            Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
+            Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
+            Self::StatusText(status) if status.id() == target => status.set_text_content(text),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn set_param_text_args(
+        &mut self,
+        target: WidgetId,
+        params: &[ParamTextArg],
+    ) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_param_text_args(target, params))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
+            Self::ListDlg(_) => false,
+            Self::CommandPalette(_) => false,
+            Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
+            Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
+            Self::ParamText(text) if text.id() == target => text.set_params(params.iter().cloned()),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn set_progress_bar_position(&mut self, target: WidgetId, position: u32) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_progress_bar_position(target, position))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
+            Self::ListDlg(_) => false,
+            Self::CommandPalette(_) => false,
+            Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
+            Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
+            Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
+                progress_bar.set_position(position)
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_) => false,
+            _ => false,
+        }
+    }
+
+    pub(super) fn set_gauge_current(&mut self, target: WidgetId, current: u32) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
+            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_gauge_current(target, current))
+            }),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
+            Self::ListDlg(_) => false,
+            Self::CommandPalette(_) => false,
+            Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
+            Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
+            Self::Gauge(gauge) if gauge.id() == target => gauge.set_current(current),
+            Self::PercentGauge(gauge) if gauge.id() == target => gauge.set_current(current),
+            Self::BarGauge(gauge) if gauge.id() == target => gauge.set_current(current),
+            Self::ArrowGauge(gauge) if gauge.id() == target => gauge.set_current(current),
+            Self::SpinnerGauge(gauge) if gauge.id() == target => gauge.set_current(current),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn apply_focus_change(
+        &mut self,
+        previous: Option<WidgetId>,
+        current: Option<WidgetId>,
+    ) {
+        match self {
+            Self::Window(window) => {
+                for child in &mut window.children {
+                    child.apply_focus_change(previous, current);
+                }
+            }
+            Self::Dialog(dialog) => {
+                for child in &mut dialog.window.children {
+                    child.apply_focus_change(previous, current);
+                }
+            }
+            Self::TimedDialog(dialog) => {
+                dialog.apply_focus_change(previous, current);
+            }
+            Self::Tab(tab) => {
+                tab.apply_focus_change(previous, current);
+            }
+            Self::ScrollArea(scroll_area) => {
+                scroll_area.apply_focus_change(previous, current);
+            }
+            Self::ListDlg(list_dlg) => {
+                list_dlg.apply_focus_change(previous, current);
+            }
+            Self::CommandPalette(command_palette) => {
+                command_palette.apply_focus_change(previous, current);
+            }
+            Self::ColorDialog(color_dialog) => {
+                color_dialog.apply_focus_change(previous, current);
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.apply_focus_change(previous, current);
+            }
+            Self::FileDialog(file_dialog) => {
+                file_dialog.apply_focus_change(previous, current);
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                ch_dir_dialog.apply_focus_change(previous, current);
+            }
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::DropDown(_) => {}
+            Self::ParamText(_) => {}
+            Self::TreeView(_) => {}
+            Self::CommandRadioButtons(_) | Self::CommandCheckBoxes(_) | Self::CommandIcon(_) => {}
+            Self::InputLong(input_long) => {
+                if previous == Some(input_long.id()) {
+                    input_long.set_focus_state(false);
+                }
+                if current == Some(input_long.id()) {
+                    input_long.set_focus_state(true);
+                }
+            }
+            Self::InputLine(input_line) => {
+                if previous == Some(input_line.id()) {
+                    input_line.set_focus_state(false);
+                }
+                if current == Some(input_line.id()) {
+                    input_line.set_focus_state(true);
+                }
+            }
+            Self::BrowseInputLine(input_line) => {
+                if previous == Some(input_line.id()) {
+                    input_line.set_focus_state(false);
+                }
+                if current == Some(input_line.id()) {
+                    input_line.set_focus_state(true);
+                }
+            }
+            Self::FilterInput(input_line) => {
+                if previous == Some(input_line.id()) {
+                    input_line.set_focus_state(false);
+                }
+                if current == Some(input_line.id()) {
+                    input_line.set_focus_state(true);
+                }
+            }
+            Self::ModalInputLine(input_line) => {
+                if previous == Some(input_line.id()) {
+                    input_line.set_focus_state(false);
+                }
+                if current == Some(input_line.id()) {
+                    input_line.set_focus_state(true);
+                }
+            }
+            Self::ListBox(_) => {}
+            Self::EditListBox(edit_list_box) => {
+                edit_list_box.apply_focus_change(previous, current);
+            }
+            Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => {}
+        }
+    }
+}
+
+impl From<Window> for WidgetNode {
+    fn from(value: Window) -> Self {
+        Self::Window(value)
+    }
+}
+
+impl From<Dialog> for WidgetNode {
+    fn from(value: Dialog) -> Self {
+        Self::Dialog(value)
+    }
+}
+
+impl From<TimedDialog> for WidgetNode {
+    fn from(value: TimedDialog) -> Self {
+        Self::TimedDialog(value)
+    }
+}
+
+impl From<TimedDialogText> for WidgetNode {
+    fn from(value: TimedDialogText) -> Self {
+        Self::TimedDialogText(value)
+    }
+}
+
+impl From<TimedMessageBox> for WidgetNode {
+    fn from(value: TimedMessageBox) -> Self {
+        Self::TimedDialog(value.dialog)
+    }
+}
+
+impl From<CommandPalette> for WidgetNode {
+    fn from(value: CommandPalette) -> Self {
+        Self::CommandPalette(value)
+    }
+}
+
+impl From<ColorDialog> for WidgetNode {
+    fn from(value: ColorDialog) -> Self {
+        Self::ColorDialog(value)
+    }
+}
+
+impl From<SpecialCharDialog> for WidgetNode {
+    fn from(value: SpecialCharDialog) -> Self {
+        Self::SpecialCharDialog(value)
+    }
+}
+
+impl From<Tab> for WidgetNode {
+    fn from(value: Tab) -> Self {
+        Self::Tab(value)
+    }
+}
+
+impl From<ScrollArea> for WidgetNode {
+    fn from(value: ScrollArea) -> Self {
+        Self::ScrollArea(value)
+    }
+}
+
+impl From<Editor> for WidgetNode {
+    fn from(value: Editor) -> Self {
+        Self::Editor(value)
+    }
+}
+
+impl From<FileEditor> for WidgetNode {
+    fn from(value: FileEditor) -> Self {
+        Self::FileEditor(value)
+    }
+}
+
+impl From<ListDlg> for WidgetNode {
+    fn from(value: ListDlg) -> Self {
+        Self::ListDlg(value)
+    }
+}
+
+impl From<FileDialog> for WidgetNode {
+    fn from(value: FileDialog) -> Self {
+        Self::FileDialog(value)
+    }
+}
+
+impl From<ChDirDialog> for WidgetNode {
+    fn from(value: ChDirDialog) -> Self {
+        Self::ChDirDialog(value)
+    }
+}
+
+impl From<EditWindow> for WidgetNode {
+    fn from(value: EditWindow) -> Self {
+        Self::EditWindow(value)
+    }
+}
+
+impl From<StaticText> for WidgetNode {
+    fn from(value: StaticText) -> Self {
+        Self::StaticText(value)
+    }
+}
+
+impl From<ParamText> for WidgetNode {
+    fn from(value: ParamText) -> Self {
+        Self::ParamText(value)
+    }
+}
+
+impl From<ColoredText> for WidgetNode {
+    fn from(value: ColoredText) -> Self {
+        Self::ColoredText(value)
+    }
+}
+
+impl From<FileInfoPane> for WidgetNode {
+    fn from(value: FileInfoPane) -> Self {
+        Self::FileInfoPane(value)
+    }
+}
+
+impl From<StatusText> for WidgetNode {
+    fn from(value: StatusText) -> Self {
+        Self::StatusText(value)
+    }
+}
+
+impl From<ClockView> for WidgetNode {
+    fn from(value: ClockView) -> Self {
+        Self::ClockView(value)
+    }
+}
+
+impl From<Scroller> for WidgetNode {
+    fn from(value: Scroller) -> Self {
+        Self::Scroller(value)
+    }
+}
+
+impl From<Label> for WidgetNode {
+    fn from(value: Label) -> Self {
+        Self::Label(value)
+    }
+}
+
+impl From<History> for WidgetNode {
+    fn from(value: History) -> Self {
+        Self::History(value)
+    }
+}
+
+impl From<BrowseInputLine> for WidgetNode {
+    fn from(value: BrowseInputLine) -> Self {
+        Self::BrowseInputLine(value)
+    }
+}
+
+impl From<FilterInput> for WidgetNode {
+    fn from(value: FilterInput) -> Self {
+        Self::FilterInput(value)
+    }
+}
+
+impl From<BrowseButton> for WidgetNode {
+    fn from(value: BrowseButton) -> Self {
+        Self::BrowseButton(value)
+    }
+}
+
+impl From<DropDown> for WidgetNode {
+    fn from(value: DropDown) -> Self {
+        Self::DropDown(value)
+    }
+}
+
+impl From<ProgressBar> for WidgetNode {
+    fn from(value: ProgressBar) -> Self {
+        Self::ProgressBar(value)
+    }
+}
+
+impl From<Gauge> for WidgetNode {
+    fn from(value: Gauge) -> Self {
+        Self::Gauge(value)
+    }
+}
+
+impl From<PercentGauge> for WidgetNode {
+    fn from(value: PercentGauge) -> Self {
+        Self::PercentGauge(value)
+    }
+}
+
+impl From<BarGauge> for WidgetNode {
+    fn from(value: BarGauge) -> Self {
+        Self::BarGauge(value)
+    }
+}
+
+impl From<ArrowGauge> for WidgetNode {
+    fn from(value: ArrowGauge) -> Self {
+        Self::ArrowGauge(value)
+    }
+}
+
+impl From<SpinnerGauge> for WidgetNode {
+    fn from(value: SpinnerGauge) -> Self {
+        Self::SpinnerGauge(value)
+    }
+}
+
+impl From<InputLong> for WidgetNode {
+    fn from(value: InputLong) -> Self {
+        Self::InputLong(value)
+    }
+}
+
+impl From<InputLine> for WidgetNode {
+    fn from(value: InputLine) -> Self {
+        Self::InputLine(value)
+    }
+}
+
+impl From<ModalInputLine> for WidgetNode {
+    fn from(value: ModalInputLine) -> Self {
+        Self::ModalInputLine(value)
+    }
+}
+
+impl From<ListBox> for WidgetNode {
+    fn from(value: ListBox) -> Self {
+        Self::ListBox(value)
+    }
+}
+
+impl From<EditListBox> for WidgetNode {
+    fn from(value: EditListBox) -> Self {
+        Self::EditListBox(value)
+    }
+}
+
+impl From<TreeView> for WidgetNode {
+    fn from(value: TreeView) -> Self {
+        Self::TreeView(value)
+    }
+}
+
+impl From<CommandRadioButtons> for WidgetNode {
+    fn from(value: CommandRadioButtons) -> Self {
+        Self::CommandRadioButtons(value)
+    }
+}
+
+impl From<CommandCheckBoxes> for WidgetNode {
+    fn from(value: CommandCheckBoxes) -> Self {
+        Self::CommandCheckBoxes(value)
+    }
+}
+
+impl From<CommandIcon> for WidgetNode {
+    fn from(value: CommandIcon) -> Self {
+        Self::CommandIcon(value)
+    }
+}
+
+impl From<RadioButtons> for WidgetNode {
+    fn from(value: RadioButtons) -> Self {
+        Self::RadioButtons(value)
+    }
+}
+
+impl From<CheckBoxes> for WidgetNode {
+    fn from(value: CheckBoxes) -> Self {
+        Self::CheckBoxes(value)
+    }
+}
+
+impl From<MultiCheckBoxes> for WidgetNode {
+    fn from(value: MultiCheckBoxes) -> Self {
+        Self::MultiCheckBoxes(value)
+    }
+}
+
+impl From<Button> for WidgetNode {
+    fn from(value: Button) -> Self {
+        Self::Button(value)
+    }
+}
+
+impl WidgetNode {
+    pub(super) fn sync_button_disabled_states(
+        &mut self,
+        command_set: &[u32],
+        default_enabled: bool,
+        clipboard_available: bool,
+    ) {
+        match self {
+            Self::Window(window) => {
+                for child in &mut window.children {
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
+                }
+            }
+            Self::Dialog(dialog) => {
+                for child in &mut dialog.window.children {
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
+                }
+            }
+            Self::TimedDialog(dialog) => {
+                for child in &mut dialog.dialog.window.children {
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
+                }
+            }
+            Self::Tab(tab) => {
+                for page in &mut tab.pages {
+                    for child in &mut page.children {
+                        child.sync_button_disabled_states(
+                            command_set,
+                            default_enabled,
+                            clipboard_available,
+                        );
+                    }
+                }
+            }
+            Self::ScrollArea(scroll_area) => {
+                for child in &mut scroll_area.children {
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
+                }
+            }
+            Self::ListDlg(list_dlg) => {
+                let enabled_states = list_dlg
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && list_dlg
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in list_dlg.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
+                }
+            }
+            Self::CommandPalette(command_palette) => {
+                let enabled_states = command_palette
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && command_palette
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in command_palette.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
+                }
+            }
+            Self::ColorDialog(color_dialog) => {
+                let enabled_states = color_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && color_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in color_dialog.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
+                }
+            }
+            Self::SpecialCharDialog(special_char_dialog) => {
+                let enabled_states = special_char_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && special_char_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in special_char_dialog.buttons.iter_mut().zip(enabled_states)
+                {
+                    button.set_disabled(!enabled);
+                }
+            }
+            Self::FileDialog(file_dialog) => {
+                let enabled_states = file_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && file_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in file_dialog.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
+                }
+            }
+            Self::ChDirDialog(ch_dir_dialog) => {
+                let enabled_states = ch_dir_dialog
+                    .buttons
+                    .iter()
+                    .map(|button| {
+                        command_set_contains(command_set, default_enabled, button.command())
+                            && ch_dir_dialog
+                                .command_enabled_for(
+                                    button.id(),
+                                    button.command(),
+                                    clipboard_available,
+                                )
+                                .unwrap_or(true)
+                    })
+                    .collect::<Vec<_>>();
+                for (button, enabled) in ch_dir_dialog.buttons.iter_mut().zip(enabled_states) {
+                    button.set_disabled(!enabled);
+                }
+            }
+            Self::BrowseButton(button) => button.set_disabled(!command_set_contains(
+                command_set,
+                default_enabled,
+                button.command(),
+            )),
+            Self::Button(button) => button.set_disabled(!command_set_contains(
+                command_set,
+                default_enabled,
+                button.command(),
+            )),
+            Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_) => {}
+        }
+    }
+
+    pub(super) fn contains_clock_view(&self) -> bool {
+        match self {
+            Self::ClockView(_) => true,
+            Self::Window(window) => window.children.iter().any(WidgetNode::contains_clock_view),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .any(WidgetNode::contains_clock_view),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .any(WidgetNode::contains_clock_view),
+            Self::Tab(tab) => tab
+                .active_page_ref()
+                .is_some_and(|page| page.children.iter().any(WidgetNode::contains_clock_view)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .any(WidgetNode::contains_clock_view),
+            Self::ListDlg(_) => false,
+            Self::CommandPalette(_) => false,
+            Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
+            Self::FileDialog(_) => false,
+            Self::ChDirDialog(_) => false,
+            Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn contains_id(&self, id: WidgetId) -> bool {
+        if self.id() == id {
+            return true;
+        }
+
+        match self {
+            Self::Window(window) => window.children.iter().any(|child| child.contains_id(id)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .any(|child| child.contains_id(id)),
+            Self::TimedDialog(dialog) => dialog.contains_id(id),
+            Self::Tab(tab) => tab.contains_id(id),
+            Self::ScrollArea(scroll_area) => scroll_area.contains_id(id),
+            Self::ListDlg(list_dlg) => list_dlg.contains_id(id),
+            Self::CommandPalette(command_palette) => command_palette.contains_id(id),
+            Self::ColorDialog(color_dialog) => color_dialog.contains_id(id),
+            Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.contains_id(id),
+            Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
+            Self::Editor(_) | Self::FileEditor(_) => false,
+            Self::EditWindow(edit_window) => edit_window.contains_id(id),
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn contains_live_timer(&self) -> bool {
+        match self {
+            Self::TimedDialog(dialog) => dialog.has_live_timer(),
+            Self::TimedDialogText(text) => text.has_live_timer(),
+            Self::Window(window) => window.children.iter().any(WidgetNode::contains_live_timer),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .any(WidgetNode::contains_live_timer),
+            Self::Tab(tab) => tab
+                .active_page_ref()
+                .is_some_and(|page| page.children.iter().any(WidgetNode::contains_live_timer)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .any(WidgetNode::contains_live_timer),
+            Self::ListDlg(_) => false,
+            Self::CommandPalette(_) => false,
+            Self::ColorDialog(_) => false,
+            Self::SpecialCharDialog(_) => false,
+            Self::FileDialog(_) | Self::ChDirDialog(_) => false,
+            Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
+            Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn periodic_command(&self) -> Option<CommandId> {
+        match self {
+            Self::TimedDialog(dialog) => dialog.periodic_command(),
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(WidgetNode::periodic_command),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(WidgetNode::periodic_command),
+            Self::Tab(tab) => tab
+                .active_page_ref()
+                .and_then(|page| page.children.iter().find_map(WidgetNode::periodic_command)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(WidgetNode::periodic_command),
+            Self::ListDlg(_) => None,
+            Self::CommandPalette(_) => None,
+            Self::ColorDialog(_) => None,
+            Self::SpecialCharDialog(_) => None,
+            Self::TimedDialogText(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_)
+            | Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::DropDown(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CommandRadioButtons(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::RadioButtons(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::BrowseButton(_)
+            | Self::Button(_) => None,
+        }
+    }
+}
