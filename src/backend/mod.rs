@@ -234,11 +234,123 @@ impl<I: InputDriver, O: OutputDriver> HostDriver for DriverPair<I, O> {
     }
 }
 
+impl DriverPair<AnsiInputDriver, AnsiOutputDriver> {
+    /// Builds the default ANSI/VT terminal host from the current environment.
+    ///
+    /// This is the constructor ordinary terminal applications should use. It
+    /// detects the terminal family/capabilities once and gives both the input
+    /// and output halves the same profile, so a Linux console, a FreeBSD
+    /// console, Alacritty, or a weaker VT-style terminal all start from one
+    /// synchronized decision.
+    #[must_use]
+    pub fn autodetect() -> Self {
+        Self::with_capabilities_and_options(
+            TerminalCapabilities::from_environment(),
+            TerminalSessionOptions::default(),
+        )
+    }
+
+    /// Builds an ANSI/VT terminal host with explicit capabilities.
+    ///
+    /// This is mainly for tests, diagnostics, and forced fallback modes. Custom
+    /// devices such as embedded LCD/button hosts should usually implement
+    /// [`InputDriver`] and [`OutputDriver`] directly and combine them with
+    /// [`DriverPair::new`].
+    #[must_use]
+    pub fn with_capabilities(capabilities: TerminalCapabilities) -> Self {
+        Self::with_capabilities_and_options(capabilities, TerminalSessionOptions::default())
+    }
+
+    /// Builds an ANSI/VT terminal host with autodetected capabilities and
+    /// explicit session options.
+    ///
+    /// This is useful for terminal applications that want to opt into or out
+    /// of session behavior such as alternate-screen use while still relying on
+    /// platform/terminal autodetection.
+    #[must_use]
+    pub fn with_options(options: TerminalSessionOptions) -> Self {
+        Self::with_capabilities_and_options(TerminalCapabilities::from_environment(), options)
+    }
+
+    /// Builds an ANSI/VT terminal host with fully explicit capabilities and
+    /// session options.
+    ///
+    /// Prefer [`Self::autodetect`] for normal applications.
+    #[must_use]
+    pub fn with_capabilities_and_options(
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> Self {
+        Self::new(
+            AnsiInputDriver::with_capabilities_and_options(capabilities, options),
+            AnsiOutputDriver::with_capabilities_and_options(capabilities, options),
+        )
+    }
+}
+
 /// Built-in ANSI/VT terminal host driver.
 pub type AnsiTerminalDriver = DriverPair<AnsiInputDriver, AnsiOutputDriver>;
 
 /// In-memory host driver for tests and scripted non-terminal integrations.
 pub type MemoryDriver = DriverPair<MemoryInputDriver, MemoryOutputDriver>;
+
+/// Platform-neutral built-in host selected for the current target.
+///
+/// This is the app-facing automatic driver. Application startup code should be
+/// able to call `Application::run()` or use `AutoHostDriver::autodetect()`
+/// without branching on Unix vs. Windows. Platform-specific drivers remain
+/// available underneath for tests, diagnostics, and explicit fallback modes.
+#[derive(Debug)]
+pub enum AutoHostDriver {
+    #[cfg(unix)]
+    AnsiTerminal(AnsiTerminalDriver),
+    #[cfg(windows)]
+    WindowsConsole(DriverPair<WindowsInputDriver, WindowsOutputDriver>),
+    #[cfg(not(any(unix, windows)))]
+    Unsupported,
+}
+
+impl AutoHostDriver {
+    #[must_use]
+    pub fn autodetect() -> Self {
+        #[cfg(unix)]
+        {
+            Self::AnsiTerminal(AnsiTerminalDriver::autodetect())
+        }
+
+        #[cfg(windows)]
+        {
+            Self::WindowsConsole(DriverPair::new(
+                WindowsInputDriver::new(),
+                WindowsOutputDriver::default(),
+            ))
+        }
+
+        #[cfg(not(any(unix, windows)))]
+        {
+            Self::Unsupported
+        }
+    }
+}
+
+impl Default for AutoHostDriver {
+    fn default() -> Self {
+        Self::autodetect()
+    }
+}
+
+impl HostDriver for AutoHostDriver {
+    fn split(&mut self) -> (&mut dyn InputDriver, &mut dyn OutputDriver) {
+        match self {
+            #[cfg(unix)]
+            Self::AnsiTerminal(driver) => driver.split(),
+            #[cfg(windows)]
+            Self::WindowsConsole(driver) => driver.split(),
+            #[cfg(not(any(unix, windows)))]
+            Self::Unsupported => panic!("no built-in host driver is available for this target"),
+        }
+    }
+}
 
 /// In-memory input driver for tests, demos, and non-terminal hosts.
 ///

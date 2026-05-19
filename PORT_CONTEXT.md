@@ -218,6 +218,15 @@ Current practical status:
   - `DriverPair<I, O>` adapts any input/output pair into a combined host
   - `AnsiTerminalDriver` and `MemoryDriver` are aliases for the built-in
     combined terminal and in-memory hosts
+  - `AnsiTerminalDriver::autodetect()` is the normal terminal constructor and
+    synchronizes detected capabilities/options across both input and output
+  - explicit ANSI terminal constructors are mostly for tests, diagnostics, or
+    forced fallback modes; truly special platforms should provide their own
+    `InputDriver`/`OutputDriver` implementation and combine it with
+    `DriverPair::new(...)`
+  - `AutoHostDriver::autodetect()` is the platform-neutral default used by
+    `Application::run()` and `run_until_command()`, so application startup code
+    does not have to branch between Unix and Windows
   - `Application::run_with_driver`, `run_until_command_with_driver`,
     `run_command_loop_with_driver`, and `render_with_driver` are the combined
     integration points, while the older `*_with_drivers` methods remain

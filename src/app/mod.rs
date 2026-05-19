@@ -10,8 +10,7 @@ use crate::{
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
     driver::{
-        AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, HostDriver, InputDriver,
-        OutputDriver,
+        AnsiInputDriver, AnsiOutputDriver, AutoHostDriver, HostDriver, InputDriver, OutputDriver,
     },
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
@@ -762,16 +761,16 @@ impl Application {
         })
     }
 
-    /// Runs the application with the built-in ANSI terminal drivers.
+    /// Runs the application with the built-in platform driver.
     pub fn run(&mut self) -> io::Result<()> {
-        let mut driver = AnsiTerminalDriver::default();
+        let mut driver = AutoHostDriver::autodetect();
         self.run_with_driver(&mut driver)
     }
 
     /// Runs until the user exits explicitly or a widget emits a command using
-    /// the built-in ANSI terminal drivers.
+    /// the built-in platform driver.
     pub fn run_until_command(&mut self) -> io::Result<Option<CommandId>> {
-        let mut driver = AnsiTerminalDriver::default();
+        let mut driver = AutoHostDriver::autodetect();
         self.run_until_command_with_driver(&mut driver)
     }
 
