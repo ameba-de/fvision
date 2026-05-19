@@ -294,13 +294,18 @@ pub type AnsiTerminalDriver = DriverPair<AnsiInputDriver, AnsiOutputDriver>;
 /// In-memory host driver for tests and scripted non-terminal integrations.
 pub type MemoryDriver = DriverPair<MemoryInputDriver, MemoryOutputDriver>;
 
+/// Native Windows Console API host driver.
+pub type WindowsNativeConsoleDriver = DriverPair<WindowsInputDriver, WindowsOutputDriver>;
+
 /// Platform-level host selected by built-in autodetection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AutoHostKind {
     /// ANSI/VT terminal backend.
     AnsiTerminal,
-    /// Native Windows console backend.
-    WindowsConsole,
+    /// Native Windows Console API backend.
+    WindowsNativeConsole,
+    /// Windows console host with virtual-terminal processing enabled.
+    WindowsVirtualTerminal,
     /// No built-in host is available for this target.
     Unsupported,
 }
@@ -326,7 +331,7 @@ impl AutoHostDetection {
         #[cfg(windows)]
         {
             Self {
-                kind: AutoHostKind::WindowsConsole,
+                kind: AutoHostKind::WindowsNativeConsole,
                 terminal: None,
             }
         }
@@ -350,10 +355,11 @@ impl AutoHostDetection {
 #[derive(Debug)]
 pub enum AutoHostDriver {
     #[cfg(unix)]
-    AnsiTerminal(AnsiTerminalDriver),
+    AnsiTerminal(Box<AnsiTerminalDriver>),
     #[cfg(windows)]
-    WindowsConsole(DriverPair<WindowsInputDriver, WindowsOutputDriver>),
-    #[cfg(not(any(unix, windows)))]
+    WindowsNativeConsole(Box<WindowsNativeConsoleDriver>),
+    #[cfg(windows)]
+    WindowsVirtualTerminal(Box<AnsiTerminalDriver>),
     Unsupported,
 }
 
@@ -376,20 +382,36 @@ impl AutoHostDriver {
 
 #[cfg(unix)]
 fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriver {
+    if detection.kind != AutoHostKind::AnsiTerminal {
+        return AutoHostDriver::Unsupported;
+    }
+
     let capabilities = detection
         .terminal
         .map_or_else(TerminalCapabilities::from_environment, |terminal| {
             terminal.capabilities
         });
-    AutoHostDriver::AnsiTerminal(AnsiTerminalDriver::with_capabilities(capabilities))
+    AutoHostDriver::AnsiTerminal(Box::new(AnsiTerminalDriver::with_capabilities(
+        capabilities,
+    )))
 }
 
 #[cfg(windows)]
-fn auto_host_driver_from_detection(_detection: AutoHostDetection) -> AutoHostDriver {
-    AutoHostDriver::WindowsConsole(DriverPair::new(
-        WindowsInputDriver::new(),
-        WindowsOutputDriver::default(),
-    ))
+fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriver {
+    match detection.kind {
+        AutoHostKind::WindowsNativeConsole => AutoHostDriver::WindowsNativeConsole(Box::default()),
+        AutoHostKind::WindowsVirtualTerminal => {
+            let capabilities = detection
+                .terminal
+                .map_or_else(TerminalCapabilities::from_environment, |terminal| {
+                    terminal.capabilities
+                });
+            AutoHostDriver::WindowsVirtualTerminal(Box::new(AnsiTerminalDriver::with_capabilities(
+                capabilities,
+            )))
+        }
+        AutoHostKind::AnsiTerminal | AutoHostKind::Unsupported => AutoHostDriver::Unsupported,
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -409,8 +431,9 @@ impl HostDriver for AutoHostDriver {
             #[cfg(unix)]
             Self::AnsiTerminal(driver) => driver.split(),
             #[cfg(windows)]
-            Self::WindowsConsole(driver) => driver.split(),
-            #[cfg(not(any(unix, windows)))]
+            Self::WindowsNativeConsole(driver) => driver.split(),
+            #[cfg(windows)]
+            Self::WindowsVirtualTerminal(driver) => driver.split(),
             Self::Unsupported => panic!("no built-in host driver is available for this target"),
         }
     }
@@ -728,11 +751,11 @@ impl AnsiOutputDriver {
     }
 }
 
-/// Placeholder Windows console input driver.
+/// Placeholder native Windows console input driver.
 ///
-/// The public driver surface is ready for a native Windows implementation, but
-/// the real console integration still needs to be developed and tested on a
-/// Windows host.
+/// The public driver surface is ready for a native Console API implementation,
+/// but the real console integration still needs to be developed and tested on
+/// a Windows host. This is intentionally not the ANSI/VT fallback path.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct WindowsInputDriver;
 
@@ -747,29 +770,30 @@ impl InputDriver for WindowsInputDriver {
     fn enter(&mut self) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Windows console input driver is only a skeleton for now",
+            "native Windows console input is not implemented yet",
         ))
     }
 
     fn read_event(&mut self) -> io::Result<Event> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Windows console input driver is only a skeleton for now",
+            "native Windows console input is not implemented yet",
         ))
     }
 
     fn read_event_timeout(&mut self, _timeout: Duration) -> io::Result<Option<Event>> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Windows console input driver is only a skeleton for now",
+            "native Windows console input is not implemented yet",
         ))
     }
 }
 
-/// Placeholder Windows console output driver.
+/// Placeholder native Windows console output driver.
 ///
-/// This establishes the public type and trait shape now, while leaving the
-/// real implementation for testing on an actual Windows host.
+/// This establishes the public type and trait shape for a future Console API
+/// renderer. The Windows VT path is represented separately by
+/// [`AutoHostKind::WindowsVirtualTerminal`].
 #[derive(Debug, Clone, Copy)]
 pub struct WindowsOutputDriver {
     size: Size,
@@ -796,7 +820,7 @@ impl OutputDriver for WindowsOutputDriver {
     fn render(&mut self, _surface: &Surface, _cursor_position: Option<Point>) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "Windows console output driver is only a skeleton for now",
+            "native Windows console output is not implemented yet",
         ))
     }
 }
@@ -1160,12 +1184,25 @@ mod tests {
             terminal: Some(terminal),
         });
 
-        let AutoHostDriver::AnsiTerminal(driver) = driver;
+        let AutoHostDriver::AnsiTerminal(driver) = driver else {
+            panic!("unix ANSI detection should build an ANSI terminal host");
+        };
         assert_eq!(
             driver.input().capabilities().family,
             TerminalFamily::Unknown
         );
         assert!(!driver.input().capabilities().mouse_reporting);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn auto_host_driver_rejects_windows_detection_on_unix() {
+        let driver = AutoHostDriver::from_detection(AutoHostDetection {
+            kind: AutoHostKind::WindowsNativeConsole,
+            terminal: None,
+        });
+
+        assert!(matches!(driver, AutoHostDriver::Unsupported));
     }
 
     #[test]

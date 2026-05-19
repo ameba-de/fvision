@@ -28,8 +28,8 @@
 //! - [`driver::MemoryDriver`] as a combined scripted host for tests
 //! - [`driver::MemoryInputDriver`] / [`driver::MemoryOutputDriver`] for tests
 //!   and scripted non-terminal hosts
-//! - [`driver::WindowsInputDriver`] / [`driver::WindowsOutputDriver`] as the
-//!   current public Windows skeleton
+//! - [`driver::WindowsNativeConsoleDriver`] as the current native Windows
+//!   console skeleton
 //!
 //! [`Application::run_with_driver`] and
 //! [`Application::run_until_command_with_driver`] are the main integration
@@ -78,7 +78,8 @@ pub mod prelude {
         AutoHostKind, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,
         MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalColorMode,
         TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
-        TerminalMouseTrackingMode, TerminalSessionOptions, WindowsInputDriver, WindowsOutputDriver,
+        TerminalMouseTrackingMode, TerminalSessionOptions, WindowsInputDriver,
+        WindowsNativeConsoleDriver, WindowsOutputDriver,
     };
     pub use crate::widgets::{
         ActionRegistry, AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button,
@@ -117,7 +118,7 @@ pub use driver::{
     AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
     AutoHostKind, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalCapabilities,
     TerminalColorMode, TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
-    TerminalMouseTrackingMode, TerminalSessionOptions,
+    TerminalMouseTrackingMode, TerminalSessionOptions, WindowsNativeConsoleDriver,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,

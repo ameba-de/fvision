@@ -231,6 +231,9 @@ Current practical status:
     `TerminalDetection` records the TERM/COLORTERM/locale inputs, the selected
     detection kind, and the resulting capabilities; `AutoHostDetection` records
     the platform-level host choice and optional terminal detection details
+  - Windows host detection now has explicit native-console and virtual-terminal
+    variants (`WindowsNativeConsole` and `WindowsVirtualTerminal`) so future
+    Windows work can choose the right backend without changing app startup code
   - `Application::run_with_driver`, `run_until_command_with_driver`,
     `run_command_loop_with_driver`, and `render_with_driver` are the combined
     integration points, while the older `*_with_drivers` methods remain
@@ -1720,8 +1723,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
   - Windows skeleton added:
     - `WindowsInputDriver`
     - `WindowsOutputDriver`
-    - these currently return `Unsupported` and exist only to establish the
-      public API shape before real Windows-host testing
+    - `WindowsNativeConsoleDriver`
+    - these currently return `Unsupported` for native Console API I/O and exist
+      only to establish the public API shape before real Windows-host testing
   - non-terminal example:
     - `examples/memory_driver.rs` now demonstrates the public fake driver pair
     - it runs an application through `MemoryInputDriver` /
