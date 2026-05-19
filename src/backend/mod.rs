@@ -29,8 +29,8 @@ mod renderer;
 #[cfg(test)]
 use capabilities::terminal_capabilities_from_values;
 pub use capabilities::{
-    TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
-    TerminalMouseTrackingMode, TerminalSessionOptions,
+    TerminalCapabilities, TerminalColorMode, TerminalDetection, TerminalDetectionKind,
+    TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalSessionOptions,
 };
 #[cfg(test)]
 use color::{TerminalOutputColor, terminal_output_color};
@@ -294,6 +294,53 @@ pub type AnsiTerminalDriver = DriverPair<AnsiInputDriver, AnsiOutputDriver>;
 /// In-memory host driver for tests and scripted non-terminal integrations.
 pub type MemoryDriver = DriverPair<MemoryInputDriver, MemoryOutputDriver>;
 
+/// Platform-level host selected by built-in autodetection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AutoHostKind {
+    /// ANSI/VT terminal backend.
+    AnsiTerminal,
+    /// Native Windows console backend.
+    WindowsConsole,
+    /// No built-in host is available for this target.
+    Unsupported,
+}
+
+/// Inspectable result of built-in host autodetection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoHostDetection {
+    pub kind: AutoHostKind,
+    pub terminal: Option<TerminalDetection>,
+}
+
+impl AutoHostDetection {
+    #[must_use]
+    pub fn autodetect() -> Self {
+        #[cfg(unix)]
+        {
+            Self {
+                kind: AutoHostKind::AnsiTerminal,
+                terminal: Some(TerminalDetection::from_environment()),
+            }
+        }
+
+        #[cfg(windows)]
+        {
+            Self {
+                kind: AutoHostKind::WindowsConsole,
+                terminal: None,
+            }
+        }
+
+        #[cfg(not(any(unix, windows)))]
+        {
+            Self {
+                kind: AutoHostKind::Unsupported,
+                terminal: None,
+            }
+        }
+    }
+}
+
 /// Platform-neutral built-in host selected for the current target.
 ///
 /// This is the app-facing automatic driver. Application startup code should be
@@ -313,24 +360,41 @@ pub enum AutoHostDriver {
 impl AutoHostDriver {
     #[must_use]
     pub fn autodetect() -> Self {
-        #[cfg(unix)]
-        {
-            Self::AnsiTerminal(AnsiTerminalDriver::autodetect())
-        }
-
-        #[cfg(windows)]
-        {
-            Self::WindowsConsole(DriverPair::new(
-                WindowsInputDriver::new(),
-                WindowsOutputDriver::default(),
-            ))
-        }
-
-        #[cfg(not(any(unix, windows)))]
-        {
-            Self::Unsupported
-        }
+        Self::from_detection(AutoHostDetection::autodetect())
     }
+
+    #[must_use]
+    pub fn detection() -> AutoHostDetection {
+        AutoHostDetection::autodetect()
+    }
+
+    #[must_use]
+    pub fn from_detection(detection: AutoHostDetection) -> Self {
+        auto_host_driver_from_detection(detection)
+    }
+}
+
+#[cfg(unix)]
+fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriver {
+    let capabilities = detection
+        .terminal
+        .map_or_else(TerminalCapabilities::from_environment, |terminal| {
+            terminal.capabilities
+        });
+    AutoHostDriver::AnsiTerminal(AnsiTerminalDriver::with_capabilities(capabilities))
+}
+
+#[cfg(windows)]
+fn auto_host_driver_from_detection(_detection: AutoHostDetection) -> AutoHostDriver {
+    AutoHostDriver::WindowsConsole(DriverPair::new(
+        WindowsInputDriver::new(),
+        WindowsOutputDriver::default(),
+    ))
+}
+
+#[cfg(not(any(unix, windows)))]
+fn auto_host_driver_from_detection(_detection: AutoHostDetection) -> AutoHostDriver {
+    AutoHostDriver::Unsupported
 }
 
 impl Default for AutoHostDriver {
@@ -984,6 +1048,19 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detection_records_linux_console_reason() {
+        let detection = TerminalDetection::from_values("linux", "", "C");
+
+        assert_eq!(detection.term, "linux");
+        assert_eq!(detection.kind, TerminalDetectionKind::LinuxConsole);
+        assert_eq!(detection.capabilities.family, TerminalFamily::LinuxConsole);
+        assert_eq!(
+            detection.capabilities.glyph_mode,
+            TerminalGlyphMode::CodePage437
+        );
+    }
+
+    #[test]
     fn terminal_capabilities_classify_freebsd_console_conservatively() {
         let capabilities = terminal_capabilities_from_values("cons25", "", "C");
         assert_eq!(capabilities.family, TerminalFamily::FreeBsdConsole);
@@ -1025,6 +1102,19 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detection_records_dumb_reason_and_monochrome_capability() {
+        let detection = TerminalDetection::from_values("dumb", "truecolor", "en_US.UTF-8");
+
+        assert_eq!(detection.kind, TerminalDetectionKind::Dumb);
+        assert_eq!(
+            detection.capabilities.color_mode,
+            TerminalColorMode::Monochrome
+        );
+        assert!(!detection.capabilities.mouse_reporting);
+        assert!(!detection.capabilities.bracketed_paste);
+    }
+
+    #[test]
     fn terminal_capabilities_classify_vt_terms_as_basic_ansi() {
         let capabilities = terminal_capabilities_from_values("vt100", "", "en_US.UTF-8");
         assert_eq!(capabilities.family, TerminalFamily::Unknown);
@@ -1050,6 +1140,32 @@ mod tests {
         assert!(capabilities.sgr_mouse);
         assert!(capabilities.bracketed_paste);
         assert!(capabilities.autowrap_control);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn auto_host_detection_selects_ansi_terminal_on_unix() {
+        let detection = AutoHostDetection::autodetect();
+
+        assert_eq!(detection.kind, AutoHostKind::AnsiTerminal);
+        assert!(detection.terminal.is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn auto_host_driver_can_be_built_from_explicit_terminal_detection() {
+        let terminal = TerminalDetection::from_values("vt100", "", "en_US.UTF-8");
+        let driver = AutoHostDriver::from_detection(AutoHostDetection {
+            kind: AutoHostKind::AnsiTerminal,
+            terminal: Some(terminal),
+        });
+
+        let AutoHostDriver::AnsiTerminal(driver) = driver;
+        assert_eq!(
+            driver.input().capabilities().family,
+            TerminalFamily::Unknown
+        );
+        assert!(!driver.input().capabilities().mouse_reporting);
     }
 
     #[test]

@@ -20,6 +20,8 @@
 //! The built-in drivers are:
 //! - [`AutoHostDriver`] as the platform-neutral default selected by
 //!   [`AutoHostDriver::autodetect`]
+//! - [`AutoHostDetection`] / [`TerminalDetection`] for tests and diagnostics
+//!   that need to inspect what autodetection selected and why
 //! - [`AnsiTerminalDriver`] as the combined default ANSI/VT terminal host
 //!   created through [`AnsiTerminalDriver::autodetect`]
 //! - [`AnsiInputDriver`] / [`AnsiOutputDriver`] for interactive terminals
@@ -72,9 +74,10 @@ pub mod prelude {
     };
     pub use crate::core::*;
     pub use crate::driver::{
-        AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDriver, DriverPair,
-        HostDriver, InputDriver, MemoryDriver, MemoryInputDriver, MemoryOutputDriver, OutputDriver,
-        TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
+        AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
+        AutoHostKind, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,
+        MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalColorMode,
+        TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
         TerminalMouseTrackingMode, TerminalSessionOptions, WindowsInputDriver, WindowsOutputDriver,
     };
     pub use crate::widgets::{
@@ -111,9 +114,10 @@ pub use core::{
     Point, Rect, Size, Style, Surface, Theme, ThemeMode,
 };
 pub use driver::{
-    AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDriver, DriverPair, HostDriver,
-    InputDriver, OutputDriver, TerminalCapabilities, TerminalColorMode, TerminalFamily,
-    TerminalGlyphMode, TerminalMouseTrackingMode, TerminalSessionOptions,
+    AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
+    AutoHostKind, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalCapabilities,
+    TerminalColorMode, TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
+    TerminalMouseTrackingMode, TerminalSessionOptions,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,

@@ -227,6 +227,10 @@ Current practical status:
   - `AutoHostDriver::autodetect()` is the platform-neutral default used by
     `Application::run()` and `run_until_command()`, so application startup code
     does not have to branch between Unix and Windows
+  - autodetection now has inspectable result values:
+    `TerminalDetection` records the TERM/COLORTERM/locale inputs, the selected
+    detection kind, and the resulting capabilities; `AutoHostDetection` records
+    the platform-level host choice and optional terminal detection details
   - `Application::run_with_driver`, `run_until_command_with_driver`,
     `run_command_loop_with_driver`, and `render_with_driver` are the combined
     integration points, while the older `*_with_drivers` methods remain

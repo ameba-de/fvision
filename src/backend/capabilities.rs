@@ -58,6 +58,90 @@ pub enum TerminalMouseTrackingMode {
     AllMotion,
 }
 
+/// Why terminal capability autodetection selected a profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalDetectionKind {
+    /// No `TERM` value was available.
+    MissingTerm,
+    /// `TERM=dumb`, treated as a true low-feature terminal.
+    Dumb,
+    /// Linux virtual console.
+    LinuxConsole,
+    /// FreeBSD console family such as `cons25`.
+    FreeBsdConsole,
+    /// Basic ANSI/VT-style terminal without xterm-private feature assumptions.
+    BasicAnsi,
+    /// Modern xterm-compatible terminal profile.
+    XtermLike,
+}
+
+/// Inspectable result of terminal environment detection.
+///
+/// Application startup should normally use the built-in autodetecting host
+/// driver rather than inspecting this directly. The value exists so tests,
+/// diagnostics, and future terminfo/probe work can explain what was detected
+/// and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalDetection {
+    pub term: String,
+    pub color_term: String,
+    pub locale: String,
+    pub kind: TerminalDetectionKind,
+    pub capabilities: TerminalCapabilities,
+}
+
+impl TerminalDetection {
+    #[must_use]
+    pub fn from_environment() -> Self {
+        let term = env::var("TERM").unwrap_or_default();
+        let color_term = env::var("COLORTERM").unwrap_or_default();
+        let locale = env::var("LC_ALL")
+            .or_else(|_| env::var("LC_CTYPE"))
+            .or_else(|_| env::var("LANG"))
+            .unwrap_or_default();
+
+        Self::from_values(term, color_term, locale)
+    }
+
+    #[must_use]
+    pub fn from_values(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+    ) -> Self {
+        let term = term.into();
+        let color_term = color_term.into();
+        let locale = locale.into();
+        let term_lower = term.to_ascii_lowercase();
+        let kind = if term_lower.is_empty() {
+            TerminalDetectionKind::MissingTerm
+        } else if term_lower == "dumb" {
+            TerminalDetectionKind::Dumb
+        } else if term_lower == "linux" {
+            TerminalDetectionKind::LinuxConsole
+        } else if term_lower.starts_with("cons") || term_lower.starts_with("freebsd") {
+            TerminalDetectionKind::FreeBsdConsole
+        } else if term_lower.starts_with("vt")
+            || term_lower == "ansi"
+            || term_lower == "pcansi"
+            || term_lower == "wyse"
+        {
+            TerminalDetectionKind::BasicAnsi
+        } else {
+            TerminalDetectionKind::XtermLike
+        };
+        let capabilities = capabilities_for_detection(kind, &term_lower, &color_term, &locale);
+
+        Self {
+            term,
+            color_term,
+            locale,
+            kind,
+            capabilities,
+        }
+    }
+}
+
 /// Capabilities discovered from the environment, terminfo, probes, or a host.
 ///
 /// This is the long-term seam between the retained UI and concrete terminal
@@ -126,49 +210,47 @@ impl TerminalCapabilities {
 
     #[must_use]
     pub fn from_environment() -> Self {
-        let term = env::var("TERM").unwrap_or_default();
-        let color_term = env::var("COLORTERM").unwrap_or_default();
-        let lang = env::var("LC_ALL")
-            .or_else(|_| env::var("LC_CTYPE"))
-            .or_else(|_| env::var("LANG"))
-            .unwrap_or_default();
-
-        terminal_capabilities_from_values(&term, &color_term, &lang)
+        TerminalDetection::from_environment().capabilities
     }
 }
 
+#[cfg(test)]
 pub(super) fn terminal_capabilities_from_values(
     term: &str,
     color_term: &str,
     lang: &str,
 ) -> TerminalCapabilities {
-    let term_lower = term.to_ascii_lowercase();
-    let mut capabilities = if term_lower.is_empty() || term_lower == "dumb" {
-        TerminalCapabilities::unknown()
-    } else if term_lower == "linux" {
-        TerminalCapabilities {
+    TerminalDetection::from_values(term, color_term, lang).capabilities
+}
+
+fn capabilities_for_detection(
+    kind: TerminalDetectionKind,
+    term_lower: &str,
+    color_term: &str,
+    locale: &str,
+) -> TerminalCapabilities {
+    let mut capabilities = match kind {
+        TerminalDetectionKind::MissingTerm | TerminalDetectionKind::Dumb => {
+            TerminalCapabilities::unknown()
+        }
+        TerminalDetectionKind::LinuxConsole => TerminalCapabilities {
             family: TerminalFamily::LinuxConsole,
             glyph_mode: TerminalGlyphMode::CodePage437,
             ..TerminalCapabilities::basic_ansi(TerminalFamily::LinuxConsole)
-        }
-    } else if term_lower.starts_with("cons") || term_lower.starts_with("freebsd") {
-        TerminalCapabilities {
+        },
+        TerminalDetectionKind::FreeBsdConsole => TerminalCapabilities {
             family: TerminalFamily::FreeBsdConsole,
             glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
             ..TerminalCapabilities::basic_ansi(TerminalFamily::FreeBsdConsole)
+        },
+        TerminalDetectionKind::BasicAnsi => {
+            TerminalCapabilities::basic_ansi(TerminalFamily::Unknown)
         }
-    } else if term_lower.starts_with("vt")
-        || term_lower == "ansi"
-        || term_lower == "pcansi"
-        || term_lower == "wyse"
-    {
-        TerminalCapabilities::basic_ansi(TerminalFamily::Unknown)
-    } else {
-        TerminalCapabilities::xterm_like()
+        TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like(),
     };
 
     let color_term_lower = color_term.to_ascii_lowercase();
-    capabilities.color_mode = if term_lower == "dumb" {
+    capabilities.color_mode = if kind == TerminalDetectionKind::Dumb {
         TerminalColorMode::Monochrome
     } else if color_term_lower.contains("truecolor") || color_term_lower.contains("24bit") {
         TerminalColorMode::TrueColor
@@ -178,7 +260,7 @@ pub(super) fn terminal_capabilities_from_values(
         TerminalColorMode::Ansi16
     };
 
-    let lang_upper = lang.to_ascii_uppercase();
+    let lang_upper = locale.to_ascii_uppercase();
     if !lang_upper.contains("UTF-8") && !lang_upper.contains("UTF8") {
         capabilities.glyph_mode = match capabilities.family {
             TerminalFamily::LinuxConsole => TerminalGlyphMode::CodePage437,
