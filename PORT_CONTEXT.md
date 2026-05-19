@@ -130,6 +130,10 @@ Suggested internal abstraction:
 - terminal backend boundary inside `backend`
 - normalized backend event types
 - backend capability descriptions as needed
+- separate `InputDriver` and `OutputDriver` traits for low-level integration
+- combined `HostDriver` plus `DriverPair<I, O>` for the common case where a
+  terminal, native console, GUI host, or embedded device owns input and output
+  together
 
 Current first backend implementation:
 
@@ -206,6 +210,18 @@ Current practical status:
     Basic-ANSI profile, then select their family-specific glyph modes
   - `TERM=dumb` is forced to monochrome even if `COLORTERM` advertises richer
     color
+- the public/custom backend seam now supports both split and combined driver
+  integration
+  - `InputDriver` and `OutputDriver` remain the low-level traits
+  - `HostDriver` models a complete host integration that can split into those
+    two halves for one app loop or modal helper
+  - `DriverPair<I, O>` adapts any input/output pair into a combined host
+  - `AnsiTerminalDriver` and `MemoryDriver` are aliases for the built-in
+    combined terminal and in-memory hosts
+  - `Application::run_with_driver`, `run_until_command_with_driver`,
+    `run_command_loop_with_driver`, and `render_with_driver` are the combined
+    integration points, while the older `*_with_drivers` methods remain
+    available for manual split-driver use
 - this is still intentionally a Unix/VT prototype path, not a final
   cross-platform input solution
 

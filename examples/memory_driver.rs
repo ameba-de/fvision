@@ -41,7 +41,7 @@ fn main() -> std::io::Result<()> {
 
     app.root_mut().push_child(dialog.into());
 
-    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+    let input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
         Event::Resize(Size::new(48, 12)),
         Event::Key(KeyEvent {
             code: KeyCode::End,
@@ -68,15 +68,17 @@ fn main() -> std::io::Result<()> {
             modifiers: Modifiers::default(),
         }),
     ]));
-    let mut output = MemoryOutputDriver::new(Size::new(48, 12));
+    let output = MemoryOutputDriver::new(Size::new(48, 12));
+    let mut driver = MemoryDriver::new(input, output);
 
-    let command = app.run_until_command_with_drivers(&mut input, &mut output)?;
+    let command = app.run_until_command_with_driver(&mut driver)?;
 
-    let surface = output
+    let surface = driver
+        .output()
         .surface()
         .expect("memory output driver should have captured at least one frame");
-    println!("Captured {} frame(s)", output.render_count());
-    println!("Cursor: {:?}", output.cursor_position());
+    println!("Captured {} frame(s)", driver.output().render_count());
+    println!("Cursor: {:?}", driver.output().cursor_position());
     println!("Command: {:?}", command);
     println!();
     println!("{}", surface_to_text(surface));

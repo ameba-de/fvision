@@ -8,8 +8,9 @@
 //!
 //! The widget/runtime layer is device-agnostic. Applications render into a
 //! retained [`Surface`] and consume normalized [`Event`] values, while host
-//! integration happens through separate [`InputDriver`] and [`OutputDriver`]
-//! traits.
+//! integration happens through [`HostDriver`] for whole-host integrations or
+//! separate [`InputDriver`] and [`OutputDriver`] traits when an application
+//! wants to mix input and output implementations manually.
 //!
 //! This means a client can:
 //! - use the built-in ANSI/VT terminal drivers for ordinary console programs
@@ -17,15 +18,20 @@
 //! - map the same UI onto an embedded character display and a few buttons
 //!
 //! The built-in drivers are:
+//! - [`AnsiTerminalDriver`] as the combined default ANSI/VT terminal host
 //! - [`AnsiInputDriver`] / [`AnsiOutputDriver`] for interactive terminals
+//! - [`driver::MemoryDriver`] as a combined scripted host for tests
 //! - [`driver::MemoryInputDriver`] / [`driver::MemoryOutputDriver`] for tests
 //!   and scripted non-terminal hosts
 //! - [`driver::WindowsInputDriver`] / [`driver::WindowsOutputDriver`] as the
 //!   current public Windows skeleton
 //!
+//! [`Application::run_with_driver`] and
+//! [`Application::run_until_command_with_driver`] are the main integration
+//! points for custom hosts. The lower-level
 //! [`Application::run_with_drivers`] and
-//! [`Application::run_until_command_with_drivers`] are the main integration
-//! points for custom hosts.
+//! [`Application::run_until_command_with_drivers`] remain available when input
+//! and output should be supplied separately.
 //! Standard helper flows like [`Application::message_box`],
 //! [`Application::input_box`], [`Application::timed_message_box`],
 //! [`Application::file_dialog`], [`Application::list_dialog`], and [`Application::save_as`], and
@@ -60,9 +66,10 @@ pub mod prelude {
     };
     pub use crate::core::*;
     pub use crate::driver::{
-        AnsiInputDriver, AnsiOutputDriver, InputDriver, MemoryInputDriver, MemoryOutputDriver,
-        OutputDriver, TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
-        TerminalMouseTrackingMode, TerminalSessionOptions, WindowsInputDriver, WindowsOutputDriver,
+        AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, DriverPair, HostDriver, InputDriver,
+        MemoryDriver, MemoryInputDriver, MemoryOutputDriver, OutputDriver, TerminalCapabilities,
+        TerminalColorMode, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
+        TerminalSessionOptions, WindowsInputDriver, WindowsOutputDriver,
     };
     pub use crate::widgets::{
         ActionRegistry, AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button,
@@ -98,9 +105,9 @@ pub use core::{
     Point, Rect, Size, Style, Surface, Theme, ThemeMode,
 };
 pub use driver::{
-    AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver, TerminalCapabilities,
-    TerminalColorMode, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
-    TerminalSessionOptions,
+    AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, DriverPair, HostDriver, InputDriver,
+    OutputDriver, TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
+    TerminalMouseTrackingMode, TerminalSessionOptions,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,

@@ -173,6 +173,73 @@ pub trait OutputDriver {
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()>;
 }
 
+/// Combined host driver for integrations that own input and output together.
+///
+/// The lower-level [`InputDriver`] and [`OutputDriver`] traits stay separate so
+/// tests and advanced hosts can mix implementations freely. This trait models
+/// the common case: one terminal, GUI window, console, or embedded device owns
+/// both event input and surface output as a single host integration.
+pub trait HostDriver {
+    /// Borrows the input and output halves of this host for one application
+    /// loop or modal helper.
+    fn split(&mut self) -> (&mut dyn InputDriver, &mut dyn OutputDriver);
+}
+
+/// Small adapter that combines any input and output driver pair into one host.
+#[derive(Debug, Clone)]
+pub struct DriverPair<I, O> {
+    input: I,
+    output: O,
+}
+
+impl<I, O> DriverPair<I, O> {
+    #[must_use]
+    pub const fn new(input: I, output: O) -> Self {
+        Self { input, output }
+    }
+
+    #[must_use]
+    pub const fn input(&self) -> &I {
+        &self.input
+    }
+
+    pub fn input_mut(&mut self) -> &mut I {
+        &mut self.input
+    }
+
+    #[must_use]
+    pub const fn output(&self) -> &O {
+        &self.output
+    }
+
+    pub fn output_mut(&mut self) -> &mut O {
+        &mut self.output
+    }
+
+    #[must_use]
+    pub fn into_parts(self) -> (I, O) {
+        (self.input, self.output)
+    }
+}
+
+impl<I: Default, O: Default> Default for DriverPair<I, O> {
+    fn default() -> Self {
+        Self::new(I::default(), O::default())
+    }
+}
+
+impl<I: InputDriver, O: OutputDriver> HostDriver for DriverPair<I, O> {
+    fn split(&mut self) -> (&mut dyn InputDriver, &mut dyn OutputDriver) {
+        (&mut self.input, &mut self.output)
+    }
+}
+
+/// Built-in ANSI/VT terminal host driver.
+pub type AnsiTerminalDriver = DriverPair<AnsiInputDriver, AnsiOutputDriver>;
+
+/// In-memory host driver for tests and scripted non-terminal integrations.
+pub type MemoryDriver = DriverPair<MemoryInputDriver, MemoryOutputDriver>;
+
 /// In-memory input driver for tests, demos, and non-terminal hosts.
 ///
 /// This driver simply replays a queue of already-normalized framework events.

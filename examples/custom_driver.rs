@@ -94,21 +94,22 @@ fn main() -> io::Result<()> {
         );
     app.root_mut().push_child(dialog.into());
 
-    let mut input = ScriptedInputDriver::new(VecDeque::from(vec![
+    let input = ScriptedInputDriver::new(VecDeque::from(vec![
         Event::Resize(Size::new(40, 10)),
         Event::Key(KeyEvent {
             code: KeyCode::Enter,
             modifiers: Modifiers::default(),
         }),
     ]));
-    let mut output = SnapshotOutputDriver::new(Size::new(40, 10));
+    let output = SnapshotOutputDriver::new(Size::new(40, 10));
+    let mut driver = DriverPair::new(input, output);
 
-    let command = app.run_until_command_with_drivers(&mut input, &mut output)?;
+    let command = app.run_until_command_with_driver(&mut driver)?;
     println!("Command: {command:?}");
-    println!("Frames: {}", output.frame_count);
-    println!("Cursor: {:?}", output.cursor_position);
+    println!("Frames: {}", driver.output().frame_count);
+    println!("Cursor: {:?}", driver.output().cursor_position);
     println!();
-    println!("{}", output.surface_as_text());
+    println!("{}", driver.output().surface_as_text());
 
     Ok(())
 }

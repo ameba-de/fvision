@@ -9,7 +9,10 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
-    driver::{AnsiInputDriver, AnsiOutputDriver, InputDriver, OutputDriver},
+    driver::{
+        AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, HostDriver, InputDriver,
+        OutputDriver,
+    },
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
         CommandPaletteEntry, CommandPaletteOptions, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
@@ -654,6 +657,13 @@ impl Application {
             .render_cached_with(|surface| output.render(surface, self.root.text_cursor_position()))
     }
 
+    /// Renders the current application state once through a combined host
+    /// driver.
+    pub fn render_with_driver<D: HostDriver + ?Sized>(&self, driver: &mut D) -> io::Result<()> {
+        let (_, output) = driver.split();
+        self.render_with_output(output)
+    }
+
     /// Renders the current application state once using the built-in ANSI
     /// output driver.
     pub fn render_once(&self) -> io::Result<()> {
@@ -673,6 +683,12 @@ impl Application {
         self.run_with_loop(input, output, |_| false).map(|_| ())
     }
 
+    /// Runs the application with a caller-supplied combined host driver.
+    pub fn run_with_driver<D: HostDriver + ?Sized>(&mut self, driver: &mut D) -> io::Result<()> {
+        let (input, output) = driver.split();
+        self.run_with_drivers(input, output)
+    }
+
     /// Runs until the user exits explicitly or a widget emits a command while
     /// using caller-supplied drivers.
     pub fn run_until_command_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -681,6 +697,16 @@ impl Application {
         output: &mut O,
     ) -> io::Result<Option<CommandId>> {
         self.run_with_loop(input, output, |_| true)
+    }
+
+    /// Runs until the user exits explicitly or a widget emits a command while
+    /// using a combined host driver.
+    pub fn run_until_command_with_driver<D: HostDriver + ?Sized>(
+        &mut self,
+        driver: &mut D,
+    ) -> io::Result<Option<CommandId>> {
+        let (input, output) = driver.split();
+        self.run_until_command_with_drivers(input, output)
     }
 
     /// Runs one persistent command loop with caller-supplied drivers.
@@ -716,19 +742,37 @@ impl Application {
         })
     }
 
+    /// Runs one persistent command loop with a combined host driver.
+    pub fn run_command_loop_with_driver<
+        D: HostDriver + ?Sized,
+        F: FnMut(
+            &mut Self,
+            CommandId,
+            &mut dyn InputDriver,
+            &mut dyn OutputDriver,
+        ) -> io::Result<bool>,
+    >(
+        &mut self,
+        driver: &mut D,
+        mut on_command: F,
+    ) -> io::Result<()> {
+        let (input, output) = driver.split();
+        self.run_command_loop_with_drivers(input, output, |app, command, input, output| {
+            on_command(app, command, input, output)
+        })
+    }
+
     /// Runs the application with the built-in ANSI terminal drivers.
     pub fn run(&mut self) -> io::Result<()> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.run_with_drivers(&mut input, &mut output)
+        let mut driver = AnsiTerminalDriver::default();
+        self.run_with_driver(&mut driver)
     }
 
     /// Runs until the user exits explicitly or a widget emits a command using
     /// the built-in ANSI terminal drivers.
     pub fn run_until_command(&mut self) -> io::Result<Option<CommandId>> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.run_until_command_with_drivers(&mut input, &mut output)
+        let mut driver = AnsiTerminalDriver::default();
+        self.run_until_command_with_driver(&mut driver)
     }
 
     /// Executes one dialog-like child modally and returns the terminating
@@ -2020,7 +2064,7 @@ mod tests {
 
     use crate::{
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
-        driver::{MemoryInputDriver, MemoryOutputDriver},
+        driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
             LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, TimedDialog, WidgetId,
@@ -2178,6 +2222,20 @@ mod tests {
     }
 
     #[test]
+    fn render_with_driver_uses_combined_host_output() {
+        let app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut driver = MemoryDriver::new(
+            MemoryInputDriver::default(),
+            MemoryOutputDriver::new(Size::new(80, 25)),
+        );
+
+        app.render_with_driver(&mut driver)
+            .expect("rendering through combined test host succeeds");
+
+        assert_eq!(driver.output().render_count(), 1);
+    }
+
+    #[test]
     fn run_with_drivers_enters_and_exits_both_drivers() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
         let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
@@ -2199,6 +2257,32 @@ mod tests {
         assert_eq!(output.exit_count(), 1);
         assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
         assert!(output.render_count() >= 1);
+    }
+
+    #[test]
+    fn run_with_driver_enters_and_exits_combined_host() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut driver = MemoryDriver::new(
+            MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+                Event::Resize(Size::new(100, 30)),
+                Event::Key(KeyEvent {
+                    code: KeyCode::Char('q'),
+                    modifiers: Modifiers::default(),
+                }),
+            ])),
+            MemoryOutputDriver::new(Size::new(90, 28)),
+        );
+
+        app.run_with_driver(&mut driver)
+            .expect("combined driver-backed run succeeds");
+
+        assert_eq!(driver.input().enter_count(), 1);
+        assert_eq!(driver.input().exit_count(), 1);
+        assert_eq!(driver.output().enter_count(), 1);
+        assert_eq!(driver.output().finish_count(), 1);
+        assert_eq!(driver.output().exit_count(), 1);
+        assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
+        assert!(driver.output().render_count() >= 1);
     }
 
     #[test]
