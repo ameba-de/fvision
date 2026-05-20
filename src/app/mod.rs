@@ -659,7 +659,7 @@ impl Application {
     /// Renders the current application state once through a combined host
     /// driver.
     pub fn render_with_driver<D: HostDriver + ?Sized>(&self, driver: &mut D) -> io::Result<()> {
-        let (_, output) = driver.split();
+        let (_, output) = driver.try_split()?;
         self.render_with_output(output)
     }
 
@@ -684,7 +684,7 @@ impl Application {
 
     /// Runs the application with a caller-supplied combined host driver.
     pub fn run_with_driver<D: HostDriver + ?Sized>(&mut self, driver: &mut D) -> io::Result<()> {
-        let (input, output) = driver.split();
+        let (input, output) = driver.try_split()?;
         self.run_with_drivers(input, output)
     }
 
@@ -704,7 +704,7 @@ impl Application {
         &mut self,
         driver: &mut D,
     ) -> io::Result<Option<CommandId>> {
-        let (input, output) = driver.split();
+        let (input, output) = driver.try_split()?;
         self.run_until_command_with_drivers(input, output)
     }
 
@@ -755,7 +755,7 @@ impl Application {
         driver: &mut D,
         mut on_command: F,
     ) -> io::Result<()> {
-        let (input, output) = driver.split();
+        let (input, output) = driver.try_split()?;
         self.run_command_loop_with_drivers(input, output, |app, command, input, output| {
             on_command(app, command, input, output)
         })

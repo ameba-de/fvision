@@ -241,6 +241,10 @@ Current practical status:
     `run_command_loop_with_driver`, and `render_with_driver` are the combined
     integration points, while the older `*_with_drivers` methods remain
     available for manual split-driver use
+  - `HostDriver::try_split()` gives built-in auto-detected hosts a fallible
+    startup path; `AutoHostDriver::Unsupported` now reports
+    `io::ErrorKind::Unsupported` through the application entry points instead
+    of panicking
 - this is still intentionally a Unix/VT prototype path, not a final
   cross-platform input solution
 

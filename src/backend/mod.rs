@@ -183,6 +183,16 @@ pub trait HostDriver {
     /// Borrows the input and output halves of this host for one application
     /// loop or modal helper.
     fn split(&mut self) -> (&mut dyn InputDriver, &mut dyn OutputDriver);
+
+    /// Fallible variant used by built-in auto-detected hosts.
+    ///
+    /// Custom hosts can usually rely on the default implementation. The
+    /// platform-neutral built-in host overrides this so unsupported targets
+    /// fail with `io::ErrorKind::Unsupported` instead of panicking during
+    /// application startup.
+    fn try_split(&mut self) -> io::Result<(&mut dyn InputDriver, &mut dyn OutputDriver)> {
+        Ok(self.split())
+    }
 }
 
 /// Small adapter that combines any input and output driver pair into one host.
@@ -435,6 +445,21 @@ impl HostDriver for AutoHostDriver {
             #[cfg(windows)]
             Self::WindowsVirtualTerminal(driver) => driver.split(),
             Self::Unsupported => panic!("no built-in host driver is available for this target"),
+        }
+    }
+
+    fn try_split(&mut self) -> io::Result<(&mut dyn InputDriver, &mut dyn OutputDriver)> {
+        match self {
+            #[cfg(unix)]
+            Self::AnsiTerminal(driver) => Ok(driver.split()),
+            #[cfg(windows)]
+            Self::WindowsNativeConsole(driver) => Ok(driver.split()),
+            #[cfg(windows)]
+            Self::WindowsVirtualTerminal(driver) => Ok(driver.split()),
+            Self::Unsupported => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "no built-in host driver is available for this target",
+            )),
         }
     }
 }
@@ -1206,6 +1231,23 @@ mod tests {
         });
 
         assert!(matches!(driver, AutoHostDriver::Unsupported));
+    }
+
+    #[test]
+    fn auto_host_unsupported_try_split_returns_unsupported_error() {
+        let mut driver = AutoHostDriver::Unsupported;
+
+        let error = match driver.try_split() {
+            Ok(_) => panic!("unsupported auto host should not split successfully"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(
+            error
+                .to_string()
+                .contains("no built-in host driver is available")
+        );
     }
 
     #[test]
