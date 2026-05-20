@@ -1057,6 +1057,7 @@ mod tests {
     #[test]
     fn terminal_capabilities_classify_linux_console_conservatively() {
         let capabilities = terminal_capabilities_from_values("linux", "", "C");
+        assert_eq!(capabilities, TerminalCapabilities::linux_console());
         assert_eq!(capabilities.family, TerminalFamily::LinuxConsole);
         assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
         assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::CodePage437);
@@ -1087,6 +1088,7 @@ mod tests {
     #[test]
     fn terminal_capabilities_classify_freebsd_console_conservatively() {
         let capabilities = terminal_capabilities_from_values("cons25", "", "C");
+        assert_eq!(capabilities, TerminalCapabilities::freebsd_console());
         assert_eq!(capabilities.family, TerminalFamily::FreeBsdConsole);
         assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
         assert_eq!(
@@ -1141,6 +1143,7 @@ mod tests {
     #[test]
     fn terminal_capabilities_classify_vt_terms_as_basic_ansi() {
         let capabilities = terminal_capabilities_from_values("vt100", "", "en_US.UTF-8");
+        assert_eq!(capabilities, TerminalCapabilities::vt100());
         assert_eq!(capabilities.family, TerminalFamily::Unknown);
         assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
         assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::Unicode);

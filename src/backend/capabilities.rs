@@ -204,6 +204,29 @@ impl TerminalCapabilities {
     }
 
     #[must_use]
+    pub const fn linux_console() -> Self {
+        Self {
+            family: TerminalFamily::LinuxConsole,
+            glyph_mode: TerminalGlyphMode::CodePage437,
+            ..Self::basic_ansi(TerminalFamily::LinuxConsole)
+        }
+    }
+
+    #[must_use]
+    pub const fn freebsd_console() -> Self {
+        Self {
+            family: TerminalFamily::FreeBsdConsole,
+            glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
+            ..Self::basic_ansi(TerminalFamily::FreeBsdConsole)
+        }
+    }
+
+    #[must_use]
+    pub const fn vt100() -> Self {
+        Self::basic_ansi(TerminalFamily::Unknown)
+    }
+
+    #[must_use]
     pub const fn unknown() -> Self {
         Self::basic_ansi(TerminalFamily::Unknown)
     }
@@ -233,19 +256,9 @@ fn capabilities_for_detection(
         TerminalDetectionKind::MissingTerm | TerminalDetectionKind::Dumb => {
             TerminalCapabilities::unknown()
         }
-        TerminalDetectionKind::LinuxConsole => TerminalCapabilities {
-            family: TerminalFamily::LinuxConsole,
-            glyph_mode: TerminalGlyphMode::CodePage437,
-            ..TerminalCapabilities::basic_ansi(TerminalFamily::LinuxConsole)
-        },
-        TerminalDetectionKind::FreeBsdConsole => TerminalCapabilities {
-            family: TerminalFamily::FreeBsdConsole,
-            glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
-            ..TerminalCapabilities::basic_ansi(TerminalFamily::FreeBsdConsole)
-        },
-        TerminalDetectionKind::BasicAnsi => {
-            TerminalCapabilities::basic_ansi(TerminalFamily::Unknown)
-        }
+        TerminalDetectionKind::LinuxConsole => TerminalCapabilities::linux_console(),
+        TerminalDetectionKind::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
+        TerminalDetectionKind::BasicAnsi => TerminalCapabilities::vt100(),
         TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like(),
     };
 

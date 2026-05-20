@@ -198,11 +198,14 @@ Current practical status:
     changes
   - this was done because the old brute-force repaint path caused visible
     flicker during mouse movement, especially in Alacritty
-- terminal capability detection is now conservative for non-xterm-like
-  environments
+  - terminal capability detection is now conservative for non-xterm-like
+    environments
   - `TerminalCapabilities::basic_ansi(...)` and `TerminalCapabilities::unknown()`
     provide explicit low-feature profiles for built-in drivers and embedding
     hosts
+  - named conservative profiles now exist for `linux_console()`,
+    `freebsd_console()`, and `vt100()`, while `basic_ansi(...)` remains the
+    lower-level building block
   - missing `TERM`, `TERM=dumb`, VT100-style names, `ansi`, `pcansi`, and
     `wyse` no longer inherit xterm-only features such as mouse reporting, focus
     reporting, bracketed paste, cursor-shape control, or autowrap control
