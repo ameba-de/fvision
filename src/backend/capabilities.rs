@@ -164,6 +164,7 @@ pub struct TerminalCapabilities {
     pub bracketed_paste: bool,
     pub alternate_screen: bool,
     pub autowrap_control: bool,
+    pub cursor_visibility: bool,
 }
 
 impl TerminalCapabilities {
@@ -182,6 +183,7 @@ impl TerminalCapabilities {
             bracketed_paste: true,
             alternate_screen: false,
             autowrap_control: true,
+            cursor_visibility: true,
         }
     }
 
@@ -200,6 +202,7 @@ impl TerminalCapabilities {
             bracketed_paste: false,
             alternate_screen: false,
             autowrap_control: false,
+            cursor_visibility: false,
         }
     }
 

@@ -344,7 +344,7 @@ pub(super) fn output_session_enter_controls(
     if options.set_cursor_shape && capabilities.cursor_shape {
         controls.push(TerminalControl::SetCursorSteadyBlock);
     }
-    if options.hide_cursor {
+    if options.hide_cursor && capabilities.cursor_visibility {
         controls.push(TerminalControl::HideCursor);
     }
     controls
@@ -356,7 +356,7 @@ pub(super) fn output_session_exit_controls(
     options: TerminalSessionOptions,
 ) -> Vec<TerminalControl> {
     let mut controls = Vec::new();
-    if options.hide_cursor {
+    if options.hide_cursor && capabilities.cursor_visibility {
         controls.push(TerminalControl::ShowCursor);
     }
     if options.set_cursor_shape && capabilities.cursor_shape {

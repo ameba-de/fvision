@@ -1095,6 +1095,7 @@ mod tests {
         assert!(!capabilities.bracketed_paste);
         assert!(!capabilities.alternate_screen);
         assert!(!capabilities.autowrap_control);
+        assert!(!capabilities.cursor_visibility);
     }
 
     #[test]
@@ -1127,6 +1128,7 @@ mod tests {
         assert!(!capabilities.bracketed_paste);
         assert!(!capabilities.alternate_screen);
         assert!(!capabilities.autowrap_control);
+        assert!(!capabilities.cursor_visibility);
     }
 
     #[test]
@@ -1140,6 +1142,7 @@ mod tests {
         assert!(!missing.mouse_reporting);
         assert!(!missing.bracketed_paste);
         assert!(!missing.autowrap_control);
+        assert!(!missing.cursor_visibility);
 
         let dumb = terminal_capabilities_from_values("dumb", "truecolor", "en_US.UTF-8");
         assert_eq!(dumb.family, TerminalFamily::Unknown);
@@ -1150,6 +1153,7 @@ mod tests {
         assert!(!dumb.mouse_reporting);
         assert!(!dumb.bracketed_paste);
         assert!(!dumb.autowrap_control);
+        assert!(!dumb.cursor_visibility);
     }
 
     #[test]
@@ -1178,6 +1182,7 @@ mod tests {
         assert!(!capabilities.bracketed_paste);
         assert!(!capabilities.alternate_screen);
         assert!(!capabilities.autowrap_control);
+        assert!(!capabilities.cursor_visibility);
     }
 
     #[test]
@@ -1192,6 +1197,7 @@ mod tests {
         assert!(capabilities.sgr_mouse);
         assert!(capabilities.bracketed_paste);
         assert!(capabilities.autowrap_control);
+        assert!(capabilities.cursor_visibility);
     }
 
     #[cfg(unix)]
@@ -1459,14 +1465,27 @@ mod tests {
 
         assert!(input_session_enter_controls(capabilities, options).is_empty());
         assert!(input_session_exit_controls(capabilities, options).is_empty());
-        assert_eq!(
-            output_session_enter_controls(capabilities, options),
-            vec![TerminalControl::HideCursor]
-        );
-        assert_eq!(
-            output_session_exit_controls(capabilities, options),
-            vec![TerminalControl::ShowCursor]
-        );
+        assert!(output_session_enter_controls(capabilities, options).is_empty());
+        assert!(output_session_exit_controls(capabilities, options).is_empty());
+    }
+
+    #[test]
+    fn conservative_profiles_plan_no_private_session_controls() {
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+
+        for capabilities in [
+            TerminalCapabilities::linux_console(),
+            TerminalCapabilities::freebsd_console(),
+            TerminalCapabilities::vt100(),
+        ] {
+            assert!(input_session_enter_controls(capabilities, options).is_empty());
+            assert!(input_session_exit_controls(capabilities, options).is_empty());
+            assert!(output_session_enter_controls(capabilities, options).is_empty());
+            assert!(output_session_exit_controls(capabilities, options).is_empty());
+        }
     }
 
     #[test]

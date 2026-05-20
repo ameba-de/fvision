@@ -214,6 +214,10 @@ Current practical status:
     - mouse packets are only decoded for profiles that advertise mouse support
     - VT/basic ANSI profiles still decode ordinary cursor keys but reject
       xterm-private focus and mouse sequences
+  - session-control planning now matches the decoder capability model:
+    conservative Linux/FreeBSD/VT profiles plan no xterm-private session
+    controls, including focus/mouse/bracketed-paste/autowrap/cursor visibility
+    controls
   - missing `TERM`, `TERM=dumb`, VT100-style names, `ansi`, `pcansi`, and
     `wyse` no longer inherit xterm-only features such as mouse reporting, focus
     reporting, bracketed paste, cursor-shape control, or autowrap control
