@@ -134,11 +134,16 @@ pub(super) fn decode_known_escape_sequence_with_capabilities(
         return None;
     }
 
-    if let Some(mouse) = decode_x10_mouse_sequence(bytes) {
+    if capabilities.mouse_reporting
+        && let Some(mouse) = decode_x10_mouse_sequence(bytes)
+    {
         return Some(TerminalEvent::Mouse(mouse));
     }
 
-    if let Some(mouse) = decode_sgr_mouse_sequence(bytes) {
+    if capabilities.mouse_reporting
+        && capabilities.sgr_mouse
+        && let Some(mouse) = decode_sgr_mouse_sequence(bytes)
+    {
         return Some(TerminalEvent::Mouse(mouse));
     }
 
@@ -375,14 +380,6 @@ pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
     TerminalEscapeSequence {
         bytes: b"OS",
         action: TerminalEscapeAction::Key(KeyCode::Function(4)),
-    },
-    TerminalEscapeSequence {
-        bytes: b"[I",
-        action: TerminalEscapeAction::FocusGained,
-    },
-    TerminalEscapeSequence {
-        bytes: b"[O",
-        action: TerminalEscapeAction::FocusLost,
     },
     TerminalEscapeSequence {
         bytes: b"[A",
@@ -666,6 +663,17 @@ pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
     },
 ];
 
+const XTERM_PRIVATE_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
+    TerminalEscapeSequence {
+        bytes: b"[I",
+        action: TerminalEscapeAction::FocusGained,
+    },
+    TerminalEscapeSequence {
+        bytes: b"[O",
+        action: TerminalEscapeAction::FocusLost,
+    },
+];
+
 const FREEBSD_CONSOLE_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
     TerminalEscapeSequence {
         bytes: b"[M",
@@ -747,6 +755,14 @@ pub(super) fn terminal_escape_sequence_action(
         .chain(TERMINAL_ESCAPE_SEQUENCES)
         .find(|sequence| sequence.bytes == bytes)
         .map(|sequence| sequence.action)
+        .or_else(|| {
+            capabilities.focus_reporting.then(|| {
+                XTERM_PRIVATE_ESCAPE_SEQUENCES
+                    .iter()
+                    .find(|sequence| sequence.bytes == bytes)
+                    .map(|sequence| sequence.action)
+            })?
+        })
 }
 
 fn terminal_escape_sequence_is_prefix(capabilities: TerminalCapabilities, bytes: &[u8]) -> bool {
@@ -754,6 +770,10 @@ fn terminal_escape_sequence_is_prefix(capabilities: TerminalCapabilities, bytes:
         .iter()
         .chain(TERMINAL_ESCAPE_SEQUENCES)
         .any(|sequence| sequence.bytes.starts_with(bytes))
+        || (capabilities.focus_reporting
+            && XTERM_PRIVATE_ESCAPE_SEQUENCES
+                .iter()
+                .any(|sequence| sequence.bytes.starts_with(bytes)))
 }
 
 fn terminal_escape_sequence_is_prefix_of_longer(
@@ -764,6 +784,10 @@ fn terminal_escape_sequence_is_prefix_of_longer(
         .iter()
         .chain(TERMINAL_ESCAPE_SEQUENCES)
         .any(|sequence| sequence.bytes.len() > bytes.len() && sequence.bytes.starts_with(bytes))
+        || (capabilities.focus_reporting
+            && XTERM_PRIVATE_ESCAPE_SEQUENCES.iter().any(|sequence| {
+                sequence.bytes.len() > bytes.len() && sequence.bytes.starts_with(bytes)
+            }))
 }
 
 fn decode_mouse_button(button_code: u16) -> Option<MouseButton> {
@@ -818,8 +842,8 @@ pub(super) fn is_known_escape_prefix_with_capabilities(
     }
 
     terminal_escape_sequence_is_prefix(capabilities, bytes)
-        || is_x10_mouse_prefix(bytes)
-        || is_sgr_mouse_prefix(bytes)
+        || (capabilities.mouse_reporting && is_x10_mouse_prefix(bytes))
+        || (capabilities.mouse_reporting && capabilities.sgr_mouse && is_sgr_mouse_prefix(bytes))
         || is_modified_csi_prefix(bytes)
 }
 
@@ -837,7 +861,7 @@ pub(super) fn is_known_escape_prefix_of_longer_with_capabilities(
     }
 
     terminal_escape_sequence_is_prefix_of_longer(capabilities, bytes)
-        || is_x10_mouse_prefix_of_longer(bytes)
+        || (capabilities.mouse_reporting && is_x10_mouse_prefix_of_longer(bytes))
 }
 
 fn is_x10_mouse_prefix(bytes: &[u8]) -> bool {

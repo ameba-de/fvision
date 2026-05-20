@@ -206,6 +206,14 @@ Current practical status:
   - named conservative profiles now exist for `linux_console()`,
     `freebsd_console()`, and `vt100()`, while `basic_ansi(...)` remains the
     lower-level building block
+  - input escape decoding now respects those capability profiles for private
+    terminal features:
+    - focus reporting sequences are only decoded when focus reporting is
+      enabled, except FreeBSD console sequences that intentionally reuse those
+      byte patterns for keys
+    - mouse packets are only decoded for profiles that advertise mouse support
+    - VT/basic ANSI profiles still decode ordinary cursor keys but reject
+      xterm-private focus and mouse sequences
   - missing `TERM`, `TERM=dumb`, VT100-style names, `ansi`, `pcansi`, and
     `wyse` no longer inherit xterm-only features such as mouse reporting, focus
     reporting, bracketed paste, cursor-shape control, or autowrap control

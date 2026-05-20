@@ -1860,10 +1860,7 @@ mod tests {
     #[test]
     fn terminal_family_specific_escape_table_overrides_global_meanings() {
         let xterm = TerminalCapabilities::xterm_like();
-        let freebsd = TerminalCapabilities {
-            family: TerminalFamily::FreeBsdConsole,
-            ..TerminalCapabilities::xterm_like()
-        };
+        let freebsd = TerminalCapabilities::freebsd_console();
 
         assert_eq!(
             decode_known_escape_sequence_with_capabilities(xterm, b"[I"),
@@ -1895,6 +1892,56 @@ mod tests {
                 modifiers: Modifiers::default(),
             }))
         );
+    }
+
+    #[test]
+    fn named_console_profiles_select_expected_escape_tables() {
+        let linux = TerminalCapabilities::linux_console();
+        let freebsd = TerminalCapabilities::freebsd_console();
+
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(linux, b"[[A"),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(1),
+                modifiers: Modifiers::default(),
+            }))
+        );
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(freebsd, b"[O"),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(3),
+                modifiers: Modifiers::default(),
+            }))
+        );
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(freebsd, b"[I"),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers: Modifiers::default(),
+            }))
+        );
+    }
+
+    #[test]
+    fn vt100_profile_rejects_private_focus_and_mouse_sequences() {
+        let vt100 = TerminalCapabilities::vt100();
+
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(vt100, b"[A"),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers: Modifiers::default(),
+            }))
+        );
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(vt100, b"[I"),
+            None
+        );
+        assert_eq!(
+            decode_known_escape_sequence_with_capabilities(vt100, b"[<0;4;5M"),
+            None
+        );
+        assert!(!is_known_escape_prefix_with_capabilities(vt100, b"[<0;4;5"));
     }
 
     #[test]
