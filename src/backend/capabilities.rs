@@ -238,6 +238,87 @@ impl TerminalCapabilities {
     pub fn from_environment() -> Self {
         TerminalDetection::from_environment().capabilities
     }
+
+    #[must_use]
+    pub const fn with_family(mut self, family: TerminalFamily) -> Self {
+        self.family = family;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_color_mode(mut self, color_mode: TerminalColorMode) -> Self {
+        self.color_mode = color_mode;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_glyph_mode(mut self, glyph_mode: TerminalGlyphMode) -> Self {
+        self.glyph_mode = glyph_mode;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_cursor_shape(mut self, cursor_shape: bool) -> Self {
+        self.cursor_shape = cursor_shape;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_focus_reporting(mut self, focus_reporting: bool) -> Self {
+        self.focus_reporting = focus_reporting;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_mouse_reporting(mut self, mouse_reporting: bool) -> Self {
+        self.mouse_reporting = mouse_reporting;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_mouse_drag_reporting(mut self, mouse_drag_reporting: bool) -> Self {
+        self.mouse_drag_reporting = mouse_drag_reporting;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_mouse_all_motion_reporting(
+        mut self,
+        mouse_all_motion_reporting: bool,
+    ) -> Self {
+        self.mouse_all_motion_reporting = mouse_all_motion_reporting;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_sgr_mouse(mut self, sgr_mouse: bool) -> Self {
+        self.sgr_mouse = sgr_mouse;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_bracketed_paste(mut self, bracketed_paste: bool) -> Self {
+        self.bracketed_paste = bracketed_paste;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_alternate_screen(mut self, alternate_screen: bool) -> Self {
+        self.alternate_screen = alternate_screen;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_autowrap_control(mut self, autowrap_control: bool) -> Self {
+        self.autowrap_control = autowrap_control;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_cursor_visibility(mut self, cursor_visibility: bool) -> Self {
+        self.cursor_visibility = cursor_visibility;
+        self
+    }
 }
 
 #[cfg(test)]

@@ -206,6 +206,9 @@ Current practical status:
   - named conservative profiles now exist for `linux_console()`,
     `freebsd_console()`, and `vt100()`, while `basic_ansi(...)` remains the
     lower-level building block
+  - `TerminalCapabilities` now has builder-style `with_*` modifiers for each
+    field, so tests, built-in profiles, and custom host integrations can tweak
+    named profiles without repeating large struct literals
   - input escape decoding now respects those capability profiles for private
     terminal features:
     - focus reporting sequences are only decoded when focus reporting is

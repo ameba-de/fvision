@@ -1200,6 +1200,38 @@ mod tests {
         assert!(capabilities.cursor_visibility);
     }
 
+    #[test]
+    fn terminal_capability_modifiers_keep_named_profiles_compact() {
+        let capabilities = TerminalCapabilities::xterm_like()
+            .with_family(TerminalFamily::LinuxConsole)
+            .with_color_mode(TerminalColorMode::Ansi16)
+            .with_glyph_mode(TerminalGlyphMode::Ascii)
+            .with_cursor_shape(false)
+            .with_focus_reporting(false)
+            .with_mouse_reporting(false)
+            .with_mouse_drag_reporting(false)
+            .with_mouse_all_motion_reporting(false)
+            .with_sgr_mouse(false)
+            .with_bracketed_paste(false)
+            .with_alternate_screen(true)
+            .with_autowrap_control(false)
+            .with_cursor_visibility(false);
+
+        assert_eq!(capabilities.family, TerminalFamily::LinuxConsole);
+        assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::Ascii);
+        assert!(!capabilities.cursor_shape);
+        assert!(!capabilities.focus_reporting);
+        assert!(!capabilities.mouse_reporting);
+        assert!(!capabilities.mouse_drag_reporting);
+        assert!(!capabilities.mouse_all_motion_reporting);
+        assert!(!capabilities.sgr_mouse);
+        assert!(!capabilities.bracketed_paste);
+        assert!(capabilities.alternate_screen);
+        assert!(!capabilities.autowrap_control);
+        assert!(!capabilities.cursor_visibility);
+    }
+
     #[cfg(unix)]
     #[test]
     fn auto_host_detection_selects_ansi_terminal_on_unix() {
@@ -1429,10 +1461,7 @@ mod tests {
 
     #[test]
     fn terminal_output_session_plans_xterm_private_enter_and_exit_controls() {
-        let capabilities = TerminalCapabilities {
-            alternate_screen: true,
-            ..TerminalCapabilities::xterm_like()
-        };
+        let capabilities = TerminalCapabilities::xterm_like().with_alternate_screen(true);
         let options = TerminalSessionOptions {
             alternate_screen: true,
             ..TerminalSessionOptions::default()
@@ -1490,11 +1519,9 @@ mod tests {
 
     #[test]
     fn terminal_session_plans_filter_to_profile_supported_emissions() {
-        let capabilities = TerminalCapabilities {
-            family: TerminalFamily::LinuxConsole,
-            alternate_screen: true,
-            ..TerminalCapabilities::xterm_like()
-        };
+        let capabilities = TerminalCapabilities::xterm_like()
+            .with_family(TerminalFamily::LinuxConsole)
+            .with_alternate_screen(true);
         let options = TerminalSessionOptions {
             alternate_screen: true,
             ..TerminalSessionOptions::default()
@@ -1551,10 +1578,7 @@ mod tests {
 
     #[test]
     fn terminal_control_transcript_writes_xterm_output_session_bytes() {
-        let capabilities = TerminalCapabilities {
-            alternate_screen: true,
-            ..TerminalCapabilities::xterm_like()
-        };
+        let capabilities = TerminalCapabilities::xterm_like().with_alternate_screen(true);
         let profile = TerminalControlProfile::from_capabilities(capabilities);
         let options = TerminalSessionOptions {
             alternate_screen: true,
@@ -1579,11 +1603,9 @@ mod tests {
 
     #[test]
     fn terminal_control_transcript_filters_basic_ansi_private_controls() {
-        let capabilities = TerminalCapabilities {
-            family: TerminalFamily::LinuxConsole,
-            alternate_screen: true,
-            ..TerminalCapabilities::xterm_like()
-        };
+        let capabilities = TerminalCapabilities::xterm_like()
+            .with_family(TerminalFamily::LinuxConsole)
+            .with_alternate_screen(true);
         let profile = TerminalControlProfile::from_capabilities(capabilities);
         let options = TerminalSessionOptions {
             alternate_screen: true,
@@ -1643,10 +1665,9 @@ mod tests {
 
     #[test]
     fn terminal_control_profile_uses_basic_ansi_for_console_families() {
-        let profile = TerminalControlProfile::from_capabilities(TerminalCapabilities {
-            family: TerminalFamily::LinuxConsole,
-            ..TerminalCapabilities::xterm_like()
-        });
+        let profile = TerminalControlProfile::from_capabilities(
+            TerminalCapabilities::xterm_like().with_family(TerminalFamily::LinuxConsole),
+        );
         assert_eq!(
             profile.sequence(TerminalControl::ResetStyle),
             Some(b"\x1b[0m".as_slice())
@@ -1715,10 +1736,7 @@ mod tests {
         write_style_with_profile(
             &mut basic,
             TerminalControlProfile::BasicAnsi,
-            TerminalCapabilities {
-                color_mode: TerminalColorMode::Ansi16,
-                ..capabilities
-            },
+            capabilities.with_color_mode(TerminalColorMode::Ansi16),
             style,
         )
         .unwrap();
@@ -1727,10 +1745,8 @@ mod tests {
 
     #[test]
     fn terminal_control_profile_writes_glyphs() {
-        let capabilities = TerminalCapabilities {
-            glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
-            ..TerminalCapabilities::xterm_like()
-        };
+        let capabilities = TerminalCapabilities::xterm_like()
+            .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet);
 
         let mut xterm = Vec::new();
         write_glyph_with_profile(&mut xterm, TerminalControlProfile::Xterm, capabilities, "┌")
@@ -1751,10 +1767,7 @@ mod tests {
         write_glyph_with_profile(
             &mut unicode,
             TerminalControlProfile::BasicAnsi,
-            TerminalCapabilities {
-                glyph_mode: TerminalGlyphMode::Unicode,
-                ..capabilities
-            },
+            capabilities.with_glyph_mode(TerminalGlyphMode::Unicode),
             "┌",
         )
         .unwrap();
@@ -1779,10 +1792,7 @@ mod tests {
     #[test]
     fn terminal_backend_conformance_basic_ansi_omits_private_cursor_controls() {
         let rendered = render_fixture(
-            TerminalCapabilities {
-                family: TerminalFamily::LinuxConsole,
-                ..TerminalCapabilities::xterm_like()
-            },
+            TerminalCapabilities::xterm_like().with_family(TerminalFamily::LinuxConsole),
             "X",
             Style::default(),
             Some(Point::new(0, 0)),
@@ -1797,10 +1807,8 @@ mod tests {
     #[test]
     fn terminal_backend_conformance_xterm_profile_can_emit_acs_glyphs() {
         let rendered = render_fixture(
-            TerminalCapabilities {
-                glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
-                ..TerminalCapabilities::xterm_like()
-            },
+            TerminalCapabilities::xterm_like()
+                .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet),
             "┌",
             Style::default(),
             None,
@@ -1813,11 +1821,9 @@ mod tests {
     #[test]
     fn terminal_backend_conformance_basic_ansi_falls_back_from_acs_glyphs() {
         let rendered = render_fixture(
-            TerminalCapabilities {
-                family: TerminalFamily::LinuxConsole,
-                glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
-                ..TerminalCapabilities::xterm_like()
-            },
+            TerminalCapabilities::xterm_like()
+                .with_family(TerminalFamily::LinuxConsole)
+                .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet),
             "┌",
             Style::default(),
             None,
@@ -1832,20 +1838,15 @@ mod tests {
     fn terminal_backend_conformance_profiles_share_capability_color_downgrade() {
         let style = Style::new(Color::Rgb(0x00, 0x00, 0xAA), Color::Default);
         let xterm = render_fixture(
-            TerminalCapabilities {
-                color_mode: TerminalColorMode::Ansi16,
-                ..TerminalCapabilities::xterm_like()
-            },
+            TerminalCapabilities::xterm_like().with_color_mode(TerminalColorMode::Ansi16),
             "B",
             style,
             None,
         );
         let basic = render_fixture(
-            TerminalCapabilities {
-                family: TerminalFamily::LinuxConsole,
-                color_mode: TerminalColorMode::Ansi16,
-                ..TerminalCapabilities::xterm_like()
-            },
+            TerminalCapabilities::xterm_like()
+                .with_family(TerminalFamily::LinuxConsole)
+                .with_color_mode(TerminalColorMode::Ansi16),
             "B",
             style,
             None,
@@ -2471,10 +2472,9 @@ mod tests {
                 Style::new(Color::Rgb(0xFF, 0x55, 0x55), Color::Default),
             ),
         );
-        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
-            color_mode: TerminalColorMode::Ansi16,
-            ..TerminalCapabilities::xterm_like()
-        });
+        let mut backend = AnsiBackend::with_capabilities(
+            TerminalCapabilities::xterm_like().with_color_mode(TerminalColorMode::Ansi16),
+        );
 
         let mut output = Vec::new();
         backend.render_to(&mut output, &surface, None).unwrap();
@@ -2492,10 +2492,9 @@ mod tests {
             0,
             Cell::new("M", Style::new(Color::Indexed(2), Color::Indexed(4))),
         );
-        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
-            color_mode: TerminalColorMode::Monochrome,
-            ..TerminalCapabilities::xterm_like()
-        });
+        let mut backend = AnsiBackend::with_capabilities(
+            TerminalCapabilities::xterm_like().with_color_mode(TerminalColorMode::Monochrome),
+        );
 
         let mut output = Vec::new();
         backend.render_to(&mut output, &surface, None).unwrap();
@@ -2509,10 +2508,10 @@ mod tests {
     fn ansi_renderer_uses_acs_for_alternate_character_set_glyphs() {
         let mut surface = Surface::new(Size::new(1, 1));
         let _ = surface.set(0, 0, Cell::new("┌", Style::default()));
-        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
-            glyph_mode: TerminalGlyphMode::AlternateCharacterSet,
-            ..TerminalCapabilities::xterm_like()
-        });
+        let mut backend = AnsiBackend::with_capabilities(
+            TerminalCapabilities::xterm_like()
+                .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet),
+        );
 
         let mut output = Vec::new();
         backend.render_to(&mut output, &surface, None).unwrap();
@@ -2525,10 +2524,9 @@ mod tests {
     fn ansi_renderer_uses_ascii_fallback_glyphs() {
         let mut surface = Surface::new(Size::new(1, 1));
         let _ = surface.set(0, 0, Cell::new("┌", Style::default()));
-        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities {
-            glyph_mode: TerminalGlyphMode::Ascii,
-            ..TerminalCapabilities::xterm_like()
-        });
+        let mut backend = AnsiBackend::with_capabilities(
+            TerminalCapabilities::xterm_like().with_glyph_mode(TerminalGlyphMode::Ascii),
+        );
 
         let mut output = Vec::new();
         backend.render_to(&mut output, &surface, None).unwrap();
