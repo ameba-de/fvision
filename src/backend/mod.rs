@@ -507,29 +507,44 @@ impl AutoHostDriver {
         AutoHostDetection::autodetect()
     }
 
+    /// Builds the selected built-in host, reporting unsupported choices.
+    ///
+    /// This is useful for diagnostics and explicit host setup paths that want
+    /// to fail before entering an application loop. [`Self::from_detection`]
+    /// preserves the older sentinel behavior by returning
+    /// [`Self::Unsupported`] for these same cases.
+    pub fn try_from_detection(detection: AutoHostDetection) -> io::Result<Self> {
+        try_auto_host_driver_from_detection(detection)
+    }
+
     #[must_use]
     pub fn from_detection(detection: AutoHostDetection) -> Self {
-        auto_host_driver_from_detection(detection)
+        match Self::try_from_detection(detection) {
+            Ok(driver) => driver,
+            Err(_) => Self::Unsupported,
+        }
     }
 }
 
 #[cfg(unix)]
-fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriver {
+fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Result<AutoHostDriver> {
     if detection.kind != AutoHostKind::AnsiTerminal {
-        return AutoHostDriver::Unsupported;
+        return Err(unsupported_auto_host_detection_error(detection.kind));
     }
 
     let driver = detection.terminal.map_or_else(
         AnsiTerminalDriver::autodetect,
         AnsiTerminalDriver::from_detection,
     );
-    AutoHostDriver::AnsiTerminal(Box::new(driver))
+    Ok(AutoHostDriver::AnsiTerminal(Box::new(driver)))
 }
 
 #[cfg(windows)]
-fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriver {
+fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Result<AutoHostDriver> {
     match detection.kind {
-        AutoHostKind::WindowsNativeConsole => AutoHostDriver::WindowsNativeConsole(Box::default()),
+        AutoHostKind::WindowsNativeConsole => {
+            Ok(AutoHostDriver::WindowsNativeConsole(Box::default()))
+        }
         AutoHostKind::WindowsVirtualTerminal => {
             let capabilities = detection.terminal.map_or_else(
                 || {
@@ -540,17 +555,34 @@ fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriv
                 },
                 |terminal| terminal.capabilities,
             );
-            AutoHostDriver::WindowsVirtualTerminal(Box::new(AnsiTerminalDriver::with_capabilities(
-                capabilities,
+            Ok(AutoHostDriver::WindowsVirtualTerminal(Box::new(
+                AnsiTerminalDriver::with_capabilities(capabilities),
             )))
         }
-        AutoHostKind::AnsiTerminal | AutoHostKind::Unsupported => AutoHostDriver::Unsupported,
+        AutoHostKind::AnsiTerminal | AutoHostKind::Unsupported => {
+            Err(unsupported_auto_host_detection_error(detection.kind))
+        }
     }
 }
 
 #[cfg(not(any(unix, windows)))]
-fn auto_host_driver_from_detection(_detection: AutoHostDetection) -> AutoHostDriver {
-    AutoHostDriver::Unsupported
+fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Result<AutoHostDriver> {
+    Err(unsupported_auto_host_detection_error(detection.kind))
+}
+
+fn unsupported_auto_host_detection_error(kind: AutoHostKind) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::Unsupported,
+        format!("auto host detection {kind:?} is not supported on this target"),
+    )
+}
+
+impl TryFrom<AutoHostDetection> for AutoHostDriver {
+    type Error = io::Error;
+
+    fn try_from(detection: AutoHostDetection) -> Result<Self, Self::Error> {
+        Self::try_from_detection(detection)
+    }
 }
 
 impl Default for AutoHostDriver {
@@ -2500,6 +2532,23 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn auto_host_driver_try_from_detection_builds_supported_host() {
+        let terminal = TerminalDetection::from_values("vt100", "", "en_US.UTF-8");
+        let driver = AutoHostDriver::try_from_detection(AutoHostDetection::ansi_terminal(terminal))
+            .expect("unix ANSI detection should build an ANSI terminal host");
+
+        let AutoHostDriver::AnsiTerminal(driver) = driver else {
+            panic!("unix ANSI detection should build an ANSI terminal host");
+        };
+        assert_eq!(
+            driver.input().capabilities().family,
+            TerminalFamily::Unknown
+        );
+        assert!(!driver.input().capabilities().mouse_reporting);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn auto_host_driver_uses_forced_terminal_profile_detection() {
         let terminal = TerminalDetection::from_values_with_profile_override(
             "xterm-256color",
@@ -2541,6 +2590,47 @@ mod tests {
             AutoHostDriver::from_detection(AutoHostDetection::windows_virtual_terminal(terminal));
 
         assert!(matches!(driver, AutoHostDriver::Unsupported));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn auto_host_driver_try_from_detection_reports_unsupported_target() {
+        let error = AutoHostDriver::try_from_detection(AutoHostDetection::windows_native_console())
+            .expect_err("native Windows console should not build on Unix");
+
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(
+            error
+                .to_string()
+                .contains("WindowsNativeConsole is not supported")
+        );
+
+        let terminal = TerminalDetection::from_values_for_family(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalFamily::WindowsVirtualTerminal,
+        );
+        let error = AutoHostDriver::try_from_detection(
+            AutoHostDetection::windows_virtual_terminal(terminal),
+        )
+        .expect_err("Windows VT host should not build on Unix");
+
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(
+            error
+                .to_string()
+                .contains("WindowsVirtualTerminal is not supported")
+        );
+    }
+
+    #[test]
+    fn auto_host_driver_try_from_detection_reports_unsupported_detection() {
+        let error = AutoHostDriver::try_from_detection(AutoHostDetection::unsupported())
+            .expect_err("unsupported detection should not build a host");
+
+        assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+        assert!(error.to_string().contains("Unsupported is not supported"));
     }
 
     #[test]
