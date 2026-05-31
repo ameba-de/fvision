@@ -36,10 +36,7 @@ use std::{
 #[cfg(unix)]
 pub(super) fn evidence_for_term(term: &str) -> Option<TerminfoEvidence> {
     let term = sanitize_term(term)?;
-    terminfo_paths(term)
-        .into_iter()
-        .find_map(|path| fs::read(path).ok())
-        .and_then(|bytes| evidence_from_compiled_entry(&bytes))
+    evidence_from_paths(terminfo_paths(term))
 }
 
 #[cfg(not(unix))]
@@ -97,6 +94,15 @@ fn terminfo_paths(term: &str) -> Vec<PathBuf> {
         home.as_deref(),
         terminfo_dirs.as_deref(),
     )
+}
+
+#[cfg(unix)]
+fn evidence_from_paths(paths: impl IntoIterator<Item = PathBuf>) -> Option<TerminfoEvidence> {
+    paths.into_iter().find_map(|path| {
+        fs::read(path)
+            .ok()
+            .and_then(|bytes| evidence_from_compiled_entry(&bytes))
+    })
 }
 
 #[cfg(unix)]
@@ -371,6 +377,25 @@ mod tests {
         assert!(paths.contains(&PathBuf::from("/extra/one/76/vt100")));
         assert!(paths.contains(&PathBuf::from("/usr/share/terminfo/76/vt100")));
         assert!(paths.contains(&PathBuf::from("/extra/two/76/vt100")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn evidence_from_paths_skips_unparseable_entries() {
+        let root = env::temp_dir().join(format!("fvision-terminfo-paths-{}", std::process::id()));
+        let invalid_path = root.join("invalid");
+        let valid_path = root.join("valid");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("temp dir created");
+        fs::write(&invalid_path, b"not a compiled terminfo entry").expect("invalid entry written");
+        fs::write(&valid_path, compiled_entry(TERMINFO_MAGIC_16, 2, 160))
+            .expect("valid entry written");
+
+        let evidence =
+            evidence_from_paths([invalid_path, valid_path]).expect("later valid entry parses");
+
+        assert_eq!(evidence, expected_evidence());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[cfg(unix)]

@@ -242,6 +242,8 @@ Current practical status:
     from standard `TERMINFO`/`TERMINFO_DIRS` locations and feed those
     conservative facts into non-xterm-like detector paths; path search is
     covered by deterministic tests for override, home, and default locations,
+    lookup skips unreadable or unparseable entries until a valid compiled entry
+    is found,
     and parser fixtures cover the odd boolean-section padding used by compiled
     terminfo entries plus canceled/empty string capabilities
   - terminfo-backed console detection preserves the built-in Linux/FreeBSD
