@@ -1300,6 +1300,41 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detector_preserves_public_constructor_behavior() {
+        let detection = super::capabilities::TerminalDetector::new(
+            "alacritty",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .detect();
+
+        assert_eq!(
+            detection,
+            TerminalDetection::from_values("alacritty", "truecolor", "en_US.UTF-8")
+        );
+    }
+
+    #[test]
+    fn terminal_detector_keeps_windows_vt_family_distinct() {
+        let detection = super::capabilities::TerminalDetector::new(
+            "",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::WindowsVirtualTerminal,
+        )
+        .detect();
+
+        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(
+            detection.capabilities.family,
+            TerminalFamily::WindowsVirtualTerminal
+        );
+    }
+
+    #[test]
     fn terminal_session_plan_exposes_diagnostic_control_names() {
         let plan = TerminalSessionPlan::from_capabilities(TerminalCapabilities::xterm_like());
 

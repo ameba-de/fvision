@@ -308,19 +308,78 @@ impl TerminalDetection {
         profile_override_status: TerminalProfileOverride,
         default_family: TerminalFamily,
     ) -> Self {
-        let term = term.into();
-        let color_term = color_term.into();
-        let locale = locale.into();
-        let profile_override_raw = match &profile_override_status {
+        TerminalDetector::new(
+            term,
+            color_term,
+            locale,
+            profile_override_status,
+            default_family,
+        )
+        .detect()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TerminalDetector {
+    term: String,
+    color_term: String,
+    locale: String,
+    profile_override_status: TerminalProfileOverride,
+    default_family: TerminalFamily,
+}
+
+impl TerminalDetector {
+    pub(super) fn new(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+        profile_override_status: TerminalProfileOverride,
+        default_family: TerminalFamily,
+    ) -> Self {
+        Self {
+            term: term.into(),
+            color_term: color_term.into(),
+            locale: locale.into(),
+            profile_override_status,
+            default_family,
+        }
+    }
+
+    pub(super) fn detect(self) -> TerminalDetection {
+        let profile_override_raw = self.profile_override_raw();
+        let profile_override = self.profile_override_status.profile();
+        let term_lower = self.term.to_ascii_lowercase();
+        let kind = self.detection_kind(&term_lower, profile_override);
+        let capabilities = self.capabilities(kind, &term_lower, profile_override);
+
+        TerminalDetection {
+            term: self.term,
+            color_term: self.color_term,
+            locale: self.locale,
+            kind,
+            profile_override_raw,
+            profile_override_status: self.profile_override_status,
+            profile_override,
+            capabilities,
+        }
+    }
+
+    fn profile_override_raw(&self) -> Option<String> {
+        match &self.profile_override_status {
             TerminalProfileOverride::Recognized { raw, .. } => raw.clone(),
             TerminalProfileOverride::Unrecognized { raw } => Some(raw.clone()),
             TerminalProfileOverride::Unset => None,
-        };
-        let profile_override = profile_override_status.profile();
-        let term_lower = term.to_ascii_lowercase();
-        let kind = if let Some(profile) = profile_override {
+        }
+    }
+
+    fn detection_kind(
+        &self,
+        term_lower: &str,
+        profile_override: Option<TerminalProfile>,
+    ) -> TerminalDetectionKind {
+        if let Some(profile) = profile_override {
             TerminalDetectionKind::ForcedProfile(profile)
-        } else if matches!(default_family, TerminalFamily::WindowsVirtualTerminal) {
+        } else if matches!(self.default_family, TerminalFamily::WindowsVirtualTerminal) {
             TerminalDetectionKind::XtermLike
         } else if term_lower.is_empty() {
             TerminalDetectionKind::MissingTerm
@@ -338,22 +397,27 @@ impl TerminalDetection {
             TerminalDetectionKind::BasicAnsi
         } else {
             TerminalDetectionKind::XtermLike
-        };
-        let capabilities = profile_override.map_or_else(
-            || capabilities_for_detection(kind, &term_lower, &color_term, &locale, default_family),
-            TerminalProfile::capabilities,
-        );
-
-        Self {
-            term,
-            color_term,
-            locale,
-            kind,
-            profile_override_raw,
-            profile_override_status,
-            profile_override,
-            capabilities,
         }
+    }
+
+    fn capabilities(
+        &self,
+        kind: TerminalDetectionKind,
+        term_lower: &str,
+        profile_override: Option<TerminalProfile>,
+    ) -> TerminalCapabilities {
+        profile_override.map_or_else(
+            || {
+                capabilities_for_detection(
+                    kind,
+                    term_lower,
+                    &self.color_term,
+                    &self.locale,
+                    self.default_family,
+                )
+            },
+            TerminalProfile::capabilities,
+        )
     }
 }
 

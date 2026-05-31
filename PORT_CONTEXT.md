@@ -226,6 +226,9 @@ Current practical status:
   - terminal detection now has family-aware constructors so future Windows VT
     detection can preserve `TerminalFamily::WindowsVirtualTerminal` instead of
     treating every xterm-like path as POSIX
+  - detection classification now goes through an internal `TerminalDetector`
+    helper; this keeps current behavior unchanged while giving future terminfo
+    and probe work a focused place to plug in
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with
