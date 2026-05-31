@@ -234,6 +234,10 @@ Current practical status:
   - terminal detection now has family-aware constructors so future Windows VT
     detection can preserve `TerminalFamily::WindowsVirtualTerminal` instead of
     treating every xterm-like path as POSIX
+  - forced xterm-like diagnostic profiles now preserve the Windows VT family
+    when detection was explicitly built for `WindowsVirtualTerminal`; forced
+    conservative profiles (`vt100`/`dumb`) remain platform-neutral so they do
+    not accidentally unlock xterm-private controls
   - detection classification now goes through an internal `TerminalDetector`
     helper; this keeps current behavior unchanged while giving future terminfo
     and probe work a focused place to plug in

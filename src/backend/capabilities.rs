@@ -715,7 +715,7 @@ impl TerminalCapabilitySource {
         default_family: TerminalFamily,
     ) -> TerminalCapabilities {
         match self {
-            Self::ForcedProfile(profile) => profile.capabilities(),
+            Self::ForcedProfile(profile) => profile.capabilities_for_family(default_family),
             Self::Terminfo { kind, evidence } => {
                 evidence.capabilities(kind, locale, default_family)
             }
@@ -910,8 +910,13 @@ impl TerminalCapabilities {
 impl TerminalProfile {
     #[must_use]
     pub const fn capabilities(self) -> TerminalCapabilities {
+        self.capabilities_for_family(TerminalFamily::PosixTerminal)
+    }
+
+    const fn capabilities_for_family(self, default_family: TerminalFamily) -> TerminalCapabilities {
         match self {
-            Self::XtermLike => TerminalCapabilities::xterm_like(),
+            Self::XtermLike => TerminalCapabilities::xterm_like()
+                .with_family(xterm_like_family_for_default(default_family)),
             Self::Vt100 => TerminalCapabilities::vt100(),
             Self::LinuxConsole => TerminalCapabilities::linux_console(),
             Self::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
@@ -919,6 +924,13 @@ impl TerminalProfile {
                 TerminalCapabilities::unknown().with_color_mode(TerminalColorMode::Monochrome)
             }
         }
+    }
+}
+
+const fn xterm_like_family_for_default(default_family: TerminalFamily) -> TerminalFamily {
+    match default_family {
+        TerminalFamily::WindowsVirtualTerminal => TerminalFamily::WindowsVirtualTerminal,
+        _ => TerminalFamily::PosixTerminal,
     }
 }
 
@@ -939,7 +951,9 @@ fn capabilities_for_detection(
     default_family: TerminalFamily,
 ) -> TerminalCapabilities {
     let mut capabilities = match kind {
-        TerminalDetectionKind::ForcedProfile(profile) => return profile.capabilities(),
+        TerminalDetectionKind::ForcedProfile(profile) => {
+            return profile.capabilities_for_family(default_family);
+        }
         TerminalDetectionKind::MissingTerm | TerminalDetectionKind::Dumb => {
             TerminalCapabilities::unknown()
         }

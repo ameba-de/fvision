@@ -1934,6 +1934,60 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detection_preserves_windows_vt_family_for_forced_xterm_profile() {
+        let detection = TerminalDetection::from_values_with_profile_override_for_family(
+            "vt100",
+            "",
+            "en_US.UTF-8",
+            Some(TerminalProfile::XtermLike),
+            TerminalFamily::WindowsVirtualTerminal,
+        );
+
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::XtermLike)
+        );
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::ForcedProfile
+        );
+        assert_eq!(
+            detection.capabilities.family,
+            TerminalFamily::WindowsVirtualTerminal
+        );
+        assert!(detection.capabilities.mouse_reporting);
+        assert!(detection.capabilities.bracketed_paste);
+    }
+
+    #[test]
+    fn terminal_detection_keeps_forced_conservative_profiles_platform_neutral() {
+        for (profile, expected) in [
+            (TerminalProfile::Vt100, TerminalCapabilities::vt100()),
+            (
+                TerminalProfile::Dumb,
+                TerminalCapabilities::unknown().with_color_mode(TerminalColorMode::Monochrome),
+            ),
+        ] {
+            let detection = TerminalDetection::from_values_with_profile_override_for_family(
+                "xterm-256color",
+                "truecolor",
+                "en_US.UTF-8",
+                Some(profile),
+                TerminalFamily::WindowsVirtualTerminal,
+            );
+
+            assert_eq!(
+                detection.kind,
+                TerminalDetectionKind::ForcedProfile(profile),
+                "{profile:?}"
+            );
+            assert_eq!(detection.capabilities, expected, "{profile:?}");
+            assert!(!detection.capabilities.mouse_reporting, "{profile:?}");
+            assert!(!detection.capabilities.bracketed_paste, "{profile:?}");
+        }
+    }
+
+    #[test]
     fn terminal_capability_modifiers_keep_named_profiles_compact() {
         let capabilities = TerminalCapabilities::xterm_like()
             .with_family(TerminalFamily::LinuxConsole)
