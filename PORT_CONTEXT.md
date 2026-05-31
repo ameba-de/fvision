@@ -343,6 +343,10 @@ Current practical status:
     Windows VT, native Windows console, and unsupported host decisions, so
     tests/future platform probes do not need to hand-assemble diagnostic
     structs
+  - `AutoHostDetection::capabilities()` reports the selected built-in host
+    capability shape when known; native Windows console gets its named
+    conservative profile without pretending to have TERM-derived
+    `TerminalDetection` details, and unsupported hosts report `None`
   - `Application::run_with_driver`, `run_until_command_with_driver`,
     `run_command_loop_with_driver`, and `render_with_driver` are the combined
     integration points, while the older `*_with_drivers` methods remain

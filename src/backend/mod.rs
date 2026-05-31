@@ -370,6 +370,27 @@ impl AutoHostDetection {
         }
     }
 
+    /// Capabilities selected for this built-in host decision, when available.
+    ///
+    /// Native console hosts do not have terminal-environment details, but they
+    /// still have a backend capability shape. Unsupported hosts return `None`.
+    #[must_use]
+    pub fn capabilities(&self) -> Option<TerminalCapabilities> {
+        match self.kind {
+            AutoHostKind::AnsiTerminal => {
+                self.terminal.as_ref().map(|terminal| terminal.capabilities)
+            }
+            AutoHostKind::WindowsVirtualTerminal => self.terminal.as_ref().map_or_else(
+                || Some(TerminalCapabilities::windows_virtual_terminal()),
+                |terminal| Some(terminal.capabilities),
+            ),
+            AutoHostKind::WindowsNativeConsole => {
+                Some(TerminalCapabilities::windows_native_console())
+            }
+            AutoHostKind::Unsupported => None,
+        }
+    }
+
     #[must_use]
     pub fn autodetect() -> Self {
         #[cfg(unix)]
@@ -2081,7 +2102,8 @@ mod tests {
         let terminal = TerminalDetection::from_values("vt100", "", "en_US.UTF-8");
         let ansi = AutoHostDetection::ansi_terminal(terminal.clone());
         assert_eq!(ansi.kind, AutoHostKind::AnsiTerminal);
-        assert_eq!(ansi.terminal, Some(terminal));
+        assert_eq!(ansi.capabilities(), Some(terminal.capabilities));
+        assert_eq!(ansi.terminal, Some(terminal.clone()));
 
         let windows_vt_terminal = TerminalDetection::from_values_for_family(
             "xterm-256color",
@@ -2091,15 +2113,44 @@ mod tests {
         );
         let windows_vt = AutoHostDetection::windows_virtual_terminal(windows_vt_terminal.clone());
         assert_eq!(windows_vt.kind, AutoHostKind::WindowsVirtualTerminal);
-        assert_eq!(windows_vt.terminal, Some(windows_vt_terminal));
+        assert_eq!(
+            windows_vt.capabilities(),
+            Some(windows_vt_terminal.capabilities)
+        );
+        assert_eq!(windows_vt.terminal, Some(windows_vt_terminal.clone()));
 
         let windows_native = AutoHostDetection::windows_native_console();
         assert_eq!(windows_native.kind, AutoHostKind::WindowsNativeConsole);
+        assert_eq!(
+            windows_native.capabilities(),
+            Some(TerminalCapabilities::windows_native_console())
+        );
         assert_eq!(windows_native.terminal, None);
 
         let unsupported = AutoHostDetection::unsupported();
         assert_eq!(unsupported.kind, AutoHostKind::Unsupported);
+        assert_eq!(unsupported.capabilities(), None);
         assert_eq!(unsupported.terminal, None);
+    }
+
+    #[test]
+    fn auto_host_detection_capabilities_cover_windows_vt_without_terminal_details() {
+        let detection = AutoHostDetection {
+            kind: AutoHostKind::WindowsVirtualTerminal,
+            terminal: None,
+        };
+
+        assert_eq!(
+            detection.capabilities(),
+            Some(TerminalCapabilities::windows_virtual_terminal())
+        );
+
+        let detection = AutoHostDetection {
+            kind: AutoHostKind::AnsiTerminal,
+            terminal: None,
+        };
+
+        assert_eq!(detection.capabilities(), None);
     }
 
     #[cfg(unix)]

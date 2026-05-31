@@ -31,6 +31,7 @@ fn main() {
     println!("Auto Host");
     println!("  kind: {:?}", auto_host.kind);
     println!("  terminal detected: {}", auto_host.terminal.is_some());
+    println!("  capabilities: {:#?}", auto_host.capabilities());
     println!();
 
     println!("Terminal Detection");
