@@ -251,6 +251,9 @@ Current practical status:
   - `TerminalDetection::terminfo_available` reports whether compiled terminfo
     evidence was present even when a forced profile or xterm-like heuristic
     intentionally wins source selection
+  - the conservative terminal-control profile now has an ACS-capable variant,
+    so terminfo-proven VT/FreeBSD-style line drawing can emit ACS without
+    enabling xterm-private session controls
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with

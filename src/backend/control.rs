@@ -4,7 +4,8 @@ use crate::core::{Color, Style};
 
 use super::color::{TerminalOutputColor, terminal_output_color};
 use super::{
-    TerminalCapabilities, TerminalFamily, TerminalMouseTrackingMode, TerminalSessionOptions,
+    TerminalCapabilities, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
+    TerminalSessionOptions,
 };
 
 pub(super) const BRACKETED_PASTE_START: &[u8] = b"[200~";
@@ -163,16 +164,24 @@ impl TerminalControl {
 pub(super) enum TerminalControlProfile {
     Xterm,
     BasicAnsi,
+    BasicAnsiWithAcs,
 }
 
 impl TerminalControlProfile {
     pub(super) const fn from_capabilities(capabilities: TerminalCapabilities) -> Self {
         match capabilities.family {
             TerminalFamily::PosixTerminal | TerminalFamily::WindowsVirtualTerminal => Self::Xterm,
-            TerminalFamily::LinuxConsole
-            | TerminalFamily::FreeBsdConsole
-            | TerminalFamily::WindowsNativeConsole
-            | TerminalFamily::Unknown => Self::BasicAnsi,
+            TerminalFamily::LinuxConsole | TerminalFamily::WindowsNativeConsole => Self::BasicAnsi,
+            TerminalFamily::FreeBsdConsole | TerminalFamily::Unknown => {
+                if matches!(
+                    capabilities.glyph_mode,
+                    TerminalGlyphMode::AlternateCharacterSet
+                ) {
+                    Self::BasicAnsiWithAcs
+                } else {
+                    Self::BasicAnsi
+                }
+            }
         }
     }
 
@@ -201,12 +210,34 @@ impl TerminalControlProfile {
                 | TerminalControl::DisableAutowrap
                 | TerminalControl::EnableAutowrap => None,
             },
+            Self::BasicAnsiWithAcs => match control {
+                TerminalControl::ResetStyle
+                | TerminalControl::ClearScreen
+                | TerminalControl::CursorHome => Some(control.xterm_sequence()),
+                TerminalControl::EnableMouseButtonReporting
+                | TerminalControl::EnableMouseDragReporting
+                | TerminalControl::EnableMouseAllMotionReporting
+                | TerminalControl::EnableSgrMouse
+                | TerminalControl::DisableMouseReporting
+                | TerminalControl::EnableFocusReporting
+                | TerminalControl::DisableFocusReporting
+                | TerminalControl::EnableBracketedPaste
+                | TerminalControl::DisableBracketedPaste
+                | TerminalControl::HideCursor
+                | TerminalControl::ShowCursor
+                | TerminalControl::SetCursorSteadyBlock
+                | TerminalControl::RestoreCursorShape
+                | TerminalControl::EnterAlternateScreen
+                | TerminalControl::ExitAlternateScreen
+                | TerminalControl::DisableAutowrap
+                | TerminalControl::EnableAutowrap => None,
+            },
         }
     }
 
     pub(super) const fn supports_alternate_character_set(self) -> bool {
         match self {
-            Self::Xterm => true,
+            Self::Xterm | Self::BasicAnsiWithAcs => true,
             Self::BasicAnsi => false,
         }
     }
@@ -263,7 +294,9 @@ pub(super) fn write_cursor_position_with_profile<W: Write>(
     column: u16,
 ) -> io::Result<()> {
     match profile {
-        TerminalControlProfile::Xterm | TerminalControlProfile::BasicAnsi => {
+        TerminalControlProfile::Xterm
+        | TerminalControlProfile::BasicAnsi
+        | TerminalControlProfile::BasicAnsiWithAcs => {
             write!(writer, "\x1b[{};{}H", row + 1, column + 1)
         }
     }
@@ -276,9 +309,9 @@ pub(super) fn write_style_with_profile<W: Write>(
     style: Style,
 ) -> io::Result<()> {
     match profile {
-        TerminalControlProfile::Xterm | TerminalControlProfile::BasicAnsi => {
-            write_sgr_style(writer, capabilities, style)
-        }
+        TerminalControlProfile::Xterm
+        | TerminalControlProfile::BasicAnsi
+        | TerminalControlProfile::BasicAnsiWithAcs => write_sgr_style(writer, capabilities, style),
     }
 }
 

@@ -2143,17 +2143,38 @@ mod tests {
 
     #[test]
     fn terminal_control_profile_uses_basic_ansi_for_console_families() {
-        let profile = TerminalControlProfile::from_capabilities(
+        let linux = TerminalControlProfile::from_capabilities(
             TerminalCapabilities::xterm_like().with_family(TerminalFamily::LinuxConsole),
         );
         assert_eq!(
-            profile.sequence(TerminalControl::ResetStyle),
+            linux.sequence(TerminalControl::ResetStyle),
             Some(b"\x1b[0m".as_slice())
         );
         assert_eq!(
-            profile.sequence(TerminalControl::ClearScreen),
+            linux.sequence(TerminalControl::ClearScreen),
             Some(b"\x1b[2J".as_slice())
         );
+        assert_eq!(
+            linux.sequence(TerminalControl::CursorHome),
+            Some(b"\x1b[H".as_slice())
+        );
+        assert_eq!(
+            linux.sequence(TerminalControl::EnableMouseAllMotionReporting),
+            None
+        );
+        assert_eq!(linux.sequence(TerminalControl::EnableFocusReporting), None);
+        assert_eq!(linux.sequence(TerminalControl::EnableBracketedPaste), None);
+        assert_eq!(linux.sequence(TerminalControl::SetCursorSteadyBlock), None);
+    }
+
+    #[test]
+    fn terminal_control_profile_allows_acs_without_private_controls() {
+        let profile = TerminalControlProfile::from_capabilities(
+            TerminalCapabilities::vt100().with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet),
+        );
+
+        assert_eq!(profile, TerminalControlProfile::BasicAnsiWithAcs);
+        assert!(profile.supports_alternate_character_set());
         assert_eq!(
             profile.sequence(TerminalControl::CursorHome),
             Some(b"\x1b[H".as_slice())
@@ -2250,6 +2271,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(unicode, "┌".as_bytes());
+
+        let mut acs_basic = Vec::new();
+        write_glyph_with_profile(
+            &mut acs_basic,
+            TerminalControlProfile::BasicAnsiWithAcs,
+            capabilities,
+            "┌",
+        )
+        .unwrap();
+        assert_eq!(acs_basic, b"\x1b(0l\x1b(B");
     }
 
     #[test]
@@ -2309,6 +2340,19 @@ mod tests {
 
         assert!(!rendered.contains("\x1b(0"));
         assert!(rendered.contains('+'));
+        assert!(!rendered.contains('┌'));
+    }
+
+    #[test]
+    fn terminal_backend_conformance_basic_ansi_can_emit_terminfo_acs_glyphs() {
+        let rendered = render_fixture(
+            TerminalCapabilities::vt100().with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet),
+            "┌",
+            Style::default(),
+            None,
+        );
+
+        assert!(rendered.contains("\x1b(0l\x1b(B"));
         assert!(!rendered.contains('┌'));
     }
 
