@@ -1146,6 +1146,15 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detection_classifies_trimmed_term_but_preserves_raw_value() {
+        let detection = TerminalDetection::from_values(" linux2.6 ", "", "C");
+
+        assert_eq!(detection.term, " linux2.6 ");
+        assert_eq!(detection.kind, TerminalDetectionKind::LinuxConsole);
+        assert_eq!(detection.capabilities.family, TerminalFamily::LinuxConsole);
+    }
+
+    #[test]
     fn terminal_capabilities_classify_freebsd_console_conservatively() {
         for term in [
             "cons",

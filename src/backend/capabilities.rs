@@ -380,7 +380,7 @@ impl TerminalDetector {
     pub(super) fn detect(self) -> TerminalDetection {
         let profile_override_raw = self.profile_override_raw();
         let profile_override = self.profile_override_status.profile();
-        let term_lower = self.term.to_ascii_lowercase();
+        let term_lower = self.term.trim().to_ascii_lowercase();
         let terminfo_available = self.terminfo_evidence.is_some();
         let source = self.capability_source(&term_lower, profile_override);
         let kind = source.kind();

@@ -289,6 +289,8 @@ Current practical status:
     such as `status-line` do not accidentally match `st`
   - unrecognized Basic-ANSI terms still use conservative compiled terminfo
     evidence when an entry exists; they only avoid xterm-private assumptions
+  - terminal detection trims `TERM` for classification, matching terminfo
+    lookup, while preserving the raw value in diagnostics
   - Linux console and FreeBSD console detection now start from the same
     Basic-ANSI profile, then select their family-specific glyph modes
   - `TERM=dumb` is forced to monochrome even if `COLORTERM` advertises richer
