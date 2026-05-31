@@ -3258,6 +3258,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - this is the intended model for future terminfo/console profiles:
       global table only for meanings that are safe everywhere, family/profile
       tables for terminal-specific collisions
+    - additional Pascal/FV-derived rxvt-style modifier sequences are now
+      decoded in the global safe table:
+      - shifted F11/F12, Home, End, and Delete (`$`-terminated forms)
+      - control F1-F4/F6-F12, Home, End, Insert, and Delete (`^`-terminated
+        forms)
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal

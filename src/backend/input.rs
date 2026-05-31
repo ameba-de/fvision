@@ -630,6 +630,30 @@ pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
         action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(10), SHIFT_MODIFIERS),
     },
     TerminalEscapeSequence {
+        bytes: b"[23$",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(11), SHIFT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[24$",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(12), SHIFT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[11^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(1), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[12^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(2), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[13^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(3), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[14^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(4), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
         bytes: b"[a",
         action: TerminalEscapeAction::ModifiedKey(KeyCode::Up, SHIFT_MODIFIERS),
     },
@@ -646,6 +670,14 @@ pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
         action: TerminalEscapeAction::ModifiedKey(KeyCode::Left, SHIFT_MODIFIERS),
     },
     TerminalEscapeSequence {
+        bytes: b"[7$",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Home, SHIFT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[8$",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::End, SHIFT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
         bytes: b"[Oa",
         action: TerminalEscapeAction::ModifiedKey(KeyCode::Up, CONTROL_MODIFIERS),
     },
@@ -660,6 +692,54 @@ pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
     TerminalEscapeSequence {
         bytes: b"[Od",
         action: TerminalEscapeAction::ModifiedKey(KeyCode::Left, CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[7^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Home, CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[8^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::End, CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[17^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(6), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[18^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(7), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[19^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(8), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[20^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(9), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[21^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(10), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[23^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(11), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[24^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(12), CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[3$",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Delete, SHIFT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[2^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Insert, CONTROL_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"[3^",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Delete, CONTROL_MODIFIERS),
     },
 ];
 

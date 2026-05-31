@@ -3963,6 +3963,38 @@ mod tests {
     }
 
     #[test]
+    fn decodes_rxvt_modifier_escape_table_variants() {
+        for (bytes, code, modifiers) in [
+            (b"[23$".as_slice(), KeyCode::Function(11), SHIFT_MODIFIERS),
+            (b"[24$", KeyCode::Function(12), SHIFT_MODIFIERS),
+            (b"[7$", KeyCode::Home, SHIFT_MODIFIERS),
+            (b"[8$", KeyCode::End, SHIFT_MODIFIERS),
+            (b"[3$", KeyCode::Delete, SHIFT_MODIFIERS),
+            (b"[11^", KeyCode::Function(1), CONTROL_MODIFIERS),
+            (b"[12^", KeyCode::Function(2), CONTROL_MODIFIERS),
+            (b"[13^", KeyCode::Function(3), CONTROL_MODIFIERS),
+            (b"[14^", KeyCode::Function(4), CONTROL_MODIFIERS),
+            (b"[17^", KeyCode::Function(6), CONTROL_MODIFIERS),
+            (b"[18^", KeyCode::Function(7), CONTROL_MODIFIERS),
+            (b"[19^", KeyCode::Function(8), CONTROL_MODIFIERS),
+            (b"[20^", KeyCode::Function(9), CONTROL_MODIFIERS),
+            (b"[21^", KeyCode::Function(10), CONTROL_MODIFIERS),
+            (b"[23^", KeyCode::Function(11), CONTROL_MODIFIERS),
+            (b"[24^", KeyCode::Function(12), CONTROL_MODIFIERS),
+            (b"[7^", KeyCode::Home, CONTROL_MODIFIERS),
+            (b"[8^", KeyCode::End, CONTROL_MODIFIERS),
+            (b"[2^", KeyCode::Insert, CONTROL_MODIFIERS),
+            (b"[3^", KeyCode::Delete, CONTROL_MODIFIERS),
+        ] {
+            assert_eq!(
+                decode_escape_sequence(bytes),
+                TerminalEvent::Key(KeyEvent { code, modifiers }),
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
     fn exact_escape_sequences_can_also_be_longer_prefixes() {
         assert!(is_known_escape_prefix_of_longer(b"[M"));
         assert!(is_known_escape_prefix_of_longer(b"[O"));
