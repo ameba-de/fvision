@@ -54,7 +54,7 @@ fn main() {
     println!("  capabilities: {:#?}", detection.capabilities);
     println!();
 
-    println!("Default Session Plan");
+    println!("Default Emitted Session Plan");
     println!("  input enter: {:?}", plan.input_enter);
     println!("  input exit: {:?}", plan.input_exit);
     println!("  output enter: {:?}", plan.output_enter);

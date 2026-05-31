@@ -3440,11 +3440,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - input exit controls
       - output enter controls
       - output exit controls
-    - added a profile emission filter for tests so we can distinguish requested
-      controls from controls that the selected terminal profile can actually
-      emit
-    - Unix input/output session enter paths now consult the shared planners
-      before constructing the feature guards
+    - added a shared profile emission filter so diagnostics and runtime setup
+      can distinguish requested controls from controls that the selected
+      terminal profile can actually emit
+    - Unix input/output session enter paths now consult the shared planners and
+      profile emission filter before constructing the feature guards
     - Unix mouse setup now uses the shared compound mouse-control planner
       instead of rebuilding the tracking/SGR control list locally
     - tests now lock down:
@@ -3456,7 +3456,7 @@ That will turn the current analysis into a concrete, reviewable code structure.
       intent as operations instead of reverse-engineering terminal bytes
 
 2026-05-04: terminal control transcript helper added
-    - added a test-only helper that writes planned `TerminalControl` operations
+    - added a test-only helper that writes emitted `TerminalControl` operations
       into an in-memory byte transcript for a selected `TerminalControlProfile`
     - transcript tests now lock down:
       - xterm-like input session enter/exit bytes
