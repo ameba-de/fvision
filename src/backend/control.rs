@@ -114,16 +114,36 @@ impl TerminalSessionPlan {
         capabilities: TerminalCapabilities,
         options: TerminalSessionOptions,
     ) -> Self {
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
         Self {
-            input_enter: map_session_controls(input_session_enter_controls(capabilities, options)),
-            input_exit: map_session_controls(input_session_exit_controls(capabilities, options)),
-            output_enter: map_session_controls(output_session_enter_controls(
-                capabilities,
-                options,
+            input_enter: map_session_controls(controls_emitted_by_profile(
+                profile,
+                input_session_enter_controls(capabilities, options),
             )),
-            output_exit: map_session_controls(output_session_exit_controls(capabilities, options)),
+            input_exit: map_session_controls(controls_emitted_by_profile(
+                profile,
+                input_session_exit_controls(capabilities, options),
+            )),
+            output_enter: map_session_controls(controls_emitted_by_profile(
+                profile,
+                output_session_enter_controls(capabilities, options),
+            )),
+            output_exit: map_session_controls(controls_emitted_by_profile(
+                profile,
+                output_session_exit_controls(capabilities, options),
+            )),
         }
     }
+}
+
+fn controls_emitted_by_profile(
+    profile: TerminalControlProfile,
+    controls: Vec<TerminalControl>,
+) -> Vec<TerminalControl> {
+    controls
+        .into_iter()
+        .filter(|control| profile.sequence(*control).is_some())
+        .collect()
 }
 
 fn map_session_controls(controls: Vec<TerminalControl>) -> Vec<TerminalSessionControl> {
@@ -270,11 +290,7 @@ pub(super) fn emitted_controls_for_profile(
     profile: TerminalControlProfile,
     controls: &[TerminalControl],
 ) -> Vec<TerminalControl> {
-    controls
-        .iter()
-        .copied()
-        .filter(|control| profile.sequence(*control).is_some())
-        .collect()
+    controls_emitted_by_profile(profile, controls.to_vec())
 }
 
 #[cfg(test)]

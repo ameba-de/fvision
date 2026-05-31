@@ -1569,6 +1569,29 @@ mod tests {
     }
 
     #[test]
+    fn terminal_session_plan_reports_profile_emitted_controls() {
+        let capabilities = TerminalCapabilities::vt100()
+            .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet)
+            .with_alternate_screen(true)
+            .with_autowrap_control(true)
+            .with_cursor_visibility(true);
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+        let plan = TerminalSessionPlan::from_capabilities_and_options(capabilities, options);
+
+        assert_eq!(
+            TerminalControlProfile::from_capabilities(capabilities),
+            TerminalControlProfile::BasicAnsiWithAcs
+        );
+        assert!(plan.input_enter.is_empty());
+        assert!(plan.input_exit.is_empty());
+        assert!(plan.output_enter.is_empty());
+        assert!(plan.output_exit.is_empty());
+    }
+
+    #[test]
     fn terminal_capabilities_classify_vt_terms_as_basic_ansi() {
         let capabilities = terminal_capabilities_from_values("vt100", "", "en_US.UTF-8");
         assert_eq!(capabilities, TerminalCapabilities::vt100());

@@ -254,6 +254,9 @@ Current practical status:
   - the conservative terminal-control profile now has an ACS-capable variant,
     so terminfo-proven VT/FreeBSD-style line drawing can emit ACS without
     enabling xterm-private session controls
+  - `TerminalSessionPlan` now reports the controls the selected control profile
+    can actually emit, so diagnostics do not promise terminfo-present controls
+    that the conservative ANSI profile intentionally filters
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with
