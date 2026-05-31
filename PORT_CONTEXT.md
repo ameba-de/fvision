@@ -3270,6 +3270,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Unix ANSI input now treats `Esc Esc <known-key-sequence>` as
       Alt+that-key, preserving the old first-Escape behavior when the second
       escape is followed by non-key terminal sequences or unknown bytes
+    - double-Esc Alt coverage now includes global FV/Pascal variants such as
+      Linux/konsole `Esc [[A`, VT function/edit keys, and family-specific
+      FreeBSD console sequences (`Esc [I`, `Esc [O`, `Esc [G`)
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal

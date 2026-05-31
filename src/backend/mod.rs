@@ -4023,11 +4023,23 @@ mod tests {
         for (bytes, code, modifiers) in [
             (b"[A".as_slice(), KeyCode::Up, ALT_MODIFIERS),
             (b"[D", KeyCode::Left, ALT_MODIFIERS),
+            (b"[[A", KeyCode::Function(1), ALT_MODIFIERS),
             (b"OP", KeyCode::Function(1), ALT_MODIFIERS),
             (b"[15~", KeyCode::Function(5), ALT_MODIFIERS),
+            (b"[3~", KeyCode::Delete, ALT_MODIFIERS),
+            (b"[7~", KeyCode::Home, ALT_MODIFIERS),
             (
                 b"[1;5A",
                 KeyCode::Up,
+                Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: true,
+                },
+            ),
+            (
+                b"[24^",
+                KeyCode::Function(12),
                 Modifiers {
                     shift: false,
                     control: true,
@@ -4047,6 +4059,40 @@ mod tests {
     }
 
     #[test]
+    fn decodes_alt_prefixed_family_specific_escape_sequences() {
+        let freebsd = TerminalCapabilities::freebsd_console();
+        for (bytes, code) in [
+            (b"[I".as_slice(), KeyCode::PageUp),
+            (b"[O", KeyCode::Function(3)),
+            (b"[G", KeyCode::PageDown),
+        ] {
+            assert_eq!(
+                decode_alt_escape_sequence_with_capabilities(freebsd, bytes),
+                Some(TerminalEvent::Key(KeyEvent {
+                    code,
+                    modifiers: ALT_MODIFIERS,
+                })),
+                "{bytes:?}"
+            );
+        }
+
+        assert_eq!(
+            decode_alt_escape_sequence_with_capabilities(TerminalCapabilities::default(), b"[O"),
+            None
+        );
+        assert_eq!(
+            decode_alt_escape_sequence_with_capabilities(
+                TerminalCapabilities::windows_virtual_terminal(),
+                b"[A",
+            ),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers: ALT_MODIFIERS,
+            }))
+        );
+    }
+
+    #[test]
     fn alt_prefixed_escape_sequences_ignore_non_key_terminal_events() {
         assert_eq!(
             decode_alt_escape_sequence_with_capabilities(TerminalCapabilities::default(), b"[I"),
@@ -4063,18 +4109,66 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn ansi_backend_decodes_double_escape_alt_sequences() {
+    fn ansi_backend_decodes_double_escape_alt_sequences_from_global_table() {
         let mut backend = AnsiBackend::new();
-        backend.pending_input.extend([0x1b, 0x1b, b'[', b'A']);
+
+        for (bytes, code) in [
+            ([0x1b, 0x1b, b'[', b'A'].as_slice(), KeyCode::Up),
+            (
+                [0x1b, 0x1b, b'[', b'[', b'A'].as_slice(),
+                KeyCode::Function(1),
+            ),
+            ([0x1b, 0x1b, b'[', b'3', b'~'].as_slice(), KeyCode::Delete),
+            ([0x1b, 0x1b, b'O', b'P'].as_slice(), KeyCode::Function(1)),
+        ] {
+            backend.pending_input.extend(bytes);
+            assert_eq!(
+                backend.read_terminal_event_from_stdin().unwrap(),
+                TerminalEvent::Key(KeyEvent {
+                    code,
+                    modifiers: ALT_MODIFIERS,
+                }),
+                "{bytes:?}"
+            );
+            assert!(backend.pending_input.is_empty(), "{bytes:?}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ansi_backend_decodes_double_escape_alt_sequences_from_family_table() {
+        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities::freebsd_console());
+        let bytes = [0x1b, 0x1b, b'[', b'G'];
+
+        backend.pending_input.extend(bytes);
+        assert_eq!(
+            backend.read_terminal_event_from_stdin().unwrap(),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers: ALT_MODIFIERS,
+            }),
+            "{bytes:?}"
+        );
+        assert!(backend.pending_input.is_empty(), "{bytes:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ansi_backend_keeps_double_escape_non_key_sequences_unmodified() {
+        let mut backend = AnsiBackend::new();
+        backend.pending_input.extend([0x1b, 0x1b, b'[', b'O']);
 
         assert_eq!(
             backend.read_terminal_event_from_stdin().unwrap(),
             TerminalEvent::Key(KeyEvent {
-                code: KeyCode::Up,
-                modifiers: ALT_MODIFIERS,
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
             })
         );
-        assert!(backend.pending_input.is_empty());
+        assert_eq!(
+            backend.pending_input.iter().copied().collect::<Vec<_>>(),
+            [0x1b, b'[', b'O']
+        );
     }
 
     #[cfg(unix)]
