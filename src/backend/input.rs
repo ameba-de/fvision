@@ -343,6 +343,11 @@ pub(super) const CONTROL_MODIFIERS: Modifiers = Modifiers {
     control: true,
     alt: false,
 };
+pub(super) const ALT_MODIFIERS: Modifiers = Modifiers {
+    shift: false,
+    control: false,
+    alt: true,
+};
 
 pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
     TerminalEscapeSequence {
@@ -592,6 +597,22 @@ pub(super) const TERMINAL_ESCAPE_SEQUENCES: &[TerminalEscapeSequence] = &[
     TerminalEscapeSequence {
         bytes: b"Oz",
         action: TerminalEscapeAction::Key(KeyCode::Function(12)),
+    },
+    TerminalEscapeSequence {
+        bytes: b"O3P",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(1), ALT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"O3Q",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(2), ALT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"O3R",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(3), ALT_MODIFIERS),
+    },
+    TerminalEscapeSequence {
+        bytes: b"O3S",
+        action: TerminalEscapeAction::ModifiedKey(KeyCode::Function(4), ALT_MODIFIERS),
     },
     TerminalEscapeSequence {
         bytes: b"[25~",

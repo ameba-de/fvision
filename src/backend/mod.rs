@@ -48,11 +48,12 @@ pub use control::{TerminalControlProfile, TerminalSessionControl, TerminalSessio
 use glyph::{TerminalOutputGlyph, terminal_output_glyph, write_glyph_with_profile};
 #[cfg(test)]
 use input::{
-    CONTROL_MODIFIERS, SHIFT_MODIFIERS, TERMINAL_ESCAPE_SEQUENCES, bracketed_paste_char_event,
-    decode_alt_byte, decode_alt_bytes, decode_byte, decode_escape_sequence,
-    decode_known_escape_sequence, decode_known_escape_sequence_with_capabilities,
-    decode_text_bytes, is_known_escape_prefix, is_known_escape_prefix_of_longer,
-    is_known_escape_prefix_with_capabilities, terminal_escape_sequence_action,
+    ALT_MODIFIERS, CONTROL_MODIFIERS, SHIFT_MODIFIERS, TERMINAL_ESCAPE_SEQUENCES,
+    bracketed_paste_char_event, decode_alt_byte, decode_alt_bytes, decode_byte,
+    decode_escape_sequence, decode_known_escape_sequence,
+    decode_known_escape_sequence_with_capabilities, decode_text_bytes, is_known_escape_prefix,
+    is_known_escape_prefix_of_longer, is_known_escape_prefix_with_capabilities,
+    terminal_escape_sequence_action,
 };
 
 #[cfg(unix)]
@@ -3989,6 +3990,29 @@ mod tests {
             assert_eq!(
                 decode_escape_sequence(bytes),
                 TerminalEvent::Key(KeyEvent { code, modifiers }),
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn decodes_alt_modified_function_key_variants() {
+        for (bytes, code) in [
+            (b"O3P".as_slice(), KeyCode::Function(1)),
+            (b"O3Q", KeyCode::Function(2)),
+            (b"O3R", KeyCode::Function(3)),
+            (b"O3S", KeyCode::Function(4)),
+            (b"[1;3P", KeyCode::Function(1)),
+            (b"[1;3S", KeyCode::Function(4)),
+            (b"[15;3~", KeyCode::Function(5)),
+            (b"[24;3~", KeyCode::Function(12)),
+        ] {
+            assert_eq!(
+                decode_escape_sequence(bytes),
+                TerminalEvent::Key(KeyEvent {
+                    code,
+                    modifiers: ALT_MODIFIERS,
+                }),
                 "{bytes:?}"
             );
         }

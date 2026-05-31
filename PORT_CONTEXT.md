@@ -3263,6 +3263,10 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - shifted F11/F12, Home, End, and Delete (`$`-terminated forms)
       - control F1-F4/F6-F12, Home, End, Insert, and Delete (`^`-terminated
         forms)
+    - xterm/FreeBSD-style Alt function-key forms are now covered too:
+      - exact `Esc O3P`..`Esc O3S` sequences decode as Alt+F1 through Alt+F4
+      - CSI `;3` modifier forms such as `Esc [15;3~` continue to decode
+        through the xterm modifier parser
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal
