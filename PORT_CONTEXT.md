@@ -215,7 +215,9 @@ Current practical status:
     testable without changing application code
   - profile override parsing also accepts common `TERM`-style aliases for
     those broad families, such as `xterm-256color`, `rxvt-unicode-256color`,
-    `pcansi`, `vt220`, `linux-16color`, `freebsd-vt`, and `cons25w`
+    `pcansi`, `vt220`, `linux-16color`, `linux2.6`, `freebsd-vt`,
+    `cons25-m`, and `cons25w`; these aliases now reuse the same family
+    matching helpers as automatic `TERM` classification where possible
   - empty or whitespace-only `FVISION_TERMINAL_PROFILE` values are treated as
     unset, while recognized non-empty values preserve their raw diagnostic text
   - unrecognized `FVISION_TERMINAL_PROFILE` values are now preserved in

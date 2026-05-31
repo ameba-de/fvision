@@ -1252,7 +1252,9 @@ mod tests {
         for (raw, profile) in [
             ("xterm-like", TerminalProfile::XtermLike),
             ("xterm-256color", TerminalProfile::XtermLike),
+            ("xterm_256color", TerminalProfile::XtermLike),
             ("rxvt-unicode-256color", TerminalProfile::XtermLike),
+            ("rxvt unicode 256color", TerminalProfile::XtermLike),
             ("screen-256color", TerminalProfile::XtermLike),
             ("tmux-256color", TerminalProfile::XtermLike),
             ("st-256color", TerminalProfile::XtermLike),
@@ -1267,17 +1269,22 @@ mod tests {
             ("wyse", TerminalProfile::Vt100),
             ("linux console", TerminalProfile::LinuxConsole),
             ("linux-16color", TerminalProfile::LinuxConsole),
+            ("linux2.6", TerminalProfile::LinuxConsole),
+            ("linux3.0", TerminalProfile::LinuxConsole),
             ("linux-vt", TerminalProfile::LinuxConsole),
             ("freebsd console", TerminalProfile::FreeBsdConsole),
             ("freebsd-vt", TerminalProfile::FreeBsdConsole),
             ("cons", TerminalProfile::FreeBsdConsole),
             ("cons25", TerminalProfile::FreeBsdConsole),
+            ("cons25-m", TerminalProfile::FreeBsdConsole),
             ("cons25w", TerminalProfile::FreeBsdConsole),
             ("monochrome", TerminalProfile::Dumb),
         ] {
             assert_eq!(TerminalProfile::from_name(raw), Some(profile), "{raw}");
         }
 
+        assert_eq!(TerminalProfile::from_name("linuxish"), None);
+        assert_eq!(TerminalProfile::from_name("freebsdish"), None);
         assert_eq!(TerminalProfile::from_name("definitely-not-real"), None);
     }
 
@@ -1408,7 +1415,17 @@ mod tests {
                 TerminalCapabilities::linux_console(),
             ),
             (
+                "linux2.6",
+                TerminalProfile::LinuxConsole,
+                TerminalCapabilities::linux_console(),
+            ),
+            (
                 "cons25w",
+                TerminalProfile::FreeBsdConsole,
+                TerminalCapabilities::freebsd_console(),
+            ),
+            (
+                "cons25-m",
                 TerminalProfile::FreeBsdConsole,
                 TerminalCapabilities::freebsd_console(),
             ),

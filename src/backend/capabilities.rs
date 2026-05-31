@@ -154,43 +154,78 @@ impl TerminalProfile {
             .trim()
             .to_ascii_lowercase()
             .replace(['-', '_', ' '], "");
-        match normalized.as_str() {
-            "xterm"
-            | "xtermlike"
-            | "xtermcolor"
-            | "xterm256"
-            | "xterm256color"
-            | "xtermtruecolor"
-            | "rxvt"
-            | "rxvtunicode"
-            | "rxvtunicode256color"
-            | "screen"
-            | "screen256color"
-            | "tmux"
-            | "tmux256color"
-            | "st"
-            | "st256color"
-            | "vte"
-            | "vte256color"
-            | "konsole"
-            | "putty"
-            | "mintty"
-            | "alacritty"
-            | "contour"
-            | "foot"
-            | "kitty"
-            | "xtermkitty"
-            | "wezterm" => Some(Self::XtermLike),
-            "vt" | "vt100" | "vt102" | "vt220" | "vt320" | "ansi" | "basicansi" | "basic"
-            | "pcansi" | "wyse" => Some(Self::Vt100),
-            "linux" | "linuxconsole" | "linux16color" | "linuxbasic" | "linuxvt" => {
-                Some(Self::LinuxConsole)
-            }
-            "freebsd" | "freebsdconsole" | "freebsdvt" | "cons" | "cons25" | "cons25w"
-            | "cons25m" => Some(Self::FreeBsdConsole),
-            "dumb" | "unknown" | "monochrome" => Some(Self::Dumb),
-            _ => None,
+        profile_from_normalized_profile_name(&normalized)
+            .or_else(|| profile_from_normalized_common_term_alias(&normalized))
+            .or_else(|| profile_from_known_term_alias(&name.trim().to_ascii_lowercase()))
+    }
+}
+
+fn profile_from_normalized_profile_name(normalized: &str) -> Option<TerminalProfile> {
+    match normalized {
+        "xtermlike" | "xtermcolor" | "xterm256" | "xtermtruecolor" => {
+            Some(TerminalProfile::XtermLike)
         }
+        "basic" | "basicansi" => Some(TerminalProfile::Vt100),
+        "linuxconsole" | "linuxbasic" | "linuxvt" => Some(TerminalProfile::LinuxConsole),
+        "freebsdconsole" | "freebsdvt" => Some(TerminalProfile::FreeBsdConsole),
+        "unknown" | "monochrome" => Some(TerminalProfile::Dumb),
+        _ => None,
+    }
+}
+
+fn profile_from_normalized_common_term_alias(normalized: &str) -> Option<TerminalProfile> {
+    match normalized {
+        "xterm"
+        | "xterm256color"
+        | "rxvt"
+        | "rxvtunicode"
+        | "rxvtunicode256color"
+        | "screen"
+        | "screen256color"
+        | "tmux"
+        | "tmux256color"
+        | "st"
+        | "st256color"
+        | "vte"
+        | "vte256color"
+        | "konsole"
+        | "putty"
+        | "mintty"
+        | "alacritty"
+        | "contour"
+        | "foot"
+        | "kitty"
+        | "xtermkitty"
+        | "wezterm" => Some(TerminalProfile::XtermLike),
+        "vt" | "vt100" | "vt102" | "vt220" | "vt320" | "ansi" | "pcansi" | "wyse" => {
+            Some(TerminalProfile::Vt100)
+        }
+        "linux" | "linux16color" => Some(TerminalProfile::LinuxConsole),
+        "freebsd" | "cons" | "cons25" | "cons25w" | "cons25m" => {
+            Some(TerminalProfile::FreeBsdConsole)
+        }
+        "dumb" => Some(TerminalProfile::Dumb),
+        _ => None,
+    }
+}
+
+fn profile_from_known_term_alias(term_lower: &str) -> Option<TerminalProfile> {
+    if term_lower == "dumb" {
+        Some(TerminalProfile::Dumb)
+    } else if is_linux_console_term(term_lower) {
+        Some(TerminalProfile::LinuxConsole)
+    } else if is_freebsd_console_term(term_lower) {
+        Some(TerminalProfile::FreeBsdConsole)
+    } else if is_vt_style_term(term_lower)
+        || term_lower == "ansi"
+        || term_lower == "pcansi"
+        || term_lower == "wyse"
+    {
+        Some(TerminalProfile::Vt100)
+    } else if is_known_xterm_like_term(term_lower) {
+        Some(TerminalProfile::XtermLike)
+    } else {
+        None
     }
 }
 
