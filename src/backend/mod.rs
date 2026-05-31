@@ -2019,6 +2019,33 @@ mod tests {
         assert!(!capabilities.cursor_visibility);
     }
 
+    #[test]
+    fn named_windows_terminal_profiles_capture_backend_shape() {
+        let vt = TerminalCapabilities::windows_virtual_terminal();
+        assert_eq!(vt.family, TerminalFamily::WindowsVirtualTerminal);
+        assert_eq!(vt.color_mode, TerminalColorMode::TrueColor);
+        assert_eq!(vt.glyph_mode, TerminalGlyphMode::Unicode);
+        assert!(vt.cursor_shape);
+        assert!(vt.focus_reporting);
+        assert!(vt.mouse_reporting);
+        assert!(vt.sgr_mouse);
+        assert!(vt.bracketed_paste);
+        assert!(vt.autowrap_control);
+        assert!(vt.cursor_visibility);
+
+        let native = TerminalCapabilities::windows_native_console();
+        assert_eq!(native.family, TerminalFamily::WindowsNativeConsole);
+        assert_eq!(native.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(native.glyph_mode, TerminalGlyphMode::Unicode);
+        assert!(!native.cursor_shape);
+        assert!(!native.focus_reporting);
+        assert!(!native.mouse_reporting);
+        assert!(!native.sgr_mouse);
+        assert!(!native.bracketed_paste);
+        assert!(!native.autowrap_control);
+        assert!(!native.cursor_visibility);
+    }
+
     #[cfg(unix)]
     #[test]
     fn auto_host_detection_selects_ansi_terminal_on_unix() {
@@ -2503,6 +2530,35 @@ mod tests {
         assert_eq!(linux.sequence(TerminalControl::EnableFocusReporting), None);
         assert_eq!(linux.sequence(TerminalControl::EnableBracketedPaste), None);
         assert_eq!(linux.sequence(TerminalControl::SetCursorSteadyBlock), None);
+    }
+
+    #[test]
+    fn terminal_control_profile_distinguishes_windows_terminal_paths() {
+        let vt = TerminalControlProfile::from_capabilities(
+            TerminalCapabilities::windows_virtual_terminal(),
+        );
+        assert_eq!(
+            vt.sequence(TerminalControl::EnableMouseAllMotionReporting),
+            Some(b"\x1b[?1000h\x1b[?1003h".as_slice())
+        );
+        assert_eq!(
+            vt.sequence(TerminalControl::EnableBracketedPaste),
+            Some(b"\x1b[?2004h".as_slice())
+        );
+
+        let native = TerminalControlProfile::from_capabilities(
+            TerminalCapabilities::windows_native_console(),
+        );
+        assert_eq!(
+            native.sequence(TerminalControl::ResetStyle),
+            Some(b"\x1b[0m".as_slice())
+        );
+        assert_eq!(
+            native.sequence(TerminalControl::EnableMouseAllMotionReporting),
+            None
+        );
+        assert_eq!(native.sequence(TerminalControl::EnableBracketedPaste), None);
+        assert_eq!(native.sequence(TerminalControl::SetCursorSteadyBlock), None);
     }
 
     #[test]

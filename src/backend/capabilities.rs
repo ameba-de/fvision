@@ -811,6 +811,19 @@ impl TerminalCapabilities {
     }
 
     #[must_use]
+    pub const fn windows_virtual_terminal() -> Self {
+        Self {
+            family: TerminalFamily::WindowsVirtualTerminal,
+            ..Self::xterm_like()
+        }
+    }
+
+    #[must_use]
+    pub const fn windows_native_console() -> Self {
+        Self::basic_ansi(TerminalFamily::WindowsNativeConsole)
+    }
+
+    #[must_use]
     pub const fn vt100() -> Self {
         Self::basic_ansi(TerminalFamily::Unknown)
     }
@@ -915,8 +928,10 @@ impl TerminalProfile {
 
     const fn capabilities_for_family(self, default_family: TerminalFamily) -> TerminalCapabilities {
         match self {
-            Self::XtermLike => TerminalCapabilities::xterm_like()
-                .with_family(xterm_like_family_for_default(default_family)),
+            Self::XtermLike if matches!(default_family, TerminalFamily::WindowsVirtualTerminal) => {
+                TerminalCapabilities::windows_virtual_terminal()
+            }
+            Self::XtermLike => TerminalCapabilities::xterm_like(),
             Self::Vt100 => TerminalCapabilities::vt100(),
             Self::LinuxConsole => TerminalCapabilities::linux_console(),
             Self::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
@@ -924,13 +939,6 @@ impl TerminalProfile {
                 TerminalCapabilities::unknown().with_color_mode(TerminalColorMode::Monochrome)
             }
         }
-    }
-}
-
-const fn xterm_like_family_for_default(default_family: TerminalFamily) -> TerminalFamily {
-    match default_family {
-        TerminalFamily::WindowsVirtualTerminal => TerminalFamily::WindowsVirtualTerminal,
-        _ => TerminalFamily::PosixTerminal,
     }
 }
 

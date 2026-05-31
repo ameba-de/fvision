@@ -204,8 +204,11 @@ Current practical status:
     provide explicit low-feature profiles for built-in drivers and embedding
     hosts
   - named conservative profiles now exist for `linux_console()`,
-    `freebsd_console()`, and `vt100()`, while `basic_ansi(...)` remains the
-    lower-level building block
+    `freebsd_console()`, `windows_native_console()`, and `vt100()`, while
+    `basic_ansi(...)` remains the lower-level building block
+  - `windows_virtual_terminal()` provides the named rich Windows VT profile so
+    future Windows detection paths do not need to spell xterm-like capabilities
+    plus a Windows family override by hand
   - `TerminalCapabilities` now has builder-style `with_*` modifiers for each
     field, so tests, built-in profiles, and custom host integrations can tweak
     named profiles without repeating large struct literals
