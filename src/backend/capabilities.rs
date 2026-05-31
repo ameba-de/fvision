@@ -444,16 +444,41 @@ impl TerminalDetector {
             TerminalDetectionKind::LinuxConsole
         } else if term_lower.starts_with("cons") || term_lower.starts_with("freebsd") {
             TerminalDetectionKind::FreeBsdConsole
-        } else if term_lower.starts_with("vt")
+        } else if is_vt_style_term(term_lower)
             || term_lower == "ansi"
             || term_lower == "pcansi"
             || term_lower == "wyse"
         {
             TerminalDetectionKind::BasicAnsi
-        } else {
+        } else if is_known_xterm_like_term(term_lower) {
             TerminalDetectionKind::XtermLike
+        } else {
+            TerminalDetectionKind::BasicAnsi
         }
     }
+}
+
+fn is_vt_style_term(term_lower: &str) -> bool {
+    term_lower == "vt"
+        || term_lower
+            .strip_prefix("vt")
+            .is_some_and(|suffix| suffix.starts_with(|ch: char| ch.is_ascii_digit()))
+}
+
+fn is_known_xterm_like_term(term_lower: &str) -> bool {
+    term_lower.starts_with("xterm")
+        || term_lower.starts_with("rxvt")
+        || term_lower.starts_with("screen")
+        || term_lower.starts_with("tmux")
+        || term_lower.starts_with("st")
+        || term_lower.starts_with("vte")
+        || term_lower.starts_with("konsole")
+        || term_lower.starts_with("putty")
+        || term_lower.starts_with("mintty")
+        || matches!(
+            term_lower,
+            "alacritty" | "contour" | "foot" | "kitty" | "wezterm"
+        )
 }
 
 const fn kind_uses_terminfo_evidence(kind: TerminalDetectionKind) -> bool {

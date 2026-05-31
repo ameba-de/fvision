@@ -283,6 +283,8 @@ Current practical status:
   - missing `TERM`, `TERM=dumb`, VT100-style names, `ansi`, `pcansi`, and
     `wyse` no longer inherit xterm-only features such as mouse reporting, focus
     reporting, bracketed paste, cursor-shape control, or autowrap control
+  - unrecognized non-empty `TERM` names now also fall back to Basic ANSI unless
+    they match a known xterm-compatible emulator or multiplexer family
   - Linux console and FreeBSD console detection now start from the same
     Basic-ANSI profile, then select their family-specific glyph modes
   - `TERM=dumb` is forced to monochrome even if `COLORTERM` advertises richer

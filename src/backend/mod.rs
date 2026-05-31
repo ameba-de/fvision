@@ -1626,14 +1626,20 @@ mod tests {
     fn terminal_capabilities_classify_common_emulator_terms_as_xterm_like_for_now() {
         for term in [
             "alacritty",
+            "contour",
             "foot",
+            "konsole-256color",
+            "mintty",
+            "putty-256color",
             "rxvt-unicode-256color",
             "screen",
             "screen-256color",
             "st-256color",
             "tmux",
             "tmux-256color",
+            "vte-256color",
             "wezterm",
+            "xterm-256color",
             "xterm-kitty",
         ] {
             let detection = TerminalDetection::from_values(term, "truecolor", "en_US.UTF-8");
@@ -1648,6 +1654,30 @@ mod tests {
             assert!(detection.capabilities.focus_reporting, "{term}");
             assert!(detection.capabilities.bracketed_paste, "{term}");
         }
+    }
+
+    #[test]
+    fn terminal_capabilities_classify_unrecognized_terms_as_basic_ansi() {
+        let detection =
+            TerminalDetection::from_values("mystery-terminal", "truecolor", "en_US.UTF-8");
+
+        assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::Heuristic
+        );
+        assert_eq!(detection.capabilities.family, TerminalFamily::Unknown);
+        assert_eq!(
+            detection.capabilities.color_mode,
+            TerminalColorMode::TrueColor
+        );
+        assert_eq!(
+            detection.capabilities.glyph_mode,
+            TerminalGlyphMode::Unicode
+        );
+        assert!(!detection.capabilities.mouse_reporting);
+        assert!(!detection.capabilities.focus_reporting);
+        assert!(!detection.capabilities.bracketed_paste);
     }
 
     #[test]
