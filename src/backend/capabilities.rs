@@ -184,6 +184,9 @@ fn profile_from_normalized_common_term_alias(normalized: &str) -> Option<Termina
         | "screen256color"
         | "tmux"
         | "tmux256color"
+        | "eterm"
+        | "gnome"
+        | "gnome256color"
         | "st"
         | "st256color"
         | "vte"
@@ -551,11 +554,15 @@ fn is_freebsd_console_term(term_lower: &str) -> bool {
 }
 
 fn is_known_xterm_like_term(term_lower: &str) -> bool {
+    // Keep the core Unix aliases aligned with the Pascal rtl-console
+    // terminal_names table where they share the xterm control table.
     [
         "xterm",
         "rxvt",
         "screen",
         "tmux",
+        "eterm",
+        "gnome",
         "st",
         "vte",
         "konsole",

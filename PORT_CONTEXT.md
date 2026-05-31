@@ -304,6 +304,13 @@ Current practical status:
     they match a known xterm-compatible emulator or multiplexer family; those
     family matches require an exact name or normal terminfo separator so names
     such as `status-line` do not accidentally match `st`
+  - the known xterm-compatible family list intentionally extends Pascal's old
+    Unix `terminal_names` table with modern emulators/multiplexers, while also
+    covering the Pascal xterm-table names (`Eterm`, `gnome`, `konsole`,
+    `rxvt`, `screen`, and `xterm`)
+  - `beterm` intentionally remains conservative for now because Pascal gives
+    BeOS Terminal its own weaker table and the Rust capability model does not
+    yet have a BeOS-like family/profile
   - unrecognized Basic-ANSI terms still use conservative compiled terminfo
     evidence when an entry exists; they only avoid xterm-private assumptions
   - terminal detection trims `TERM` for classification, matching terminfo

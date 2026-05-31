@@ -1358,6 +1358,8 @@ mod tests {
             ("rxvt unicode 256color", TerminalProfile::XtermLike),
             ("screen-256color", TerminalProfile::XtermLike),
             ("tmux-256color", TerminalProfile::XtermLike),
+            ("Eterm", TerminalProfile::XtermLike),
+            ("gnome-256color", TerminalProfile::XtermLike),
             ("st-256color", TerminalProfile::XtermLike),
             ("vte-256color", TerminalProfile::XtermLike),
             ("alacritty", TerminalProfile::XtermLike),
@@ -1387,6 +1389,47 @@ mod tests {
         assert_eq!(TerminalProfile::from_name("linuxish"), None);
         assert_eq!(TerminalProfile::from_name("freebsdish"), None);
         assert_eq!(TerminalProfile::from_name("definitely-not-real"), None);
+    }
+
+    #[test]
+    fn terminal_detection_covers_pascal_unix_terminal_table_aliases() {
+        for term in [
+            "eterm",
+            "Eterm",
+            "eterm-color",
+            "gnome",
+            "gnome-256color",
+            "konsole",
+            "rxvt",
+            "screen",
+            "xterm",
+        ] {
+            let detection = TerminalDetection::from_values(term, "", "en_US.UTF-8");
+
+            assert_eq!(detection.kind, TerminalDetectionKind::XtermLike, "{term}");
+            assert_eq!(
+                detection.capability_source,
+                TerminalCapabilitySourceKind::Heuristic,
+                "{term}"
+            );
+            assert_eq!(
+                detection.capabilities.family,
+                TerminalFamily::PosixTerminal,
+                "{term}"
+            );
+            assert!(detection.capabilities.mouse_reporting, "{term}");
+            assert!(detection.capabilities.bracketed_paste, "{term}");
+        }
+    }
+
+    #[test]
+    fn terminal_detection_keeps_pascal_beos_alias_conservative_for_now() {
+        let detection = TerminalDetection::from_values("beterm", "", "en_US.UTF-8");
+
+        assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(detection.capabilities.family, TerminalFamily::Unknown);
+        assert!(!detection.capabilities.mouse_reporting);
+        assert!(!detection.capabilities.bracketed_paste);
     }
 
     #[test]
