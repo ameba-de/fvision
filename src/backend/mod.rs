@@ -275,7 +275,10 @@ impl DriverPair<AnsiInputDriver, AnsiOutputDriver> {
         detection: TerminalDetection,
         options: TerminalSessionOptions,
     ) -> Self {
-        Self::with_capabilities_and_options(detection.capabilities, options)
+        Self::new(
+            AnsiInputDriver::from_detection_and_options(detection.clone(), options),
+            AnsiOutputDriver::from_detection_and_options(detection, options),
+        )
     }
 
     /// Builds an ANSI/VT terminal host with explicit capabilities.
@@ -728,10 +731,20 @@ pub struct AnsiInputDriver {
 impl AnsiInputDriver {
     #[must_use]
     pub fn new() -> Self {
-        Self::with_capabilities_and_options(
-            TerminalCapabilities::from_environment(),
-            TerminalSessionOptions::default(),
-        )
+        Self::from_detection(TerminalDetection::from_environment())
+    }
+
+    #[must_use]
+    pub fn from_detection(detection: TerminalDetection) -> Self {
+        Self::from_detection_and_options(detection, TerminalSessionOptions::default())
+    }
+
+    #[must_use]
+    pub fn from_detection_and_options(
+        detection: TerminalDetection,
+        options: TerminalSessionOptions,
+    ) -> Self {
+        Self::with_capabilities_and_options(detection.capabilities, options)
     }
 
     #[must_use]
@@ -804,10 +817,20 @@ impl Default for AnsiOutputDriver {
 impl AnsiOutputDriver {
     #[must_use]
     pub fn new() -> Self {
-        Self::with_capabilities_and_options(
-            TerminalCapabilities::from_environment(),
-            TerminalSessionOptions::default(),
-        )
+        Self::from_detection(TerminalDetection::from_environment())
+    }
+
+    #[must_use]
+    pub fn from_detection(detection: TerminalDetection) -> Self {
+        Self::from_detection_and_options(detection, TerminalSessionOptions::default())
+    }
+
+    #[must_use]
+    pub fn from_detection_and_options(
+        detection: TerminalDetection,
+        options: TerminalSessionOptions,
+    ) -> Self {
+        Self::with_capabilities_and_options(detection.capabilities, options)
     }
 
     #[must_use]
@@ -2232,6 +2255,31 @@ mod tests {
             TerminalColorMode::Monochrome
         );
         assert!(!driver.input().capabilities().bracketed_paste);
+    }
+
+    #[test]
+    fn ansi_split_drivers_can_be_built_from_detection() {
+        let terminal = TerminalDetection::from_values_with_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some(TerminalProfile::Vt100),
+        );
+        let options = TerminalSessionOptions {
+            focus_reporting: false,
+            mouse_reporting: false,
+            ..TerminalSessionOptions::default()
+        };
+
+        let input = AnsiInputDriver::from_detection_and_options(terminal.clone(), options);
+        let output = AnsiOutputDriver::from_detection_and_options(terminal.clone(), options);
+
+        assert_eq!(input.capabilities(), terminal.capabilities);
+        assert_eq!(output.capabilities(), terminal.capabilities);
+        assert_eq!(input.options(), options);
+        assert_eq!(output.options(), options);
+        assert_eq!(input.capabilities(), TerminalCapabilities::vt100());
+        assert_eq!(output.capabilities(), TerminalCapabilities::vt100());
     }
 
     #[cfg(unix)]

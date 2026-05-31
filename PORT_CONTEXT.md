@@ -329,6 +329,10 @@ Current practical status:
     `from_detection_and_options(...)` let diagnostics or auto-host startup
     reuse an already-built `TerminalDetection` instead of reducing/recomputing
     terminal environment state before driver construction
+  - the split `AnsiInputDriver` and `AnsiOutputDriver` have matching
+    `from_detection(...)` / `from_detection_and_options(...)` constructors, so
+    manual split-driver integrations can reuse the same detected terminal
+    profile without reducing it to capabilities first
   - explicit ANSI terminal constructors are mostly for tests, diagnostics, or
     forced fallback modes; truly special platforms should provide their own
     `InputDriver`/`OutputDriver` implementation and combine it with
