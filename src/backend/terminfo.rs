@@ -5,6 +5,9 @@ const TERMINFO_MAGIC_16: u16 = 0o432;
 #[cfg(any(unix, test))]
 const TERMINFO_MAGIC_32: u16 = 0o1036;
 
+// Capability indexes match the Free Pascal terminfo table used by the Pascal
+// Free Vision console path. Keep them explicit so this reader stays independent
+// of ncurses while still tracking the source model.
 #[cfg(any(unix, test))]
 const MAX_COLORS: usize = 13;
 #[cfg(any(unix, test))]
@@ -309,6 +312,17 @@ mod tests {
     }
 
     #[test]
+    fn parses_terminfo_entry_with_odd_boolean_section_padding() {
+        let bytes = compiled_entry_with_booleans(TERMINFO_MAGIC_16, 2, 160, 2);
+        let bools_end = 12 + b"fixture|test\0".len() + 2;
+        assert_ne!(bools_end % 2, 0);
+
+        let evidence = evidence_from_compiled_entry(&bytes).expect("entry parses");
+
+        assert_eq!(evidence, expected_evidence());
+    }
+
+    #[test]
     fn rejects_truncated_terminfo_entry() {
         let mut bytes = compiled_entry(TERMINFO_MAGIC_16, 2, 160);
         bytes.truncate(bytes.len() - 1);
@@ -356,8 +370,17 @@ mod tests {
     }
 
     fn compiled_entry(magic: u16, number_width: usize, string_count: usize) -> Vec<u8> {
+        compiled_entry_with_booleans(magic, number_width, string_count, 1)
+    }
+
+    fn compiled_entry_with_booleans(
+        magic: u16,
+        number_width: usize,
+        string_count: usize,
+        booleans_count: usize,
+    ) -> Vec<u8> {
         let names = b"fixture|test\0";
-        let booleans = [0u8];
+        let booleans = vec![0u8; booleans_count];
         let bools_end = 12 + names.len() + booleans.len();
         let numbers_offset = align_to_even(bools_end);
         let numbers_count = MAX_COLORS + 1;

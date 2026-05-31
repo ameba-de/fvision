@@ -241,7 +241,9 @@ Current practical status:
   - Unix builds now have a small compiled-terminfo reader that can load entries
     from standard `TERMINFO`/`TERMINFO_DIRS` locations and feed those
     conservative facts into non-xterm-like detector paths; path search is
-    covered by deterministic tests for override, home, and default locations
+    covered by deterministic tests for override, home, and default locations,
+    and parser fixtures cover the odd boolean-section padding used by compiled
+    terminfo entries
   - terminfo-backed console detection preserves the built-in Linux/FreeBSD
     console glyph choices instead of letting a UTF-8 locale flatten them into
     generic POSIX terminal behavior
