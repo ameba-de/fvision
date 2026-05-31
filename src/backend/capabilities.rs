@@ -440,7 +440,7 @@ impl TerminalDetector {
             TerminalDetectionKind::MissingTerm
         } else if term_lower == "dumb" {
             TerminalDetectionKind::Dumb
-        } else if term_lower == "linux" || term_lower.starts_with("linux-") {
+        } else if is_linux_console_term(term_lower) {
             TerminalDetectionKind::LinuxConsole
         } else if is_freebsd_console_term(term_lower) {
             TerminalDetectionKind::FreeBsdConsole
@@ -462,6 +462,13 @@ fn is_vt_style_term(term_lower: &str) -> bool {
     term_lower == "vt"
         || term_lower
             .strip_prefix("vt")
+            .is_some_and(|suffix| suffix.starts_with(|ch: char| ch.is_ascii_digit()))
+}
+
+fn is_linux_console_term(term_lower: &str) -> bool {
+    term_matches_family(term_lower, "linux")
+        || term_lower
+            .strip_prefix("linux")
             .is_some_and(|suffix| suffix.starts_with(|ch: char| ch.is_ascii_digit()))
 }
 

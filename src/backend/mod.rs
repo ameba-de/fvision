@@ -1088,7 +1088,7 @@ mod tests {
 
     #[test]
     fn terminal_capabilities_classify_linux_console_conservatively() {
-        for term in ["linux", "linux-16color"] {
+        for term in ["linux", "linux-16color", "linux2.6", "linux3.0"] {
             let capabilities = terminal_capabilities_from_values(term, "", "C");
             assert_eq!(
                 capabilities,
@@ -1112,6 +1112,23 @@ mod tests {
             assert!(!capabilities.alternate_screen, "{term}");
             assert!(!capabilities.autowrap_control, "{term}");
             assert!(!capabilities.cursor_visibility, "{term}");
+        }
+    }
+
+    #[test]
+    fn terminal_capabilities_do_not_treat_partial_linux_prefixes_as_console() {
+        for term in ["linuxish", "linuxconsole", "linux_terminal"] {
+            let detection = TerminalDetection::from_values(term, "", "C");
+
+            assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi, "{term}");
+            assert_eq!(
+                detection.capabilities.family,
+                TerminalFamily::Unknown,
+                "{term}"
+            );
+            assert!(!detection.capabilities.mouse_reporting, "{term}");
+            assert!(!detection.capabilities.focus_reporting, "{term}");
+            assert!(!detection.capabilities.bracketed_paste, "{term}");
         }
     }
 

@@ -291,11 +291,12 @@ Current practical status:
     Basic-ANSI profile, then select their family-specific glyph modes
   - `TERM=dumb` is forced to monochrome even if `COLORTERM` advertises richer
     color
-  - Linux console detection covers `linux` and `linux-*` terms such as
-    `linux-16color`, and FreeBSD console detection covers `cons`, `cons` plus
-    a numeric suffix, and exact/separator-delimited `freebsd` terms such as
-    `cons25w`, `cons25-m`, and `freebsd-vt`; these are still conservative
-    detection profiles, not native/GPM console support
+  - Linux console detection covers exact/separator-delimited `linux` terms and
+    local terminfo aliases such as `linux-16color`, `linux2.6`, and `linux3.0`;
+    FreeBSD console detection covers `cons`, `cons` plus a numeric suffix, and
+    exact/separator-delimited `freebsd` terms such as `cons25w`, `cons25-m`,
+    and `freebsd-vt`; these are still conservative detection profiles, not
+    native/GPM console support
 - the public/custom backend seam now supports both split and combined driver
   integration
   - `InputDriver` and `OutputDriver` remain the low-level traits
