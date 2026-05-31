@@ -98,6 +98,7 @@ impl TerminalSessionControl {
 /// sequences to the terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSessionPlan {
+    pub control_profile: TerminalControlProfile,
     pub input_enter: Vec<TerminalSessionControl>,
     pub input_exit: Vec<TerminalSessionControl>,
     pub output_enter: Vec<TerminalSessionControl>,
@@ -117,6 +118,7 @@ impl TerminalSessionPlan {
     ) -> Self {
         let profile = TerminalControlProfile::from_capabilities(capabilities);
         Self {
+            control_profile: profile,
             input_enter: map_session_controls(controls_emitted_by_profile(
                 profile,
                 input_session_enter_controls(capabilities, options),
@@ -181,15 +183,23 @@ impl TerminalControl {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum TerminalControlProfile {
+/// Coarse terminal-control profile selected from detected capabilities.
+///
+/// This says which family of control sequences the built-in ANSI drivers can
+/// actually emit for a detected terminal. It is intentionally broader than
+/// [`TerminalCapabilities`]: capabilities describe what is desirable or known,
+/// while the control profile describes the current writer's supported escape
+/// vocabulary for that host family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalControlProfile {
     Xterm,
     BasicAnsi,
     BasicAnsiWithAcs,
 }
 
 impl TerminalControlProfile {
-    pub(super) const fn from_capabilities(capabilities: TerminalCapabilities) -> Self {
+    #[must_use]
+    pub const fn from_capabilities(capabilities: TerminalCapabilities) -> Self {
         match capabilities.family {
             TerminalFamily::PosixTerminal | TerminalFamily::WindowsVirtualTerminal => Self::Xterm,
             TerminalFamily::LinuxConsole | TerminalFamily::WindowsNativeConsole => Self::BasicAnsi,

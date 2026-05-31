@@ -38,12 +38,12 @@ pub use capabilities::{
 use color::{TerminalOutputColor, terminal_output_color};
 #[cfg(test)]
 use control::{
-    TerminalControl, TerminalControlProfile, control_transcript_for_profile,
-    emitted_controls_for_profile, input_session_enter_controls, input_session_exit_controls,
-    mouse_reporting_tracking_control, output_session_enter_controls, output_session_exit_controls,
-    sgr_mouse_reporting_control, write_cursor_position_with_profile, write_style_with_profile,
+    TerminalControl, control_transcript_for_profile, emitted_controls_for_profile,
+    input_session_enter_controls, input_session_exit_controls, mouse_reporting_tracking_control,
+    output_session_enter_controls, output_session_exit_controls, sgr_mouse_reporting_control,
+    write_cursor_position_with_profile, write_style_with_profile,
 };
-pub use control::{TerminalSessionControl, TerminalSessionPlan};
+pub use control::{TerminalControlProfile, TerminalSessionControl, TerminalSessionPlan};
 #[cfg(test)]
 use glyph::{TerminalOutputGlyph, terminal_output_glyph, write_glyph_with_profile};
 #[cfg(test)]
@@ -73,6 +73,12 @@ type AnsiOutputPlatformState = AnsiOutputSession;
 type AnsiOutputPlatformState = ();
 
 impl TerminalDetection {
+    /// Terminal-control profile selected for this detection result.
+    #[must_use]
+    pub fn control_profile(&self) -> TerminalControlProfile {
+        TerminalControlProfile::from_capabilities(self.capabilities)
+    }
+
     /// Default session controls this detected terminal profile can emit.
     #[must_use]
     pub fn session_plan(&self) -> TerminalSessionPlan {
@@ -415,6 +421,13 @@ impl AutoHostDetection {
             }
             AutoHostKind::Unsupported => None,
         }
+    }
+
+    /// Terminal-control profile selected for this built-in host, when available.
+    #[must_use]
+    pub fn control_profile(&self) -> Option<TerminalControlProfile> {
+        self.capabilities()
+            .map(TerminalControlProfile::from_capabilities)
     }
 
     /// Default session controls this built-in host can emit, when available.
@@ -1408,6 +1421,11 @@ mod tests {
 
             assert_eq!(detection.kind, TerminalDetectionKind::XtermLike, "{term}");
             assert_eq!(
+                detection.control_profile(),
+                TerminalControlProfile::Xterm,
+                "{term}"
+            );
+            assert_eq!(
                 detection.capability_source,
                 TerminalCapabilitySourceKind::Heuristic,
                 "{term}"
@@ -1427,6 +1445,10 @@ mod tests {
         let detection = TerminalDetection::from_values("beterm", "", "en_US.UTF-8");
 
         assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(
+            detection.control_profile(),
+            TerminalControlProfile::BasicAnsi
+        );
         assert_eq!(detection.capabilities.family, TerminalFamily::Unknown);
         assert!(!detection.capabilities.mouse_reporting);
         assert!(!detection.capabilities.bracketed_paste);
@@ -1660,6 +1682,7 @@ mod tests {
         .detect();
 
         assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(detection.control_profile(), TerminalControlProfile::Xterm);
         assert_eq!(
             detection.capabilities.family,
             TerminalFamily::WindowsVirtualTerminal
@@ -1896,6 +1919,8 @@ mod tests {
             plan,
             TerminalSessionPlan::from_capabilities(detection.capabilities)
         );
+        assert_eq!(detection.control_profile(), TerminalControlProfile::Xterm);
+        assert_eq!(plan.control_profile, TerminalControlProfile::Xterm);
 
         assert_eq!(
             plan.input_enter,
@@ -1937,6 +1962,10 @@ mod tests {
         let terminal = TerminalDetection::from_values("xterm-256color", "truecolor", "en_US.UTF-8");
         let detection = AutoHostDetection::ansi_terminal(terminal.clone());
         assert_eq!(
+            detection.control_profile(),
+            Some(TerminalControlProfile::Xterm)
+        );
+        assert_eq!(
             detection.session_plan(),
             Some(TerminalSessionPlan::from_capabilities(
                 terminal.capabilities
@@ -1951,11 +1980,17 @@ mod tests {
             plan,
             TerminalSessionPlan::from_capabilities(TerminalCapabilities::windows_native_console())
         );
+        assert_eq!(
+            detection.control_profile(),
+            Some(TerminalControlProfile::BasicAnsi)
+        );
+        assert_eq!(plan.control_profile, TerminalControlProfile::BasicAnsi);
         assert!(plan.input_enter.is_empty());
         assert!(plan.input_exit.is_empty());
         assert!(plan.output_enter.is_empty());
         assert!(plan.output_exit.is_empty());
 
+        assert_eq!(AutoHostDetection::unsupported().control_profile(), None);
         assert_eq!(AutoHostDetection::unsupported().session_plan(), None);
     }
 
@@ -1974,6 +2009,10 @@ mod tests {
 
         assert_eq!(
             TerminalControlProfile::from_capabilities(capabilities),
+            TerminalControlProfile::BasicAnsiWithAcs
+        );
+        assert_eq!(
+            plan.control_profile,
             TerminalControlProfile::BasicAnsiWithAcs
         );
         assert!(plan.input_enter.is_empty());
@@ -2038,6 +2077,11 @@ mod tests {
 
             assert_eq!(detection.kind, TerminalDetectionKind::XtermLike, "{term}");
             assert_eq!(
+                detection.control_profile(),
+                TerminalControlProfile::Xterm,
+                "{term}"
+            );
+            assert_eq!(
                 detection.capabilities.family,
                 TerminalFamily::PosixTerminal,
                 "{term}"
@@ -2054,6 +2098,10 @@ mod tests {
             TerminalDetection::from_values("mystery-terminal", "truecolor", "en_US.UTF-8");
 
         assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(
+            detection.control_profile(),
+            TerminalControlProfile::BasicAnsi
+        );
         assert_eq!(
             detection.capability_source,
             TerminalCapabilitySourceKind::Heuristic
@@ -2099,6 +2147,7 @@ mod tests {
         );
 
         assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(detection.control_profile(), TerminalControlProfile::Xterm);
         assert_eq!(
             detection.capabilities.family,
             TerminalFamily::WindowsVirtualTerminal

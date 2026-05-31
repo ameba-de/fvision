@@ -87,10 +87,10 @@ pub mod prelude {
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
         AutoHostKind, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,
         MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalCapabilitySourceKind,
-        TerminalColorMode, TerminalDetection, TerminalDetectionKind, TerminalFamily,
-        TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile, TerminalProfileOverride,
-        TerminalSessionControl, TerminalSessionOptions, TerminalSessionPlan, WindowsInputDriver,
-        WindowsNativeConsoleDriver, WindowsOutputDriver,
+        TerminalColorMode, TerminalControlProfile, TerminalDetection, TerminalDetectionKind,
+        TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
+        TerminalProfileOverride, TerminalSessionControl, TerminalSessionOptions,
+        TerminalSessionPlan, WindowsInputDriver, WindowsNativeConsoleDriver, WindowsOutputDriver,
     };
     pub use crate::widgets::{
         ActionRegistry, AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button,
@@ -128,10 +128,10 @@ pub use core::{
 pub use driver::{
     AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
     AutoHostKind, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalCapabilities,
-    TerminalCapabilitySourceKind, TerminalColorMode, TerminalDetection, TerminalDetectionKind,
-    TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
-    TerminalProfileOverride, TerminalSessionControl, TerminalSessionOptions, TerminalSessionPlan,
-    WindowsNativeConsoleDriver,
+    TerminalCapabilitySourceKind, TerminalColorMode, TerminalControlProfile, TerminalDetection,
+    TerminalDetectionKind, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
+    TerminalProfile, TerminalProfileOverride, TerminalSessionControl, TerminalSessionOptions,
+    TerminalSessionPlan, WindowsNativeConsoleDriver,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,

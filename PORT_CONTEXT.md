@@ -234,6 +234,10 @@ Current practical status:
     the current environment (including terminfo path variables), detection
     result, capabilities, auto-host choice, and default session plan without
     entering raw mode
+  - `TerminalControlProfile` is now public diagnostics API; detection,
+    auto-host detection, and session plans can report whether the selected
+    built-in ANSI writer path is xterm-like, Basic ANSI, or Basic ANSI with ACS
+    line-drawing support
   - `TerminalDetection::session_plan()` derives that default terminal session
     plan directly from the detected capabilities, mirroring
     `AutoHostDetection::session_plan()`

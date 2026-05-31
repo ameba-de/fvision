@@ -33,6 +33,7 @@ fn main() {
     println!("  kind: {:?}", auto_host.kind);
     println!("  terminal detected: {}", auto_host.terminal.is_some());
     println!("  capabilities: {:#?}", auto_host.capabilities());
+    println!("  control_profile: {:?}", auto_host.control_profile());
     println!();
 
     println!("Terminal Detection");
@@ -51,10 +52,15 @@ fn main() {
         detection.profile_override_status
     );
     println!("  profile_override: {:?}", detection.profile_override);
+    println!("  control_profile: {:?}", detection.control_profile());
     println!("  capabilities: {:#?}", detection.capabilities);
     println!();
 
     println!("Default Emitted Session Plan");
+    println!(
+        "  terminal control profile: {:?}",
+        detection_plan.control_profile
+    );
     println!("  terminal input enter: {:?}", detection_plan.input_enter);
     println!("  terminal input exit: {:?}", detection_plan.input_exit);
     println!("  terminal output enter: {:?}", detection_plan.output_enter);
