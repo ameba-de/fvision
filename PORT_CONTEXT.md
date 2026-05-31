@@ -243,7 +243,7 @@ Current practical status:
     conservative facts into non-xterm-like detector paths; path search is
     covered by deterministic tests for override, home, and default locations,
     and parser fixtures cover the odd boolean-section padding used by compiled
-    terminfo entries
+    terminfo entries plus canceled/empty string capabilities
   - terminfo-backed console detection preserves the built-in Linux/FreeBSD
     console glyph choices instead of letting a UTF-8 locale flatten them into
     generic POSIX terminal behavior

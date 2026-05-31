@@ -323,6 +323,28 @@ mod tests {
     }
 
     #[test]
+    fn canceled_terminfo_strings_do_not_count_as_present() {
+        let mut bytes = compiled_entry(TERMINFO_MAGIC_16, 2, 160);
+        let acs_slot = string_offset_slot(&bytes, ACS_CHARS);
+        write_i16(&mut bytes, acs_slot, -2);
+
+        let evidence = evidence_from_compiled_entry(&bytes).expect("entry parses");
+
+        assert_eq!(evidence, expected_evidence().with_acs(false));
+    }
+
+    #[test]
+    fn empty_terminfo_strings_do_not_count_as_present() {
+        let mut bytes = compiled_entry(TERMINFO_MAGIC_16, 2, 160);
+        let acs_slot = string_offset_slot(&bytes, ACS_CHARS);
+        write_i16(&mut bytes, acs_slot, 3);
+
+        let evidence = evidence_from_compiled_entry(&bytes).expect("entry parses");
+
+        assert_eq!(evidence, expected_evidence().with_acs(false));
+    }
+
+    #[test]
     fn rejects_truncated_terminfo_entry() {
         let mut bytes = compiled_entry(TERMINFO_MAGIC_16, 2, 160);
         bytes.truncate(bytes.len() - 1);
@@ -431,6 +453,11 @@ mod tests {
         bytes[string_table_offset..].copy_from_slice(string_table);
 
         bytes
+    }
+
+    fn string_offset_slot(bytes: &[u8], index: usize) -> usize {
+        let entry = CompiledTerminfo::parse(bytes).expect("entry parses");
+        entry.strings_offset + index * 2
     }
 
     fn write_number(bytes: &mut [u8], offset: usize, width: usize, value: i32) {
