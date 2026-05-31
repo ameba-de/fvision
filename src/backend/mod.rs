@@ -1335,6 +1335,92 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detector_uses_terminfo_evidence_conservatively() {
+        let evidence = super::capabilities::TerminfoEvidence::new()
+            .with_colors(256)
+            .with_acs(true)
+            .with_cursor_visibility(true)
+            .with_alternate_screen(true)
+            .with_autowrap_control(true);
+        let detection = super::capabilities::TerminalDetector::new(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_terminfo_evidence(evidence)
+        .detect();
+
+        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(detection.capabilities.family, TerminalFamily::PosixTerminal);
+        assert_eq!(
+            detection.capabilities.color_mode,
+            TerminalColorMode::Ansi256
+        );
+        assert_eq!(
+            detection.capabilities.glyph_mode,
+            TerminalGlyphMode::Unicode
+        );
+        assert!(detection.capabilities.cursor_visibility);
+        assert!(detection.capabilities.alternate_screen);
+        assert!(detection.capabilities.autowrap_control);
+        assert!(!detection.capabilities.mouse_reporting);
+        assert!(!detection.capabilities.focus_reporting);
+        assert!(!detection.capabilities.bracketed_paste);
+    }
+
+    #[test]
+    fn terminal_detector_lets_forced_profile_override_terminfo_evidence() {
+        let evidence = super::capabilities::TerminfoEvidence::new()
+            .with_colors(256)
+            .with_cursor_visibility(true)
+            .with_alternate_screen(true)
+            .with_autowrap_control(true);
+        let detection = super::capabilities::TerminalDetector::new(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Recognized {
+                raw: None,
+                profile: TerminalProfile::Vt100,
+            },
+            TerminalFamily::PosixTerminal,
+        )
+        .with_terminfo_evidence(evidence)
+        .detect();
+
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
+        );
+        assert_eq!(detection.capabilities, TerminalCapabilities::vt100());
+    }
+
+    #[test]
+    fn terminal_detector_uses_terminfo_acs_for_non_utf8_locales() {
+        let evidence = super::capabilities::TerminfoEvidence::new()
+            .with_colors(8)
+            .with_acs(true);
+        let detection = super::capabilities::TerminalDetector::new(
+            "vt100",
+            "",
+            "C",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_terminfo_evidence(evidence)
+        .detect();
+
+        assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(detection.capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(
+            detection.capabilities.glyph_mode,
+            TerminalGlyphMode::AlternateCharacterSet
+        );
+    }
+
+    #[test]
     fn terminal_session_plan_exposes_diagnostic_control_names() {
         let plan = TerminalSessionPlan::from_capabilities(TerminalCapabilities::xterm_like());
 

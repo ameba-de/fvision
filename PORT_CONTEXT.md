@@ -233,6 +233,10 @@ Current practical status:
     building capabilities; today that source is either a forced diagnostic
     profile or the existing heuristic fallback, leaving a natural slot for
     terminfo/probes between them
+  - the first internal `TerminfoEvidence` model exists for conservative
+    terminfo facts such as color count, ACS support, cursor visibility,
+    alternate screen, and autowrap control; it intentionally does not infer
+    xterm-private mouse/focus/bracketed-paste support
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with

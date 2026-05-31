@@ -326,6 +326,7 @@ pub(super) struct TerminalDetector {
     locale: String,
     profile_override_status: TerminalProfileOverride,
     default_family: TerminalFamily,
+    terminfo_evidence: Option<TerminfoEvidence>,
 }
 
 impl TerminalDetector {
@@ -342,7 +343,14 @@ impl TerminalDetector {
             locale: locale.into(),
             profile_override_status,
             default_family,
+            terminfo_evidence: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) const fn with_terminfo_evidence(mut self, evidence: TerminfoEvidence) -> Self {
+        self.terminfo_evidence = Some(evidence);
+        self
     }
 
     pub(super) fn detect(self) -> TerminalDetection {
@@ -385,6 +393,11 @@ impl TerminalDetector {
     ) -> TerminalCapabilitySource {
         if let Some(profile) = profile_override {
             TerminalCapabilitySource::ForcedProfile(profile)
+        } else if let Some(evidence) = self.terminfo_evidence {
+            TerminalCapabilitySource::Terminfo {
+                kind: self.heuristic_detection_kind(term_lower),
+                evidence,
+            }
         } else {
             TerminalCapabilitySource::Heuristic(self.heuristic_detection_kind(term_lower))
         }
@@ -413,10 +426,112 @@ impl TerminalDetector {
     }
 }
 
+/// Capability facts read from a terminfo entry.
+///
+/// This deliberately models only facts the current backend can consume without
+/// claiming xterm-private protocols. Mouse, focus, and bracketed paste should
+/// come from explicit profiles or probes, not from generic terminfo presence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub(super) struct TerminfoEvidence {
+    colors: Option<u16>,
+    acs: bool,
+    cursor_visibility: bool,
+    alternate_screen: bool,
+    autowrap_control: bool,
+}
+
+impl TerminfoEvidence {
+    #[cfg(test)]
+    pub(super) const fn new() -> Self {
+        Self {
+            colors: None,
+            acs: false,
+            cursor_visibility: false,
+            alternate_screen: false,
+            autowrap_control: false,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) const fn with_colors(mut self, colors: u16) -> Self {
+        self.colors = Some(colors);
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) const fn with_acs(mut self, acs: bool) -> Self {
+        self.acs = acs;
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) const fn with_cursor_visibility(mut self, cursor_visibility: bool) -> Self {
+        self.cursor_visibility = cursor_visibility;
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) const fn with_alternate_screen(mut self, alternate_screen: bool) -> Self {
+        self.alternate_screen = alternate_screen;
+        self
+    }
+
+    #[cfg(test)]
+    pub(super) const fn with_autowrap_control(mut self, autowrap_control: bool) -> Self {
+        self.autowrap_control = autowrap_control;
+        self
+    }
+
+    fn capabilities(
+        self,
+        kind: TerminalDetectionKind,
+        locale: &str,
+        default_family: TerminalFamily,
+    ) -> TerminalCapabilities {
+        let family = family_for_detection_kind(kind, default_family);
+        let mut capabilities = TerminalCapabilities::basic_ansi(family);
+
+        capabilities.color_mode = self.color_mode();
+        capabilities.glyph_mode = self.glyph_mode(locale, family);
+        capabilities.cursor_visibility = self.cursor_visibility;
+        capabilities.alternate_screen = self.alternate_screen;
+        capabilities.autowrap_control = self.autowrap_control;
+
+        capabilities
+    }
+
+    const fn color_mode(self) -> TerminalColorMode {
+        match self.colors {
+            Some(0) | Some(1) => TerminalColorMode::Monochrome,
+            Some(2..=16) => TerminalColorMode::Ansi16,
+            Some(17..=255) => TerminalColorMode::Ansi256,
+            Some(_) => TerminalColorMode::Ansi256,
+            None => TerminalColorMode::Ansi16,
+        }
+    }
+
+    fn glyph_mode(self, locale: &str, family: TerminalFamily) -> TerminalGlyphMode {
+        if matches!(family, TerminalFamily::LinuxConsole) {
+            TerminalGlyphMode::CodePage437
+        } else if locale_uses_utf8(locale) {
+            TerminalGlyphMode::Unicode
+        } else if self.acs {
+            TerminalGlyphMode::AlternateCharacterSet
+        } else {
+            TerminalGlyphMode::Ascii
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum TerminalCapabilitySource {
     /// Explicit diagnostic profile selected before any automatic discovery.
     ForcedProfile(TerminalProfile),
+    /// Conservative facts from terminfo, before any active probes.
+    Terminfo {
+        kind: TerminalDetectionKind,
+        evidence: TerminfoEvidence,
+    },
     /// Current fallback while richer terminfo/probe sources are added.
     Heuristic(TerminalDetectionKind),
 }
@@ -425,6 +540,7 @@ impl TerminalCapabilitySource {
     const fn kind(self) -> TerminalDetectionKind {
         match self {
             Self::ForcedProfile(profile) => TerminalDetectionKind::ForcedProfile(profile),
+            Self::Terminfo { kind, .. } => kind,
             Self::Heuristic(kind) => kind,
         }
     }
@@ -438,6 +554,9 @@ impl TerminalCapabilitySource {
     ) -> TerminalCapabilities {
         match self {
             Self::ForcedProfile(profile) => profile.capabilities(),
+            Self::Terminfo { kind, evidence } => {
+                evidence.capabilities(kind, locale, default_family)
+            }
             Self::Heuristic(kind) => {
                 capabilities_for_detection(kind, term_lower, color_term, locale, default_family)
             }
@@ -663,13 +782,8 @@ fn capabilities_for_detection(
         TerminalDetectionKind::LinuxConsole => TerminalCapabilities::linux_console(),
         TerminalDetectionKind::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
         TerminalDetectionKind::BasicAnsi => TerminalCapabilities::vt100(),
-        TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like().with_family(
-            if matches!(default_family, TerminalFamily::WindowsVirtualTerminal) {
-                TerminalFamily::WindowsVirtualTerminal
-            } else {
-                TerminalFamily::PosixTerminal
-            },
-        ),
+        TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like()
+            .with_family(family_for_detection_kind(kind, default_family)),
     };
 
     let color_term_lower = color_term.to_ascii_lowercase();
@@ -683,8 +797,7 @@ fn capabilities_for_detection(
         TerminalColorMode::Ansi16
     };
 
-    let lang_upper = locale.to_ascii_uppercase();
-    if !lang_upper.contains("UTF-8") && !lang_upper.contains("UTF8") {
+    if !locale_uses_utf8(locale) {
         capabilities.glyph_mode = match capabilities.family {
             TerminalFamily::LinuxConsole => TerminalGlyphMode::CodePage437,
             _ => TerminalGlyphMode::AlternateCharacterSet,
@@ -692,6 +805,31 @@ fn capabilities_for_detection(
     }
 
     capabilities
+}
+
+const fn family_for_detection_kind(
+    kind: TerminalDetectionKind,
+    default_family: TerminalFamily,
+) -> TerminalFamily {
+    match kind {
+        TerminalDetectionKind::LinuxConsole => TerminalFamily::LinuxConsole,
+        TerminalDetectionKind::FreeBsdConsole => TerminalFamily::FreeBsdConsole,
+        TerminalDetectionKind::XtermLike
+            if matches!(default_family, TerminalFamily::WindowsVirtualTerminal) =>
+        {
+            TerminalFamily::WindowsVirtualTerminal
+        }
+        TerminalDetectionKind::XtermLike => TerminalFamily::PosixTerminal,
+        TerminalDetectionKind::ForcedProfile(_) => default_family,
+        TerminalDetectionKind::MissingTerm
+        | TerminalDetectionKind::Dumb
+        | TerminalDetectionKind::BasicAnsi => TerminalFamily::Unknown,
+    }
+}
+
+fn locale_uses_utf8(locale: &str) -> bool {
+    let locale_upper = locale.to_ascii_uppercase();
+    locale_upper.contains("UTF-8") || locale_upper.contains("UTF8")
 }
 
 impl Default for TerminalCapabilities {
