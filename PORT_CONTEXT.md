@@ -347,6 +347,9 @@ Current practical status:
     capability shape when known; native Windows console gets its named
     conservative profile without pretending to have TERM-derived
     `TerminalDetection` details, and unsupported hosts report `None`
+  - `AutoHostDetection::session_plan()` derives the default emitted session
+    controls from those selected host capabilities, so diagnostics can cover
+    native Windows/unsupported host choices without fake terminal detection
   - `Application::run_with_driver`, `run_until_command_with_driver`,
     `run_command_loop_with_driver`, and `render_with_driver` are the combined
     integration points, while the older `*_with_drivers` methods remain

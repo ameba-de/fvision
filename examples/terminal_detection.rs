@@ -10,8 +10,9 @@ fn main() {
     let detection = TerminalDetection::from_environment();
     let profile_override = env::var("FVISION_TERMINAL_PROFILE").ok();
     let parsed_profile = TerminalProfileOverride::from_raw(profile_override.clone());
-    let plan = TerminalSessionPlan::from_capabilities(detection.capabilities);
     let auto_host = AutoHostDriver::detection();
+    let detection_plan = TerminalSessionPlan::from_capabilities(detection.capabilities);
+    let auto_host_plan = auto_host.session_plan();
 
     println!("Environment");
     println!("  TERM: {}", env_value("TERM"));
@@ -54,8 +55,9 @@ fn main() {
     println!();
 
     println!("Default Emitted Session Plan");
-    println!("  input enter: {:?}", plan.input_enter);
-    println!("  input exit: {:?}", plan.input_exit);
-    println!("  output enter: {:?}", plan.output_enter);
-    println!("  output exit: {:?}", plan.output_exit);
+    println!("  terminal input enter: {:?}", detection_plan.input_enter);
+    println!("  terminal input exit: {:?}", detection_plan.input_exit);
+    println!("  terminal output enter: {:?}", detection_plan.output_enter);
+    println!("  terminal output exit: {:?}", detection_plan.output_exit);
+    println!("  auto host: {auto_host_plan:#?}");
 }

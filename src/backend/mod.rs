@@ -391,6 +391,13 @@ impl AutoHostDetection {
         }
     }
 
+    /// Default session controls this built-in host can emit, when available.
+    #[must_use]
+    pub fn session_plan(&self) -> Option<TerminalSessionPlan> {
+        self.capabilities()
+            .map(TerminalSessionPlan::from_capabilities)
+    }
+
     #[must_use]
     pub fn autodetect() -> Self {
         #[cfg(unix)]
@@ -1830,6 +1837,33 @@ mod tests {
                 TerminalSessionControl::EnableAutowrap,
             ]
         );
+    }
+
+    #[test]
+    fn auto_host_detection_session_plan_uses_selected_capabilities() {
+        let terminal = TerminalDetection::from_values("xterm-256color", "truecolor", "en_US.UTF-8");
+        let detection = AutoHostDetection::ansi_terminal(terminal.clone());
+        assert_eq!(
+            detection.session_plan(),
+            Some(TerminalSessionPlan::from_capabilities(
+                terminal.capabilities
+            ))
+        );
+
+        let detection = AutoHostDetection::windows_native_console();
+        let plan = detection
+            .session_plan()
+            .expect("native Windows console has a capability profile");
+        assert_eq!(
+            plan,
+            TerminalSessionPlan::from_capabilities(TerminalCapabilities::windows_native_console())
+        );
+        assert!(plan.input_enter.is_empty());
+        assert!(plan.input_exit.is_empty());
+        assert!(plan.output_enter.is_empty());
+        assert!(plan.output_exit.is_empty());
+
+        assert_eq!(AutoHostDetection::unsupported().session_plan(), None);
     }
 
     #[test]
