@@ -72,6 +72,14 @@ type AnsiOutputPlatformState = AnsiOutputSession;
 #[cfg(not(unix))]
 type AnsiOutputPlatformState = ();
 
+impl TerminalDetection {
+    /// Default session controls this detected terminal profile can emit.
+    #[must_use]
+    pub fn session_plan(&self) -> TerminalSessionPlan {
+        TerminalSessionPlan::from_capabilities(self.capabilities)
+    }
+}
+
 /// Terminal-originated events before the app decides how to route them.
 ///
 /// Keeping this separate from the widget/runtime `Event` model gives the
@@ -1837,7 +1845,14 @@ mod tests {
 
     #[test]
     fn terminal_session_plan_exposes_diagnostic_control_names() {
-        let plan = TerminalSessionPlan::from_capabilities(TerminalCapabilities::xterm_like());
+        let detection =
+            TerminalDetection::from_values("xterm-256color", "truecolor", "en_US.UTF-8");
+        let plan = detection.session_plan();
+
+        assert_eq!(
+            plan,
+            TerminalSessionPlan::from_capabilities(detection.capabilities)
+        );
 
         assert_eq!(
             plan.input_enter,

@@ -11,7 +11,7 @@ fn main() {
     let profile_override = env::var("FVISION_TERMINAL_PROFILE").ok();
     let parsed_profile = TerminalProfileOverride::from_raw(profile_override.clone());
     let auto_host = AutoHostDriver::detection();
-    let detection_plan = TerminalSessionPlan::from_capabilities(detection.capabilities);
+    let detection_plan = detection.session_plan();
     let auto_host_plan = auto_host.session_plan();
 
     println!("Environment");

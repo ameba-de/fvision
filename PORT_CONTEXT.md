@@ -234,6 +234,9 @@ Current practical status:
     the current environment (including terminfo path variables), detection
     result, capabilities, auto-host choice, and default session plan without
     entering raw mode
+  - `TerminalDetection::session_plan()` derives that default terminal session
+    plan directly from the detected capabilities, mirroring
+    `AutoHostDetection::session_plan()`
   - terminal detection now has family-aware constructors so future Windows VT
     detection can preserve `TerminalFamily::WindowsVirtualTerminal` instead of
     treating every xterm-like path as POSIX
