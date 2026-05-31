@@ -25,6 +25,7 @@ mod control;
 mod glyph;
 mod input;
 mod renderer;
+mod terminfo;
 
 #[cfg(test)]
 use capabilities::terminal_capabilities_from_values;
@@ -1343,7 +1344,7 @@ mod tests {
             .with_alternate_screen(true)
             .with_autowrap_control(true);
         let detection = super::capabilities::TerminalDetector::new(
-            "xterm-256color",
+            "vt100",
             "truecolor",
             "en_US.UTF-8",
             TerminalProfileOverride::Unset,
@@ -1352,8 +1353,8 @@ mod tests {
         .with_terminfo_evidence(evidence)
         .detect();
 
-        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
-        assert_eq!(detection.capabilities.family, TerminalFamily::PosixTerminal);
+        assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(detection.capabilities.family, TerminalFamily::Unknown);
         assert_eq!(
             detection.capabilities.color_mode,
             TerminalColorMode::Ansi256

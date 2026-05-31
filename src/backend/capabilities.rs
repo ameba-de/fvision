@@ -1,5 +1,7 @@
 use std::env;
 
+use super::terminfo;
+
 /// Broad terminal family selected by detection or by an embedding host.
 ///
 /// The value is intentionally coarse. Detailed behavior still belongs in
@@ -186,13 +188,17 @@ impl TerminalDetection {
             .unwrap_or_default();
         let profile_override = env::var("FVISION_TERMINAL_PROFILE").ok();
 
-        Self::from_values_with_raw_profile_override_for_family(
+        let mut detector = TerminalDetector::new(
             term,
             color_term,
             locale,
-            profile_override,
+            TerminalProfileOverride::from_raw(profile_override),
             default_family,
-        )
+        );
+        if let Some(evidence) = terminfo::evidence_for_term(&detector.term) {
+            detector = detector.with_terminfo_evidence(evidence);
+        }
+        detector.detect()
     }
 
     /// Builds detection from explicit environment-like values for a POSIX terminal.
@@ -347,7 +353,6 @@ impl TerminalDetector {
         }
     }
 
-    #[cfg(test)]
     pub(super) const fn with_terminfo_evidence(mut self, evidence: TerminfoEvidence) -> Self {
         self.terminfo_evidence = Some(evidence);
         self
@@ -394,9 +399,11 @@ impl TerminalDetector {
         if let Some(profile) = profile_override {
             TerminalCapabilitySource::ForcedProfile(profile)
         } else if let Some(evidence) = self.terminfo_evidence {
-            TerminalCapabilitySource::Terminfo {
-                kind: self.heuristic_detection_kind(term_lower),
-                evidence,
+            let kind = self.heuristic_detection_kind(term_lower);
+            if kind_uses_terminfo_evidence(kind) {
+                TerminalCapabilitySource::Terminfo { kind, evidence }
+            } else {
+                TerminalCapabilitySource::Heuristic(kind)
             }
         } else {
             TerminalCapabilitySource::Heuristic(self.heuristic_detection_kind(term_lower))
@@ -426,6 +433,15 @@ impl TerminalDetector {
     }
 }
 
+const fn kind_uses_terminfo_evidence(kind: TerminalDetectionKind) -> bool {
+    matches!(
+        kind,
+        TerminalDetectionKind::LinuxConsole
+            | TerminalDetectionKind::FreeBsdConsole
+            | TerminalDetectionKind::BasicAnsi
+    )
+}
+
 /// Capability facts read from a terminfo entry.
 ///
 /// This deliberately models only facts the current backend can consume without
@@ -441,7 +457,6 @@ pub(super) struct TerminfoEvidence {
 }
 
 impl TerminfoEvidence {
-    #[cfg(test)]
     pub(super) const fn new() -> Self {
         Self {
             colors: None,
@@ -452,31 +467,26 @@ impl TerminfoEvidence {
         }
     }
 
-    #[cfg(test)]
     pub(super) const fn with_colors(mut self, colors: u16) -> Self {
         self.colors = Some(colors);
         self
     }
 
-    #[cfg(test)]
     pub(super) const fn with_acs(mut self, acs: bool) -> Self {
         self.acs = acs;
         self
     }
 
-    #[cfg(test)]
     pub(super) const fn with_cursor_visibility(mut self, cursor_visibility: bool) -> Self {
         self.cursor_visibility = cursor_visibility;
         self
     }
 
-    #[cfg(test)]
     pub(super) const fn with_alternate_screen(mut self, alternate_screen: bool) -> Self {
         self.alternate_screen = alternate_screen;
         self
     }
 
-    #[cfg(test)]
     pub(super) const fn with_autowrap_control(mut self, autowrap_control: bool) -> Self {
         self.autowrap_control = autowrap_control;
         self

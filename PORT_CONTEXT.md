@@ -237,6 +237,9 @@ Current practical status:
     terminfo facts such as color count, ACS support, cursor visibility,
     alternate screen, and autowrap control; it intentionally does not infer
     xterm-private mouse/focus/bracketed-paste support
+  - Unix builds now have a small compiled-terminfo reader that can load entries
+    from standard `TERMINFO`/`TERMINFO_DIRS` locations and feed those
+    conservative facts into non-xterm-like detector paths
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with
