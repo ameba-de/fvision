@@ -1639,6 +1639,7 @@ mod tests {
             "tmux-256color",
             "vte-256color",
             "wezterm",
+            "wezterm-256color",
             "xterm-256color",
             "xterm-kitty",
         ] {
@@ -1678,6 +1679,23 @@ mod tests {
         assert!(!detection.capabilities.mouse_reporting);
         assert!(!detection.capabilities.focus_reporting);
         assert!(!detection.capabilities.bracketed_paste);
+    }
+
+    #[test]
+    fn terminal_capabilities_do_not_treat_partial_prefixes_as_known_emulators() {
+        for term in ["staging-terminal", "status-line", "screenplay", "tmuxish"] {
+            let detection = TerminalDetection::from_values(term, "truecolor", "en_US.UTF-8");
+
+            assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi, "{term}");
+            assert_eq!(
+                detection.capabilities.family,
+                TerminalFamily::Unknown,
+                "{term}"
+            );
+            assert!(!detection.capabilities.mouse_reporting, "{term}");
+            assert!(!detection.capabilities.focus_reporting, "{term}");
+            assert!(!detection.capabilities.bracketed_paste, "{term}");
+        }
     }
 
     #[test]

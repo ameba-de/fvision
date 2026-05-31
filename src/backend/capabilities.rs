@@ -466,19 +466,31 @@ fn is_vt_style_term(term_lower: &str) -> bool {
 }
 
 fn is_known_xterm_like_term(term_lower: &str) -> bool {
-    term_lower.starts_with("xterm")
-        || term_lower.starts_with("rxvt")
-        || term_lower.starts_with("screen")
-        || term_lower.starts_with("tmux")
-        || term_lower.starts_with("st")
-        || term_lower.starts_with("vte")
-        || term_lower.starts_with("konsole")
-        || term_lower.starts_with("putty")
-        || term_lower.starts_with("mintty")
-        || matches!(
-            term_lower,
-            "alacritty" | "contour" | "foot" | "kitty" | "wezterm"
-        )
+    [
+        "xterm",
+        "rxvt",
+        "screen",
+        "tmux",
+        "st",
+        "vte",
+        "konsole",
+        "putty",
+        "mintty",
+        "alacritty",
+        "contour",
+        "foot",
+        "kitty",
+        "wezterm",
+    ]
+    .into_iter()
+    .any(|family| term_matches_family(term_lower, family))
+}
+
+fn term_matches_family(term_lower: &str, family: &str) -> bool {
+    term_lower == family
+        || term_lower
+            .strip_prefix(family)
+            .is_some_and(|suffix| suffix.starts_with(['-', '.']))
 }
 
 const fn kind_uses_terminfo_evidence(kind: TerminalDetectionKind) -> bool {

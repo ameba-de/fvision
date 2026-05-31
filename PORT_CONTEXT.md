@@ -284,7 +284,9 @@ Current practical status:
     `wyse` no longer inherit xterm-only features such as mouse reporting, focus
     reporting, bracketed paste, cursor-shape control, or autowrap control
   - unrecognized non-empty `TERM` names now also fall back to Basic ANSI unless
-    they match a known xterm-compatible emulator or multiplexer family
+    they match a known xterm-compatible emulator or multiplexer family; those
+    family matches require an exact name or normal terminfo separator so names
+    such as `status-line` do not accidentally match `st`
   - Linux console and FreeBSD console detection now start from the same
     Basic-ANSI profile, then select their family-specific glyph modes
   - `TERM=dumb` is forced to monochrome even if `COLORTERM` advertises richer
