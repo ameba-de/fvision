@@ -535,14 +535,13 @@ impl TerminfoEvidence {
     }
 
     fn glyph_mode(self, locale: &str, family: TerminalFamily) -> TerminalGlyphMode {
-        if matches!(family, TerminalFamily::LinuxConsole) {
-            TerminalGlyphMode::CodePage437
-        } else if locale_uses_utf8(locale) {
-            TerminalGlyphMode::Unicode
-        } else if self.acs {
-            TerminalGlyphMode::AlternateCharacterSet
-        } else {
-            TerminalGlyphMode::Ascii
+        match family {
+            TerminalFamily::LinuxConsole => TerminalGlyphMode::CodePage437,
+            TerminalFamily::FreeBsdConsole if self.acs => TerminalGlyphMode::AlternateCharacterSet,
+            TerminalFamily::FreeBsdConsole => TerminalGlyphMode::Ascii,
+            _ if locale_uses_utf8(locale) => TerminalGlyphMode::Unicode,
+            _ if self.acs => TerminalGlyphMode::AlternateCharacterSet,
+            _ => TerminalGlyphMode::Ascii,
         }
     }
 }

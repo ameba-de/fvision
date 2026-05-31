@@ -1384,6 +1384,66 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detector_preserves_console_glyph_modes_with_terminfo_evidence() {
+        let evidence = super::capabilities::TerminfoEvidence::new()
+            .with_colors(16)
+            .with_acs(true)
+            .with_cursor_visibility(true);
+
+        let linux = super::capabilities::TerminalDetector::new(
+            "linux-16color",
+            "",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_terminfo_evidence(evidence)
+        .detect();
+
+        assert_eq!(linux.kind, TerminalDetectionKind::LinuxConsole);
+        assert_eq!(
+            linux.capability_source,
+            TerminalCapabilitySourceKind::Terminfo
+        );
+        assert_eq!(linux.capabilities.family, TerminalFamily::LinuxConsole);
+        assert_eq!(
+            linux.capabilities.glyph_mode,
+            TerminalGlyphMode::CodePage437
+        );
+        assert_eq!(linux.capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert!(linux.capabilities.cursor_visibility);
+        assert!(!linux.capabilities.mouse_reporting);
+        assert!(!linux.capabilities.focus_reporting);
+        assert!(!linux.capabilities.bracketed_paste);
+
+        let freebsd = super::capabilities::TerminalDetector::new(
+            "cons25",
+            "",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_terminfo_evidence(evidence)
+        .detect();
+
+        assert_eq!(freebsd.kind, TerminalDetectionKind::FreeBsdConsole);
+        assert_eq!(
+            freebsd.capability_source,
+            TerminalCapabilitySourceKind::Terminfo
+        );
+        assert_eq!(freebsd.capabilities.family, TerminalFamily::FreeBsdConsole);
+        assert_eq!(
+            freebsd.capabilities.glyph_mode,
+            TerminalGlyphMode::AlternateCharacterSet
+        );
+        assert_eq!(freebsd.capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert!(freebsd.capabilities.cursor_visibility);
+        assert!(!freebsd.capabilities.mouse_reporting);
+        assert!(!freebsd.capabilities.focus_reporting);
+        assert!(!freebsd.capabilities.bracketed_paste);
+    }
+
+    #[test]
     fn terminal_detector_lets_forced_profile_override_terminfo_evidence() {
         let evidence = super::capabilities::TerminfoEvidence::new()
             .with_colors(256)

@@ -242,6 +242,9 @@ Current practical status:
     from standard `TERMINFO`/`TERMINFO_DIRS` locations and feed those
     conservative facts into non-xterm-like detector paths; path search is
     covered by deterministic tests for override, home, and default locations
+  - terminfo-backed console detection preserves the built-in Linux/FreeBSD
+    console glyph choices instead of letting a UTF-8 locale flatten them into
+    generic POSIX terminal behavior
   - `TerminalDetection` now reports `TerminalCapabilitySourceKind` so
     diagnostics can distinguish forced profiles, terminfo evidence, and the
     built-in heuristic fallback
