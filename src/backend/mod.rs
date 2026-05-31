@@ -2195,9 +2195,13 @@ mod tests {
         let profile = TerminalControlProfile::from_capabilities(
             TerminalCapabilities::vt100().with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet),
         );
+        let freebsd =
+            TerminalControlProfile::from_capabilities(TerminalCapabilities::freebsd_console());
 
         assert_eq!(profile, TerminalControlProfile::BasicAnsiWithAcs);
+        assert_eq!(freebsd, TerminalControlProfile::BasicAnsiWithAcs);
         assert!(profile.supports_alternate_character_set());
+        assert!(freebsd.supports_alternate_character_set());
         assert_eq!(
             profile.sequence(TerminalControl::CursorHome),
             Some(b"\x1b[H".as_slice())

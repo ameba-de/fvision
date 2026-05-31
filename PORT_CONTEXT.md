@@ -219,11 +219,11 @@ Current practical status:
   - the forced-profile path is covered at both the terminal detection layer and
     the auto-host construction layer, so `Application::run()`-style startup
     keeps input/output capabilities synchronized under the override too
-  - `TerminalSessionPlan` exposes the planned input/output terminal controls as
-    diagnostic names, and `examples/terminal_detection.rs` prints the current
-    environment (including terminfo path variables), detection result,
-    capabilities, auto-host choice, and default session plan without entering
-    raw mode
+  - `TerminalSessionPlan` exposes the profile-emitted input/output terminal
+    controls as diagnostic names, and `examples/terminal_detection.rs` prints
+    the current environment (including terminfo path variables), detection
+    result, capabilities, auto-host choice, and default session plan without
+    entering raw mode
   - terminal detection now has family-aware constructors so future Windows VT
     detection can preserve `TerminalFamily::WindowsVirtualTerminal` instead of
     treating every xterm-like path as POSIX

@@ -35,7 +35,7 @@ pub(super) enum TerminalControl {
     CursorHome,
 }
 
-/// Named terminal session controls selected by capability/session planning.
+/// Named terminal session controls emitted by the selected control profile.
 ///
 /// These are diagnostics-friendly control names, not raw byte sequences. A
 /// concrete backend may emit an ANSI escape, call a native console API, or
@@ -90,11 +90,12 @@ impl TerminalSessionControl {
     }
 }
 
-/// Input/output terminal controls that the built-in ANSI drivers will request.
+/// Input/output terminal controls the built-in ANSI drivers can actually emit.
 ///
 /// This is intended for diagnostics and tests. It lets applications inspect the
-/// effect of terminal capability detection and [`TerminalSessionOptions`]
-/// without entering raw mode or writing escape sequences to the terminal.
+/// profile-filtered effect of terminal capability detection and
+/// [`TerminalSessionOptions`] without entering raw mode or writing escape
+/// sequences to the terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalSessionPlan {
     pub input_enter: Vec<TerminalSessionControl>,

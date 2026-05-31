@@ -30,8 +30,8 @@
 //!   unrecognized diagnostic profile overrides
 //! - [`TerminalCapabilitySourceKind`] to explain whether capabilities came
 //!   from an override, terminfo, or the built-in heuristic
-//! - [`TerminalSessionPlan`] to inspect which terminal controls a detected
-//!   profile will request before entering an interactive session
+//! - [`TerminalSessionPlan`] to inspect which terminal controls the selected
+//!   profile can actually emit before entering an interactive session
 //! - [`AnsiTerminalDriver`] as the combined default ANSI/VT terminal host
 //!   created through [`AnsiTerminalDriver::autodetect`]
 //! - [`AnsiInputDriver`] / [`AnsiOutputDriver`] for interactive terminals
