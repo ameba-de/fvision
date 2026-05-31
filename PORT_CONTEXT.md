@@ -213,6 +213,9 @@ Current practical status:
     (`xterm`, `vt100`/`basic_ansi`, `linux`, `freebsd`, or `dumb`) through the
     normal autodetecting startup path, which makes conservative terminal modes
     testable without changing application code
+  - profile override parsing also accepts common `TERM`-style aliases for
+    those broad families, such as `xterm-256color`, `rxvt-unicode-256color`,
+    `pcansi`, `vt220`, `linux-16color`, `freebsd-vt`, and `cons25w`
   - empty or whitespace-only `FVISION_TERMINAL_PROFILE` values are treated as
     unset, while recognized non-empty values preserve their raw diagnostic text
   - unrecognized `FVISION_TERMINAL_PROFILE` values are now preserved in

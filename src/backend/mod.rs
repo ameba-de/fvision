@@ -1249,30 +1249,35 @@ mod tests {
 
     #[test]
     fn terminal_profile_names_accept_common_override_spellings() {
-        assert_eq!(
-            TerminalProfile::from_name("xterm-like"),
-            Some(TerminalProfile::XtermLike)
-        );
-        assert_eq!(
-            TerminalProfile::from_name("basic_ansi"),
-            Some(TerminalProfile::Vt100)
-        );
-        assert_eq!(
-            TerminalProfile::from_name("ansi"),
-            Some(TerminalProfile::Vt100)
-        );
-        assert_eq!(
-            TerminalProfile::from_name("linux console"),
-            Some(TerminalProfile::LinuxConsole)
-        );
-        assert_eq!(
-            TerminalProfile::from_name("cons25"),
-            Some(TerminalProfile::FreeBsdConsole)
-        );
-        assert_eq!(
-            TerminalProfile::from_name("monochrome"),
-            Some(TerminalProfile::Dumb)
-        );
+        for (raw, profile) in [
+            ("xterm-like", TerminalProfile::XtermLike),
+            ("xterm-256color", TerminalProfile::XtermLike),
+            ("rxvt-unicode-256color", TerminalProfile::XtermLike),
+            ("screen-256color", TerminalProfile::XtermLike),
+            ("tmux-256color", TerminalProfile::XtermLike),
+            ("st-256color", TerminalProfile::XtermLike),
+            ("vte-256color", TerminalProfile::XtermLike),
+            ("alacritty", TerminalProfile::XtermLike),
+            ("xterm-kitty", TerminalProfile::XtermLike),
+            ("wezterm", TerminalProfile::XtermLike),
+            ("basic_ansi", TerminalProfile::Vt100),
+            ("ansi", TerminalProfile::Vt100),
+            ("pcansi", TerminalProfile::Vt100),
+            ("vt220", TerminalProfile::Vt100),
+            ("wyse", TerminalProfile::Vt100),
+            ("linux console", TerminalProfile::LinuxConsole),
+            ("linux-16color", TerminalProfile::LinuxConsole),
+            ("linux-vt", TerminalProfile::LinuxConsole),
+            ("freebsd console", TerminalProfile::FreeBsdConsole),
+            ("freebsd-vt", TerminalProfile::FreeBsdConsole),
+            ("cons", TerminalProfile::FreeBsdConsole),
+            ("cons25", TerminalProfile::FreeBsdConsole),
+            ("cons25w", TerminalProfile::FreeBsdConsole),
+            ("monochrome", TerminalProfile::Dumb),
+        ] {
+            assert_eq!(TerminalProfile::from_name(raw), Some(profile), "{raw}");
+        }
+
         assert_eq!(TerminalProfile::from_name("definitely-not-real"), None);
     }
 
@@ -1382,6 +1387,60 @@ mod tests {
         );
         assert_eq!(detection.profile_override, Some(TerminalProfile::Vt100));
         assert_eq!(detection.capabilities, TerminalCapabilities::vt100());
+    }
+
+    #[test]
+    fn terminal_detection_accepts_term_style_raw_profile_override_aliases() {
+        for (raw, profile, capabilities) in [
+            (
+                "alacritty",
+                TerminalProfile::XtermLike,
+                TerminalCapabilities::xterm_like(),
+            ),
+            (
+                "pcansi",
+                TerminalProfile::Vt100,
+                TerminalCapabilities::vt100(),
+            ),
+            (
+                "linux-16color",
+                TerminalProfile::LinuxConsole,
+                TerminalCapabilities::linux_console(),
+            ),
+            (
+                "cons25w",
+                TerminalProfile::FreeBsdConsole,
+                TerminalCapabilities::freebsd_console(),
+            ),
+        ] {
+            let detection = TerminalDetection::from_values_with_raw_profile_override(
+                "xterm-256color",
+                "truecolor",
+                "en_US.UTF-8",
+                Some(raw.to_string()),
+            );
+
+            assert_eq!(
+                detection.kind,
+                TerminalDetectionKind::ForcedProfile(profile),
+                "{raw}"
+            );
+            assert_eq!(
+                detection.profile_override_status,
+                TerminalProfileOverride::Recognized {
+                    raw: Some(raw.to_string()),
+                    profile,
+                },
+                "{raw}"
+            );
+            assert_eq!(detection.profile_override, Some(profile), "{raw}");
+            assert_eq!(detection.capabilities, capabilities, "{raw}");
+            assert_eq!(
+                detection.capability_source,
+                TerminalCapabilitySourceKind::ForcedProfile,
+                "{raw}"
+            );
+        }
     }
 
     #[test]

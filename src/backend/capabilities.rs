@@ -95,6 +95,8 @@ pub enum TerminalCapabilitySourceKind {
 /// Normal applications should rely on autodetection. These names exist so tests
 /// and developers can force conservative paths such as VT100 or console-style
 /// behavior on a modern terminal without changing application startup code.
+/// Profile names also accept common `TERM`-style spellings for the same broad
+/// families, for example `pcansi`, `cons25w`, or `alacritty`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TerminalProfile {
     XtermLike,
@@ -153,10 +155,39 @@ impl TerminalProfile {
             .to_ascii_lowercase()
             .replace(['-', '_', ' '], "");
         match normalized.as_str() {
-            "xterm" | "xtermlike" | "xterm256color" => Some(Self::XtermLike),
-            "vt" | "vt100" | "ansi" | "basicansi" | "basic" => Some(Self::Vt100),
-            "linux" | "linuxconsole" => Some(Self::LinuxConsole),
-            "freebsd" | "freebsdconsole" | "cons25" => Some(Self::FreeBsdConsole),
+            "xterm"
+            | "xtermlike"
+            | "xtermcolor"
+            | "xterm256"
+            | "xterm256color"
+            | "xtermtruecolor"
+            | "rxvt"
+            | "rxvtunicode"
+            | "rxvtunicode256color"
+            | "screen"
+            | "screen256color"
+            | "tmux"
+            | "tmux256color"
+            | "st"
+            | "st256color"
+            | "vte"
+            | "vte256color"
+            | "konsole"
+            | "putty"
+            | "mintty"
+            | "alacritty"
+            | "contour"
+            | "foot"
+            | "kitty"
+            | "xtermkitty"
+            | "wezterm" => Some(Self::XtermLike),
+            "vt" | "vt100" | "vt102" | "vt220" | "vt320" | "ansi" | "basicansi" | "basic"
+            | "pcansi" | "wyse" => Some(Self::Vt100),
+            "linux" | "linuxconsole" | "linux16color" | "linuxbasic" | "linuxvt" => {
+                Some(Self::LinuxConsole)
+            }
+            "freebsd" | "freebsdconsole" | "freebsdvt" | "cons" | "cons25" | "cons25w"
+            | "cons25m" => Some(Self::FreeBsdConsole),
             "dumb" | "unknown" | "monochrome" => Some(Self::Dumb),
             _ => None,
         }
@@ -663,11 +694,13 @@ impl TerminalCapabilitySource {
 /// Capabilities discovered from the environment, terminfo, probes, or a host.
 ///
 /// This is the long-term seam between the retained UI and concrete terminal
-/// drivers. The current ANSI backend still uses optimistic xterm-like defaults;
-/// future milestones can replace individual assumptions without changing the
-/// public driver traits. Non-terminal hosts do not need to use this type at
-/// all: embedded systems, GUI frontends, or tests can implement driver traits
-/// directly and map their own devices into events and retained surfaces.
+/// drivers. Known xterm-like paths still keep the richer historical default,
+/// while console, dumb, basic ANSI, and terminfo-backed paths are deliberately
+/// conservative. Future milestones can replace individual assumptions without
+/// changing the public driver traits. Non-terminal hosts do not need to use
+/// this type at all: embedded systems, GUI frontends, or tests can implement
+/// driver traits directly and map their own devices into events and retained
+/// surfaces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TerminalCapabilities {
     pub family: TerminalFamily,
