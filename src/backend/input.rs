@@ -107,6 +107,20 @@ pub(super) fn decode_alt_bytes(bytes: &[u8]) -> Option<TerminalEvent> {
     }
 }
 
+pub(super) fn decode_alt_escape_sequence_with_capabilities(
+    capabilities: TerminalCapabilities,
+    bytes: &[u8],
+) -> Option<TerminalEvent> {
+    let TerminalEvent::Key(mut key) =
+        decode_known_escape_sequence_with_capabilities(capabilities, bytes)?
+    else {
+        return None;
+    };
+
+    key.modifiers.alt = true;
+    Some(TerminalEvent::Key(key))
+}
+
 pub(super) fn bracketed_paste_char_event(ch: char) -> TerminalEvent {
     let code = match ch {
         '\n' => KeyCode::Enter,

@@ -49,11 +49,11 @@ use glyph::{TerminalOutputGlyph, terminal_output_glyph, write_glyph_with_profile
 #[cfg(test)]
 use input::{
     ALT_MODIFIERS, CONTROL_MODIFIERS, SHIFT_MODIFIERS, TERMINAL_ESCAPE_SEQUENCES,
-    bracketed_paste_char_event, decode_alt_byte, decode_alt_bytes, decode_byte,
-    decode_escape_sequence, decode_known_escape_sequence,
-    decode_known_escape_sequence_with_capabilities, decode_text_bytes, is_known_escape_prefix,
-    is_known_escape_prefix_of_longer, is_known_escape_prefix_with_capabilities,
-    terminal_escape_sequence_action,
+    bracketed_paste_char_event, decode_alt_byte, decode_alt_bytes,
+    decode_alt_escape_sequence_with_capabilities, decode_byte, decode_escape_sequence,
+    decode_known_escape_sequence, decode_known_escape_sequence_with_capabilities,
+    decode_text_bytes, is_known_escape_prefix, is_known_escape_prefix_of_longer,
+    is_known_escape_prefix_with_capabilities, terminal_escape_sequence_action,
 };
 
 #[cfg(unix)]
@@ -4016,6 +4016,88 @@ mod tests {
                 "{bytes:?}"
             );
         }
+    }
+
+    #[test]
+    fn decodes_alt_prefixed_escape_sequences() {
+        for (bytes, code, modifiers) in [
+            (b"[A".as_slice(), KeyCode::Up, ALT_MODIFIERS),
+            (b"[D", KeyCode::Left, ALT_MODIFIERS),
+            (b"OP", KeyCode::Function(1), ALT_MODIFIERS),
+            (b"[15~", KeyCode::Function(5), ALT_MODIFIERS),
+            (
+                b"[1;5A",
+                KeyCode::Up,
+                Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: true,
+                },
+            ),
+        ] {
+            assert_eq!(
+                decode_alt_escape_sequence_with_capabilities(
+                    TerminalCapabilities::default(),
+                    bytes
+                ),
+                Some(TerminalEvent::Key(KeyEvent { code, modifiers })),
+                "{bytes:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn alt_prefixed_escape_sequences_ignore_non_key_terminal_events() {
+        assert_eq!(
+            decode_alt_escape_sequence_with_capabilities(TerminalCapabilities::default(), b"[I"),
+            None
+        );
+        assert_eq!(
+            decode_alt_escape_sequence_with_capabilities(
+                TerminalCapabilities::default(),
+                b"[<0;4;5M"
+            ),
+            None
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ansi_backend_decodes_double_escape_alt_sequences() {
+        let mut backend = AnsiBackend::new();
+        backend.pending_input.extend([0x1b, 0x1b, b'[', b'A']);
+
+        assert_eq!(
+            backend.read_terminal_event_from_stdin().unwrap(),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Up,
+                modifiers: ALT_MODIFIERS,
+            })
+        );
+        assert!(backend.pending_input.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ansi_backend_preserves_invalid_double_escape_prefixes() {
+        let mut backend = AnsiBackend::new();
+        backend.pending_input.extend([0x1b, 0x1b, b'x']);
+
+        assert_eq!(
+            backend.read_terminal_event_from_stdin().unwrap(),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            })
+        );
+        assert_eq!(
+            backend.read_terminal_event_from_stdin().unwrap(),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: ALT_MODIFIERS,
+            })
+        );
+        assert!(backend.pending_input.is_empty());
     }
 
     #[test]

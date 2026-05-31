@@ -16,7 +16,8 @@ use super::control::{
 };
 use super::input::{
     ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS, ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS,
-    ESCAPE_SEQUENCE_MAX_BYTES, bracketed_paste_char_event, decode_alt_bytes, decode_byte,
+    ESCAPE_SEQUENCE_MAX_BYTES, bracketed_paste_char_event, decode_alt_bytes,
+    decode_alt_escape_sequence_with_capabilities, decode_byte,
     decode_known_escape_sequence_with_capabilities, decode_text_bytes,
     is_known_escape_prefix_of_longer_with_capabilities, is_known_escape_prefix_with_capabilities,
     utf8_sequence_len,
@@ -788,6 +789,88 @@ impl AnsiBackend {
                 return Ok(TerminalEvent::Resize(size));
             }
         };
+
+        if next_byte == 0x1b {
+            let mut suffix = Vec::new();
+
+            loop {
+                let next_suffix_byte = match self
+                    .read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)?
+                {
+                    ByteRead::Byte(byte) => byte,
+                    ByteRead::Timeout => {
+                        self.unread_bytes(&suffix);
+                        self.unread_bytes(&[0x1b]);
+                        let event = TerminalEvent::Key(KeyEvent {
+                            code: KeyCode::Escape,
+                            modifiers: Modifiers::default(),
+                        });
+                        trace_bytes("double-escape-timeout", &[0x1b], &event);
+                        return Ok(event);
+                    }
+                    ByteRead::Resize => {
+                        self.unread_bytes(&suffix);
+                        self.unread_bytes(&[0x1b]);
+                        self.unread_bytes(&[0x1b]);
+                        let size = self.refresh_terminal_size()?;
+                        trace_terminal_event(&TerminalEvent::Resize(size), "double-escape-resize");
+                        return Ok(TerminalEvent::Resize(size));
+                    }
+                };
+                suffix.push(next_suffix_byte);
+
+                if let Some(event) =
+                    decode_alt_escape_sequence_with_capabilities(self.capabilities, &suffix)
+                {
+                    if is_known_escape_prefix_of_longer_with_capabilities(
+                        self.capabilities,
+                        &suffix,
+                    ) {
+                        match self
+                            .read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)?
+                        {
+                            ByteRead::Byte(byte) => {
+                                suffix.push(byte);
+                                continue;
+                            }
+                            ByteRead::Timeout => {}
+                            ByteRead::Resize => {
+                                self.unread_bytes(&suffix);
+                                self.unread_bytes(&[0x1b]);
+                                self.unread_bytes(&[0x1b]);
+                                let size = self.refresh_terminal_size()?;
+                                trace_terminal_event(
+                                    &TerminalEvent::Resize(size),
+                                    "double-escape-ambiguous-resize",
+                                );
+                                return Ok(TerminalEvent::Resize(size));
+                            }
+                        }
+                    }
+
+                    let mut bytes = Vec::with_capacity(suffix.len() + 2);
+                    bytes.push(0x1b);
+                    bytes.push(0x1b);
+                    bytes.extend_from_slice(&suffix);
+                    trace_bytes("alt-escape-sequence", &bytes, &event);
+                    return Ok(event);
+                }
+
+                if decode_known_escape_sequence_with_capabilities(self.capabilities, &suffix)
+                    .is_some()
+                    || suffix == BRACKETED_PASTE_START
+                    || !is_known_escape_prefix_with_capabilities(self.capabilities, &suffix)
+                    || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES
+                {
+                    self.unread_bytes(&suffix);
+                    self.unread_bytes(&[0x1b]);
+                    return Ok(TerminalEvent::Key(KeyEvent {
+                        code: KeyCode::Escape,
+                        modifiers: Modifiers::default(),
+                    }));
+                }
+            }
+        }
 
         if next_byte != b'[' && next_byte != b'O' {
             let (bytes, event) = self.read_alt_text_event(next_byte)?;
