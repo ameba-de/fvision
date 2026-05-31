@@ -175,6 +175,13 @@ pub struct TerminalDetection {
     pub profile_override_status: TerminalProfileOverride,
     pub profile_override: Option<TerminalProfile>,
     pub capability_source: TerminalCapabilitySourceKind,
+    /// Whether a compiled terminfo entry was available before source selection.
+    ///
+    /// This can be true even when [`Self::capability_source`] is not
+    /// [`TerminalCapabilitySourceKind::Terminfo`], for example when a forced
+    /// diagnostic profile wins or when xterm-like paths intentionally keep
+    /// their current heuristic profile until active probes/config exist.
+    pub terminfo_available: bool,
     pub capabilities: TerminalCapabilities,
 }
 
@@ -374,6 +381,7 @@ impl TerminalDetector {
         let profile_override_raw = self.profile_override_raw();
         let profile_override = self.profile_override_status.profile();
         let term_lower = self.term.to_ascii_lowercase();
+        let terminfo_available = self.terminfo_evidence.is_some();
         let source = self.capability_source(&term_lower, profile_override);
         let kind = source.kind();
         let capability_source = source.source_kind();
@@ -393,6 +401,7 @@ impl TerminalDetector {
             profile_override_status: self.profile_override_status,
             profile_override,
             capability_source,
+            terminfo_available,
             capabilities,
         }
     }

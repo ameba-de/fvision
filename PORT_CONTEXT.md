@@ -248,6 +248,9 @@ Current practical status:
   - `TerminalDetection` now reports `TerminalCapabilitySourceKind` so
     diagnostics can distinguish forced profiles, terminfo evidence, and the
     built-in heuristic fallback
+  - `TerminalDetection::terminfo_available` reports whether compiled terminfo
+    evidence was present even when a forced profile or xterm-like heuristic
+    intentionally wins source selection
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with

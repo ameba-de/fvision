@@ -1366,6 +1366,7 @@ mod tests {
             detection.capability_source,
             TerminalCapabilitySourceKind::Terminfo
         );
+        assert!(detection.terminfo_available);
         assert_eq!(detection.capabilities.family, TerminalFamily::Unknown);
         assert_eq!(
             detection.capabilities.color_mode,
@@ -1405,6 +1406,7 @@ mod tests {
             linux.capability_source,
             TerminalCapabilitySourceKind::Terminfo
         );
+        assert!(linux.terminfo_available);
         assert_eq!(linux.capabilities.family, TerminalFamily::LinuxConsole);
         assert_eq!(
             linux.capabilities.glyph_mode,
@@ -1431,6 +1433,7 @@ mod tests {
             freebsd.capability_source,
             TerminalCapabilitySourceKind::Terminfo
         );
+        assert!(freebsd.terminfo_available);
         assert_eq!(freebsd.capabilities.family, TerminalFamily::FreeBsdConsole);
         assert_eq!(
             freebsd.capabilities.glyph_mode,
@@ -1467,7 +1470,39 @@ mod tests {
             detection.kind,
             TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
         );
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::ForcedProfile
+        );
+        assert!(detection.terminfo_available);
         assert_eq!(detection.capabilities, TerminalCapabilities::vt100());
+    }
+
+    #[test]
+    fn terminal_detector_reports_ignored_terminfo_for_xterm_like_terms() {
+        let evidence = super::capabilities::TerminfoEvidence::new()
+            .with_colors(8)
+            .with_acs(true)
+            .with_cursor_visibility(true);
+        let detection = super::capabilities::TerminalDetector::new(
+            "xterm-256color",
+            "",
+            "C",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_terminfo_evidence(evidence)
+        .detect();
+
+        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::Heuristic
+        );
+        assert!(detection.terminfo_available);
+        assert!(detection.capabilities.mouse_reporting);
+        assert!(detection.capabilities.focus_reporting);
+        assert!(detection.capabilities.bracketed_paste);
     }
 
     #[test]
@@ -1487,6 +1522,7 @@ mod tests {
 
         assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
         assert_eq!(detection.capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert!(detection.terminfo_available);
         assert_eq!(
             detection.capabilities.glyph_mode,
             TerminalGlyphMode::AlternateCharacterSet

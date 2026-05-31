@@ -41,6 +41,7 @@ fn main() {
     println!("  locale: {:?}", detection.locale);
     println!("  kind: {:?}", detection.kind);
     println!("  capability_source: {:?}", detection.capability_source);
+    println!("  terminfo_available: {}", detection.terminfo_available);
     println!(
         "  profile_override_raw: {:?}",
         detection.profile_override_raw
