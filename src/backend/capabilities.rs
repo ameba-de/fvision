@@ -349,8 +349,14 @@ impl TerminalDetector {
         let profile_override_raw = self.profile_override_raw();
         let profile_override = self.profile_override_status.profile();
         let term_lower = self.term.to_ascii_lowercase();
-        let kind = self.detection_kind(&term_lower, profile_override);
-        let capabilities = self.capabilities(kind, &term_lower, profile_override);
+        let source = self.capability_source(&term_lower, profile_override);
+        let kind = source.kind();
+        let capabilities = source.capabilities(
+            &term_lower,
+            &self.color_term,
+            &self.locale,
+            self.default_family,
+        );
 
         TerminalDetection {
             term: self.term,
@@ -372,14 +378,20 @@ impl TerminalDetector {
         }
     }
 
-    fn detection_kind(
+    fn capability_source(
         &self,
         term_lower: &str,
         profile_override: Option<TerminalProfile>,
-    ) -> TerminalDetectionKind {
+    ) -> TerminalCapabilitySource {
         if let Some(profile) = profile_override {
-            TerminalDetectionKind::ForcedProfile(profile)
-        } else if matches!(self.default_family, TerminalFamily::WindowsVirtualTerminal) {
+            TerminalCapabilitySource::ForcedProfile(profile)
+        } else {
+            TerminalCapabilitySource::Heuristic(self.heuristic_detection_kind(term_lower))
+        }
+    }
+
+    fn heuristic_detection_kind(&self, term_lower: &str) -> TerminalDetectionKind {
+        if matches!(self.default_family, TerminalFamily::WindowsVirtualTerminal) {
             TerminalDetectionKind::XtermLike
         } else if term_lower.is_empty() {
             TerminalDetectionKind::MissingTerm
@@ -399,25 +411,37 @@ impl TerminalDetector {
             TerminalDetectionKind::XtermLike
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum TerminalCapabilitySource {
+    /// Explicit diagnostic profile selected before any automatic discovery.
+    ForcedProfile(TerminalProfile),
+    /// Current fallback while richer terminfo/probe sources are added.
+    Heuristic(TerminalDetectionKind),
+}
+
+impl TerminalCapabilitySource {
+    const fn kind(self) -> TerminalDetectionKind {
+        match self {
+            Self::ForcedProfile(profile) => TerminalDetectionKind::ForcedProfile(profile),
+            Self::Heuristic(kind) => kind,
+        }
+    }
 
     fn capabilities(
-        &self,
-        kind: TerminalDetectionKind,
+        self,
         term_lower: &str,
-        profile_override: Option<TerminalProfile>,
+        color_term: &str,
+        locale: &str,
+        default_family: TerminalFamily,
     ) -> TerminalCapabilities {
-        profile_override.map_or_else(
-            || {
-                capabilities_for_detection(
-                    kind,
-                    term_lower,
-                    &self.color_term,
-                    &self.locale,
-                    self.default_family,
-                )
-            },
-            TerminalProfile::capabilities,
-        )
+        match self {
+            Self::ForcedProfile(profile) => profile.capabilities(),
+            Self::Heuristic(kind) => {
+                capabilities_for_detection(kind, term_lower, color_term, locale, default_family)
+            }
+        }
     }
 }
 

@@ -229,6 +229,10 @@ Current practical status:
   - detection classification now goes through an internal `TerminalDetector`
     helper; this keeps current behavior unchanged while giving future terminfo
     and probe work a focused place to plug in
+  - `TerminalDetector` now chooses an internal capability source before
+    building capabilities; today that source is either a forced diagnostic
+    profile or the existing heuristic fallback, leaving a natural slot for
+    terminfo/probes between them
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with
