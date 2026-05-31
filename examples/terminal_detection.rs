@@ -21,6 +21,8 @@ fn main() {
     println!("  LC_ALL: {}", env_value("LC_ALL"));
     println!("  LC_CTYPE: {}", env_value("LC_CTYPE"));
     println!("  LANG: {}", env_value("LANG"));
+    println!("  TERMINFO: {}", env_value("TERMINFO"));
+    println!("  TERMINFO_DIRS: {}", env_value("TERMINFO_DIRS"));
     println!(
         "  FVISION_TERMINAL_PROFILE: {}",
         profile_override.as_deref().unwrap_or("<unset>")
