@@ -34,6 +34,104 @@ pub(super) enum TerminalControl {
     CursorHome,
 }
 
+/// Named terminal session controls selected by capability/session planning.
+///
+/// These are diagnostics-friendly control names, not raw byte sequences. A
+/// concrete backend may emit an ANSI escape, call a native console API, or
+/// ignore a control that is unsupported by the selected terminal profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalSessionControl {
+    EnableMouseButtonReporting,
+    EnableMouseDragReporting,
+    EnableMouseAllMotionReporting,
+    EnableSgrMouse,
+    DisableMouseReporting,
+    EnableFocusReporting,
+    DisableFocusReporting,
+    EnableBracketedPaste,
+    DisableBracketedPaste,
+    HideCursor,
+    ShowCursor,
+    SetCursorSteadyBlock,
+    RestoreCursorShape,
+    EnterAlternateScreen,
+    ExitAlternateScreen,
+    DisableAutowrap,
+    EnableAutowrap,
+}
+
+impl TerminalSessionControl {
+    fn from_terminal_control(control: TerminalControl) -> Option<Self> {
+        match control {
+            TerminalControl::EnableMouseButtonReporting => Some(Self::EnableMouseButtonReporting),
+            TerminalControl::EnableMouseDragReporting => Some(Self::EnableMouseDragReporting),
+            TerminalControl::EnableMouseAllMotionReporting => {
+                Some(Self::EnableMouseAllMotionReporting)
+            }
+            TerminalControl::EnableSgrMouse => Some(Self::EnableSgrMouse),
+            TerminalControl::DisableMouseReporting => Some(Self::DisableMouseReporting),
+            TerminalControl::EnableFocusReporting => Some(Self::EnableFocusReporting),
+            TerminalControl::DisableFocusReporting => Some(Self::DisableFocusReporting),
+            TerminalControl::EnableBracketedPaste => Some(Self::EnableBracketedPaste),
+            TerminalControl::DisableBracketedPaste => Some(Self::DisableBracketedPaste),
+            TerminalControl::HideCursor => Some(Self::HideCursor),
+            TerminalControl::ShowCursor => Some(Self::ShowCursor),
+            TerminalControl::SetCursorSteadyBlock => Some(Self::SetCursorSteadyBlock),
+            TerminalControl::RestoreCursorShape => Some(Self::RestoreCursorShape),
+            TerminalControl::EnterAlternateScreen => Some(Self::EnterAlternateScreen),
+            TerminalControl::ExitAlternateScreen => Some(Self::ExitAlternateScreen),
+            TerminalControl::DisableAutowrap => Some(Self::DisableAutowrap),
+            TerminalControl::EnableAutowrap => Some(Self::EnableAutowrap),
+            TerminalControl::ResetStyle
+            | TerminalControl::ClearScreen
+            | TerminalControl::CursorHome => None,
+        }
+    }
+}
+
+/// Input/output terminal controls that the built-in ANSI drivers will request.
+///
+/// This is intended for diagnostics and tests. It lets applications inspect the
+/// effect of terminal capability detection and [`TerminalSessionOptions`]
+/// without entering raw mode or writing escape sequences to the terminal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalSessionPlan {
+    pub input_enter: Vec<TerminalSessionControl>,
+    pub input_exit: Vec<TerminalSessionControl>,
+    pub output_enter: Vec<TerminalSessionControl>,
+    pub output_exit: Vec<TerminalSessionControl>,
+}
+
+impl TerminalSessionPlan {
+    #[must_use]
+    pub fn from_capabilities(capabilities: TerminalCapabilities) -> Self {
+        Self::from_capabilities_and_options(capabilities, TerminalSessionOptions::default())
+    }
+
+    #[must_use]
+    pub fn from_capabilities_and_options(
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> Self {
+        Self {
+            input_enter: map_session_controls(input_session_enter_controls(capabilities, options)),
+            input_exit: map_session_controls(input_session_exit_controls(capabilities, options)),
+            output_enter: map_session_controls(output_session_enter_controls(
+                capabilities,
+                options,
+            )),
+            output_exit: map_session_controls(output_session_exit_controls(capabilities, options)),
+        }
+    }
+}
+
+fn map_session_controls(controls: Vec<TerminalControl>) -> Vec<TerminalSessionControl> {
+    controls
+        .into_iter()
+        .filter_map(TerminalSessionControl::from_terminal_control)
+        .collect()
+}
+
 impl TerminalControl {
     const fn xterm_sequence(self) -> &'static [u8] {
         match self {

@@ -73,6 +73,77 @@ pub enum TerminalDetectionKind {
     BasicAnsi,
     /// Modern xterm-compatible terminal profile.
     XtermLike,
+    /// A named profile was forced through `FVISION_TERMINAL_PROFILE`.
+    ForcedProfile(TerminalProfile),
+}
+
+/// Named terminal profiles that can be selected explicitly for diagnostics.
+///
+/// Normal applications should rely on autodetection. These names exist so tests
+/// and developers can force conservative paths such as VT100 or console-style
+/// behavior on a modern terminal without changing application startup code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalProfile {
+    XtermLike,
+    Vt100,
+    LinuxConsole,
+    FreeBsdConsole,
+    Dumb,
+}
+
+/// Parsed state of `FVISION_TERMINAL_PROFILE`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TerminalProfileOverride {
+    Unset,
+    Recognized {
+        raw: Option<String>,
+        profile: TerminalProfile,
+    },
+    Unrecognized {
+        raw: String,
+    },
+}
+
+impl TerminalProfileOverride {
+    #[must_use]
+    pub fn from_raw(raw: Option<String>) -> Self {
+        match raw {
+            Some(raw) => TerminalProfile::from_name(&raw).map_or(
+                Self::Unrecognized { raw: raw.clone() },
+                |profile| Self::Recognized {
+                    raw: Some(raw),
+                    profile,
+                },
+            ),
+            None => Self::Unset,
+        }
+    }
+
+    #[must_use]
+    pub const fn profile(&self) -> Option<TerminalProfile> {
+        match self {
+            Self::Recognized { profile, .. } => Some(*profile),
+            Self::Unset | Self::Unrecognized { .. } => None,
+        }
+    }
+}
+
+impl TerminalProfile {
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        let normalized = name
+            .trim()
+            .to_ascii_lowercase()
+            .replace(['-', '_', ' '], "");
+        match normalized.as_str() {
+            "xterm" | "xtermlike" | "xterm256color" => Some(Self::XtermLike),
+            "vt" | "vt100" | "ansi" | "basicansi" | "basic" => Some(Self::Vt100),
+            "linux" | "linuxconsole" => Some(Self::LinuxConsole),
+            "freebsd" | "freebsdconsole" | "cons25" => Some(Self::FreeBsdConsole),
+            "dumb" | "unknown" | "monochrome" => Some(Self::Dumb),
+            _ => None,
+        }
+    }
 }
 
 /// Inspectable result of terminal environment detection.
@@ -87,37 +158,175 @@ pub struct TerminalDetection {
     pub color_term: String,
     pub locale: String,
     pub kind: TerminalDetectionKind,
+    pub profile_override_raw: Option<String>,
+    pub profile_override_status: TerminalProfileOverride,
+    pub profile_override: Option<TerminalProfile>,
     pub capabilities: TerminalCapabilities,
 }
 
 impl TerminalDetection {
     #[must_use]
     pub fn from_environment() -> Self {
+        Self::from_environment_for_family(TerminalFamily::PosixTerminal)
+    }
+
+    /// Builds detection from process environment values for a known terminal family.
+    ///
+    /// This is mainly for built-in terminal hosts. Custom non-terminal hosts
+    /// should generally implement [`crate::driver::InputDriver`] and
+    /// [`crate::driver::OutputDriver`] directly instead of pretending to be a
+    /// terminal.
+    #[must_use]
+    pub fn from_environment_for_family(default_family: TerminalFamily) -> Self {
         let term = env::var("TERM").unwrap_or_default();
         let color_term = env::var("COLORTERM").unwrap_or_default();
         let locale = env::var("LC_ALL")
             .or_else(|_| env::var("LC_CTYPE"))
             .or_else(|_| env::var("LANG"))
             .unwrap_or_default();
+        let profile_override = env::var("FVISION_TERMINAL_PROFILE").ok();
 
-        Self::from_values(term, color_term, locale)
+        Self::from_values_with_raw_profile_override_for_family(
+            term,
+            color_term,
+            locale,
+            profile_override,
+            default_family,
+        )
     }
 
+    /// Builds detection from explicit environment-like values for a POSIX terminal.
     #[must_use]
     pub fn from_values(
         term: impl Into<String>,
         color_term: impl Into<String>,
         locale: impl Into<String>,
     ) -> Self {
+        Self::from_values_for_family(term, color_term, locale, TerminalFamily::PosixTerminal)
+    }
+
+    /// Builds detection from explicit environment-like values for a known terminal family.
+    #[must_use]
+    pub fn from_values_for_family(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+        default_family: TerminalFamily,
+    ) -> Self {
+        Self::from_values_with_profile_override_status_for_family(
+            term,
+            color_term,
+            locale,
+            TerminalProfileOverride::Unset,
+            default_family,
+        )
+    }
+
+    /// Builds a detection result with a parsed diagnostic profile override.
+    ///
+    /// Use this when tests or callers already have a [`TerminalProfile`]. To
+    /// preserve and report the original environment string, use
+    /// [`Self::from_values_with_raw_profile_override`] instead.
+    #[must_use]
+    pub fn from_values_with_profile_override(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+        profile_override: Option<TerminalProfile>,
+    ) -> Self {
+        Self::from_values_with_profile_override_for_family(
+            term,
+            color_term,
+            locale,
+            profile_override,
+            TerminalFamily::PosixTerminal,
+        )
+    }
+
+    /// Builds a detection result with a parsed diagnostic profile override for a known family.
+    #[must_use]
+    pub fn from_values_with_profile_override_for_family(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+        profile_override: Option<TerminalProfile>,
+        default_family: TerminalFamily,
+    ) -> Self {
+        Self::from_values_with_profile_override_status_for_family(
+            term,
+            color_term,
+            locale,
+            profile_override
+                .map(|profile| TerminalProfileOverride::Recognized { raw: None, profile })
+                .unwrap_or(TerminalProfileOverride::Unset),
+            default_family,
+        )
+    }
+
+    /// Builds a detection result with the raw diagnostic profile override.
+    ///
+    /// This mirrors `FVISION_TERMINAL_PROFILE` handling and records
+    /// unrecognized values as [`TerminalProfileOverride::Unrecognized`].
+    #[must_use]
+    pub fn from_values_with_raw_profile_override(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+        profile_override: Option<String>,
+    ) -> Self {
+        Self::from_values_with_raw_profile_override_for_family(
+            term,
+            color_term,
+            locale,
+            profile_override,
+            TerminalFamily::PosixTerminal,
+        )
+    }
+
+    /// Builds a detection result with a raw diagnostic profile override for a known family.
+    #[must_use]
+    pub fn from_values_with_raw_profile_override_for_family(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+        profile_override: Option<String>,
+        default_family: TerminalFamily,
+    ) -> Self {
+        Self::from_values_with_profile_override_status_for_family(
+            term,
+            color_term,
+            locale,
+            TerminalProfileOverride::from_raw(profile_override),
+            default_family,
+        )
+    }
+
+    fn from_values_with_profile_override_status_for_family(
+        term: impl Into<String>,
+        color_term: impl Into<String>,
+        locale: impl Into<String>,
+        profile_override_status: TerminalProfileOverride,
+        default_family: TerminalFamily,
+    ) -> Self {
         let term = term.into();
         let color_term = color_term.into();
         let locale = locale.into();
+        let profile_override_raw = match &profile_override_status {
+            TerminalProfileOverride::Recognized { raw, .. } => raw.clone(),
+            TerminalProfileOverride::Unrecognized { raw } => Some(raw.clone()),
+            TerminalProfileOverride::Unset => None,
+        };
+        let profile_override = profile_override_status.profile();
         let term_lower = term.to_ascii_lowercase();
-        let kind = if term_lower.is_empty() {
+        let kind = if let Some(profile) = profile_override {
+            TerminalDetectionKind::ForcedProfile(profile)
+        } else if matches!(default_family, TerminalFamily::WindowsVirtualTerminal) {
+            TerminalDetectionKind::XtermLike
+        } else if term_lower.is_empty() {
             TerminalDetectionKind::MissingTerm
         } else if term_lower == "dumb" {
             TerminalDetectionKind::Dumb
-        } else if term_lower == "linux" {
+        } else if term_lower == "linux" || term_lower.starts_with("linux-") {
             TerminalDetectionKind::LinuxConsole
         } else if term_lower.starts_with("cons") || term_lower.starts_with("freebsd") {
             TerminalDetectionKind::FreeBsdConsole
@@ -130,13 +339,19 @@ impl TerminalDetection {
         } else {
             TerminalDetectionKind::XtermLike
         };
-        let capabilities = capabilities_for_detection(kind, &term_lower, &color_term, &locale);
+        let capabilities = profile_override.map_or_else(
+            || capabilities_for_detection(kind, &term_lower, &color_term, &locale, default_family),
+            TerminalProfile::capabilities,
+        );
 
         Self {
             term,
             color_term,
             locale,
             kind,
+            profile_override_raw,
+            profile_override_status,
+            profile_override,
             capabilities,
         }
     }
@@ -321,6 +536,21 @@ impl TerminalCapabilities {
     }
 }
 
+impl TerminalProfile {
+    #[must_use]
+    pub const fn capabilities(self) -> TerminalCapabilities {
+        match self {
+            Self::XtermLike => TerminalCapabilities::xterm_like(),
+            Self::Vt100 => TerminalCapabilities::vt100(),
+            Self::LinuxConsole => TerminalCapabilities::linux_console(),
+            Self::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
+            Self::Dumb => {
+                TerminalCapabilities::unknown().with_color_mode(TerminalColorMode::Monochrome)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 pub(super) fn terminal_capabilities_from_values(
     term: &str,
@@ -335,15 +565,23 @@ fn capabilities_for_detection(
     term_lower: &str,
     color_term: &str,
     locale: &str,
+    default_family: TerminalFamily,
 ) -> TerminalCapabilities {
     let mut capabilities = match kind {
+        TerminalDetectionKind::ForcedProfile(profile) => return profile.capabilities(),
         TerminalDetectionKind::MissingTerm | TerminalDetectionKind::Dumb => {
             TerminalCapabilities::unknown()
         }
         TerminalDetectionKind::LinuxConsole => TerminalCapabilities::linux_console(),
         TerminalDetectionKind::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
         TerminalDetectionKind::BasicAnsi => TerminalCapabilities::vt100(),
-        TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like(),
+        TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like().with_family(
+            if matches!(default_family, TerminalFamily::WindowsVirtualTerminal) {
+                TerminalFamily::WindowsVirtualTerminal
+            } else {
+                TerminalFamily::PosixTerminal
+            },
+        ),
     };
 
     let color_term_lower = color_term.to_ascii_lowercase();

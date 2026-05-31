@@ -1,0 +1,58 @@
+use std::env;
+
+use fvision::prelude::*;
+
+fn env_value(name: &str) -> String {
+    env::var(name).unwrap_or_else(|_| "<unset>".to_string())
+}
+
+fn main() {
+    let detection = TerminalDetection::from_environment();
+    let profile_override = env::var("FVISION_TERMINAL_PROFILE").ok();
+    let parsed_profile = profile_override
+        .as_deref()
+        .and_then(TerminalProfile::from_name);
+    let plan = TerminalSessionPlan::from_capabilities(detection.capabilities);
+    let auto_host = AutoHostDriver::detection();
+
+    println!("Environment");
+    println!("  TERM: {}", env_value("TERM"));
+    println!("  COLORTERM: {}", env_value("COLORTERM"));
+    println!("  LC_ALL: {}", env_value("LC_ALL"));
+    println!("  LC_CTYPE: {}", env_value("LC_CTYPE"));
+    println!("  LANG: {}", env_value("LANG"));
+    println!(
+        "  FVISION_TERMINAL_PROFILE: {}",
+        profile_override.as_deref().unwrap_or("<unset>")
+    );
+    println!("  parsed override: {parsed_profile:?}");
+    println!();
+
+    println!("Auto Host");
+    println!("  kind: {:?}", auto_host.kind);
+    println!("  terminal detected: {}", auto_host.terminal.is_some());
+    println!();
+
+    println!("Terminal Detection");
+    println!("  term: {:?}", detection.term);
+    println!("  color_term: {:?}", detection.color_term);
+    println!("  locale: {:?}", detection.locale);
+    println!("  kind: {:?}", detection.kind);
+    println!(
+        "  profile_override_raw: {:?}",
+        detection.profile_override_raw
+    );
+    println!(
+        "  profile_override_status: {:?}",
+        detection.profile_override_status
+    );
+    println!("  profile_override: {:?}", detection.profile_override);
+    println!("  capabilities: {:#?}", detection.capabilities);
+    println!();
+
+    println!("Default Session Plan");
+    println!("  input enter: {:?}", plan.input_enter);
+    println!("  input exit: {:?}", plan.input_exit);
+    println!("  output enter: {:?}", plan.output_enter);
+    println!("  output exit: {:?}", plan.output_exit);
+}

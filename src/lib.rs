@@ -16,12 +16,20 @@
 //! - use the built-in ANSI/VT terminal drivers for ordinary console programs
 //! - plug in an emulator that draws an FV screen into a GUI window
 //! - map the same UI onto an embedded character display and a few buttons
+//! - bypass terminal detection entirely with custom [`InputDriver`] /
+//!   [`OutputDriver`] implementations
 //!
 //! The built-in drivers are:
 //! - [`AutoHostDriver`] as the platform-neutral default selected by
 //!   [`AutoHostDriver::autodetect`]
 //! - [`AutoHostDetection`] / [`TerminalDetection`] for tests and diagnostics
 //!   that need to inspect what autodetection selected and why
+//! - [`TerminalProfile`] for named diagnostic terminal profiles such as VT100,
+//!   Linux console, FreeBSD console, xterm-like, or dumb/monochrome
+//! - [`TerminalProfileOverride`] to distinguish unset, recognized, and
+//!   unrecognized diagnostic profile overrides
+//! - [`TerminalSessionPlan`] to inspect which terminal controls a detected
+//!   profile will request before entering an interactive session
 //! - [`AnsiTerminalDriver`] as the combined default ANSI/VT terminal host
 //!   created through [`AnsiTerminalDriver::autodetect`]
 //! - [`AnsiInputDriver`] / [`AnsiOutputDriver`] for interactive terminals
@@ -78,7 +86,8 @@ pub mod prelude {
         AutoHostKind, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,
         MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalColorMode,
         TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
-        TerminalMouseTrackingMode, TerminalSessionOptions, WindowsInputDriver,
+        TerminalMouseTrackingMode, TerminalProfile, TerminalProfileOverride,
+        TerminalSessionControl, TerminalSessionOptions, TerminalSessionPlan, WindowsInputDriver,
         WindowsNativeConsoleDriver, WindowsOutputDriver,
     };
     pub use crate::widgets::{
@@ -118,7 +127,8 @@ pub use driver::{
     AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
     AutoHostKind, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalCapabilities,
     TerminalColorMode, TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
-    TerminalMouseTrackingMode, TerminalSessionOptions, WindowsNativeConsoleDriver,
+    TerminalMouseTrackingMode, TerminalProfile, TerminalProfileOverride, TerminalSessionControl,
+    TerminalSessionOptions, TerminalSessionPlan, WindowsNativeConsoleDriver,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,

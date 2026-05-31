@@ -30,7 +30,8 @@ mod renderer;
 use capabilities::terminal_capabilities_from_values;
 pub use capabilities::{
     TerminalCapabilities, TerminalColorMode, TerminalDetection, TerminalDetectionKind,
-    TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalSessionOptions,
+    TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
+    TerminalProfileOverride, TerminalSessionOptions,
 };
 #[cfg(test)]
 use color::{TerminalOutputColor, terminal_output_color};
@@ -41,6 +42,7 @@ use control::{
     mouse_reporting_tracking_control, output_session_enter_controls, output_session_exit_controls,
     sgr_mouse_reporting_control, write_cursor_position_with_profile, write_style_with_profile,
 };
+pub use control::{TerminalSessionControl, TerminalSessionPlan};
 #[cfg(test)]
 use glyph::{TerminalOutputGlyph, terminal_output_glyph, write_glyph_with_profile};
 #[cfg(test)]
@@ -411,11 +413,15 @@ fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriv
     match detection.kind {
         AutoHostKind::WindowsNativeConsole => AutoHostDriver::WindowsNativeConsole(Box::default()),
         AutoHostKind::WindowsVirtualTerminal => {
-            let capabilities = detection
-                .terminal
-                .map_or_else(TerminalCapabilities::from_environment, |terminal| {
-                    terminal.capabilities
-                });
+            let capabilities = detection.terminal.map_or_else(
+                || {
+                    TerminalDetection::from_environment_for_family(
+                        TerminalFamily::WindowsVirtualTerminal,
+                    )
+                    .capabilities
+                },
+                |terminal| terminal.capabilities,
+            );
             AutoHostDriver::WindowsVirtualTerminal(Box::new(AnsiTerminalDriver::with_capabilities(
                 capabilities,
             )))
@@ -1081,21 +1087,31 @@ mod tests {
 
     #[test]
     fn terminal_capabilities_classify_linux_console_conservatively() {
-        let capabilities = terminal_capabilities_from_values("linux", "", "C");
-        assert_eq!(capabilities, TerminalCapabilities::linux_console());
-        assert_eq!(capabilities.family, TerminalFamily::LinuxConsole);
-        assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
-        assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::CodePage437);
-        assert!(!capabilities.cursor_shape);
-        assert!(!capabilities.focus_reporting);
-        assert!(!capabilities.mouse_reporting);
-        assert!(!capabilities.mouse_drag_reporting);
-        assert!(!capabilities.mouse_all_motion_reporting);
-        assert!(!capabilities.sgr_mouse);
-        assert!(!capabilities.bracketed_paste);
-        assert!(!capabilities.alternate_screen);
-        assert!(!capabilities.autowrap_control);
-        assert!(!capabilities.cursor_visibility);
+        for term in ["linux", "linux-16color"] {
+            let capabilities = terminal_capabilities_from_values(term, "", "C");
+            assert_eq!(
+                capabilities,
+                TerminalCapabilities::linux_console(),
+                "{term}"
+            );
+            assert_eq!(capabilities.family, TerminalFamily::LinuxConsole, "{term}");
+            assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16, "{term}");
+            assert_eq!(
+                capabilities.glyph_mode,
+                TerminalGlyphMode::CodePage437,
+                "{term}"
+            );
+            assert!(!capabilities.cursor_shape, "{term}");
+            assert!(!capabilities.focus_reporting, "{term}");
+            assert!(!capabilities.mouse_reporting, "{term}");
+            assert!(!capabilities.mouse_drag_reporting, "{term}");
+            assert!(!capabilities.mouse_all_motion_reporting, "{term}");
+            assert!(!capabilities.sgr_mouse, "{term}");
+            assert!(!capabilities.bracketed_paste, "{term}");
+            assert!(!capabilities.alternate_screen, "{term}");
+            assert!(!capabilities.autowrap_control, "{term}");
+            assert!(!capabilities.cursor_visibility, "{term}");
+        }
     }
 
     #[test]
@@ -1113,22 +1129,33 @@ mod tests {
 
     #[test]
     fn terminal_capabilities_classify_freebsd_console_conservatively() {
-        let capabilities = terminal_capabilities_from_values("cons25", "", "C");
-        assert_eq!(capabilities, TerminalCapabilities::freebsd_console());
-        assert_eq!(capabilities.family, TerminalFamily::FreeBsdConsole);
-        assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
-        assert_eq!(
-            capabilities.glyph_mode,
-            TerminalGlyphMode::AlternateCharacterSet
-        );
-        assert!(!capabilities.cursor_shape);
-        assert!(!capabilities.focus_reporting);
-        assert!(!capabilities.mouse_reporting);
-        assert!(!capabilities.sgr_mouse);
-        assert!(!capabilities.bracketed_paste);
-        assert!(!capabilities.alternate_screen);
-        assert!(!capabilities.autowrap_control);
-        assert!(!capabilities.cursor_visibility);
+        for term in ["cons25", "cons25w", "cons25-m", "freebsd", "freebsd-vt"] {
+            let capabilities = terminal_capabilities_from_values(term, "", "C");
+            assert_eq!(
+                capabilities,
+                TerminalCapabilities::freebsd_console(),
+                "{term}"
+            );
+            assert_eq!(
+                capabilities.family,
+                TerminalFamily::FreeBsdConsole,
+                "{term}"
+            );
+            assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16, "{term}");
+            assert_eq!(
+                capabilities.glyph_mode,
+                TerminalGlyphMode::AlternateCharacterSet,
+                "{term}"
+            );
+            assert!(!capabilities.cursor_shape, "{term}");
+            assert!(!capabilities.focus_reporting, "{term}");
+            assert!(!capabilities.mouse_reporting, "{term}");
+            assert!(!capabilities.sgr_mouse, "{term}");
+            assert!(!capabilities.bracketed_paste, "{term}");
+            assert!(!capabilities.alternate_screen, "{term}");
+            assert!(!capabilities.autowrap_control, "{term}");
+            assert!(!capabilities.cursor_visibility, "{term}");
+        }
     }
 
     #[test]
@@ -1170,6 +1197,148 @@ mod tests {
     }
 
     #[test]
+    fn terminal_profile_names_accept_common_override_spellings() {
+        assert_eq!(
+            TerminalProfile::from_name("xterm-like"),
+            Some(TerminalProfile::XtermLike)
+        );
+        assert_eq!(
+            TerminalProfile::from_name("basic_ansi"),
+            Some(TerminalProfile::Vt100)
+        );
+        assert_eq!(
+            TerminalProfile::from_name("ansi"),
+            Some(TerminalProfile::Vt100)
+        );
+        assert_eq!(
+            TerminalProfile::from_name("linux console"),
+            Some(TerminalProfile::LinuxConsole)
+        );
+        assert_eq!(
+            TerminalProfile::from_name("cons25"),
+            Some(TerminalProfile::FreeBsdConsole)
+        );
+        assert_eq!(
+            TerminalProfile::from_name("monochrome"),
+            Some(TerminalProfile::Dumb)
+        );
+        assert_eq!(TerminalProfile::from_name("definitely-not-real"), None);
+    }
+
+    #[test]
+    fn terminal_detection_can_force_exact_named_profile() {
+        let detection = TerminalDetection::from_values_with_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some(TerminalProfile::Vt100),
+        );
+
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
+        );
+        assert_eq!(detection.profile_override_raw, None);
+        assert_eq!(detection.profile_override, Some(TerminalProfile::Vt100));
+        assert_eq!(detection.capabilities, TerminalCapabilities::vt100());
+        assert_eq!(detection.capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert!(!detection.capabilities.mouse_reporting);
+        assert!(!detection.capabilities.focus_reporting);
+    }
+
+    #[test]
+    fn terminal_detection_records_unrecognized_raw_profile_override() {
+        let detection = TerminalDetection::from_values_with_raw_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some("not-real".to_string()),
+        );
+
+        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(detection.profile_override_raw, Some("not-real".to_string()));
+        assert_eq!(
+            detection.profile_override_status,
+            TerminalProfileOverride::Unrecognized {
+                raw: "not-real".to_string()
+            }
+        );
+        assert_eq!(detection.profile_override, None);
+        assert_eq!(
+            detection.capabilities.color_mode,
+            TerminalColorMode::TrueColor
+        );
+        assert!(detection.capabilities.mouse_reporting);
+    }
+
+    #[test]
+    fn terminal_detection_records_recognized_raw_profile_override() {
+        let detection = TerminalDetection::from_values_with_raw_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some("basic_ansi".to_string()),
+        );
+
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
+        );
+        assert_eq!(
+            detection.profile_override_status,
+            TerminalProfileOverride::Recognized {
+                raw: Some("basic_ansi".to_string()),
+                profile: TerminalProfile::Vt100,
+            }
+        );
+        assert_eq!(
+            detection.profile_override_raw,
+            Some("basic_ansi".to_string())
+        );
+        assert_eq!(detection.profile_override, Some(TerminalProfile::Vt100));
+        assert_eq!(detection.capabilities, TerminalCapabilities::vt100());
+    }
+
+    #[test]
+    fn terminal_session_plan_exposes_diagnostic_control_names() {
+        let plan = TerminalSessionPlan::from_capabilities(TerminalCapabilities::xterm_like());
+
+        assert_eq!(
+            plan.input_enter,
+            vec![
+                TerminalSessionControl::EnableMouseAllMotionReporting,
+                TerminalSessionControl::EnableSgrMouse,
+                TerminalSessionControl::EnableFocusReporting,
+                TerminalSessionControl::EnableBracketedPaste,
+            ]
+        );
+        assert_eq!(
+            plan.input_exit,
+            vec![
+                TerminalSessionControl::DisableBracketedPaste,
+                TerminalSessionControl::DisableFocusReporting,
+                TerminalSessionControl::DisableMouseReporting,
+            ]
+        );
+        assert_eq!(
+            plan.output_enter,
+            vec![
+                TerminalSessionControl::DisableAutowrap,
+                TerminalSessionControl::SetCursorSteadyBlock,
+                TerminalSessionControl::HideCursor,
+            ]
+        );
+        assert_eq!(
+            plan.output_exit,
+            vec![
+                TerminalSessionControl::ShowCursor,
+                TerminalSessionControl::RestoreCursorShape,
+                TerminalSessionControl::EnableAutowrap,
+            ]
+        );
+    }
+
+    #[test]
     fn terminal_capabilities_classify_vt_terms_as_basic_ansi() {
         let capabilities = terminal_capabilities_from_values("vt100", "", "en_US.UTF-8");
         assert_eq!(capabilities, TerminalCapabilities::vt100());
@@ -1198,6 +1367,56 @@ mod tests {
         assert!(capabilities.bracketed_paste);
         assert!(capabilities.autowrap_control);
         assert!(capabilities.cursor_visibility);
+    }
+
+    #[test]
+    fn terminal_capabilities_classify_common_emulator_terms_as_xterm_like_for_now() {
+        for term in [
+            "alacritty",
+            "foot",
+            "rxvt-unicode-256color",
+            "screen",
+            "screen-256color",
+            "st-256color",
+            "tmux",
+            "tmux-256color",
+            "wezterm",
+            "xterm-kitty",
+        ] {
+            let detection = TerminalDetection::from_values(term, "truecolor", "en_US.UTF-8");
+
+            assert_eq!(detection.kind, TerminalDetectionKind::XtermLike, "{term}");
+            assert_eq!(
+                detection.capabilities.family,
+                TerminalFamily::PosixTerminal,
+                "{term}"
+            );
+            assert!(detection.capabilities.mouse_reporting, "{term}");
+            assert!(detection.capabilities.focus_reporting, "{term}");
+            assert!(detection.capabilities.bracketed_paste, "{term}");
+        }
+    }
+
+    #[test]
+    fn terminal_detection_can_model_windows_virtual_terminal_family() {
+        let detection = TerminalDetection::from_values_for_family(
+            "",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalFamily::WindowsVirtualTerminal,
+        );
+
+        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(
+            detection.capabilities.family,
+            TerminalFamily::WindowsVirtualTerminal
+        );
+        assert_eq!(
+            detection.capabilities.color_mode,
+            TerminalColorMode::TrueColor
+        );
+        assert!(detection.capabilities.bracketed_paste);
+        assert!(detection.capabilities.cursor_visibility);
     }
 
     #[test]
@@ -1258,6 +1477,35 @@ mod tests {
             TerminalFamily::Unknown
         );
         assert!(!driver.input().capabilities().mouse_reporting);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn auto_host_driver_uses_forced_terminal_profile_detection() {
+        let terminal = TerminalDetection::from_values_with_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some(TerminalProfile::Dumb),
+        );
+        let driver = AutoHostDriver::from_detection(AutoHostDetection {
+            kind: AutoHostKind::AnsiTerminal,
+            terminal: Some(terminal),
+        });
+
+        let AutoHostDriver::AnsiTerminal(driver) = driver else {
+            panic!("unix ANSI detection should build an ANSI terminal host");
+        };
+        assert_eq!(
+            driver.input().capabilities().color_mode,
+            TerminalColorMode::Monochrome
+        );
+        assert!(!driver.input().capabilities().mouse_reporting);
+        assert!(!driver.input().capabilities().bracketed_paste);
+        assert_eq!(
+            driver.input().capabilities(),
+            driver.output().capabilities()
+        );
     }
 
     #[cfg(unix)]

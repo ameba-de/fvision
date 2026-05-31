@@ -209,6 +209,27 @@ Current practical status:
   - `TerminalCapabilities` now has builder-style `with_*` modifiers for each
     field, so tests, built-in profiles, and custom host integrations can tweak
     named profiles without repeating large struct literals
+  - `FVISION_TERMINAL_PROFILE` can force a named diagnostic profile
+    (`xterm`, `vt100`/`basic_ansi`, `linux`, `freebsd`, or `dumb`) through the
+    normal autodetecting startup path, which makes conservative terminal modes
+    testable without changing application code
+  - unrecognized `FVISION_TERMINAL_PROFILE` values are now preserved in
+    `TerminalDetection` as `TerminalProfileOverride::Unrecognized`, so
+    diagnostics can distinguish "no override" from "override typo"
+  - the forced-profile path is covered at both the terminal detection layer and
+    the auto-host construction layer, so `Application::run()`-style startup
+    keeps input/output capabilities synchronized under the override too
+  - `TerminalSessionPlan` exposes the planned input/output terminal controls as
+    diagnostic names, and `examples/terminal_detection.rs` prints the current
+    environment, detection result, capabilities, auto-host choice, and default
+    session plan without entering raw mode
+  - terminal detection now has family-aware constructors so future Windows VT
+    detection can preserve `TerminalFamily::WindowsVirtualTerminal` instead of
+    treating every xterm-like path as POSIX
+  - the terminal-detection path remains specific to built-in terminal hosts;
+    fully custom hosts such as embedded LCD/keypad integrations should continue
+    to implement `InputDriver`/`OutputDriver` directly and combine them with
+    `DriverPair`
   - input escape decoding now respects those capability profiles for private
     terminal features:
     - focus reporting sequences are only decoded when focus reporting is
@@ -228,6 +249,10 @@ Current practical status:
     Basic-ANSI profile, then select their family-specific glyph modes
   - `TERM=dumb` is forced to monochrome even if `COLORTERM` advertises richer
     color
+  - Linux console detection covers `linux` and `linux-*` terms such as
+    `linux-16color`, and FreeBSD console detection covers `cons*` and
+    `freebsd*` terms such as `cons25w`, `cons25-m`, and `freebsd-vt`; these
+    are still conservative detection profiles, not native/GPM console support
 - the public/custom backend seam now supports both split and combined driver
   integration
   - `InputDriver` and `OutputDriver` remain the low-level traits
