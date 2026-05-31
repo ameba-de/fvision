@@ -325,6 +325,10 @@ Current practical status:
     combined terminal and in-memory hosts
   - `AnsiTerminalDriver::autodetect()` is the normal terminal constructor and
     synchronizes detected capabilities/options across both input and output
+  - `AnsiTerminalDriver::from_detection(...)` and
+    `from_detection_and_options(...)` let diagnostics or auto-host startup
+    reuse an already-built `TerminalDetection` instead of reducing/recomputing
+    terminal environment state before driver construction
   - explicit ANSI terminal constructors are mostly for tests, diagnostics, or
     forced fallback modes; truly special platforms should provide their own
     `InputDriver`/`OutputDriver` implementation and combine it with

@@ -257,10 +257,25 @@ impl DriverPair<AnsiInputDriver, AnsiOutputDriver> {
     /// synchronized decision.
     #[must_use]
     pub fn autodetect() -> Self {
-        Self::with_capabilities_and_options(
-            TerminalCapabilities::from_environment(),
-            TerminalSessionOptions::default(),
-        )
+        Self::from_detection(TerminalDetection::from_environment())
+    }
+
+    /// Builds the default ANSI/VT terminal host from an explicit detection result.
+    ///
+    /// This keeps diagnostic detection and driver construction synchronized
+    /// when startup code has already inspected the terminal environment.
+    #[must_use]
+    pub fn from_detection(detection: TerminalDetection) -> Self {
+        Self::from_detection_and_options(detection, TerminalSessionOptions::default())
+    }
+
+    /// Builds an ANSI/VT terminal host from explicit detection and session options.
+    #[must_use]
+    pub fn from_detection_and_options(
+        detection: TerminalDetection,
+        options: TerminalSessionOptions,
+    ) -> Self {
+        Self::with_capabilities_and_options(detection.capabilities, options)
     }
 
     /// Builds an ANSI/VT terminal host with explicit capabilities.
@@ -457,14 +472,11 @@ fn auto_host_driver_from_detection(detection: AutoHostDetection) -> AutoHostDriv
         return AutoHostDriver::Unsupported;
     }
 
-    let capabilities = detection
-        .terminal
-        .map_or_else(TerminalCapabilities::from_environment, |terminal| {
-            terminal.capabilities
-        });
-    AutoHostDriver::AnsiTerminal(Box::new(AnsiTerminalDriver::with_capabilities(
-        capabilities,
-    )))
+    let driver = detection.terminal.map_or_else(
+        AnsiTerminalDriver::autodetect,
+        AnsiTerminalDriver::from_detection,
+    );
+    AutoHostDriver::AnsiTerminal(Box::new(driver))
 }
 
 #[cfg(windows)]
@@ -2194,6 +2206,32 @@ mod tests {
 
         assert_eq!(detection.kind, AutoHostKind::AnsiTerminal);
         assert!(detection.terminal.is_some());
+    }
+
+    #[test]
+    fn ansi_terminal_driver_can_be_built_from_detection() {
+        let terminal = TerminalDetection::from_values_with_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some(TerminalProfile::Dumb),
+        );
+        let options = TerminalSessionOptions {
+            bracketed_paste: false,
+            hide_cursor: false,
+            ..TerminalSessionOptions::default()
+        };
+        let driver = AnsiTerminalDriver::from_detection_and_options(terminal.clone(), options);
+
+        assert_eq!(driver.input().capabilities(), terminal.capabilities);
+        assert_eq!(driver.output().capabilities(), terminal.capabilities);
+        assert_eq!(driver.input().options(), options);
+        assert_eq!(driver.output().options(), options);
+        assert_eq!(
+            driver.input().capabilities().color_mode,
+            TerminalColorMode::Monochrome
+        );
+        assert!(!driver.input().capabilities().bracketed_paste);
     }
 
     #[cfg(unix)]
