@@ -1682,7 +1682,10 @@ mod tests {
         )
         .detect();
 
-        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::WindowsVirtualTerminal
+        );
         assert_eq!(detection.control_profile(), TerminalControlProfile::Xterm);
         assert_eq!(
             detection.capabilities.family,
@@ -2147,7 +2150,10 @@ mod tests {
             TerminalFamily::WindowsVirtualTerminal,
         );
 
-        assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::WindowsVirtualTerminal
+        );
         assert_eq!(detection.control_profile(), TerminalControlProfile::Xterm);
         assert_eq!(
             detection.capabilities.family,

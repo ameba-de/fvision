@@ -75,6 +75,8 @@ pub enum TerminalDetectionKind {
     BasicAnsi,
     /// Modern xterm-compatible terminal profile.
     XtermLike,
+    /// Windows console host with virtual-terminal escape processing enabled.
+    WindowsVirtualTerminal,
     /// A named profile was forced through `FVISION_TERMINAL_PROFILE`.
     ForcedProfile(TerminalProfile),
 }
@@ -508,7 +510,7 @@ impl TerminalDetector {
 
     fn heuristic_detection_kind(&self, term_lower: &str) -> TerminalDetectionKind {
         if matches!(self.default_family, TerminalFamily::WindowsVirtualTerminal) {
-            TerminalDetectionKind::XtermLike
+            TerminalDetectionKind::WindowsVirtualTerminal
         } else if term_lower.is_empty() {
             TerminalDetectionKind::MissingTerm
         } else if term_lower == "dumb" {
@@ -975,6 +977,8 @@ fn capabilities_for_detection(
         TerminalDetectionKind::LinuxConsole => TerminalCapabilities::linux_console(),
         TerminalDetectionKind::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
         TerminalDetectionKind::BasicAnsi => TerminalCapabilities::vt100(),
+        TerminalDetectionKind::WindowsVirtualTerminal => TerminalCapabilities::xterm_like()
+            .with_family(family_for_detection_kind(kind, default_family)),
         TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like()
             .with_family(family_for_detection_kind(kind, default_family)),
     };
@@ -1007,11 +1011,7 @@ const fn family_for_detection_kind(
     match kind {
         TerminalDetectionKind::LinuxConsole => TerminalFamily::LinuxConsole,
         TerminalDetectionKind::FreeBsdConsole => TerminalFamily::FreeBsdConsole,
-        TerminalDetectionKind::XtermLike
-            if matches!(default_family, TerminalFamily::WindowsVirtualTerminal) =>
-        {
-            TerminalFamily::WindowsVirtualTerminal
-        }
+        TerminalDetectionKind::WindowsVirtualTerminal => TerminalFamily::WindowsVirtualTerminal,
         TerminalDetectionKind::XtermLike => TerminalFamily::PosixTerminal,
         TerminalDetectionKind::ForcedProfile(_) => default_family,
         TerminalDetectionKind::MissingTerm
