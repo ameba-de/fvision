@@ -1,23 +1,32 @@
-use std::env;
-
 use super::capabilities::TerminfoEvidence;
 
+#[cfg(any(unix, test))]
 const TERMINFO_MAGIC_16: u16 = 0o432;
+#[cfg(any(unix, test))]
 const TERMINFO_MAGIC_32: u16 = 0o1036;
 
+#[cfg(any(unix, test))]
 const MAX_COLORS: usize = 13;
+#[cfg(any(unix, test))]
 const CURSOR_INVISIBLE: usize = 13;
+#[cfg(any(unix, test))]
 const CURSOR_NORMAL: usize = 16;
+#[cfg(any(unix, test))]
 const CURSOR_VISIBLE: usize = 20;
+#[cfg(any(unix, test))]
 const ENTER_CA_MODE: usize = 28;
+#[cfg(any(unix, test))]
 const EXIT_CA_MODE: usize = 40;
+#[cfg(any(unix, test))]
 const ACS_CHARS: usize = 146;
+#[cfg(any(unix, test))]
 const ENTER_AM_MODE: usize = 151;
+#[cfg(any(unix, test))]
 const EXIT_AM_MODE: usize = 152;
 
 #[cfg(unix)]
 use std::{
-    fs,
+    env, fs,
     path::{Path, PathBuf},
 };
 
@@ -35,6 +44,7 @@ pub(super) fn evidence_for_term(_term: &str) -> Option<TerminfoEvidence> {
     None
 }
 
+#[cfg(any(unix, test))]
 fn evidence_from_compiled_entry(bytes: &[u8]) -> Option<TerminfoEvidence> {
     let entry = CompiledTerminfo::parse(bytes)?;
 
@@ -122,6 +132,7 @@ fn push_entry_paths(paths: &mut Vec<PathBuf>, root: &Path, term: &str) {
     paths.push(root.join(term));
 }
 
+#[cfg(any(unix, test))]
 struct CompiledTerminfo<'a> {
     bytes: &'a [u8],
     number_width: usize,
@@ -133,6 +144,7 @@ struct CompiledTerminfo<'a> {
     string_table_size: usize,
 }
 
+#[cfg(any(unix, test))]
 impl<'a> CompiledTerminfo<'a> {
     fn parse(bytes: &'a [u8]) -> Option<Self> {
         let header = Header::parse(bytes)?;
@@ -202,6 +214,7 @@ impl<'a> CompiledTerminfo<'a> {
     }
 }
 
+#[cfg(any(unix, test))]
 struct Header {
     magic: u16,
     names_size: usize,
@@ -211,6 +224,7 @@ struct Header {
     string_table_size: usize,
 }
 
+#[cfg(any(unix, test))]
 impl Header {
     fn parse(bytes: &[u8]) -> Option<Self> {
         Some(Self {
@@ -224,10 +238,12 @@ impl Header {
     }
 }
 
+#[cfg(any(unix, test))]
 const fn align_to_even(value: usize) -> usize {
     (value + 1) & !1
 }
 
+#[cfg(any(unix, test))]
 fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
     Some(u16::from_le_bytes([
         *bytes.get(offset)?,
@@ -235,6 +251,7 @@ fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
     ]))
 }
 
+#[cfg(any(unix, test))]
 fn read_i16(bytes: &[u8], offset: usize) -> Option<i16> {
     Some(i16::from_le_bytes([
         *bytes.get(offset)?,
@@ -242,6 +259,7 @@ fn read_i16(bytes: &[u8], offset: usize) -> Option<i16> {
     ]))
 }
 
+#[cfg(any(unix, test))]
 fn read_i32(bytes: &[u8], offset: usize) -> Option<i32> {
     Some(i32::from_le_bytes([
         *bytes.get(offset)?,
