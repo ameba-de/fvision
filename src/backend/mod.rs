@@ -332,29 +332,59 @@ pub struct AutoHostDetection {
 
 impl AutoHostDetection {
     #[must_use]
+    pub fn ansi_terminal(terminal: TerminalDetection) -> Self {
+        Self {
+            kind: AutoHostKind::AnsiTerminal,
+            terminal: Some(terminal),
+        }
+    }
+
+    #[must_use]
+    pub fn windows_virtual_terminal(terminal: TerminalDetection) -> Self {
+        Self {
+            kind: AutoHostKind::WindowsVirtualTerminal,
+            terminal: Some(terminal),
+        }
+    }
+
+    #[must_use]
+    pub fn windows_virtual_terminal_from_environment() -> Self {
+        Self::windows_virtual_terminal(TerminalDetection::from_environment_for_family(
+            TerminalFamily::WindowsVirtualTerminal,
+        ))
+    }
+
+    #[must_use]
+    pub const fn windows_native_console() -> Self {
+        Self {
+            kind: AutoHostKind::WindowsNativeConsole,
+            terminal: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn unsupported() -> Self {
+        Self {
+            kind: AutoHostKind::Unsupported,
+            terminal: None,
+        }
+    }
+
+    #[must_use]
     pub fn autodetect() -> Self {
         #[cfg(unix)]
         {
-            Self {
-                kind: AutoHostKind::AnsiTerminal,
-                terminal: Some(TerminalDetection::from_environment()),
-            }
+            Self::ansi_terminal(TerminalDetection::from_environment())
         }
 
         #[cfg(windows)]
         {
-            Self {
-                kind: AutoHostKind::WindowsNativeConsole,
-                terminal: None,
-            }
+            Self::windows_native_console()
         }
 
         #[cfg(not(any(unix, windows)))]
         {
-            Self {
-                kind: AutoHostKind::Unsupported,
-                terminal: None,
-            }
+            Self::unsupported()
         }
     }
 }
@@ -2046,6 +2076,32 @@ mod tests {
         assert!(!native.cursor_visibility);
     }
 
+    #[test]
+    fn auto_host_detection_constructors_capture_platform_choices() {
+        let terminal = TerminalDetection::from_values("vt100", "", "en_US.UTF-8");
+        let ansi = AutoHostDetection::ansi_terminal(terminal.clone());
+        assert_eq!(ansi.kind, AutoHostKind::AnsiTerminal);
+        assert_eq!(ansi.terminal, Some(terminal));
+
+        let windows_vt_terminal = TerminalDetection::from_values_for_family(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalFamily::WindowsVirtualTerminal,
+        );
+        let windows_vt = AutoHostDetection::windows_virtual_terminal(windows_vt_terminal.clone());
+        assert_eq!(windows_vt.kind, AutoHostKind::WindowsVirtualTerminal);
+        assert_eq!(windows_vt.terminal, Some(windows_vt_terminal));
+
+        let windows_native = AutoHostDetection::windows_native_console();
+        assert_eq!(windows_native.kind, AutoHostKind::WindowsNativeConsole);
+        assert_eq!(windows_native.terminal, None);
+
+        let unsupported = AutoHostDetection::unsupported();
+        assert_eq!(unsupported.kind, AutoHostKind::Unsupported);
+        assert_eq!(unsupported.terminal, None);
+    }
+
     #[cfg(unix)]
     #[test]
     fn auto_host_detection_selects_ansi_terminal_on_unix() {
@@ -2059,10 +2115,7 @@ mod tests {
     #[test]
     fn auto_host_driver_can_be_built_from_explicit_terminal_detection() {
         let terminal = TerminalDetection::from_values("vt100", "", "en_US.UTF-8");
-        let driver = AutoHostDriver::from_detection(AutoHostDetection {
-            kind: AutoHostKind::AnsiTerminal,
-            terminal: Some(terminal),
-        });
+        let driver = AutoHostDriver::from_detection(AutoHostDetection::ansi_terminal(terminal));
 
         let AutoHostDriver::AnsiTerminal(driver) = driver else {
             panic!("unix ANSI detection should build an ANSI terminal host");
@@ -2083,10 +2136,7 @@ mod tests {
             "en_US.UTF-8",
             Some(TerminalProfile::Dumb),
         );
-        let driver = AutoHostDriver::from_detection(AutoHostDetection {
-            kind: AutoHostKind::AnsiTerminal,
-            terminal: Some(terminal),
-        });
+        let driver = AutoHostDriver::from_detection(AutoHostDetection::ansi_terminal(terminal));
 
         let AutoHostDriver::AnsiTerminal(driver) = driver else {
             panic!("unix ANSI detection should build an ANSI terminal host");
@@ -2106,10 +2156,18 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn auto_host_driver_rejects_windows_detection_on_unix() {
-        let driver = AutoHostDriver::from_detection(AutoHostDetection {
-            kind: AutoHostKind::WindowsNativeConsole,
-            terminal: None,
-        });
+        let driver = AutoHostDriver::from_detection(AutoHostDetection::windows_native_console());
+
+        assert!(matches!(driver, AutoHostDriver::Unsupported));
+
+        let terminal = TerminalDetection::from_values_for_family(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            TerminalFamily::WindowsVirtualTerminal,
+        );
+        let driver =
+            AutoHostDriver::from_detection(AutoHostDetection::windows_virtual_terminal(terminal));
 
         assert!(matches!(driver, AutoHostDriver::Unsupported));
     }

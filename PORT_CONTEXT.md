@@ -339,6 +339,10 @@ Current practical status:
   - Windows host detection now has explicit native-console and virtual-terminal
     variants (`WindowsNativeConsole` and `WindowsVirtualTerminal`) so future
     Windows work can choose the right backend without changing app startup code
+  - `AutoHostDetection` now has explicit constructors for ANSI terminal,
+    Windows VT, native Windows console, and unsupported host decisions, so
+    tests/future platform probes do not need to hand-assemble diagnostic
+    structs
   - `Application::run_with_driver`, `run_until_command_with_driver`,
     `run_command_loop_with_driver`, and `render_with_driver` are the combined
     integration points, while the older `*_with_drivers` methods remain
