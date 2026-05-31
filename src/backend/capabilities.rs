@@ -105,6 +105,9 @@ pub enum TerminalProfile {
 }
 
 /// Parsed state of `FVISION_TERMINAL_PROFILE`.
+///
+/// Empty or whitespace-only raw values are treated as [`Self::Unset`]. Other
+/// unrecognized values are preserved so diagnostics can report likely typos.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TerminalProfileOverride {
     Unset,
@@ -121,6 +124,7 @@ impl TerminalProfileOverride {
     #[must_use]
     pub fn from_raw(raw: Option<String>) -> Self {
         match raw {
+            Some(raw) if raw.trim().is_empty() => Self::Unset,
             Some(raw) => TerminalProfile::from_name(&raw).map_or(
                 Self::Unrecognized { raw: raw.clone() },
                 |profile| Self::Recognized {

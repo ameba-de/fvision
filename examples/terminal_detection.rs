@@ -9,9 +9,7 @@ fn env_value(name: &str) -> String {
 fn main() {
     let detection = TerminalDetection::from_environment();
     let profile_override = env::var("FVISION_TERMINAL_PROFILE").ok();
-    let parsed_profile = profile_override
-        .as_deref()
-        .and_then(TerminalProfile::from_name);
+    let parsed_profile = TerminalProfileOverride::from_raw(profile_override.clone());
     let plan = TerminalSessionPlan::from_capabilities(detection.capabilities);
     let auto_host = AutoHostDriver::detection();
 
@@ -27,7 +25,7 @@ fn main() {
         "  FVISION_TERMINAL_PROFILE: {}",
         profile_override.as_deref().unwrap_or("<unset>")
     );
-    println!("  parsed override: {parsed_profile:?}");
+    println!("  parsed override status: {parsed_profile:?}");
     println!();
 
     println!("Auto Host");

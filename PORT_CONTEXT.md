@@ -213,6 +213,8 @@ Current practical status:
     (`xterm`, `vt100`/`basic_ansi`, `linux`, `freebsd`, or `dumb`) through the
     normal autodetecting startup path, which makes conservative terminal modes
     testable without changing application code
+  - empty or whitespace-only `FVISION_TERMINAL_PROFILE` values are treated as
+    unset, while recognized non-empty values preserve their raw diagnostic text
   - unrecognized `FVISION_TERMINAL_PROFILE` values are now preserved in
     `TerminalDetection` as `TerminalProfileOverride::Unrecognized`, so
     diagnostics can distinguish "no override" from "override typo"

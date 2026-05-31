@@ -1331,6 +1331,32 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detection_treats_empty_raw_profile_override_as_unset() {
+        for raw in ["", "   "] {
+            let detection = TerminalDetection::from_values_with_raw_profile_override(
+                "xterm-256color",
+                "truecolor",
+                "en_US.UTF-8",
+                Some(raw.to_string()),
+            );
+
+            assert_eq!(detection.kind, TerminalDetectionKind::XtermLike, "{raw:?}");
+            assert_eq!(detection.profile_override_raw, None, "{raw:?}");
+            assert_eq!(
+                detection.profile_override_status,
+                TerminalProfileOverride::Unset,
+                "{raw:?}"
+            );
+            assert_eq!(detection.profile_override, None, "{raw:?}");
+            assert_eq!(
+                detection.capability_source,
+                TerminalCapabilitySourceKind::Heuristic,
+                "{raw:?}"
+            );
+        }
+    }
+
+    #[test]
     fn terminal_detection_records_recognized_raw_profile_override() {
         let detection = TerminalDetection::from_values_with_raw_profile_override(
             "xterm-256color",
@@ -1356,6 +1382,33 @@ mod tests {
         );
         assert_eq!(detection.profile_override, Some(TerminalProfile::Vt100));
         assert_eq!(detection.capabilities, TerminalCapabilities::vt100());
+    }
+
+    #[test]
+    fn terminal_detection_parses_trimmed_raw_profile_override_but_preserves_raw_value() {
+        let detection = TerminalDetection::from_values_with_raw_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some(" basic ansi ".to_string()),
+        );
+
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
+        );
+        assert_eq!(
+            detection.profile_override_status,
+            TerminalProfileOverride::Recognized {
+                raw: Some(" basic ansi ".to_string()),
+                profile: TerminalProfile::Vt100,
+            }
+        );
+        assert_eq!(
+            detection.profile_override_raw,
+            Some(" basic ansi ".to_string())
+        );
+        assert_eq!(detection.profile_override, Some(TerminalProfile::Vt100));
     }
 
     #[test]
