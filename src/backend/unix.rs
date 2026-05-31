@@ -10,8 +10,8 @@ use crate::{
 
 use super::control::{
     BRACKETED_PASTE_END, BRACKETED_PASTE_START, TerminalControl, TerminalControlProfile,
-    input_session_enter_controls, mouse_reporting_enter_controls, output_session_enter_controls,
-    write_control_with_profile, write_controls_with_profile,
+    emitted_controls_for_profile, input_session_enter_controls, mouse_reporting_enter_controls,
+    output_session_enter_controls, write_control_with_profile, write_controls_with_profile,
     write_full_terminal_reset_with_profile,
 };
 use super::input::{
@@ -583,7 +583,11 @@ impl AnsiInputSession {
             return Ok(());
         }
         ensure_tty_fd(libc::STDIN_FILENO, "stdin")?;
-        let enter_controls = input_session_enter_controls(capabilities, options);
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        let enter_controls = emitted_controls_for_profile(
+            profile,
+            &input_session_enter_controls(capabilities, options),
+        );
         if options.raw_mode && self.raw_mode.is_none() {
             self.raw_mode = Some(RawModeGuard::new()?);
         }
@@ -641,7 +645,11 @@ impl AnsiOutputSession {
             return Ok(());
         }
         ensure_tty_fd(libc::STDOUT_FILENO, "stdout")?;
-        let enter_controls = output_session_enter_controls(capabilities, options);
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        let enter_controls = emitted_controls_for_profile(
+            profile,
+            &output_session_enter_controls(capabilities, options),
+        );
         if enter_controls.contains(&TerminalControl::EnterAlternateScreen)
             && self.alternate_screen.is_none()
         {

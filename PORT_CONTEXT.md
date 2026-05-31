@@ -257,6 +257,9 @@ Current practical status:
   - `TerminalSessionPlan` now reports the controls the selected control profile
     can actually emit, so diagnostics do not promise terminfo-present controls
     that the conservative ANSI profile intentionally filters
+  - Unix session setup now uses that same profile-filtered control list before
+    creating session guards, avoiding no-op guards for controls that conservative
+    profiles intentionally cannot emit
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with

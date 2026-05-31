@@ -285,7 +285,6 @@ pub(super) fn write_controls_with_profile<W: Write>(
     Ok(())
 }
 
-#[cfg(test)]
 pub(super) fn emitted_controls_for_profile(
     profile: TerminalControlProfile,
     controls: &[TerminalControl],
