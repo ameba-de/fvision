@@ -240,7 +240,8 @@ Current practical status:
     xterm-private mouse/focus/bracketed-paste support
   - Unix builds now have a small compiled-terminfo reader that can load entries
     from standard `TERMINFO`/`TERMINFO_DIRS` locations and feed those
-    conservative facts into non-xterm-like detector paths
+    conservative facts into non-xterm-like detector paths; path search is
+    covered by deterministic tests for override, home, and default locations
   - `TerminalDetection` now reports `TerminalCapabilitySourceKind` so
     diagnostics can distinguish forced profiles, terminfo evidence, and the
     built-in heuristic fallback

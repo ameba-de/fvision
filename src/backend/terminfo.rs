@@ -84,19 +84,38 @@ fn sanitize_term(term: &str) -> Option<&str> {
 
 #[cfg(unix)]
 fn terminfo_paths(term: &str) -> Vec<PathBuf> {
+    let terminfo = env::var("TERMINFO").ok();
+    let home = env::var("HOME").ok();
+    let terminfo_dirs = env::var("TERMINFO_DIRS").ok();
+
+    terminfo_paths_from_env(
+        term,
+        terminfo.as_deref(),
+        home.as_deref(),
+        terminfo_dirs.as_deref(),
+    )
+}
+
+#[cfg(unix)]
+fn terminfo_paths_from_env(
+    term: &str,
+    terminfo: Option<&str>,
+    home: Option<&str>,
+    terminfo_dirs: Option<&str>,
+) -> Vec<PathBuf> {
     let mut paths = Vec::new();
 
-    if let Ok(dir) = env::var("TERMINFO")
+    if let Some(dir) = terminfo
         && !dir.is_empty()
     {
         push_entry_paths(&mut paths, Path::new(&dir), term);
     }
 
-    if let Ok(home) = env::var("HOME") {
+    if let Some(home) = home {
         push_entry_paths(&mut paths, &Path::new(&home).join(".terminfo"), term);
     }
 
-    if let Ok(dirs) = env::var("TERMINFO_DIRS") {
+    if let Some(dirs) = terminfo_dirs {
         for dir in dirs.split(':') {
             if dir.is_empty() {
                 push_default_entry_paths(&mut paths, term);
@@ -295,6 +314,36 @@ mod tests {
         bytes.truncate(bytes.len() - 1);
 
         assert_eq!(evidence_from_compiled_entry(&bytes), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminfo_paths_include_override_home_dirs_and_defaults() {
+        let paths = terminfo_paths_from_env(
+            "vt100",
+            Some("/custom/terminfo"),
+            Some("/home/example"),
+            Some("/extra/one::/extra/two"),
+        );
+
+        assert_eq!(paths[0], PathBuf::from("/custom/terminfo/76/vt100"));
+        assert_eq!(paths[1], PathBuf::from("/custom/terminfo/v/vt100"));
+        assert_eq!(paths[2], PathBuf::from("/custom/terminfo/vt100"));
+        assert_eq!(paths[3], PathBuf::from("/home/example/.terminfo/76/vt100"));
+        assert_eq!(paths[4], PathBuf::from("/home/example/.terminfo/v/vt100"));
+        assert_eq!(paths[5], PathBuf::from("/home/example/.terminfo/vt100"));
+        assert!(paths.contains(&PathBuf::from("/extra/one/76/vt100")));
+        assert!(paths.contains(&PathBuf::from("/usr/share/terminfo/76/vt100")));
+        assert!(paths.contains(&PathBuf::from("/extra/two/76/vt100")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn sanitize_term_rejects_empty_and_path_like_names() {
+        assert_eq!(sanitize_term(" vt100 "), Some("vt100"));
+        assert_eq!(sanitize_term(""), None);
+        assert_eq!(sanitize_term("../vt100"), None);
+        assert_eq!(sanitize_term("vt100\0alias"), None);
     }
 
     fn expected_evidence() -> TerminfoEvidence {
