@@ -1547,6 +1547,40 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detector_uses_terminfo_for_unrecognized_basic_ansi_terms() {
+        let evidence = super::capabilities::TerminfoEvidence::new()
+            .with_colors(8)
+            .with_acs(true)
+            .with_cursor_visibility(true);
+        let detection = super::capabilities::TerminalDetector::new(
+            "mystery-terminal",
+            "truecolor",
+            "C",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_terminfo_evidence(evidence)
+        .detect();
+
+        assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::Terminfo
+        );
+        assert!(detection.terminfo_available);
+        assert_eq!(detection.capabilities.family, TerminalFamily::Unknown);
+        assert_eq!(detection.capabilities.color_mode, TerminalColorMode::Ansi16);
+        assert_eq!(
+            detection.capabilities.glyph_mode,
+            TerminalGlyphMode::AlternateCharacterSet
+        );
+        assert!(detection.capabilities.cursor_visibility);
+        assert!(!detection.capabilities.mouse_reporting);
+        assert!(!detection.capabilities.focus_reporting);
+        assert!(!detection.capabilities.bracketed_paste);
+    }
+
+    #[test]
     fn terminal_detector_uses_terminfo_acs_for_non_utf8_locales() {
         let evidence = super::capabilities::TerminfoEvidence::new()
             .with_colors(8)

@@ -287,6 +287,8 @@ Current practical status:
     they match a known xterm-compatible emulator or multiplexer family; those
     family matches require an exact name or normal terminfo separator so names
     such as `status-line` do not accidentally match `st`
+  - unrecognized Basic-ANSI terms still use conservative compiled terminfo
+    evidence when an entry exists; they only avoid xterm-private assumptions
   - Linux console and FreeBSD console detection now start from the same
     Basic-ANSI profile, then select their family-specific glyph modes
   - `TERM=dumb` is forced to monochrome even if `COLORTERM` advertises richer
