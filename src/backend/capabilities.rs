@@ -79,6 +79,17 @@ pub enum TerminalDetectionKind {
     ForcedProfile(TerminalProfile),
 }
 
+/// Which capability source populated the final terminal capabilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TerminalCapabilitySourceKind {
+    /// A recognized diagnostic profile override supplied exact capabilities.
+    ForcedProfile,
+    /// A compiled terminfo entry supplied conservative capability facts.
+    Terminfo,
+    /// The built-in heuristic fallback supplied capabilities.
+    Heuristic,
+}
+
 /// Named terminal profiles that can be selected explicitly for diagnostics.
 ///
 /// Normal applications should rely on autodetection. These names exist so tests
@@ -163,6 +174,7 @@ pub struct TerminalDetection {
     pub profile_override_raw: Option<String>,
     pub profile_override_status: TerminalProfileOverride,
     pub profile_override: Option<TerminalProfile>,
+    pub capability_source: TerminalCapabilitySourceKind,
     pub capabilities: TerminalCapabilities,
 }
 
@@ -364,6 +376,7 @@ impl TerminalDetector {
         let term_lower = self.term.to_ascii_lowercase();
         let source = self.capability_source(&term_lower, profile_override);
         let kind = source.kind();
+        let capability_source = source.source_kind();
         let capabilities = source.capabilities(
             &term_lower,
             &self.color_term,
@@ -379,6 +392,7 @@ impl TerminalDetector {
             profile_override_raw,
             profile_override_status: self.profile_override_status,
             profile_override,
+            capability_source,
             capabilities,
         }
     }
@@ -552,6 +566,14 @@ impl TerminalCapabilitySource {
             Self::ForcedProfile(profile) => TerminalDetectionKind::ForcedProfile(profile),
             Self::Terminfo { kind, .. } => kind,
             Self::Heuristic(kind) => kind,
+        }
+    }
+
+    const fn source_kind(self) -> TerminalCapabilitySourceKind {
+        match self {
+            Self::ForcedProfile(_) => TerminalCapabilitySourceKind::ForcedProfile,
+            Self::Terminfo { .. } => TerminalCapabilitySourceKind::Terminfo,
+            Self::Heuristic(_) => TerminalCapabilitySourceKind::Heuristic,
         }
     }
 

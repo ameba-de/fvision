@@ -28,6 +28,8 @@
 //!   Linux console, FreeBSD console, xterm-like, or dumb/monochrome
 //! - [`TerminalProfileOverride`] to distinguish unset, recognized, and
 //!   unrecognized diagnostic profile overrides
+//! - [`TerminalCapabilitySourceKind`] to explain whether capabilities came
+//!   from an override, terminfo, or the built-in heuristic
 //! - [`TerminalSessionPlan`] to inspect which terminal controls a detected
 //!   profile will request before entering an interactive session
 //! - [`AnsiTerminalDriver`] as the combined default ANSI/VT terminal host
@@ -84,9 +86,9 @@ pub mod prelude {
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
         AutoHostKind, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,
-        MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalColorMode,
-        TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
-        TerminalMouseTrackingMode, TerminalProfile, TerminalProfileOverride,
+        MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalCapabilitySourceKind,
+        TerminalColorMode, TerminalDetection, TerminalDetectionKind, TerminalFamily,
+        TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile, TerminalProfileOverride,
         TerminalSessionControl, TerminalSessionOptions, TerminalSessionPlan, WindowsInputDriver,
         WindowsNativeConsoleDriver, WindowsOutputDriver,
     };
@@ -126,9 +128,10 @@ pub use core::{
 pub use driver::{
     AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
     AutoHostKind, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalCapabilities,
-    TerminalColorMode, TerminalDetection, TerminalDetectionKind, TerminalFamily, TerminalGlyphMode,
-    TerminalMouseTrackingMode, TerminalProfile, TerminalProfileOverride, TerminalSessionControl,
-    TerminalSessionOptions, TerminalSessionPlan, WindowsNativeConsoleDriver,
+    TerminalCapabilitySourceKind, TerminalColorMode, TerminalDetection, TerminalDetectionKind,
+    TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
+    TerminalProfileOverride, TerminalSessionControl, TerminalSessionOptions, TerminalSessionPlan,
+    WindowsNativeConsoleDriver,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,

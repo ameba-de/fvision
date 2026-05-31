@@ -38,6 +38,7 @@ fn main() {
     println!("  color_term: {:?}", detection.color_term);
     println!("  locale: {:?}", detection.locale);
     println!("  kind: {:?}", detection.kind);
+    println!("  capability_source: {:?}", detection.capability_source);
     println!(
         "  profile_override_raw: {:?}",
         detection.profile_override_raw

@@ -30,9 +30,9 @@ mod terminfo;
 #[cfg(test)]
 use capabilities::terminal_capabilities_from_values;
 pub use capabilities::{
-    TerminalCapabilities, TerminalColorMode, TerminalDetection, TerminalDetectionKind,
-    TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
-    TerminalProfileOverride, TerminalSessionOptions,
+    TerminalCapabilities, TerminalCapabilitySourceKind, TerminalColorMode, TerminalDetection,
+    TerminalDetectionKind, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
+    TerminalProfile, TerminalProfileOverride, TerminalSessionOptions,
 };
 #[cfg(test)]
 use color::{TerminalOutputColor, terminal_output_color};
@@ -1239,6 +1239,10 @@ mod tests {
             detection.kind,
             TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
         );
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::ForcedProfile
+        );
         assert_eq!(detection.profile_override_raw, None);
         assert_eq!(detection.profile_override, Some(TerminalProfile::Vt100));
         assert_eq!(detection.capabilities, TerminalCapabilities::vt100());
@@ -1257,6 +1261,10 @@ mod tests {
         );
 
         assert_eq!(detection.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::Heuristic
+        );
         assert_eq!(detection.profile_override_raw, Some("not-real".to_string()));
         assert_eq!(
             detection.profile_override_status,
@@ -1354,6 +1362,10 @@ mod tests {
         .detect();
 
         assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::Terminfo
+        );
         assert_eq!(detection.capabilities.family, TerminalFamily::Unknown);
         assert_eq!(
             detection.capabilities.color_mode,

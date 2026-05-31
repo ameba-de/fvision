@@ -240,6 +240,9 @@ Current practical status:
   - Unix builds now have a small compiled-terminfo reader that can load entries
     from standard `TERMINFO`/`TERMINFO_DIRS` locations and feed those
     conservative facts into non-xterm-like detector paths
+  - `TerminalDetection` now reports `TerminalCapabilitySourceKind` so
+    diagnostics can distinguish forced profiles, terminfo evidence, and the
+    built-in heuristic fallback
   - the terminal-detection path remains specific to built-in terminal hosts;
     fully custom hosts such as embedded LCD/keypad integrations should continue
     to implement `InputDriver`/`OutputDriver` directly and combine them with
