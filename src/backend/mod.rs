@@ -376,7 +376,7 @@ impl AutoHostDetection {
     pub fn windows_virtual_terminal(terminal: TerminalDetection) -> Self {
         Self {
             kind: AutoHostKind::WindowsVirtualTerminal,
-            terminal: Some(terminal),
+            terminal: Some(terminal_for_windows_virtual_terminal_host(terminal)),
         }
     }
 
@@ -455,6 +455,28 @@ impl AutoHostDetection {
             Self::unsupported()
         }
     }
+}
+
+fn terminal_for_windows_virtual_terminal_host(
+    mut terminal: TerminalDetection,
+) -> TerminalDetection {
+    match terminal.kind {
+        TerminalDetectionKind::WindowsVirtualTerminal => {}
+        TerminalDetectionKind::XtermLike => {
+            terminal.kind = TerminalDetectionKind::WindowsVirtualTerminal;
+            terminal.capabilities.family = TerminalFamily::WindowsVirtualTerminal;
+        }
+        TerminalDetectionKind::ForcedProfile(TerminalProfile::XtermLike) => {
+            terminal.capabilities.family = TerminalFamily::WindowsVirtualTerminal;
+        }
+        TerminalDetectionKind::MissingTerm
+        | TerminalDetectionKind::Dumb
+        | TerminalDetectionKind::LinuxConsole
+        | TerminalDetectionKind::FreeBsdConsole
+        | TerminalDetectionKind::BasicAnsi
+        | TerminalDetectionKind::ForcedProfile(_) => {}
+    }
+    terminal
 }
 
 /// Platform-neutral built-in host selected for the current target.
@@ -2334,6 +2356,70 @@ mod tests {
         };
 
         assert_eq!(detection.capabilities(), None);
+    }
+
+    #[test]
+    fn auto_host_windows_vt_constructor_preserves_windows_family() {
+        let terminal = TerminalDetection::from_values("xterm-256color", "truecolor", "en_US.UTF-8");
+        assert_eq!(terminal.kind, TerminalDetectionKind::XtermLike);
+        assert_eq!(terminal.capabilities.family, TerminalFamily::PosixTerminal);
+
+        let detection = AutoHostDetection::windows_virtual_terminal(terminal);
+        let terminal = detection
+            .terminal
+            .as_ref()
+            .expect("Windows VT host should keep terminal details");
+
+        assert_eq!(detection.kind, AutoHostKind::WindowsVirtualTerminal);
+        assert_eq!(terminal.kind, TerminalDetectionKind::WindowsVirtualTerminal);
+        assert_eq!(
+            terminal.capabilities.family,
+            TerminalFamily::WindowsVirtualTerminal
+        );
+        assert_eq!(
+            detection
+                .capabilities()
+                .expect("Windows VT capabilities")
+                .family,
+            TerminalFamily::WindowsVirtualTerminal
+        );
+        assert_eq!(
+            detection.control_profile(),
+            Some(TerminalControlProfile::Xterm)
+        );
+    }
+
+    #[test]
+    fn auto_host_windows_vt_constructor_keeps_forced_conservative_profiles() {
+        let terminal = TerminalDetection::from_values_with_profile_override(
+            "xterm-256color",
+            "truecolor",
+            "en_US.UTF-8",
+            Some(TerminalProfile::Vt100),
+        );
+
+        let detection = AutoHostDetection::windows_virtual_terminal(terminal);
+        let terminal = detection
+            .terminal
+            .as_ref()
+            .expect("Windows VT host should keep terminal details");
+
+        assert_eq!(
+            terminal.kind,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
+        );
+        assert_eq!(terminal.capabilities, TerminalCapabilities::vt100());
+        assert_eq!(
+            detection.control_profile(),
+            Some(TerminalControlProfile::BasicAnsi)
+        );
+        assert!(
+            detection
+                .session_plan()
+                .expect("forced conservative profile still has a plan")
+                .input_enter
+                .is_empty()
+        );
     }
 
     #[cfg(unix)]

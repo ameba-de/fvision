@@ -3277,6 +3277,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `TerminalDetectionKind::WindowsVirtualTerminal` while keeping the same
       xterm-compatible control profile and capability shape; native Windows
       console remains a separate future backend path
+    - `AutoHostDetection::windows_virtual_terminal(...)` now normalizes
+      xterm-like terminal detections to the Windows VT family, while preserving
+      explicitly forced conservative profiles such as VT100
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal
