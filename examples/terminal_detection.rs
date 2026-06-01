@@ -61,6 +61,7 @@ fn main() {
     );
     println!("  capability_source: {:?}", detection.capability_source);
     println!("  terminfo_available: {}", detection.terminfo_available);
+    println!("  runtime_probe: {:#?}", detection.runtime_probe);
     println!(
         "  profile_override_raw: {:?}",
         detection.profile_override_raw

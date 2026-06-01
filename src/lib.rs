@@ -94,8 +94,9 @@ pub mod prelude {
         MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalCapabilitySourceKind,
         TerminalColorMode, TerminalControlProfile, TerminalDetection, TerminalDetectionKind,
         TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
-        TerminalProfileOverride, TerminalSessionControl, TerminalSessionOptions,
-        TerminalSessionPlan, WindowsInputDriver, WindowsNativeConsoleDriver, WindowsOutputDriver,
+        TerminalProfileOverride, TerminalRuntimeProbe, TerminalSessionControl,
+        TerminalSessionOptions, TerminalSessionPlan, WindowsInputDriver,
+        WindowsNativeConsoleDriver, WindowsOutputDriver,
     };
     pub use crate::widgets::{
         ActionRegistry, AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button,
@@ -135,8 +136,8 @@ pub use driver::{
     AutoHostKind, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalCapabilities,
     TerminalCapabilitySourceKind, TerminalColorMode, TerminalControlProfile, TerminalDetection,
     TerminalDetectionKind, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
-    TerminalProfile, TerminalProfileOverride, TerminalSessionControl, TerminalSessionOptions,
-    TerminalSessionPlan, WindowsNativeConsoleDriver,
+    TerminalProfile, TerminalProfileOverride, TerminalRuntimeProbe, TerminalSessionControl,
+    TerminalSessionOptions, TerminalSessionPlan, WindowsNativeConsoleDriver,
 };
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,

@@ -1,4 +1,8 @@
 use std::env;
+#[cfg(unix)]
+use std::{ffi::CStr, os::fd::RawFd};
+#[cfg(target_os = "linux")]
+use std::{fs, os::unix::fs::FileTypeExt, path::Path};
 
 use super::terminfo;
 
@@ -162,10 +166,44 @@ impl TerminalDetectionKind {
 pub enum TerminalCapabilitySourceKind {
     /// A recognized diagnostic profile override supplied exact capabilities.
     ForcedProfile,
+    /// A runtime device probe identified the active platform console.
+    RuntimeProbe,
     /// A compiled terminfo entry supplied conservative capability facts.
     Terminfo,
     /// The built-in heuristic fallback supplied capabilities.
     Heuristic,
+}
+
+/// Low-level runtime facts inspected alongside environment-based detection.
+///
+/// These are intentionally diagnostic and conservative. They can identify
+/// concrete platform consoles such as Linux virtual consoles or FreeBSD
+/// `ttyv*` devices, but custom hosts should still bypass terminal detection
+/// entirely with their own drivers.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct TerminalRuntimeProbe {
+    pub stdin_tty: Option<String>,
+    pub stdout_tty: Option<String>,
+    pub stderr_tty: Option<String>,
+    pub platform_console: Option<TerminalFamily>,
+    pub gpm_control_socket_available: bool,
+}
+
+impl TerminalRuntimeProbe {
+    #[must_use]
+    pub fn from_environment() -> Self {
+        runtime_probe_from_environment()
+    }
+
+    #[must_use]
+    pub const fn is_platform_console(&self) -> bool {
+        self.platform_console.is_some()
+    }
+
+    #[must_use]
+    pub const fn supports_gpm_mouse(&self) -> bool {
+        self.gpm_control_socket_available
+    }
 }
 
 /// Named terminal profiles that can be selected explicitly for diagnostics.
@@ -326,6 +364,7 @@ pub struct TerminalDetection {
     pub profile_override_status: TerminalProfileOverride,
     pub profile_override: Option<TerminalProfile>,
     pub capability_source: TerminalCapabilitySourceKind,
+    pub runtime_probe: TerminalRuntimeProbe,
     /// Whether a compiled terminfo entry was available before source selection.
     ///
     /// This can be true even when [`Self::capability_source`] is not
@@ -384,6 +423,7 @@ impl TerminalDetection {
             .or_else(|_| env::var("LANG"))
             .unwrap_or_default();
         let profile_override = env::var("FVISION_TERMINAL_PROFILE").ok();
+        let runtime_probe = TerminalRuntimeProbe::from_environment();
 
         let mut detector = TerminalDetector::new(
             term,
@@ -391,7 +431,8 @@ impl TerminalDetection {
             locale,
             TerminalProfileOverride::from_raw(profile_override),
             default_family,
-        );
+        )
+        .with_runtime_probe(runtime_probe);
         if let Some(evidence) = terminfo::evidence_for_term(&detector.term) {
             detector = detector.with_terminfo_evidence(evidence);
         }
@@ -530,6 +571,7 @@ pub(super) struct TerminalDetector {
     profile_override_status: TerminalProfileOverride,
     default_family: TerminalFamily,
     terminfo_evidence: Option<TerminfoEvidence>,
+    runtime_probe: TerminalRuntimeProbe,
 }
 
 impl TerminalDetector {
@@ -547,11 +589,17 @@ impl TerminalDetector {
             profile_override_status,
             default_family,
             terminfo_evidence: None,
+            runtime_probe: TerminalRuntimeProbe::default(),
         }
     }
 
     pub(super) const fn with_terminfo_evidence(mut self, evidence: TerminfoEvidence) -> Self {
         self.terminfo_evidence = Some(evidence);
+        self
+    }
+
+    pub(super) fn with_runtime_probe(mut self, runtime_probe: TerminalRuntimeProbe) -> Self {
+        self.runtime_probe = runtime_probe;
         self
     }
 
@@ -563,12 +611,19 @@ impl TerminalDetector {
         let source = self.capability_source(&term_lower, profile_override);
         let kind = source.kind();
         let capability_source = source.source_kind();
-        let capabilities = source.capabilities(
+        let mut capabilities = source.capabilities(
             &term_lower,
             &self.color_term,
             &self.locale,
             self.default_family,
         );
+        if self.runtime_probe.gpm_control_socket_available
+            && matches!(capabilities.family, TerminalFamily::LinuxConsole)
+        {
+            capabilities.mouse_reporting = true;
+            capabilities.mouse_drag_reporting = true;
+            capabilities.mouse_all_motion_reporting = true;
+        }
 
         TerminalDetection {
             term: self.term,
@@ -579,6 +634,7 @@ impl TerminalDetector {
             profile_override_status: self.profile_override_status,
             profile_override,
             capability_source,
+            runtime_probe: self.runtime_probe,
             terminfo_available,
             capabilities,
         }
@@ -599,6 +655,8 @@ impl TerminalDetector {
     ) -> TerminalCapabilitySource {
         if let Some(profile) = profile_override {
             TerminalCapabilitySource::ForcedProfile(profile)
+        } else if let Some(kind) = self.runtime_detection_kind() {
+            TerminalCapabilitySource::RuntimeProbe(kind)
         } else if let Some(evidence) = self.terminfo_evidence {
             let kind = self.heuristic_detection_kind(term_lower);
             if kind_uses_terminfo_evidence(kind) {
@@ -608,6 +666,20 @@ impl TerminalDetector {
             }
         } else {
             TerminalCapabilitySource::Heuristic(self.heuristic_detection_kind(term_lower))
+        }
+    }
+
+    fn runtime_detection_kind(&self) -> Option<TerminalDetectionKind> {
+        match self.runtime_probe.platform_console {
+            Some(TerminalFamily::LinuxConsole) => Some(TerminalDetectionKind::LinuxConsole),
+            Some(TerminalFamily::FreeBsdConsole) => Some(TerminalDetectionKind::FreeBsdConsole),
+            Some(
+                TerminalFamily::PosixTerminal
+                | TerminalFamily::WindowsVirtualTerminal
+                | TerminalFamily::WindowsNativeConsole
+                | TerminalFamily::Unknown,
+            )
+            | None => None,
         }
     }
 
@@ -688,6 +760,89 @@ fn term_matches_family(term_lower: &str, family: &str) -> bool {
         || term_lower
             .strip_prefix(family)
             .is_some_and(|suffix| suffix.starts_with(['-', '.']))
+}
+
+#[cfg(unix)]
+fn runtime_probe_from_environment() -> TerminalRuntimeProbe {
+    let stdin_tty = tty_name(libc::STDIN_FILENO);
+    let stdout_tty = tty_name(libc::STDOUT_FILENO);
+    let stderr_tty = tty_name(libc::STDERR_FILENO);
+    let platform_console = platform_console_from_tty_paths(
+        stdin_tty.as_deref(),
+        stdout_tty.as_deref(),
+        stderr_tty.as_deref(),
+    );
+
+    TerminalRuntimeProbe {
+        stdin_tty,
+        stdout_tty,
+        stderr_tty,
+        platform_console,
+        gpm_control_socket_available: gpm_control_socket_available(),
+    }
+}
+
+#[cfg(not(unix))]
+fn runtime_probe_from_environment() -> TerminalRuntimeProbe {
+    TerminalRuntimeProbe::default()
+}
+
+#[cfg(unix)]
+fn tty_name(fd: RawFd) -> Option<String> {
+    let mut buffer = vec![0_i8; 256];
+    if unsafe { libc::ttyname_r(fd, buffer.as_mut_ptr(), buffer.len()) } != 0 {
+        return None;
+    }
+    let cstr = unsafe { CStr::from_ptr(buffer.as_ptr()) };
+    cstr.to_str().ok().map(str::to_owned)
+}
+
+#[cfg(unix)]
+fn platform_console_from_tty_path(path: &str) -> Option<TerminalFamily> {
+    if is_linux_virtual_console_path(path) {
+        Some(TerminalFamily::LinuxConsole)
+    } else if is_freebsd_virtual_console_path(path) {
+        Some(TerminalFamily::FreeBsdConsole)
+    } else {
+        None
+    }
+}
+
+#[cfg(unix)]
+fn platform_console_from_tty_paths(
+    stdin_tty: Option<&str>,
+    stdout_tty: Option<&str>,
+    stderr_tty: Option<&str>,
+) -> Option<TerminalFamily> {
+    [stdin_tty, stdout_tty, stderr_tty]
+        .into_iter()
+        .flatten()
+        .find_map(platform_console_from_tty_path)
+}
+
+#[cfg(unix)]
+fn is_linux_virtual_console_path(path: &str) -> bool {
+    path.strip_prefix("/dev/tty")
+        .or_else(|| path.strip_prefix("/dev/vc/"))
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.chars().all(|ch| ch.is_ascii_digit()))
+}
+
+#[cfg(unix)]
+fn is_freebsd_virtual_console_path(path: &str) -> bool {
+    path.strip_prefix("/dev/ttyv")
+        .is_some_and(|suffix| !suffix.is_empty() && suffix.chars().all(|ch| ch.is_ascii_hexdigit()))
+}
+
+#[cfg(target_os = "linux")]
+fn gpm_control_socket_available() -> bool {
+    fs::metadata(Path::new("/dev/gpmctl"))
+        .map(|metadata| metadata.file_type().is_socket())
+        .unwrap_or(false)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+const fn gpm_control_socket_available() -> bool {
+    false
 }
 
 const fn kind_uses_terminfo_evidence(kind: TerminalDetectionKind) -> bool {
@@ -793,6 +948,8 @@ impl TerminfoEvidence {
 enum TerminalCapabilitySource {
     /// Explicit diagnostic profile selected before any automatic discovery.
     ForcedProfile(TerminalProfile),
+    /// Concrete platform console discovered from the attached tty/device.
+    RuntimeProbe(TerminalDetectionKind),
     /// Conservative facts from terminfo, before any active probes.
     Terminfo {
         kind: TerminalDetectionKind,
@@ -806,6 +963,7 @@ impl TerminalCapabilitySource {
     const fn kind(self) -> TerminalDetectionKind {
         match self {
             Self::ForcedProfile(profile) => TerminalDetectionKind::ForcedProfile(profile),
+            Self::RuntimeProbe(kind) => kind,
             Self::Terminfo { kind, .. } => kind,
             Self::Heuristic(kind) => kind,
         }
@@ -814,6 +972,7 @@ impl TerminalCapabilitySource {
     const fn source_kind(self) -> TerminalCapabilitySourceKind {
         match self {
             Self::ForcedProfile(_) => TerminalCapabilitySourceKind::ForcedProfile,
+            Self::RuntimeProbe(_) => TerminalCapabilitySourceKind::RuntimeProbe,
             Self::Terminfo { .. } => TerminalCapabilitySourceKind::Terminfo,
             Self::Heuristic(_) => TerminalCapabilitySourceKind::Heuristic,
         }
@@ -828,6 +987,9 @@ impl TerminalCapabilitySource {
     ) -> TerminalCapabilities {
         match self {
             Self::ForcedProfile(profile) => profile.capabilities_for_family(default_family),
+            Self::RuntimeProbe(kind) => {
+                capabilities_for_detection(kind, term_lower, color_term, locale, default_family)
+            }
             Self::Terminfo { kind, evidence } => {
                 evidence.capabilities(kind, locale, default_family)
             }
@@ -1228,5 +1390,114 @@ impl TerminalSessionOptions {
 impl Default for TerminalSessionOptions {
     fn default() -> Self {
         Self::interactive()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_probe_detects_platform_console_paths() {
+        assert_eq!(
+            platform_console_from_tty_path("/dev/tty1"),
+            Some(TerminalFamily::LinuxConsole)
+        );
+        assert_eq!(
+            platform_console_from_tty_path("/dev/vc/12"),
+            Some(TerminalFamily::LinuxConsole)
+        );
+        assert_eq!(
+            platform_console_from_tty_path("/dev/ttyv0"),
+            Some(TerminalFamily::FreeBsdConsole)
+        );
+        assert_eq!(
+            platform_console_from_tty_path("/dev/ttyvf"),
+            Some(TerminalFamily::FreeBsdConsole)
+        );
+        assert_eq!(platform_console_from_tty_path("/dev/pts/4"), None);
+        assert_eq!(platform_console_from_tty_path("/dev/ttyx"), None);
+        assert_eq!(
+            platform_console_from_tty_paths(Some("/dev/pts/4"), Some("/dev/ttyv1"), None),
+            Some(TerminalFamily::FreeBsdConsole)
+        );
+    }
+
+    #[test]
+    fn runtime_probe_source_wins_over_generic_term_without_override() {
+        let detection = TerminalDetector::new(
+            "ansi",
+            "",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_runtime_probe(TerminalRuntimeProbe {
+            platform_console: Some(TerminalFamily::FreeBsdConsole),
+            ..TerminalRuntimeProbe::default()
+        })
+        .detect();
+
+        assert_eq!(detection.kind, TerminalDetectionKind::FreeBsdConsole);
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::RuntimeProbe
+        );
+        assert_eq!(
+            detection.capabilities.family,
+            TerminalFamily::FreeBsdConsole
+        );
+    }
+
+    #[test]
+    fn forced_profile_wins_over_runtime_probe() {
+        let detection = TerminalDetector::new(
+            "ansi",
+            "",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Recognized {
+                raw: Some("xterm".to_string()),
+                profile: TerminalProfile::XtermLike,
+            },
+            TerminalFamily::PosixTerminal,
+        )
+        .with_runtime_probe(TerminalRuntimeProbe {
+            platform_console: Some(TerminalFamily::FreeBsdConsole),
+            ..TerminalRuntimeProbe::default()
+        })
+        .detect();
+
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::XtermLike)
+        );
+        assert_eq!(
+            detection.capability_source,
+            TerminalCapabilitySourceKind::ForcedProfile
+        );
+        assert_eq!(detection.capabilities.family, TerminalFamily::PosixTerminal);
+    }
+
+    #[test]
+    fn linux_gpm_probe_enables_host_mouse_capability() {
+        let detection = TerminalDetector::new(
+            "linux",
+            "",
+            "en_US.UTF-8",
+            TerminalProfileOverride::Unset,
+            TerminalFamily::PosixTerminal,
+        )
+        .with_runtime_probe(TerminalRuntimeProbe {
+            platform_console: Some(TerminalFamily::LinuxConsole),
+            gpm_control_socket_available: true,
+            ..TerminalRuntimeProbe::default()
+        })
+        .detect();
+
+        assert_eq!(detection.kind, TerminalDetectionKind::LinuxConsole);
+        assert!(detection.capabilities.mouse_reporting);
+        assert!(detection.capabilities.mouse_drag_reporting);
+        assert!(detection.capabilities.mouse_all_motion_reporting);
+        assert!(!detection.capabilities.sgr_mouse);
     }
 }

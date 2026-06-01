@@ -23,6 +23,9 @@ mod capabilities;
 mod color;
 mod control;
 mod glyph;
+#[cfg(any(target_os = "linux", test))]
+#[cfg_attr(all(test, not(target_os = "linux")), allow(dead_code))]
+mod gpm;
 mod input;
 mod renderer;
 mod terminfo;
@@ -32,7 +35,7 @@ use capabilities::terminal_capabilities_from_values;
 pub use capabilities::{
     TerminalCapabilities, TerminalCapabilitySourceKind, TerminalColorMode, TerminalDetection,
     TerminalDetectionKind, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
-    TerminalProfile, TerminalProfileOverride, TerminalSessionOptions,
+    TerminalProfile, TerminalProfileOverride, TerminalRuntimeProbe, TerminalSessionOptions,
 };
 #[cfg(test)]
 use color::{TerminalOutputColor, terminal_output_color};
@@ -1375,6 +1378,17 @@ mod tests {
             .render_to(&mut output, &surface, cursor_position)
             .unwrap();
         String::from_utf8(output).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn read_backend_event(backend: &mut AnsiBackend) -> TerminalEvent {
+        match backend.read_terminal_event_from_stdin(None).unwrap() {
+            unix::TerminalInputRead::Event(event) => event,
+            unix::TerminalInputRead::Timeout => panic!("backend read should not time out"),
+            unix::TerminalInputRead::ExternalInput => {
+                panic!("backend read should not report external input without a file descriptor")
+            }
+        }
     }
 
     fn draw_ascii_dialog_block(surface: &mut Surface, origin: Point, size: Size, style: Style) {
@@ -4734,7 +4748,7 @@ mod tests {
         ] {
             backend.pending_input.extend(bytes);
             assert_eq!(
-                backend.read_terminal_event_from_stdin().unwrap(),
+                read_backend_event(&mut backend),
                 TerminalEvent::Key(KeyEvent {
                     code,
                     modifiers: ALT_MODIFIERS,
@@ -4753,7 +4767,7 @@ mod tests {
 
         backend.pending_input.extend(bytes);
         assert_eq!(
-            backend.read_terminal_event_from_stdin().unwrap(),
+            read_backend_event(&mut backend),
             TerminalEvent::Key(KeyEvent {
                 code: KeyCode::PageDown,
                 modifiers: ALT_MODIFIERS,
@@ -4770,7 +4784,7 @@ mod tests {
         backend.pending_input.extend([0x1b, 0x1b, b'[', b'O']);
 
         assert_eq!(
-            backend.read_terminal_event_from_stdin().unwrap(),
+            read_backend_event(&mut backend),
             TerminalEvent::Key(KeyEvent {
                 code: KeyCode::Escape,
                 modifiers: Modifiers::default(),
@@ -4789,14 +4803,14 @@ mod tests {
         backend.pending_input.extend([0x1b, 0x1b, b'x']);
 
         assert_eq!(
-            backend.read_terminal_event_from_stdin().unwrap(),
+            read_backend_event(&mut backend),
             TerminalEvent::Key(KeyEvent {
                 code: KeyCode::Escape,
                 modifiers: Modifiers::default(),
             })
         );
         assert_eq!(
-            backend.read_terminal_event_from_stdin().unwrap(),
+            read_backend_event(&mut backend),
             TerminalEvent::Key(KeyEvent {
                 code: KeyCode::Char('x'),
                 modifiers: ALT_MODIFIERS,

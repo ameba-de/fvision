@@ -14,6 +14,8 @@ use super::control::{
     output_session_enter_controls, write_control_with_profile, write_controls_with_profile,
     write_full_terminal_reset_with_profile,
 };
+#[cfg(target_os = "linux")]
+use super::gpm::GpmMouseSession;
 use super::input::{
     ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS, ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS,
     ESCAPE_SEQUENCE_MAX_BYTES, bracketed_paste_char_event, decode_alt_bytes,
@@ -31,6 +33,8 @@ use super::{
 pub(super) struct AnsiInputSession {
     raw_mode: Option<RawModeGuard>,
     mouse_reporting: Option<MouseReportingGuard>,
+    #[cfg(target_os = "linux")]
+    gpm_mouse: Option<GpmMouseSession>,
     focus_reporting: Option<FocusReportingGuard>,
     bracketed_paste: Option<BracketedPasteGuard>,
     resize_signal: Option<ResizeSignalGuard>,
@@ -50,6 +54,25 @@ pub(super) enum ByteRead {
     Byte(u8),
     Timeout,
     Resize,
+    ExternalInput,
+}
+
+#[derive(Debug)]
+pub(super) enum TerminalInputRead {
+    Event(TerminalEvent),
+    Timeout,
+    ExternalInput,
+}
+
+enum TextEventRead {
+    Event(Vec<u8>, TerminalEvent),
+    ExternalInput,
+}
+
+enum AltTextEventRead {
+    Event(Vec<u8>, Option<TerminalEvent>),
+    Resize,
+    ExternalInput,
 }
 
 #[derive(Debug)]
@@ -104,6 +127,7 @@ pub(super) enum WaitStatus {
     Ready,
     Timeout,
     Resize,
+    ExternalInput,
 }
 
 impl RawModeGuard {
@@ -459,7 +483,11 @@ pub(super) fn clear_terminal_screen(capabilities: TerminalCapabilities) -> io::R
     handle.flush()
 }
 
-pub(super) fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<WaitStatus> {
+pub(super) fn wait_for_input(
+    fd: i32,
+    external_input_fd: Option<i32>,
+    timeout_ms: i32,
+) -> io::Result<WaitStatus> {
     loop {
         let resize_fd = RESIZE_PIPE_READ.load(Ordering::SeqCst);
         let mut pollfds = [
@@ -473,8 +501,19 @@ pub(super) fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<WaitStatus>
                 events: libc::POLLIN,
                 revents: 0,
             },
+            libc::pollfd {
+                fd: external_input_fd.unwrap_or(-1),
+                events: libc::POLLIN,
+                revents: 0,
+            },
         ];
-        let nfds = if resize_fd >= 0 { 2 } else { 1 };
+        let nfds = if external_input_fd.is_some() {
+            3
+        } else if resize_fd >= 0 {
+            2
+        } else {
+            1
+        };
 
         let result = unsafe { libc::poll(pollfds.as_mut_ptr(), nfds, timeout_ms) };
         if result < 0 {
@@ -501,10 +540,19 @@ pub(super) fn wait_for_input(fd: i32, timeout_ms: i32) -> io::Result<WaitStatus>
         {
             return Err(error);
         }
+        if external_input_fd.is_some()
+            && let Some(error) = poll_error_from_revents(pollfds[2].revents, "external input")
+        {
+            return Err(error);
+        }
 
         if resize_fd >= 0 && pollfds[1].revents & libc::POLLIN != 0 {
             drain_resize_pipe();
             return Ok(WaitStatus::Resize);
+        }
+
+        if external_input_fd.is_some() && pollfds[2].revents & libc::POLLIN != 0 {
+            return Ok(WaitStatus::ExternalInput);
         }
 
         if pollfds[0].revents & libc::POLLIN != 0 {
@@ -574,6 +622,43 @@ pub(super) fn read_stdin_byte_blocking() -> io::Result<ByteRead> {
 }
 
 impl AnsiInputSession {
+    #[cfg(target_os = "linux")]
+    pub(super) fn external_input_fd(&self) -> Option<i32> {
+        self.gpm_mouse.as_ref().map(GpmMouseSession::fd)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) const fn external_input_fd(&self) -> Option<i32> {
+        None
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn read_external_input_event(&mut self) -> io::Result<Option<TerminalEvent>> {
+        let Some(gpm_mouse) = self.gpm_mouse.as_mut() else {
+            return Ok(None);
+        };
+        match gpm_mouse.read_event() {
+            Ok(event) => Ok(event),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::BrokenPipe
+                ) =>
+            {
+                self.gpm_mouse = None;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn read_external_input_event(&mut self) -> io::Result<Option<TerminalEvent>> {
+        Ok(None)
+    }
+
     pub(super) fn enter(
         &mut self,
         capabilities: TerminalCapabilities,
@@ -604,6 +689,13 @@ impl AnsiInputSession {
         {
             self.mouse_reporting = Some(MouseReportingGuard::new(capabilities, options)?);
         }
+        #[cfg(target_os = "linux")]
+        if capabilities.family == super::TerminalFamily::LinuxConsole
+            && options.mouse_reporting
+            && self.gpm_mouse.is_none()
+        {
+            self.gpm_mouse = GpmMouseSession::open()?;
+        }
         if enter_controls.contains(&TerminalControl::EnableFocusReporting)
             && self.focus_reporting.is_none()
         {
@@ -630,6 +722,8 @@ impl AnsiInputSession {
         self.resize_signal.take();
         self.bracketed_paste.take();
         self.focus_reporting.take();
+        #[cfg(target_os = "linux")]
+        self.gpm_mouse.take();
         self.mouse_reporting.take();
         self.raw_mode.take();
     }
@@ -707,45 +801,54 @@ impl AnsiBackend {
         Ok(size)
     }
 
-    pub(super) fn read_terminal_event_from_stdin(&mut self) -> io::Result<TerminalEvent> {
+    pub(super) fn read_terminal_event_from_stdin(
+        &mut self,
+        external_input_fd: Option<i32>,
+    ) -> io::Result<TerminalInputRead> {
         if let Some(event) = self.pending_events.pop_front() {
-            return Ok(event);
+            return Ok(TerminalInputRead::Event(event));
         }
         if take_resize_pending() {
             let size = self.refresh_terminal_size()?;
             trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
-            return Ok(TerminalEvent::Resize(size));
+            return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
         }
 
-        let first_byte = match self.read_byte_blocking()? {
+        let first_byte = match self.read_byte_blocking(external_input_fd)? {
             ByteRead::Byte(byte) => byte,
             ByteRead::Resize => {
                 let size = self.refresh_terminal_size()?;
                 trace_terminal_event(&TerminalEvent::Resize(size), "resize-read");
-                return Ok(TerminalEvent::Resize(size));
+                return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
             }
             ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+            ByteRead::ExternalInput => return Ok(TerminalInputRead::ExternalInput),
         };
         if first_byte != 0x1b {
-            let (bytes, event) = self.read_text_event(first_byte)?;
+            let TextEventRead::Event(bytes, event) =
+                self.read_text_event(first_byte, external_input_fd)?
+            else {
+                return Ok(TerminalInputRead::ExternalInput);
+            };
             trace_bytes("byte", &bytes, &event);
-            return Ok(event);
+            return Ok(TerminalInputRead::Event(event));
         }
 
-        self.read_escape_event()
+        self.read_escape_event(external_input_fd)
     }
 
     pub(super) fn read_terminal_event_with_timeout(
         &mut self,
         timeout: Duration,
-    ) -> io::Result<Option<TerminalEvent>> {
+        external_input_fd: Option<i32>,
+    ) -> io::Result<TerminalInputRead> {
         if let Some(event) = self.pending_events.pop_front() {
-            return Ok(Some(event));
+            return Ok(TerminalInputRead::Event(event));
         }
         if take_resize_pending() {
             let size = self.refresh_terminal_size()?;
             trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
-            return Ok(Some(TerminalEvent::Resize(size)));
+            return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
         }
 
         let timeout_ms = timeout
@@ -753,26 +856,36 @@ impl AnsiBackend {
             .clamp(0, i32::MAX as u128)
             .try_into()
             .expect("clamped timeout fits in i32");
-        let first_byte = match self.read_byte_with_timeout(timeout_ms)? {
+        let first_byte = match self.read_byte_with_timeout(timeout_ms, external_input_fd)? {
             ByteRead::Byte(byte) => byte,
             ByteRead::Resize => {
                 let size = self.refresh_terminal_size()?;
                 trace_terminal_event(&TerminalEvent::Resize(size), "resize-read");
-                return Ok(Some(TerminalEvent::Resize(size)));
+                return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
             }
-            ByteRead::Timeout => return Ok(None),
+            ByteRead::Timeout => return Ok(TerminalInputRead::Timeout),
+            ByteRead::ExternalInput => return Ok(TerminalInputRead::ExternalInput),
         };
         if first_byte != 0x1b {
-            let (bytes, event) = self.read_text_event(first_byte)?;
+            let TextEventRead::Event(bytes, event) =
+                self.read_text_event(first_byte, external_input_fd)?
+            else {
+                return Ok(TerminalInputRead::ExternalInput);
+            };
             trace_bytes("byte", &bytes, &event);
-            return Ok(Some(event));
+            return Ok(TerminalInputRead::Event(event));
         }
 
-        self.read_escape_event().map(Some)
+        self.read_escape_event(external_input_fd)
     }
 
-    fn read_escape_event(&mut self) -> io::Result<TerminalEvent> {
-        let next_byte = match self.read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS)? {
+    fn read_escape_event(
+        &mut self,
+        external_input_fd: Option<i32>,
+    ) -> io::Result<TerminalInputRead> {
+        let next_byte = match self
+            .read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS, external_input_fd)?
+        {
             ByteRead::Byte(byte) => byte,
             ByteRead::Timeout => {
                 let event = TerminalEvent::Key(KeyEvent {
@@ -780,13 +893,17 @@ impl AnsiBackend {
                     modifiers: Modifiers::default(),
                 });
                 trace_bytes("escape-timeout", &[0x1b], &event);
-                return Ok(event);
+                return Ok(TerminalInputRead::Event(event));
             }
             ByteRead::Resize => {
                 self.unread_bytes(&[0x1b]);
                 let size = self.refresh_terminal_size()?;
                 trace_terminal_event(&TerminalEvent::Resize(size), "escape-resize");
-                return Ok(TerminalEvent::Resize(size));
+                return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+            }
+            ByteRead::ExternalInput => {
+                self.unread_bytes(&[0x1b]);
+                return Ok(TerminalInputRead::ExternalInput);
             }
         };
 
@@ -794,9 +911,10 @@ impl AnsiBackend {
             let mut suffix = Vec::new();
 
             loop {
-                let next_suffix_byte = match self
-                    .read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)?
-                {
+                let next_suffix_byte = match self.read_byte_with_timeout(
+                    ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS,
+                    external_input_fd,
+                )? {
                     ByteRead::Byte(byte) => byte,
                     ByteRead::Timeout => {
                         self.unread_bytes(&suffix);
@@ -806,7 +924,7 @@ impl AnsiBackend {
                             modifiers: Modifiers::default(),
                         });
                         trace_bytes("double-escape-timeout", &[0x1b], &event);
-                        return Ok(event);
+                        return Ok(TerminalInputRead::Event(event));
                     }
                     ByteRead::Resize => {
                         self.unread_bytes(&suffix);
@@ -814,7 +932,13 @@ impl AnsiBackend {
                         self.unread_bytes(&[0x1b]);
                         let size = self.refresh_terminal_size()?;
                         trace_terminal_event(&TerminalEvent::Resize(size), "double-escape-resize");
-                        return Ok(TerminalEvent::Resize(size));
+                        return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+                    }
+                    ByteRead::ExternalInput => {
+                        self.unread_bytes(&suffix);
+                        self.unread_bytes(&[0x1b]);
+                        self.unread_bytes(&[0x1b]);
+                        return Ok(TerminalInputRead::ExternalInput);
                     }
                 };
                 suffix.push(next_suffix_byte);
@@ -826,9 +950,10 @@ impl AnsiBackend {
                         self.capabilities,
                         &suffix,
                     ) {
-                        match self
-                            .read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)?
-                        {
+                        match self.read_byte_with_timeout(
+                            ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS,
+                            external_input_fd,
+                        )? {
                             ByteRead::Byte(byte) => {
                                 suffix.push(byte);
                                 continue;
@@ -843,7 +968,13 @@ impl AnsiBackend {
                                     &TerminalEvent::Resize(size),
                                     "double-escape-ambiguous-resize",
                                 );
-                                return Ok(TerminalEvent::Resize(size));
+                                return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+                            }
+                            ByteRead::ExternalInput => {
+                                self.unread_bytes(&suffix);
+                                self.unread_bytes(&[0x1b]);
+                                self.unread_bytes(&[0x1b]);
+                                return Ok(TerminalInputRead::ExternalInput);
                             }
                         }
                     }
@@ -853,7 +984,7 @@ impl AnsiBackend {
                     bytes.push(0x1b);
                     bytes.extend_from_slice(&suffix);
                     trace_bytes("alt-escape-sequence", &bytes, &event);
-                    return Ok(event);
+                    return Ok(TerminalInputRead::Event(event));
                 }
 
                 if decode_known_escape_sequence_with_capabilities(self.capabilities, &suffix)
@@ -864,22 +995,35 @@ impl AnsiBackend {
                 {
                     self.unread_bytes(&suffix);
                     self.unread_bytes(&[0x1b]);
-                    return Ok(TerminalEvent::Key(KeyEvent {
+                    return Ok(TerminalInputRead::Event(TerminalEvent::Key(KeyEvent {
                         code: KeyCode::Escape,
                         modifiers: Modifiers::default(),
-                    }));
+                    })));
                 }
             }
         }
 
         if next_byte != b'[' && next_byte != b'O' {
-            let (bytes, event) = self.read_alt_text_event(next_byte)?;
-            if let Some(event) = event {
-                let mut traced = Vec::with_capacity(bytes.len() + 1);
-                traced.push(0x1b);
-                traced.extend_from_slice(&bytes);
-                trace_bytes("alt-byte", &traced, &event);
-                return Ok(event);
+            match self.read_alt_text_event(next_byte, external_input_fd)? {
+                AltTextEventRead::Event(bytes, event) => {
+                    if let Some(event) = event {
+                        let mut traced = Vec::with_capacity(bytes.len() + 1);
+                        traced.push(0x1b);
+                        traced.extend_from_slice(&bytes);
+                        trace_bytes("alt-byte", &traced, &event);
+                        return Ok(TerminalInputRead::Event(event));
+                    }
+                }
+                AltTextEventRead::Resize => {
+                    self.unread_bytes(&[0x1b]);
+                    let size = self.refresh_terminal_size()?;
+                    trace_terminal_event(&TerminalEvent::Resize(size), "alt-byte-resize");
+                    return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+                }
+                AltTextEventRead::ExternalInput => {
+                    self.unread_bytes(&[0x1b]);
+                    return Ok(TerminalInputRead::ExternalInput);
+                }
             }
         }
 
@@ -890,7 +1034,10 @@ impl AnsiBackend {
                 decode_known_escape_sequence_with_capabilities(self.capabilities, &suffix)
             {
                 if is_known_escape_prefix_of_longer_with_capabilities(self.capabilities, &suffix) {
-                    match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
+                    match self.read_byte_with_timeout(
+                        ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS,
+                        external_input_fd,
+                    )? {
                         ByteRead::Byte(byte) => {
                             suffix.push(byte);
                             continue;
@@ -904,7 +1051,12 @@ impl AnsiBackend {
                                 &TerminalEvent::Resize(size),
                                 "escape-ambiguous-resize",
                             );
-                            return Ok(TerminalEvent::Resize(size));
+                            return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+                        }
+                        ByteRead::ExternalInput => {
+                            self.unread_bytes(&suffix);
+                            self.unread_bytes(&[0x1b]);
+                            return Ok(TerminalInputRead::ExternalInput);
                         }
                     }
                 }
@@ -912,57 +1064,68 @@ impl AnsiBackend {
                 bytes.push(0x1b);
                 bytes.extend_from_slice(&suffix);
                 trace_bytes("escape-sequence", &bytes, &event);
-                return Ok(event);
+                return Ok(TerminalInputRead::Event(event));
             }
 
             if suffix == BRACKETED_PASTE_START {
-                return self.read_bracketed_paste_event();
+                return self.read_bracketed_paste_event(external_input_fd);
             }
 
             if !is_known_escape_prefix_with_capabilities(self.capabilities, &suffix)
                 || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES
             {
                 self.unread_bytes(&suffix);
-                return Ok(TerminalEvent::Key(KeyEvent {
+                return Ok(TerminalInputRead::Event(TerminalEvent::Key(KeyEvent {
                     code: KeyCode::Escape,
                     modifiers: Modifiers::default(),
-                }));
+                })));
             }
 
-            let next_byte =
-                match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
-                    ByteRead::Byte(byte) => byte,
-                    ByteRead::Timeout => {
-                        self.unread_bytes(&suffix);
-                        let event = TerminalEvent::Key(KeyEvent {
-                            code: KeyCode::Escape,
-                            modifiers: Modifiers::default(),
-                        });
-                        trace_bytes("escape-prefix-timeout", &[0x1b], &event);
-                        return Ok(event);
-                    }
-                    ByteRead::Resize => {
-                        self.unread_bytes(&suffix);
-                        self.unread_bytes(&[0x1b]);
-                        let size = self.refresh_terminal_size()?;
-                        trace_terminal_event(&TerminalEvent::Resize(size), "escape-prefix-resize");
-                        return Ok(TerminalEvent::Resize(size));
-                    }
-                };
+            let next_byte = match self.read_byte_with_timeout(
+                ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS,
+                external_input_fd,
+            )? {
+                ByteRead::Byte(byte) => byte,
+                ByteRead::Timeout => {
+                    self.unread_bytes(&suffix);
+                    let event = TerminalEvent::Key(KeyEvent {
+                        code: KeyCode::Escape,
+                        modifiers: Modifiers::default(),
+                    });
+                    trace_bytes("escape-prefix-timeout", &[0x1b], &event);
+                    return Ok(TerminalInputRead::Event(event));
+                }
+                ByteRead::Resize => {
+                    self.unread_bytes(&suffix);
+                    self.unread_bytes(&[0x1b]);
+                    let size = self.refresh_terminal_size()?;
+                    trace_terminal_event(&TerminalEvent::Resize(size), "escape-prefix-resize");
+                    return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+                }
+                ByteRead::ExternalInput => {
+                    self.unread_bytes(&suffix);
+                    self.unread_bytes(&[0x1b]);
+                    return Ok(TerminalInputRead::ExternalInput);
+                }
+            };
 
             suffix.push(next_byte);
         }
     }
 
-    fn read_bracketed_paste_event(&mut self) -> io::Result<TerminalEvent> {
+    fn read_bracketed_paste_event(
+        &mut self,
+        external_input_fd: Option<i32>,
+    ) -> io::Result<TerminalInputRead> {
         let mut bytes = Vec::new();
         let mut suffix = VecDeque::new();
 
         loop {
-            let byte = match self.read_byte_blocking()? {
+            let byte = match self.read_byte_blocking(external_input_fd)? {
                 ByteRead::Byte(byte) => byte,
                 ByteRead::Resize => continue,
                 ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+                ByteRead::ExternalInput => return Ok(TerminalInputRead::ExternalInput),
             };
 
             suffix.push_back(byte);
@@ -985,10 +1148,10 @@ impl AnsiBackend {
 
         self.queue_bracketed_paste_bytes(&bytes);
         if let Some(event) = self.pending_events.pop_front() {
-            return Ok(event);
+            return Ok(TerminalInputRead::Event(event));
         }
 
-        self.read_terminal_event_from_stdin()
+        self.read_terminal_event_from_stdin(external_input_fd)
     }
 
     fn queue_bracketed_paste_bytes(&mut self, bytes: &[u8]) {
@@ -998,29 +1161,35 @@ impl AnsiBackend {
             .extend(normalized.chars().map(bracketed_paste_char_event));
     }
 
-    fn read_byte_blocking(&mut self) -> io::Result<ByteRead> {
+    fn read_byte_blocking(&mut self, external_input_fd: Option<i32>) -> io::Result<ByteRead> {
         if let Some(byte) = self.pending_input.pop_front() {
             return Ok(ByteRead::Byte(byte));
         }
 
-        match wait_for_input(libc::STDIN_FILENO, -1)? {
+        match wait_for_input(libc::STDIN_FILENO, external_input_fd, -1)? {
             WaitStatus::Ready => {}
             WaitStatus::Timeout => unreachable!("blocking waits do not time out"),
             WaitStatus::Resize => return Ok(ByteRead::Resize),
+            WaitStatus::ExternalInput => return Ok(ByteRead::ExternalInput),
         }
 
         read_stdin_byte_blocking()
     }
 
-    fn read_byte_with_timeout(&mut self, timeout_ms: i32) -> io::Result<ByteRead> {
+    fn read_byte_with_timeout(
+        &mut self,
+        timeout_ms: i32,
+        external_input_fd: Option<i32>,
+    ) -> io::Result<ByteRead> {
         if let Some(byte) = self.pending_input.pop_front() {
             return Ok(ByteRead::Byte(byte));
         }
 
-        match wait_for_input(libc::STDIN_FILENO, timeout_ms)? {
+        match wait_for_input(libc::STDIN_FILENO, external_input_fd, timeout_ms)? {
             WaitStatus::Ready => {}
             WaitStatus::Timeout => return Ok(ByteRead::Timeout),
             WaitStatus::Resize => return Ok(ByteRead::Resize),
+            WaitStatus::ExternalInput => return Ok(ByteRead::ExternalInput),
         }
 
         read_stdin_byte_blocking()
@@ -1032,47 +1201,68 @@ impl AnsiBackend {
         }
     }
 
-    fn read_text_event(&mut self, first_byte: u8) -> io::Result<(Vec<u8>, TerminalEvent)> {
+    fn read_text_event(
+        &mut self,
+        first_byte: u8,
+        external_input_fd: Option<i32>,
+    ) -> io::Result<TextEventRead> {
         let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
         let mut bytes = vec![first_byte];
 
         for _ in 1..expected_len {
-            match self.read_byte_blocking()? {
+            match self.read_byte_blocking(external_input_fd)? {
                 ByteRead::Byte(byte) => bytes.push(byte),
                 ByteRead::Resize => {
                     self.unread_bytes(&bytes);
                     let size = self.refresh_terminal_size()?;
-                    return Ok((Vec::new(), TerminalEvent::Resize(size)));
+                    return Ok(TextEventRead::Event(
+                        Vec::new(),
+                        TerminalEvent::Resize(size),
+                    ));
                 }
                 ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+                ByteRead::ExternalInput => {
+                    self.unread_bytes(&bytes);
+                    return Ok(TextEventRead::ExternalInput);
+                }
             }
         }
 
         let event = decode_text_bytes(&bytes).unwrap_or_else(|| decode_byte(first_byte));
-        Ok((bytes, event))
+        Ok(TextEventRead::Event(bytes, event))
     }
 
     fn read_alt_text_event(
         &mut self,
         first_byte: u8,
-    ) -> io::Result<(Vec<u8>, Option<TerminalEvent>)> {
+        external_input_fd: Option<i32>,
+    ) -> io::Result<AltTextEventRead> {
         let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
         let mut bytes = vec![first_byte];
 
         for _ in 1..expected_len {
-            let next_byte =
-                match self.read_byte_with_timeout(ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS)? {
-                    ByteRead::Byte(byte) => byte,
-                    ByteRead::Timeout => return Ok((bytes, None)),
-                    ByteRead::Resize => {
-                        self.unread_bytes(&bytes);
-                        return Ok((Vec::new(), None));
-                    }
-                };
+            let next_byte = match self.read_byte_with_timeout(
+                ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS,
+                external_input_fd,
+            )? {
+                ByteRead::Byte(byte) => byte,
+                ByteRead::Timeout => return Ok(AltTextEventRead::Event(bytes, None)),
+                ByteRead::Resize => {
+                    self.unread_bytes(&bytes);
+                    return Ok(AltTextEventRead::Resize);
+                }
+                ByteRead::ExternalInput => {
+                    self.unread_bytes(&bytes);
+                    return Ok(AltTextEventRead::ExternalInput);
+                }
+            };
             bytes.push(next_byte);
         }
 
-        Ok((bytes.clone(), decode_alt_bytes(&bytes)))
+        Ok(AltTextEventRead::Event(
+            bytes.clone(),
+            decode_alt_bytes(&bytes),
+        ))
     }
 }
 
@@ -1087,20 +1277,50 @@ impl InputDriver for AnsiInputDriver {
     }
 
     fn read_event(&mut self) -> io::Result<Event> {
-        self.backend
-            .read_terminal_event_from_stdin()?
-            .into_runtime_event()
-            .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"))
+        loop {
+            let external_input_fd = self.platform.external_input_fd();
+            let event = match self
+                .backend
+                .read_terminal_event_from_stdin(external_input_fd)?
+            {
+                TerminalInputRead::Event(event) => event,
+                TerminalInputRead::ExternalInput => {
+                    if let Some(event) = self.platform.read_external_input_event()? {
+                        event
+                    } else {
+                        continue;
+                    }
+                }
+                TerminalInputRead::Timeout => unreachable!("blocking reads do not time out"),
+            };
+            return event
+                .into_runtime_event()
+                .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"));
+        }
     }
 
     fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
-        let Some(event) = self.backend.read_terminal_event_with_timeout(timeout)? else {
-            return Ok(None);
-        };
-        event
-            .into_runtime_event()
-            .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"))
-            .map(Some)
+        loop {
+            let external_input_fd = self.platform.external_input_fd();
+            let event = match self
+                .backend
+                .read_terminal_event_with_timeout(timeout, external_input_fd)?
+            {
+                TerminalInputRead::Event(event) => event,
+                TerminalInputRead::Timeout => return Ok(None),
+                TerminalInputRead::ExternalInput => {
+                    if let Some(event) = self.platform.read_external_input_event()? {
+                        event
+                    } else {
+                        continue;
+                    }
+                }
+            };
+            return event
+                .into_runtime_event()
+                .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"))
+                .map(Some);
+        }
     }
 }
 

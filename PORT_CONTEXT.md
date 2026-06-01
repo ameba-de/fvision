@@ -273,6 +273,9 @@ Current practical status:
   - `TerminalDetection` now reports `TerminalCapabilitySourceKind` so
     diagnostics can distinguish forced profiles, terminfo evidence, and the
     built-in heuristic fallback
+  - `TerminalDetection` also reports `TerminalRuntimeProbe`, which records
+    stdin/stdout/stderr tty paths, runtime Linux/FreeBSD console identification,
+    and Linux `/dev/gpmctl` availability for diagnostics and host setup
   - `TerminalDetection::terminfo_available` reports whether compiled terminfo
     evidence was present even when a forced profile or xterm-like heuristic
     intentionally wins source selection
@@ -327,8 +330,13 @@ Current practical status:
     local terminfo aliases such as `linux-16color`, `linux2.6`, and `linux3.0`;
     FreeBSD console detection covers `cons`, `cons` plus a numeric suffix, and
     exact/separator-delimited `freebsd` terms such as `cons25w`, `cons25-m`,
-    and `freebsd-vt`; these are still conservative detection profiles, not
-    native/GPM console support
+    and `freebsd-vt`; runtime tty probing can now override generic `TERM`
+    values on real `/dev/ttyN`, `/dev/vc/N`, and `/dev/ttyv*` consoles
+  - Linux console mouse support now has a runtime GPM path: when a Linux
+    virtual console is detected and `/dev/gpmctl` is available, the built-in
+    input driver polls GPM beside stdin and normalizes move, drag, button, and
+    wheel events into regular FV mouse events; this is deliberately compiled
+    without a libgpm/header dependency
 - the public/custom backend seam now supports both split and combined driver
   integration
   - `InputDriver` and `OutputDriver` remain the low-level traits
@@ -3212,8 +3220,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
       while preserving the existing `InputDriver`/`OutputDriver` escape hatch
       for non-terminal hosts
     - capability detection is intentionally conservative for `TERM=linux` and
-      FreeBSD-console-style terms: xterm mouse/focus/cursor-shape escapes are
-      not enabled there until native/GPM/console-specific paths exist
+      FreeBSD-console-style terms: xterm mouse/focus/cursor-shape escapes stay
+      disabled there; Linux console mouse is handled by the later GPM runtime
+      path instead of by pretending those consoles are xterm-compatible
     - output sessions now have RAII guards for:
       - optional alternate screen (`?1049h`/`?1049l`), still off by default
       - FV-style autowrap control (`?7l`/`?7h`), on by default only when the
