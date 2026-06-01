@@ -13,6 +13,8 @@ fn main() {
     let auto_host = AutoHostDriver::detection();
     let detection_plan = detection.session_plan();
     let auto_host_plan = auto_host.session_plan();
+    let effective_options =
+        TerminalSessionOptions::default().effective_for_capabilities(detection.capabilities);
 
     println!("Environment");
     println!("  TERM: {}", env_value("TERM"));
@@ -69,6 +71,7 @@ fn main() {
     );
     println!("  profile_override: {:?}", detection.profile_override);
     println!("  control_profile: {:?}", detection.control_profile());
+    println!("  effective_options: {effective_options:#?}");
     println!("  capabilities: {:#?}", detection.capabilities);
     println!();
 

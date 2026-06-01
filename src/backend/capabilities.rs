@@ -1189,6 +1189,40 @@ impl TerminalSessionOptions {
             disable_autowrap: true,
         }
     }
+
+    /// Returns the portion of these requested options supported by capabilities.
+    ///
+    /// The result keeps host-level requests such as raw mode, resize reporting,
+    /// and clear-on-finish intact because they are not modeled as terminal
+    /// escape capabilities. Terminal-control features are downgraded or
+    /// disabled so diagnostics and drivers can share the same effective view.
+    #[must_use]
+    pub const fn effective_for_capabilities(mut self, capabilities: TerminalCapabilities) -> Self {
+        if !capabilities.mouse_reporting {
+            self.mouse_reporting = false;
+            self.mouse_tracking = TerminalMouseTrackingMode::ButtonOnly;
+        } else if !capabilities.mouse_all_motion_reporting
+            && matches!(self.mouse_tracking, TerminalMouseTrackingMode::AllMotion)
+        {
+            self.mouse_tracking = if capabilities.mouse_drag_reporting {
+                TerminalMouseTrackingMode::Drag
+            } else {
+                TerminalMouseTrackingMode::ButtonOnly
+            };
+        } else if !capabilities.mouse_drag_reporting
+            && matches!(self.mouse_tracking, TerminalMouseTrackingMode::Drag)
+        {
+            self.mouse_tracking = TerminalMouseTrackingMode::ButtonOnly;
+        }
+
+        self.focus_reporting = self.focus_reporting && capabilities.focus_reporting;
+        self.bracketed_paste = self.bracketed_paste && capabilities.bracketed_paste;
+        self.hide_cursor = self.hide_cursor && capabilities.cursor_visibility;
+        self.set_cursor_shape = self.set_cursor_shape && capabilities.cursor_shape;
+        self.alternate_screen = self.alternate_screen && capabilities.alternate_screen;
+        self.disable_autowrap = self.disable_autowrap && capabilities.autowrap_control;
+        self
+    }
 }
 
 impl Default for TerminalSessionOptions {

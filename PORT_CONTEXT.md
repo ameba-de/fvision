@@ -3290,6 +3290,12 @@ That will turn the current analysis into a concrete, reviewable code structure.
       platform-console, xterm-compatible, escape-sequence, native-console, and
       target-supported decisions; `examples/terminal_detection.rs` prints these
       flags so users do not have to infer them from raw enum variants
+    - `TerminalSessionOptions::effective_for_capabilities(...)` now exposes the
+      capability-downgraded session request in one place, preserving host-level
+      raw-mode/resize/finish requests while disabling unsupported terminal
+      controls and downgrading mouse tracking from all-motion to drag or
+      button-only as needed; session plans and control selection use this same
+      filtered view, and the terminal detection example prints it
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal

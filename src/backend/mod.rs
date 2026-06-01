@@ -2852,6 +2852,62 @@ mod tests {
     }
 
     #[test]
+    fn terminal_session_options_effective_view_preserves_supported_xterm_requests() {
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+        let capabilities = TerminalCapabilities::xterm_like().with_alternate_screen(true);
+
+        assert_eq!(options.effective_for_capabilities(capabilities), options);
+    }
+
+    #[test]
+    fn terminal_session_options_effective_view_disables_unsupported_terminal_controls() {
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+        let effective = options.effective_for_capabilities(TerminalCapabilities::linux_console());
+
+        assert!(effective.raw_mode);
+        assert!(!effective.mouse_reporting);
+        assert_eq!(
+            effective.mouse_tracking,
+            TerminalMouseTrackingMode::ButtonOnly
+        );
+        assert!(!effective.focus_reporting);
+        assert!(!effective.bracketed_paste);
+        assert!(effective.resize_reporting);
+        assert!(!effective.hide_cursor);
+        assert!(!effective.set_cursor_shape);
+        assert!(effective.clear_on_finish);
+        assert!(!effective.alternate_screen);
+        assert!(!effective.disable_autowrap);
+    }
+
+    #[test]
+    fn terminal_session_options_effective_view_downgrades_mouse_tracking() {
+        let options = TerminalSessionOptions {
+            mouse_tracking: TerminalMouseTrackingMode::AllMotion,
+            ..TerminalSessionOptions::default()
+        };
+
+        let drag_only = TerminalCapabilities::xterm_like().with_mouse_all_motion_reporting(false);
+        let effective = options.effective_for_capabilities(drag_only);
+        assert!(effective.mouse_reporting);
+        assert_eq!(effective.mouse_tracking, TerminalMouseTrackingMode::Drag);
+
+        let button_only = drag_only.with_mouse_drag_reporting(false);
+        let effective = options.effective_for_capabilities(button_only);
+        assert!(effective.mouse_reporting);
+        assert_eq!(
+            effective.mouse_tracking,
+            TerminalMouseTrackingMode::ButtonOnly
+        );
+    }
+
+    #[test]
     fn bracketed_paste_chars_map_to_existing_key_events() {
         assert_eq!(
             bracketed_paste_char_event('a'),

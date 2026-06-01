@@ -117,6 +117,7 @@ impl TerminalSessionPlan {
         options: TerminalSessionOptions,
     ) -> Self {
         let profile = TerminalControlProfile::from_capabilities(capabilities);
+        let options = options.effective_for_capabilities(capabilities);
         Self {
             control_profile: profile,
             input_enter: map_session_controls(controls_emitted_by_profile(
@@ -406,6 +407,7 @@ pub(super) fn mouse_reporting_tracking_control(
     capabilities: TerminalCapabilities,
     options: TerminalSessionOptions,
 ) -> Option<TerminalControl> {
+    let options = options.effective_for_capabilities(capabilities);
     if !options.mouse_reporting || !capabilities.mouse_reporting {
         return None;
     }
@@ -431,6 +433,7 @@ pub(super) const fn sgr_mouse_reporting_control(
     capabilities: TerminalCapabilities,
     options: TerminalSessionOptions,
 ) -> Option<TerminalControl> {
+    let options = options.effective_for_capabilities(capabilities);
     if options.mouse_reporting && capabilities.mouse_reporting && capabilities.sgr_mouse {
         Some(TerminalControl::EnableSgrMouse)
     } else {
@@ -456,6 +459,7 @@ pub(super) fn input_session_enter_controls(
     capabilities: TerminalCapabilities,
     options: TerminalSessionOptions,
 ) -> Vec<TerminalControl> {
+    let options = options.effective_for_capabilities(capabilities);
     let mut controls = Vec::new();
     if options.mouse_reporting && capabilities.mouse_reporting {
         controls.extend(mouse_reporting_enter_controls(capabilities, options));
@@ -474,6 +478,7 @@ pub(super) fn input_session_exit_controls(
     capabilities: TerminalCapabilities,
     options: TerminalSessionOptions,
 ) -> Vec<TerminalControl> {
+    let options = options.effective_for_capabilities(capabilities);
     let mut controls = Vec::new();
     if options.bracketed_paste && capabilities.bracketed_paste {
         controls.push(TerminalControl::DisableBracketedPaste);
@@ -491,6 +496,7 @@ pub(super) fn output_session_enter_controls(
     capabilities: TerminalCapabilities,
     options: TerminalSessionOptions,
 ) -> Vec<TerminalControl> {
+    let options = options.effective_for_capabilities(capabilities);
     let mut controls = Vec::new();
     if options.alternate_screen && capabilities.alternate_screen {
         controls.push(TerminalControl::EnterAlternateScreen);
@@ -512,6 +518,7 @@ pub(super) fn output_session_exit_controls(
     capabilities: TerminalCapabilities,
     options: TerminalSessionOptions,
 ) -> Vec<TerminalControl> {
+    let options = options.effective_for_capabilities(capabilities);
     let mut controls = Vec::new();
     if options.hide_cursor && capabilities.cursor_visibility {
         controls.push(TerminalControl::ShowCursor);
