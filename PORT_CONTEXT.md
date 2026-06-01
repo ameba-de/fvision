@@ -3301,6 +3301,10 @@ That will turn the current analysis into a concrete, reviewable code structure.
       instead of constructing split ANSI drivers directly; the `*_with_drivers`
       APIs remain the custom-I/O seam for GUI, embedded, scripted, or future
       native host integrations
+    - constructed `AutoHostDriver` values now expose the same diagnostic shape
+      as detection (`kind`, `is_supported`, `capabilities`, `terminal_family`,
+      `control_profile`, and `session_plan`) so callers do not need cfg-gated
+      enum matching just to report which built-in host was selected
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal

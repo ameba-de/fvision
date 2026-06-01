@@ -543,6 +543,60 @@ impl AutoHostDriver {
         AutoHostDetection::autodetect()
     }
 
+    /// Platform-level host kind represented by this constructed driver.
+    #[must_use]
+    pub const fn kind(&self) -> AutoHostKind {
+        match self {
+            #[cfg(unix)]
+            Self::AnsiTerminal(_) => AutoHostKind::AnsiTerminal,
+            #[cfg(windows)]
+            Self::WindowsNativeConsole(_) => AutoHostKind::WindowsNativeConsole,
+            #[cfg(windows)]
+            Self::WindowsVirtualTerminal(_) => AutoHostKind::WindowsVirtualTerminal,
+            Self::Unsupported => AutoHostKind::Unsupported,
+        }
+    }
+
+    /// Whether this constructed driver can split into usable input/output drivers.
+    #[must_use]
+    pub const fn is_supported(&self) -> bool {
+        !matches!(self, Self::Unsupported)
+    }
+
+    /// Capabilities selected for this constructed built-in host, when available.
+    #[must_use]
+    pub fn capabilities(&self) -> Option<TerminalCapabilities> {
+        match self {
+            #[cfg(unix)]
+            Self::AnsiTerminal(driver) => Some(driver.input().capabilities()),
+            #[cfg(windows)]
+            Self::WindowsNativeConsole(_) => Some(TerminalCapabilities::windows_native_console()),
+            #[cfg(windows)]
+            Self::WindowsVirtualTerminal(driver) => Some(driver.input().capabilities()),
+            Self::Unsupported => None,
+        }
+    }
+
+    /// Terminal family selected for this constructed built-in host, when known.
+    #[must_use]
+    pub fn terminal_family(&self) -> Option<TerminalFamily> {
+        self.capabilities().map(|capabilities| capabilities.family)
+    }
+
+    /// Terminal-control profile selected for this constructed built-in host.
+    #[must_use]
+    pub fn control_profile(&self) -> Option<TerminalControlProfile> {
+        self.capabilities()
+            .map(TerminalControlProfile::from_capabilities)
+    }
+
+    /// Default session controls this constructed built-in host can emit.
+    #[must_use]
+    pub fn session_plan(&self) -> Option<TerminalSessionPlan> {
+        self.capabilities()
+            .map(TerminalSessionPlan::from_capabilities)
+    }
+
     /// Builds the selected built-in host, reporting unsupported choices.
     ///
     /// This is useful for diagnostics and explicit host setup paths that want
@@ -2705,6 +2759,20 @@ mod tests {
         let terminal = TerminalDetection::from_values("vt100", "", "en_US.UTF-8");
         let driver = AutoHostDriver::from_detection(AutoHostDetection::ansi_terminal(terminal));
 
+        assert_eq!(driver.kind(), AutoHostKind::AnsiTerminal);
+        assert!(driver.is_supported());
+        assert_eq!(driver.terminal_family(), Some(TerminalFamily::Unknown));
+        assert_eq!(
+            driver.control_profile(),
+            Some(TerminalControlProfile::BasicAnsi)
+        );
+        assert_eq!(
+            driver.session_plan(),
+            Some(TerminalSessionPlan::from_capabilities(
+                TerminalCapabilities::vt100()
+            ))
+        );
+
         let AutoHostDriver::AnsiTerminal(driver) = driver else {
             panic!("unix ANSI detection should build an ANSI terminal host");
         };
@@ -2743,6 +2811,15 @@ mod tests {
         );
         let driver = AutoHostDriver::from_detection(AutoHostDetection::ansi_terminal(terminal));
 
+        assert_eq!(driver.kind(), AutoHostKind::AnsiTerminal);
+        assert!(driver.is_supported());
+        assert_eq!(
+            driver
+                .capabilities()
+                .expect("constructed auto host capabilities"),
+            TerminalCapabilities::unknown().with_color_mode(TerminalColorMode::Monochrome)
+        );
+
         let AutoHostDriver::AnsiTerminal(driver) = driver else {
             panic!("unix ANSI detection should build an ANSI terminal host");
         };
@@ -2763,6 +2840,12 @@ mod tests {
     fn auto_host_driver_rejects_windows_detection_on_unix() {
         let driver = AutoHostDriver::from_detection(AutoHostDetection::windows_native_console());
 
+        assert_eq!(driver.kind(), AutoHostKind::Unsupported);
+        assert!(!driver.is_supported());
+        assert_eq!(driver.capabilities(), None);
+        assert_eq!(driver.terminal_family(), None);
+        assert_eq!(driver.control_profile(), None);
+        assert_eq!(driver.session_plan(), None);
         assert!(matches!(driver, AutoHostDriver::Unsupported));
 
         let terminal = TerminalDetection::from_values_for_family(
@@ -2774,6 +2857,9 @@ mod tests {
         let driver =
             AutoHostDriver::from_detection(AutoHostDetection::windows_virtual_terminal(terminal));
 
+        assert_eq!(driver.kind(), AutoHostKind::Unsupported);
+        assert!(!driver.is_supported());
+        assert_eq!(driver.capabilities(), None);
         assert!(matches!(driver, AutoHostDriver::Unsupported));
     }
 
@@ -2821,6 +2907,13 @@ mod tests {
     #[test]
     fn auto_host_unsupported_try_split_returns_unsupported_error() {
         let mut driver = AutoHostDriver::Unsupported;
+
+        assert_eq!(driver.kind(), AutoHostKind::Unsupported);
+        assert!(!driver.is_supported());
+        assert_eq!(driver.capabilities(), None);
+        assert_eq!(driver.terminal_family(), None);
+        assert_eq!(driver.control_profile(), None);
+        assert_eq!(driver.session_plan(), None);
 
         let error = match driver.try_split() {
             Ok(_) => panic!("unsupported auto host should not split successfully"),
