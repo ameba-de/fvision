@@ -3296,6 +3296,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
       controls and downgrading mouse tracking from all-motion to drag or
       button-only as needed; session plans and control selection use this same
       filtered view, and the terminal detection example prints it
+    - `Application` convenience helpers that do not receive explicit drivers
+      now open the same `AutoHostDriver` path as `run()`/`run_until_command()`
+      instead of constructing split ANSI drivers directly; the `*_with_drivers`
+      APIs remain the custom-I/O seam for GUI, embedded, scripted, or future
+      native host integrations
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal

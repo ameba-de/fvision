@@ -9,9 +9,7 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
-    driver::{
-        AnsiInputDriver, AnsiOutputDriver, AutoHostDriver, HostDriver, InputDriver, OutputDriver,
-    },
+    driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver},
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
         CommandPaletteEntry, CommandPaletteOptions, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
@@ -663,11 +661,12 @@ impl Application {
         self.render_with_output(output)
     }
 
-    /// Renders the current application state once using the built-in ANSI
+    /// Renders the current application state once using the built-in platform
     /// output driver.
     pub fn render_once(&self) -> io::Result<()> {
-        let mut output = AnsiOutputDriver::new();
-        with_output_driver(&mut output, |output| self.render_with_output(output))
+        let mut driver = AutoHostDriver::autodetect();
+        let (_, output) = driver.try_split()?;
+        with_output_driver(output, |output| self.render_with_output(output))
     }
 
     /// Runs the application with caller-supplied input and output drivers.
@@ -774,6 +773,15 @@ impl Application {
         self.run_until_command_with_driver(&mut driver)
     }
 
+    fn with_auto_host_drivers<R>(
+        &mut self,
+        f: impl FnOnce(&mut Self, &mut dyn InputDriver, &mut dyn OutputDriver) -> io::Result<R>,
+    ) -> io::Result<R> {
+        let mut driver = AutoHostDriver::autodetect();
+        let (input, output) = driver.try_split()?;
+        f(self, input, output)
+    }
+
     /// Executes one dialog-like child modally and returns the terminating
     /// command.
     ///
@@ -797,12 +805,12 @@ impl Application {
         result
     }
 
-    /// Executes one dialog-like child modally using the built-in ANSI
+    /// Executes one dialog-like child modally using the built-in platform
     /// drivers.
     pub fn execute_modal(&mut self, child: impl Into<WidgetNode>) -> io::Result<Option<CommandId>> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.execute_modal_with_drivers(child, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.execute_modal_with_drivers(child, input, output)
+        })
     }
 
     /// Displays a standard FV-style message box and returns a typed result.
@@ -816,7 +824,7 @@ impl Application {
             .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style message box with the built-in ANSI
+    /// Displays a standard FV-style message box with the built-in platform
     /// drivers.
     pub fn message_box(&mut self, message_box: MessageBox) -> io::Result<MessageBoxResult> {
         self.execute_modal(message_box)
@@ -834,7 +842,7 @@ impl Application {
             .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style timed message box with the built-in ANSI
+    /// Displays a standard FV-style timed message box with the built-in platform
     /// drivers.
     pub fn timed_message_box(
         &mut self,
@@ -868,11 +876,11 @@ impl Application {
         Ok(InputBoxResult::from_command(result, value))
     }
 
-    /// Displays a standard FV-style input box with the built-in ANSI drivers.
+    /// Displays a standard FV-style input box with the built-in platform drivers.
     pub fn input_box(&mut self, input_box: InputBox) -> io::Result<InputBoxResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.input_box_with_drivers(input_box, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.input_box_with_drivers(input_box, input, output)
+        })
     }
 
     /// Displays an FV-style file dialog and returns a typed result with the
@@ -899,11 +907,11 @@ impl Application {
         Ok(FileDialogResult::from_command(result, value))
     }
 
-    /// Displays an FV-style file dialog with the built-in ANSI drivers.
+    /// Displays an FV-style file dialog with the built-in platform drivers.
     pub fn file_dialog(&mut self, file_dialog: FileDialog) -> io::Result<FileDialogResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.file_dialog_with_drivers(file_dialog, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.file_dialog_with_drivers(file_dialog, input, output)
+        })
     }
 
     /// Displays an FV-style list dialog and returns a typed result with the
@@ -931,11 +939,11 @@ impl Application {
         Ok(ListDialogResult::from_command(result, items, selected))
     }
 
-    /// Displays an FV-style list dialog with the built-in ANSI drivers.
+    /// Displays an FV-style list dialog with the built-in platform drivers.
     pub fn list_dialog(&mut self, list_dialog: ListDlg) -> io::Result<ListDialogResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.list_dialog_with_drivers(list_dialog, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.list_dialog_with_drivers(list_dialog, input, output)
+        })
     }
 
     /// Displays an FV-style window list and raises the selected top-level
@@ -1002,22 +1010,22 @@ impl Application {
         self.window_list_with_drivers_and_captions(input, output, WindowListCaptions::default())
     }
 
-    /// Displays an FV-style window list with the built-in ANSI drivers.
+    /// Displays an FV-style window list with the built-in platform drivers.
     pub fn window_list(&mut self) -> io::Result<WindowListResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.window_list_with_drivers(&mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.window_list_with_drivers(input, output)
+        })
     }
 
     /// Displays an FV-style window list with custom captions using the
-    /// built-in ANSI drivers.
+    /// built-in platform drivers.
     pub fn window_list_with_captions(
         &mut self,
         captions: WindowListCaptions,
     ) -> io::Result<WindowListResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.window_list_with_drivers_and_captions(&mut input, &mut output, captions)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.window_list_with_drivers_and_captions(input, output, captions)
+        })
     }
 
     /// Builds command-palette entries from the current menu bar and active
@@ -1226,14 +1234,14 @@ impl Application {
         })
     }
 
-    /// Displays a command palette with the built-in ANSI drivers.
+    /// Displays a command palette with the built-in platform drivers.
     pub fn command_palette(
         &mut self,
         command_palette: CommandPalette,
     ) -> io::Result<CommandPaletteResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.command_palette_with_drivers(command_palette, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.command_palette_with_drivers(command_palette, input, output)
+        })
     }
 
     /// Displays a command palette and dispatches the selected command through
@@ -1260,15 +1268,15 @@ impl Application {
         })
     }
 
-    /// Displays a command palette with the built-in ANSI drivers and dispatches
+    /// Displays a command palette with the built-in platform drivers and dispatches
     /// the selected command through the retained root command path.
     pub fn dispatch_command_palette(
         &mut self,
         command_palette: CommandPalette,
     ) -> io::Result<CommandPaletteDispatchResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.dispatch_command_palette_with_drivers(command_palette, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.dispatch_command_palette_with_drivers(command_palette, input, output)
+        })
     }
 
     /// Displays a surface-derived command palette and dispatches the selected
@@ -1379,7 +1387,7 @@ impl Application {
         self.dispatch_command_palette_with_drivers(command_palette, input, output)
     }
 
-    /// Displays a surface-derived command palette with the built-in ANSI
+    /// Displays a surface-derived command palette with the built-in platform
     /// drivers and dispatches the selected command through the retained root
     /// command path.
     pub fn dispatch_command_palette_from_surfaces(
@@ -1394,7 +1402,7 @@ impl Application {
         )
     }
 
-    /// Displays a surface-derived command palette with the built-in ANSI
+    /// Displays a surface-derived command palette with the built-in platform
     /// drivers and explicit palette options, then dispatches the selected
     /// command through the retained root command path.
     pub fn dispatch_command_palette_from_surfaces_with_options(
@@ -1403,18 +1411,14 @@ impl Application {
         title: impl Into<String>,
         options: CommandPaletteOptions,
     ) -> io::Result<CommandPaletteDispatchResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.dispatch_command_palette_from_surfaces_with_options_and_drivers(
-            id,
-            title,
-            options,
-            &mut input,
-            &mut output,
-        )
+        self.with_auto_host_drivers(|app, input, output| {
+            app.dispatch_command_palette_from_surfaces_with_options_and_drivers(
+                id, title, options, input, output,
+            )
+        })
     }
 
-    /// Displays an action-registry command palette with the built-in ANSI
+    /// Displays an action-registry command palette with the built-in platform
     /// drivers and dispatches the selected command through the retained root
     /// command path.
     pub fn dispatch_command_palette_from_actions(
@@ -1431,7 +1435,7 @@ impl Application {
         )
     }
 
-    /// Displays an action-registry command palette with the built-in ANSI
+    /// Displays an action-registry command palette with the built-in platform
     /// drivers and explicit palette options, then dispatches the selected
     /// command through the retained root command path.
     pub fn dispatch_command_palette_from_actions_with_options(
@@ -1441,19 +1445,14 @@ impl Application {
         actions: &ActionRegistry,
         options: CommandPaletteOptions,
     ) -> io::Result<CommandPaletteDispatchResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.dispatch_command_palette_from_actions_with_options_and_drivers(
-            id,
-            title,
-            actions,
-            options,
-            &mut input,
-            &mut output,
-        )
+        self.with_auto_host_drivers(|app, input, output| {
+            app.dispatch_command_palette_from_actions_with_options_and_drivers(
+                id, title, actions, options, input, output,
+            )
+        })
     }
 
-    /// Displays a surface/action-derived command palette with the built-in ANSI
+    /// Displays a surface/action-derived command palette with the built-in platform
     /// drivers and dispatches the selected command through the retained root
     /// command path.
     pub fn dispatch_command_palette_from_surfaces_and_actions(
@@ -1470,7 +1469,7 @@ impl Application {
         )
     }
 
-    /// Displays a surface/action-derived command palette with the built-in ANSI
+    /// Displays a surface/action-derived command palette with the built-in platform
     /// drivers and explicit palette options, then dispatches the selected
     /// command through the retained root command path.
     pub fn dispatch_command_palette_from_surfaces_and_actions_with_options(
@@ -1480,16 +1479,11 @@ impl Application {
         actions: &ActionRegistry,
         options: CommandPaletteOptions,
     ) -> io::Result<CommandPaletteDispatchResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.dispatch_command_palette_from_surfaces_and_actions_with_options_and_drivers(
-            id,
-            title,
-            actions,
-            options,
-            &mut input,
-            &mut output,
-        )
+        self.with_auto_host_drivers(|app, input, output| {
+            app.dispatch_command_palette_from_surfaces_and_actions_with_options_and_drivers(
+                id, title, actions, options, input, output,
+            )
+        })
     }
 
     /// Displays an FV-style color dialog and returns a typed result with the
@@ -1522,11 +1516,11 @@ impl Application {
         Ok(ColorDialogResult::from_command(result, theme))
     }
 
-    /// Displays an FV-style color dialog with the built-in ANSI drivers.
+    /// Displays an FV-style color dialog with the built-in platform drivers.
     pub fn color_dialog(&mut self, color_dialog: ColorDialog) -> io::Result<ColorDialogResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.color_dialog_with_drivers(color_dialog, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.color_dialog_with_drivers(color_dialog, input, output)
+        })
     }
 
     /// Displays a special-character picker dialog and returns a typed result
@@ -1550,15 +1544,15 @@ impl Application {
         Ok(SpecialCharDialogResult::from_command(result, selected))
     }
 
-    /// Displays a special-character picker dialog with the built-in ANSI
+    /// Displays a special-character picker dialog with the built-in platform
     /// drivers.
     pub fn special_char_dialog(
         &mut self,
         special_char_dialog: SpecialCharDialog,
     ) -> io::Result<SpecialCharDialogResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.special_char_dialog_with_drivers(special_char_dialog, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.special_char_dialog_with_drivers(special_char_dialog, input, output)
+        })
     }
 
     /// Displays a special-character picker and, on `OK`, injects the selected
@@ -1594,16 +1588,16 @@ impl Application {
         })
     }
 
-    /// Displays a special-character picker with the built-in ANSI drivers and,
+    /// Displays a special-character picker with the built-in platform drivers and,
     /// on `OK`, injects the selected character into the currently focused
     /// widget as ordinary typed input.
     pub fn insert_special_character(
         &mut self,
         special_char_dialog: SpecialCharDialog,
     ) -> io::Result<InsertSpecialCharacterResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.insert_special_character_with_drivers(special_char_dialog, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.insert_special_character_with_drivers(special_char_dialog, input, output)
+        })
     }
 
     /// Displays an FV-style change-directory dialog and returns a typed result
@@ -1630,12 +1624,12 @@ impl Application {
         Ok(ChDirDialogResult::from_command(result, value))
     }
 
-    /// Displays an FV-style change-directory dialog with the built-in ANSI
+    /// Displays an FV-style change-directory dialog with the built-in platform
     /// drivers.
     pub fn ch_dir_dialog(&mut self, ch_dir_dialog: ChDirDialog) -> io::Result<ChDirDialogResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.ch_dir_dialog_with_drivers(ch_dir_dialog, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.ch_dir_dialog_with_drivers(ch_dir_dialog, input, output)
+        })
     }
 
     /// Displays the standard FV-style `SaveAs` helper and returns whether the
@@ -1709,19 +1703,19 @@ impl Application {
         }
     }
 
-    /// Displays the standard FV-style `SaveAs` helper with the built-in ANSI
+    /// Displays the standard FV-style `SaveAs` helper with the built-in platform
     /// drivers.
     pub fn save_as(
         &mut self,
         initial_path: impl Into<String>,
         history_id: HistoryId,
     ) -> io::Result<SaveAsResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.save_as_with_drivers(initial_path, history_id, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.save_as_with_drivers(initial_path, history_id, input, output)
+        })
     }
 
-    /// Displays the standard FV-style `SaveAs` helper with the built-in ANSI
+    /// Displays the standard FV-style `SaveAs` helper with the built-in platform
     /// drivers and translatable built-in captions.
     pub fn save_as_with_captions(
         &mut self,
@@ -1729,15 +1723,9 @@ impl Application {
         history_id: HistoryId,
         captions: SaveAsCaptions,
     ) -> io::Result<SaveAsResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.save_as_with_drivers_and_captions(
-            initial_path,
-            history_id,
-            captions,
-            &mut input,
-            &mut output,
-        )
+        self.with_auto_host_drivers(|app, input, output| {
+            app.save_as_with_drivers_and_captions(initial_path, history_id, captions, input, output)
+        })
     }
 
     /// Displays the standard FV-style `SelectDir` helper and returns whether
@@ -1823,34 +1811,34 @@ impl Application {
     }
 
     /// Displays the standard FV-style `SelectDir` helper with the built-in
-    /// ANSI drivers.
+    /// platform drivers.
     pub fn select_dir(
         &mut self,
         initial_directory: impl Into<String>,
         history_id: HistoryId,
     ) -> io::Result<SelectDirResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.select_dir_with_drivers(initial_directory, history_id, &mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.select_dir_with_drivers(initial_directory, history_id, input, output)
+        })
     }
 
     /// Displays the standard FV-style `SelectDir` helper with the built-in
-    /// ANSI drivers and translatable built-in captions.
+    /// platform drivers and translatable built-in captions.
     pub fn select_dir_with_captions(
         &mut self,
         initial_directory: impl Into<String>,
         history_id: HistoryId,
         captions: SelectDirCaptions,
     ) -> io::Result<SelectDirResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.select_dir_with_drivers_and_captions(
-            initial_directory,
-            history_id,
-            captions,
-            &mut input,
-            &mut output,
-        )
+        self.with_auto_host_drivers(|app, input, output| {
+            app.select_dir_with_drivers_and_captions(
+                initial_directory,
+                history_id,
+                captions,
+                input,
+                output,
+            )
+        })
     }
 
     /// Opens the standard FV-style color dialog seeded from the current app
@@ -1901,12 +1889,12 @@ impl Application {
         }
     }
 
-    /// Opens the standard FV-style color dialog with the built-in ANSI
+    /// Opens the standard FV-style color dialog with the built-in platform
     /// drivers.
     pub fn edit_colors(&mut self) -> io::Result<EditColorsResult> {
-        let mut input = AnsiInputDriver::new();
-        let mut output = AnsiOutputDriver::new();
-        self.edit_colors_with_drivers(&mut input, &mut output)
+        self.with_auto_host_drivers(|app, input, output| {
+            app.edit_colors_with_drivers(input, output)
+        })
     }
 
     fn run_with_loop<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
