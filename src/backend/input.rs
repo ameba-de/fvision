@@ -161,14 +161,14 @@ pub(super) fn decode_known_escape_sequence_with_capabilities(
         return Some(TerminalEvent::Mouse(mouse));
     }
 
-    if let Some(key) = decode_modified_csi_key(capabilities.family, bytes) {
+    if let Some(key) = decode_modified_csi_key(bytes) {
         return Some(TerminalEvent::Key(key));
     }
 
     terminal_escape_sequence_action(capabilities, bytes).map(TerminalEscapeAction::into_event)
 }
 
-fn decode_modified_csi_key(family: TerminalFamily, bytes: &[u8]) -> Option<KeyEvent> {
+fn decode_modified_csi_key(bytes: &[u8]) -> Option<KeyEvent> {
     let [b'[', rest @ ..] = bytes else {
         return None;
     };
@@ -182,17 +182,6 @@ fn decode_modified_csi_key(family: TerminalFamily, bytes: &[u8]) -> Option<KeyEv
     }
 
     let modifiers = decode_xterm_modifiers(modifier)?;
-    if matches!(family, TerminalFamily::FreeBsdConsole)
-        && first == 1
-        && (b'M'..=b'X').contains(&terminator)
-    {
-        let number: u8 = terminator - b'M' + 1_u8;
-        return Some(KeyEvent {
-            code: KeyCode::Function(number),
-            modifiers,
-        });
-    }
-
     let code = match (first, terminator) {
         (1, b'A') => KeyCode::Up,
         (1, b'B') => KeyCode::Down,
@@ -1033,6 +1022,6 @@ fn is_modified_csi_prefix(bytes: &[u8]) -> bool {
     rest.iter().all(|byte| {
         byte.is_ascii_digit()
             || *byte == b';'
-            || matches!(*byte, b'A'..=b'D' | b'F'..=b'H' | b'M'..=b'X' | b'~' | b'^')
+            || matches!(*byte, b'A'..=b'D' | b'F'..=b'H' | b'P'..=b'S' | b'~' | b'^')
     })
 }

@@ -3794,26 +3794,6 @@ mod tests {
                 modifiers: Modifiers::default(),
             }))
         );
-        assert_eq!(
-            decode_known_escape_sequence_with_capabilities(xterm, b"[1;5Q"),
-            Some(TerminalEvent::Key(KeyEvent {
-                code: KeyCode::Function(2),
-                modifiers: CONTROL_MODIFIERS,
-            }))
-        );
-
-        for function_number in 1..=12 {
-            let terminator = b'M' + function_number - 1;
-            let bytes = [b'[', b'1', b';', b'5', terminator];
-            assert_eq!(
-                decode_known_escape_sequence_with_capabilities(freebsd, &bytes),
-                Some(TerminalEvent::Key(KeyEvent {
-                    code: KeyCode::Function(function_number),
-                    modifiers: CONTROL_MODIFIERS,
-                })),
-                "FreeBSD console Ctrl+F{function_number} should decode from {bytes:?}"
-            );
-        }
     }
 
     #[test]

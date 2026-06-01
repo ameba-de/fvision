@@ -300,15 +300,22 @@ Current practical status:
     - mouse packets are only decoded for profiles that advertise mouse support
     - VT/basic ANSI profiles still decode ordinary cursor keys but reject
       xterm-private focus and mouse sequences
-    - FreeBSD console profiles decode modified function-key CSI forms with the
-      console's `M`..`X` F1..F12 final-byte table before falling back to xterm's
-      `P`..`S` F1..F4 interpretation, so `Esc [ 1 ; 5 M` through
-      `Esc [ 1 ; 5 X` decode as Ctrl+F1 through Ctrl+F12; in particular
-      `Esc [ 1 ; 5 Q` is Ctrl+F5 on the FreeBSD console rather than Ctrl+F2
   - session-control planning now matches the decoder capability model:
     conservative Linux/FreeBSD/VT profiles plan no xterm-private session
     controls, including focus/mouse/bracketed-paste/autowrap/cursor visibility
     controls
+  - FreeBSD console follow-up from real hardware/VM testing:
+    - plain F5 and F6 reach the ANSI byte decoder and work
+    - Ctrl+F5 and Shift+F6 do not reach Rust as distinguishable escape
+      sequences in the current FreeBSD console path
+    - the failed `Esc [ 1 ; modifier M..X` hypothesis was backed out; this is
+      not an escape-table problem unless tracing proves the console emits a
+      different sequence
+    - FV's Unix keyboard layer gets full console modifiers on Linux by querying
+      kernel shift state and rewriting plain function-key scans; the FreeBSD
+      console likely needs a native keyboard path such as `K_CODE`/`sys/kbio.h`
+      or another platform-specific console API, because plain tty bytes cannot
+      distinguish F6 from Shift+F6 when the console emits the same bytes
   - missing `TERM`, `TERM=dumb`, VT100-style names, `ansi`, `pcansi`, and
     `wyse` no longer inherit xterm-only features such as mouse reporting, focus
     reporting, bracketed paste, cursor-shape control, or autowrap control
