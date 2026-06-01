@@ -31,7 +31,16 @@ fn main() {
 
     println!("Auto Host");
     println!("  kind: {:?}", auto_host.kind);
+    println!(
+        "  supported on current target: {}",
+        auto_host.is_supported_on_current_target()
+    );
+    println!(
+        "  uses terminal detection: {}",
+        auto_host.uses_terminal_detection()
+    );
     println!("  terminal detected: {}", auto_host.terminal.is_some());
+    println!("  terminal family: {:?}", auto_host.terminal_family());
     println!("  capabilities: {:#?}", auto_host.capabilities());
     println!("  control_profile: {:?}", auto_host.control_profile());
     println!();
@@ -41,6 +50,13 @@ fn main() {
     println!("  color_term: {:?}", detection.color_term);
     println!("  locale: {:?}", detection.locale);
     println!("  kind: {:?}", detection.kind);
+    println!("  forced_profile: {}", detection.is_forced_profile());
+    println!("  platform_console: {}", detection.is_platform_console());
+    println!("  xterm_compatible: {}", detection.is_xterm_compatible());
+    println!(
+        "  uses_escape_sequences: {}",
+        detection.uses_escape_sequences()
+    );
     println!("  capability_source: {:?}", detection.capability_source);
     println!("  terminfo_available: {}", detection.terminfo_available);
     println!(

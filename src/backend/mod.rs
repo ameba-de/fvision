@@ -356,6 +356,24 @@ pub enum AutoHostKind {
     Unsupported,
 }
 
+impl AutoHostKind {
+    /// Whether this built-in host choice carries terminal-environment details.
+    #[must_use]
+    pub const fn uses_terminal_detection(self) -> bool {
+        matches!(self, Self::AnsiTerminal | Self::WindowsVirtualTerminal)
+    }
+
+    /// Whether this built-in host choice can be constructed on the current target.
+    #[must_use]
+    pub const fn is_supported_on_current_target(self) -> bool {
+        match self {
+            Self::AnsiTerminal => cfg!(unix),
+            Self::WindowsNativeConsole | Self::WindowsVirtualTerminal => cfg!(windows),
+            Self::Unsupported => false,
+        }
+    }
+}
+
 /// Inspectable result of built-in host autodetection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutoHostDetection {
@@ -364,6 +382,24 @@ pub struct AutoHostDetection {
 }
 
 impl AutoHostDetection {
+    /// Whether this built-in host choice carries terminal-environment details.
+    #[must_use]
+    pub const fn uses_terminal_detection(&self) -> bool {
+        self.kind.uses_terminal_detection()
+    }
+
+    /// Whether this built-in host choice can be constructed on the current target.
+    #[must_use]
+    pub const fn is_supported_on_current_target(&self) -> bool {
+        self.kind.is_supported_on_current_target()
+    }
+
+    /// Terminal family selected for this built-in host decision, when known.
+    #[must_use]
+    pub fn terminal_family(&self) -> Option<TerminalFamily> {
+        self.capabilities().map(|capabilities| capabilities.family)
+    }
+
     #[must_use]
     pub fn ansi_terminal(terminal: TerminalDetection) -> Self {
         Self {
@@ -1308,6 +1344,10 @@ mod tests {
         assert_eq!(detection.term, "linux");
         assert_eq!(detection.kind, TerminalDetectionKind::LinuxConsole);
         assert_eq!(detection.capabilities.family, TerminalFamily::LinuxConsole);
+        assert!(detection.is_platform_console());
+        assert!(!detection.is_xterm_compatible());
+        assert!(!detection.is_forced_profile());
+        assert!(detection.uses_escape_sequences());
         assert_eq!(
             detection.capabilities.glyph_mode,
             TerminalGlyphMode::CodePage437
@@ -1408,6 +1448,10 @@ mod tests {
         let detection = TerminalDetection::from_values("dumb", "truecolor", "en_US.UTF-8");
 
         assert_eq!(detection.kind, TerminalDetectionKind::Dumb);
+        assert!(!detection.is_platform_console());
+        assert!(!detection.is_xterm_compatible());
+        assert!(!detection.is_forced_profile());
+        assert!(detection.uses_escape_sequences());
         assert_eq!(
             detection.capabilities.color_mode,
             TerminalColorMode::Monochrome
@@ -1522,6 +1566,13 @@ mod tests {
             detection.kind,
             TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100)
         );
+        assert!(detection.is_forced_profile());
+        assert_eq!(
+            detection.kind.forced_profile(),
+            Some(TerminalProfile::Vt100)
+        );
+        assert!(!detection.is_xterm_compatible());
+        assert!(!detection.is_platform_console());
         assert_eq!(
             detection.capability_source,
             TerminalCapabilitySourceKind::ForcedProfile
@@ -2208,6 +2259,10 @@ mod tests {
             detection.kind,
             TerminalDetectionKind::WindowsVirtualTerminal
         );
+        assert!(detection.is_platform_console());
+        assert!(detection.is_xterm_compatible());
+        assert!(!detection.is_forced_profile());
+        assert!(detection.uses_escape_sequences());
         assert_eq!(detection.control_profile(), TerminalControlProfile::Xterm);
         assert_eq!(
             detection.capabilities.family,
@@ -2235,6 +2290,9 @@ mod tests {
             detection.kind,
             TerminalDetectionKind::ForcedProfile(TerminalProfile::XtermLike)
         );
+        assert!(detection.is_forced_profile());
+        assert!(detection.is_xterm_compatible());
+        assert!(detection.is_platform_console());
         assert_eq!(
             detection.capability_source,
             TerminalCapabilitySourceKind::ForcedProfile
@@ -2269,9 +2327,75 @@ mod tests {
                 TerminalDetectionKind::ForcedProfile(profile),
                 "{profile:?}"
             );
+            assert!(detection.is_forced_profile(), "{profile:?}");
+            assert!(!detection.is_xterm_compatible(), "{profile:?}");
+            assert!(!detection.is_platform_console(), "{profile:?}");
             assert_eq!(detection.capabilities, expected, "{profile:?}");
             assert!(!detection.capabilities.mouse_reporting, "{profile:?}");
             assert!(!detection.capabilities.bracketed_paste, "{profile:?}");
+        }
+    }
+
+    #[test]
+    fn terminal_family_helpers_describe_builtin_host_paths() {
+        assert!(!TerminalFamily::PosixTerminal.is_platform_console());
+        assert!(TerminalFamily::PosixTerminal.uses_escape_sequences());
+        assert!(!TerminalFamily::PosixTerminal.uses_native_console_api());
+
+        for family in [
+            TerminalFamily::LinuxConsole,
+            TerminalFamily::FreeBsdConsole,
+            TerminalFamily::WindowsVirtualTerminal,
+        ] {
+            assert!(family.is_platform_console(), "{family:?}");
+            assert!(family.uses_escape_sequences(), "{family:?}");
+            assert!(!family.uses_native_console_api(), "{family:?}");
+        }
+
+        assert!(TerminalFamily::WindowsNativeConsole.is_platform_console());
+        assert!(!TerminalFamily::WindowsNativeConsole.uses_escape_sequences());
+        assert!(TerminalFamily::WindowsNativeConsole.uses_native_console_api());
+
+        assert!(!TerminalFamily::Unknown.is_platform_console());
+        assert!(TerminalFamily::Unknown.uses_escape_sequences());
+        assert!(!TerminalFamily::Unknown.uses_native_console_api());
+    }
+
+    #[test]
+    fn terminal_detection_kind_helpers_describe_profiles() {
+        assert!(TerminalDetectionKind::XtermLike.is_xterm_compatible());
+        assert!(!TerminalDetectionKind::XtermLike.is_platform_console());
+        assert_eq!(TerminalDetectionKind::XtermLike.forced_profile(), None);
+
+        assert!(TerminalDetectionKind::WindowsVirtualTerminal.is_xterm_compatible());
+        assert!(TerminalDetectionKind::WindowsVirtualTerminal.is_platform_console());
+        assert_eq!(
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::XtermLike).forced_profile(),
+            Some(TerminalProfile::XtermLike)
+        );
+        assert!(
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::XtermLike).is_xterm_compatible()
+        );
+
+        for kind in [
+            TerminalDetectionKind::LinuxConsole,
+            TerminalDetectionKind::FreeBsdConsole,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::LinuxConsole),
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::FreeBsdConsole),
+        ] {
+            assert!(kind.is_platform_console(), "{kind:?}");
+            assert!(!kind.is_xterm_compatible(), "{kind:?}");
+        }
+
+        for kind in [
+            TerminalDetectionKind::MissingTerm,
+            TerminalDetectionKind::Dumb,
+            TerminalDetectionKind::BasicAnsi,
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::Vt100),
+            TerminalDetectionKind::ForcedProfile(TerminalProfile::Dumb),
+        ] {
+            assert!(!kind.is_platform_console(), "{kind:?}");
+            assert!(!kind.is_xterm_compatible(), "{kind:?}");
         }
     }
 
@@ -2293,6 +2417,9 @@ mod tests {
             .with_cursor_visibility(false);
 
         assert_eq!(capabilities.family, TerminalFamily::LinuxConsole);
+        assert!(capabilities.is_platform_console());
+        assert!(capabilities.uses_escape_sequences());
+        assert!(!capabilities.uses_native_console_api());
         assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16);
         assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::Ascii);
         assert!(!capabilities.cursor_shape);
@@ -2339,6 +2466,12 @@ mod tests {
         let terminal = TerminalDetection::from_values("vt100", "", "en_US.UTF-8");
         let ansi = AutoHostDetection::ansi_terminal(terminal.clone());
         assert_eq!(ansi.kind, AutoHostKind::AnsiTerminal);
+        assert!(ansi.uses_terminal_detection());
+        assert_eq!(
+            ansi.is_supported_on_current_target(),
+            AutoHostKind::AnsiTerminal.is_supported_on_current_target()
+        );
+        assert_eq!(ansi.terminal_family(), Some(TerminalFamily::Unknown));
         assert_eq!(ansi.capabilities(), Some(terminal.capabilities));
         assert_eq!(ansi.terminal, Some(terminal.clone()));
 
@@ -2350,6 +2483,15 @@ mod tests {
         );
         let windows_vt = AutoHostDetection::windows_virtual_terminal(windows_vt_terminal.clone());
         assert_eq!(windows_vt.kind, AutoHostKind::WindowsVirtualTerminal);
+        assert!(windows_vt.uses_terminal_detection());
+        assert_eq!(
+            windows_vt.is_supported_on_current_target(),
+            AutoHostKind::WindowsVirtualTerminal.is_supported_on_current_target()
+        );
+        assert_eq!(
+            windows_vt.terminal_family(),
+            Some(TerminalFamily::WindowsVirtualTerminal)
+        );
         assert_eq!(
             windows_vt.capabilities(),
             Some(windows_vt_terminal.capabilities)
@@ -2358,6 +2500,15 @@ mod tests {
 
         let windows_native = AutoHostDetection::windows_native_console();
         assert_eq!(windows_native.kind, AutoHostKind::WindowsNativeConsole);
+        assert!(!windows_native.uses_terminal_detection());
+        assert_eq!(
+            windows_native.is_supported_on_current_target(),
+            AutoHostKind::WindowsNativeConsole.is_supported_on_current_target()
+        );
+        assert_eq!(
+            windows_native.terminal_family(),
+            Some(TerminalFamily::WindowsNativeConsole)
+        );
         assert_eq!(
             windows_native.capabilities(),
             Some(TerminalCapabilities::windows_native_console())
@@ -2366,8 +2517,35 @@ mod tests {
 
         let unsupported = AutoHostDetection::unsupported();
         assert_eq!(unsupported.kind, AutoHostKind::Unsupported);
+        assert!(!unsupported.uses_terminal_detection());
+        assert!(!unsupported.is_supported_on_current_target());
+        assert_eq!(unsupported.terminal_family(), None);
         assert_eq!(unsupported.capabilities(), None);
         assert_eq!(unsupported.terminal, None);
+    }
+
+    #[test]
+    fn auto_host_kind_helpers_describe_builtin_host_shape() {
+        assert!(AutoHostKind::AnsiTerminal.uses_terminal_detection());
+        assert!(AutoHostKind::WindowsVirtualTerminal.uses_terminal_detection());
+        assert!(!AutoHostKind::WindowsNativeConsole.uses_terminal_detection());
+        assert!(!AutoHostKind::Unsupported.uses_terminal_detection());
+
+        #[cfg(unix)]
+        {
+            assert!(AutoHostKind::AnsiTerminal.is_supported_on_current_target());
+            assert!(!AutoHostKind::WindowsVirtualTerminal.is_supported_on_current_target());
+            assert!(!AutoHostKind::WindowsNativeConsole.is_supported_on_current_target());
+            assert!(!AutoHostKind::Unsupported.is_supported_on_current_target());
+        }
+
+        #[cfg(windows)]
+        {
+            assert!(!AutoHostKind::AnsiTerminal.is_supported_on_current_target());
+            assert!(AutoHostKind::WindowsVirtualTerminal.is_supported_on_current_target());
+            assert!(AutoHostKind::WindowsNativeConsole.is_supported_on_current_target());
+            assert!(!AutoHostKind::Unsupported.is_supported_on_current_target());
+        }
     }
 
     #[test]
@@ -2377,6 +2555,11 @@ mod tests {
             terminal: None,
         };
 
+        assert!(detection.uses_terminal_detection());
+        assert_eq!(
+            detection.terminal_family(),
+            Some(TerminalFamily::WindowsVirtualTerminal)
+        );
         assert_eq!(
             detection.capabilities(),
             Some(TerminalCapabilities::windows_virtual_terminal())
@@ -2387,6 +2570,8 @@ mod tests {
             terminal: None,
         };
 
+        assert!(detection.uses_terminal_detection());
+        assert_eq!(detection.terminal_family(), None);
         assert_eq!(detection.capabilities(), None);
     }
 

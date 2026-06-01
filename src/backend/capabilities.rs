@@ -24,6 +24,35 @@ pub enum TerminalFamily {
     Unknown,
 }
 
+impl TerminalFamily {
+    /// Whether this family names a platform console rather than a terminal emulator family.
+    #[must_use]
+    pub const fn is_platform_console(self) -> bool {
+        matches!(
+            self,
+            Self::LinuxConsole
+                | Self::FreeBsdConsole
+                | Self::WindowsVirtualTerminal
+                | Self::WindowsNativeConsole
+        )
+    }
+
+    /// Whether this family is driven through native console APIs instead of escape sequences.
+    #[must_use]
+    pub const fn uses_native_console_api(self) -> bool {
+        matches!(self, Self::WindowsNativeConsole)
+    }
+
+    /// Whether the built-in terminal model expects ANSI/VT-style escape sequences.
+    ///
+    /// Non-terminal hosts such as embedded displays do not need this model at
+    /// all; they should implement the driver traits directly.
+    #[must_use]
+    pub const fn uses_escape_sequences(self) -> bool {
+        !self.uses_native_console_api()
+    }
+}
+
 /// Maximum color detail the terminal output path should assume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum TerminalColorMode {
@@ -79,6 +108,53 @@ pub enum TerminalDetectionKind {
     WindowsVirtualTerminal,
     /// A named profile was forced through `FVISION_TERMINAL_PROFILE`.
     ForcedProfile(TerminalProfile),
+}
+
+impl TerminalDetectionKind {
+    /// Returns the forced diagnostic profile, if this detection came from one.
+    #[must_use]
+    pub const fn forced_profile(self) -> Option<TerminalProfile> {
+        match self {
+            Self::ForcedProfile(profile) => Some(profile),
+            Self::MissingTerm
+            | Self::Dumb
+            | Self::LinuxConsole
+            | Self::FreeBsdConsole
+            | Self::BasicAnsi
+            | Self::XtermLike
+            | Self::WindowsVirtualTerminal => None,
+        }
+    }
+
+    /// Whether this detection came from a forced diagnostic profile.
+    #[must_use]
+    pub const fn is_forced_profile(self) -> bool {
+        self.forced_profile().is_some()
+    }
+
+    /// Whether this detection names a platform-console-oriented profile.
+    #[must_use]
+    pub const fn is_platform_console(self) -> bool {
+        matches!(
+            self,
+            Self::LinuxConsole
+                | Self::FreeBsdConsole
+                | Self::WindowsVirtualTerminal
+                | Self::ForcedProfile(TerminalProfile::LinuxConsole)
+                | Self::ForcedProfile(TerminalProfile::FreeBsdConsole)
+        )
+    }
+
+    /// Whether the detection is expected to understand xterm-private controls.
+    #[must_use]
+    pub const fn is_xterm_compatible(self) -> bool {
+        matches!(
+            self,
+            Self::XtermLike
+                | Self::WindowsVirtualTerminal
+                | Self::ForcedProfile(TerminalProfile::XtermLike)
+        )
+    }
 }
 
 /// Which capability source populated the final terminal capabilities.
@@ -261,6 +337,33 @@ pub struct TerminalDetection {
 }
 
 impl TerminalDetection {
+    /// Whether this detection came from a forced diagnostic profile.
+    #[must_use]
+    pub const fn is_forced_profile(&self) -> bool {
+        self.kind.is_forced_profile()
+    }
+
+    /// Whether this detection names a platform-console-oriented profile.
+    #[must_use]
+    pub const fn is_platform_console(&self) -> bool {
+        self.kind.is_platform_console() || self.capabilities.family.is_platform_console()
+    }
+
+    /// Whether the selected profile is expected to understand xterm-private controls.
+    #[must_use]
+    pub const fn is_xterm_compatible(&self) -> bool {
+        self.kind.is_xterm_compatible()
+    }
+
+    /// Whether the built-in terminal model expects ANSI/VT-style escape sequences.
+    ///
+    /// Custom hosts with their own I/O path should not force themselves
+    /// through terminal detection just to answer this question.
+    #[must_use]
+    pub const fn uses_escape_sequences(&self) -> bool {
+        self.capabilities.family.uses_escape_sequences()
+    }
+
     #[must_use]
     pub fn from_environment() -> Self {
         Self::from_environment_for_family(TerminalFamily::PosixTerminal)
@@ -763,6 +866,24 @@ pub struct TerminalCapabilities {
 }
 
 impl TerminalCapabilities {
+    /// Whether these capabilities are associated with a platform console family.
+    #[must_use]
+    pub const fn is_platform_console(self) -> bool {
+        self.family.is_platform_console()
+    }
+
+    /// Whether these capabilities describe a native-console API path.
+    #[must_use]
+    pub const fn uses_native_console_api(self) -> bool {
+        self.family.uses_native_console_api()
+    }
+
+    /// Whether the built-in terminal model expects ANSI/VT-style escape sequences.
+    #[must_use]
+    pub const fn uses_escape_sequences(self) -> bool {
+        self.family.uses_escape_sequences()
+    }
+
     #[must_use]
     pub const fn xterm_like() -> Self {
         Self {

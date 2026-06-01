@@ -3284,6 +3284,12 @@ That will turn the current analysis into a concrete, reviewable code structure.
       auto-host choices immediately with `io::ErrorKind::Unsupported`; the
       existing `from_detection(...)` API still preserves its sentinel
       `AutoHostDriver::Unsupported` behavior for compatibility
+    - detection diagnostics now have small classification helpers on
+      `TerminalFamily`, `TerminalDetectionKind`, `TerminalDetection`,
+      `TerminalCapabilities`, `AutoHostKind`, and `AutoHostDetection` for
+      platform-console, xterm-compatible, escape-sequence, native-console, and
+      target-supported decisions; `examples/terminal_detection.rs` prints these
+      flags so users do not have to infer them from raw enum variants
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal
