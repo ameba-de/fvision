@@ -4427,8 +4427,19 @@ fn status_line_alt_shortcuts_still_work_without_menu_mnemonic_conflict() {
         )],
     )));
 
+    let shifted_result = root.dispatch_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('B'),
+        modifiers: Modifiers {
+            alt: true,
+            shift: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(shifted_result, EventDispatch::Continue);
+
     let result = root.dispatch_event(&Event::Key(KeyEvent {
-        code: KeyCode::Char('b'),
+        code: KeyCode::Char('B'),
         modifiers: Modifiers {
             alt: true,
             ..Modifiers::default()

@@ -148,7 +148,7 @@ impl Button {
         else {
             return false;
         };
-        if !modifiers.alt || modifiers.control {
+        if !modifiers.alt || modifiers.shift || modifiers.control {
             return false;
         }
 

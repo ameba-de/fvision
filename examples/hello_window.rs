@@ -771,17 +771,6 @@ fn main() -> std::io::Result<()> {
                         CM_SAVE,
                     ),
                     StatusItem::new(
-                        "~F~ile",
-                        KeyEvent {
-                            code: KeyCode::Char('f'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_FILE_DIALOG,
-                    ),
-                    StatusItem::new(
                         "~D~ir",
                         KeyEvent {
                             code: KeyCode::Char('d'),

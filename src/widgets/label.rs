@@ -207,7 +207,7 @@ impl Label {
         else {
             return None;
         };
-        if !modifiers.alt {
+        if !modifiers.alt || modifiers.shift || modifiers.control {
             return None;
         }
 

@@ -1,7 +1,7 @@
 use std::{borrow::Cow, collections::BTreeMap};
 
 use crate::core::{
-    Cell, CommandId, KeyEvent, MouseButton, MouseEvent, Point, Rect, Style, Surface, Theme,
+    Cell, CommandId, KeyCode, KeyEvent, MouseButton, MouseEvent, Point, Rect, Style, Surface, Theme,
 };
 
 use super::{
@@ -61,6 +61,10 @@ impl StatusItem {
 
     fn is_effectively_enabled(&self, is_command_enabled: &dyn Fn(CommandId) -> bool) -> bool {
         self.enabled && is_command_enabled(self.command)
+    }
+
+    fn matches_key(&self, key: KeyEvent) -> bool {
+        self.key == key || alt_character_shortcut_matches(self.key, key)
     }
 
     fn display_text(&self) -> Cow<'_, str> {
@@ -390,7 +394,7 @@ impl StatusLine {
     ) -> EventResult {
         self.active_items(help_ctx)
             .iter()
-            .find(|item| item.is_effectively_enabled(&is_command_enabled) && item.key == key)
+            .find(|item| item.is_effectively_enabled(&is_command_enabled) && item.matches_key(key))
             .map(|item| EventResult::command(item.command))
             .unwrap_or_else(EventResult::ignored)
     }
@@ -472,6 +476,18 @@ impl StatusLine {
 
         None
     }
+}
+
+fn alt_character_shortcut_matches(expected: KeyEvent, actual: KeyEvent) -> bool {
+    if expected.modifiers != actual.modifiers || !expected.modifiers.alt {
+        return false;
+    }
+
+    let (KeyCode::Char(expected), KeyCode::Char(actual)) = (expected.code, actual.code) else {
+        return false;
+    };
+
+    expected.eq_ignore_ascii_case(&actual)
 }
 
 impl Default for StatusLine {

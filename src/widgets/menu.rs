@@ -1082,6 +1082,8 @@ impl MenuBar {
         }
 
         if key.modifiers.alt
+            && !key.modifiers.shift
+            && !key.modifiers.control
             && let Some(index) = self.items.iter().position(|item| match key.code {
                 KeyCode::Char(ch) => item.matches_mnemonic(ch),
                 _ => false,
