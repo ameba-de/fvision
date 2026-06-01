@@ -7,7 +7,7 @@ use crate::core::{
 use super::{
     ActionRegistry, CommandAction, CommandPaletteEntry, CommandPaletteOptions, EventResult,
     Feedback, HelpContext, Themed, command_palette_key_label, command_palette_label,
-    draw_menu_text, push_command_palette_entry,
+    draw_menu_text, push_command_palette_entry, text_mnemonic,
 };
 
 /// A status-line item that advertises and triggers a command.
@@ -64,7 +64,9 @@ impl StatusItem {
     }
 
     fn matches_key(&self, key: KeyEvent) -> bool {
-        self.key == key || alt_character_shortcut_matches(self.key, key)
+        self.key == key
+            || alt_character_shortcut_matches(self.key, key)
+            || alt_mnemonic_shortcut_matches(&self.text, key)
     }
 
     fn display_text(&self) -> Cow<'_, str> {
@@ -488,6 +490,18 @@ fn alt_character_shortcut_matches(expected: KeyEvent, actual: KeyEvent) -> bool 
     };
 
     expected.eq_ignore_ascii_case(&actual)
+}
+
+fn alt_mnemonic_shortcut_matches(text: &str, actual: KeyEvent) -> bool {
+    if !actual.modifiers.alt || actual.modifiers.shift || actual.modifiers.control {
+        return false;
+    }
+
+    let KeyCode::Char(actual) = actual.code else {
+        return false;
+    };
+
+    text_mnemonic(text).is_some_and(|expected| expected.eq_ignore_ascii_case(&actual))
 }
 
 impl Default for StatusLine {

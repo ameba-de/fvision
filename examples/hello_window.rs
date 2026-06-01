@@ -212,7 +212,7 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
     ]);
     items.push(MenuItem::separator());
     items.push(MenuItem::submenu(
-        "~C~ascade",
+        "Cascad~e~",
         221,
         vec![
             MenuItem::new("Leaf ~A~", CommandId::new(30), 223),
@@ -224,13 +224,177 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
             ),
         ],
     ));
-    items.push(MenuItem::new("Plain ~I~tem", CommandId::new(33), 223));
+    items.push(MenuItem::new("Plai~n~ Item", CommandId::new(33), 223));
+    items
+}
+
+fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
+    let mut items = vec![StatusItem::new(
+        "~Q~uit",
+        KeyEvent {
+            code: KeyCode::Char('q'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        },
+        CM_QUIT,
+    )];
+    items.extend(action_registry.status_items([CM_DEMO_MESSAGE_BOX]));
+    items.extend([
+        StatusItem::new(
+            "~I~nput",
+            KeyEvent {
+                code: KeyCode::Char('i'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_DEMO_INPUT_BOX,
+        ),
+        StatusItem::new(
+            "F2 Save",
+            KeyEvent {
+                code: KeyCode::Function(2),
+                modifiers: Modifiers::default(),
+            },
+            CM_SAVE,
+        ),
+        StatusItem::new(
+            "~D~ir",
+            KeyEvent {
+                code: KeyCode::Char('d'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_DEMO_CHANGE_DIR,
+        ),
+        StatusItem::new(
+            "~L~ist",
+            KeyEvent {
+                code: KeyCode::Char('l'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_DEMO_LIST_DLG,
+        ),
+        StatusItem::new(
+            "Pale~t~te",
+            KeyEvent {
+                code: KeyCode::Char('t'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_DEMO_COMMAND_PALETTE,
+        ),
+    ]);
+    items.extend(action_registry.status_items([CM_DEMO_SPECIAL_CHARS]));
+    items.extend([
+        StatusItem::new(
+            "Ti~m~ed",
+            KeyEvent {
+                code: KeyCode::Char('m'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_DEMO_TIMED_BOX,
+        ),
+        StatusItem::new(
+            "~N~ext",
+            KeyEvent {
+                code: KeyCode::Function(6),
+                modifiers: Modifiers::default(),
+            },
+            CM_NEXT,
+        ),
+        StatusItem::new(
+            "~P~rev",
+            KeyEvent {
+                code: KeyCode::Function(6),
+                modifiers: Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_PREV,
+        ),
+        StatusItem::new(
+            "~C~lose",
+            KeyEvent {
+                code: KeyCode::Function(3),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_CLOSE,
+        ),
+        StatusItem::new(
+            "~Z~oom",
+            KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers: Modifiers::default(),
+            },
+            CM_ZOOM,
+        ),
+        StatusItem::new(
+            "~S~ize",
+            KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            },
+            CM_RESIZE,
+        ),
+    ]);
     items
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mnemonic(text: &str) -> Option<char> {
+        let mut chars = text.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '~' {
+                return chars.next().map(|mnemonic| mnemonic.to_ascii_uppercase());
+            }
+        }
+        None
+    }
+
+    fn assert_unique_mnemonics<'a>(scope: &str, labels: impl IntoIterator<Item = &'a str>) {
+        let mut seen = std::collections::BTreeMap::<char, &str>::new();
+        for label in labels {
+            let Some(key) = mnemonic(label) else {
+                continue;
+            };
+            if let Some(previous) = seen.insert(key, label) {
+                panic!("duplicate {key} mnemonic in {scope}: {previous:?} and {label:?}");
+            }
+        }
+    }
+
+    fn assert_unique_menu_scope(scope: &str, items: &[MenuItem]) {
+        assert_unique_mnemonics(scope, items.iter().map(MenuItem::text));
+        for item in items {
+            if let Some(children) = item.submenu_items() {
+                assert_unique_menu_scope(item.text(), children);
+            }
+        }
+    }
 
     #[test]
     fn sample_menu_items_are_leaf_commands_until_manual_visual_section() {
@@ -266,8 +430,41 @@ mod tests {
                 .all(|item| item.submenu_items().is_none())
         );
         assert_eq!(items[12].command_id(), None);
-        assert_eq!(items[13].text(), "~C~ascade");
+        assert_eq!(items[13].text(), "Cascad~e~");
         assert!(items[13].submenu_items().is_some());
+    }
+
+    #[test]
+    fn sample_menu_mnemonics_are_unique_within_each_popup() {
+        let actions = demo_actions();
+        let items = sample_menu_items(&actions);
+
+        assert_unique_mnemonics("menu bar", ["~F~ile", "~W~indow"]);
+        assert_unique_mnemonics("File", ["~S~amples", "~Q~uit"]);
+        assert_unique_mnemonics(
+            "Window",
+            [
+                "~T~ile",
+                "C~a~scade",
+                "Cl~o~se all",
+                "Window ~L~ist",
+                "~H~ide",
+                "~C~lose",
+                "~N~ext",
+                "~P~revious",
+                "~Z~oom",
+                "~S~ize/Move",
+            ],
+        );
+        assert_unique_menu_scope("Samples", &items);
+    }
+
+    #[test]
+    fn demo_status_mnemonics_are_unique() {
+        let actions = demo_actions();
+        let items = demo_status_items(&actions);
+
+        assert_unique_mnemonics("status line", items.iter().map(StatusItem::text));
     }
 
     #[test]
@@ -737,138 +934,11 @@ fn main() -> std::io::Result<()> {
     );
     app.set_status_line(
         StatusLine::new()
-            .with_def(StatusDef::new(0, u16::MAX, {
-                let mut items = vec![StatusItem::new(
-                    "~Q~uit",
-                    KeyEvent {
-                        code: KeyCode::Char('q'),
-                        modifiers: Modifiers {
-                            alt: true,
-                            ..Modifiers::default()
-                        },
-                    },
-                    CM_QUIT,
-                )];
-                items.extend(action_registry.status_items([CM_DEMO_MESSAGE_BOX]));
-                items.extend([
-                    StatusItem::new(
-                        "~I~nput",
-                        KeyEvent {
-                            code: KeyCode::Char('i'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_INPUT_BOX,
-                    ),
-                    StatusItem::new(
-                        "~S~ave",
-                        KeyEvent {
-                            code: KeyCode::Function(2),
-                            modifiers: Modifiers::default(),
-                        },
-                        CM_SAVE,
-                    ),
-                    StatusItem::new(
-                        "~D~ir",
-                        KeyEvent {
-                            code: KeyCode::Char('d'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_CHANGE_DIR,
-                    ),
-                    StatusItem::new(
-                        "~L~ist",
-                        KeyEvent {
-                            code: KeyCode::Char('l'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_LIST_DLG,
-                    ),
-                    StatusItem::new(
-                        "Pale~t~te",
-                        KeyEvent {
-                            code: KeyCode::Char('t'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_COMMAND_PALETTE,
-                    ),
-                ]);
-                items.extend(action_registry.status_items([CM_DEMO_SPECIAL_CHARS]));
-                items.extend([
-                    StatusItem::new(
-                        "Ti~m~ed",
-                        KeyEvent {
-                            code: KeyCode::Char('m'),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_DEMO_TIMED_BOX,
-                    ),
-                    StatusItem::new(
-                        "~N~ext",
-                        KeyEvent {
-                            code: KeyCode::Function(6),
-                            modifiers: Modifiers::default(),
-                        },
-                        CM_NEXT,
-                    ),
-                    StatusItem::new(
-                        "~P~rev",
-                        KeyEvent {
-                            code: KeyCode::Function(6),
-                            modifiers: Modifiers {
-                                shift: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_PREV,
-                    ),
-                    StatusItem::new(
-                        "~C~lose",
-                        KeyEvent {
-                            code: KeyCode::Function(3),
-                            modifiers: Modifiers {
-                                alt: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_CLOSE,
-                    ),
-                    StatusItem::new(
-                        "~Z~oom",
-                        KeyEvent {
-                            code: KeyCode::Function(5),
-                            modifiers: Modifiers::default(),
-                        },
-                        CM_ZOOM,
-                    ),
-                    StatusItem::new(
-                        "~S~ize",
-                        KeyEvent {
-                            code: KeyCode::Function(5),
-                            modifiers: Modifiers {
-                                control: true,
-                                ..Modifiers::default()
-                            },
-                        },
-                        CM_RESIZE,
-                    ),
-                ]);
-                items
-            }))
+            .with_def(StatusDef::new(
+                0,
+                u16::MAX,
+                demo_status_items(&action_registry),
+            ))
             .with_action_hints(action_registry.clone())
             .with_hint_provider(hint_for_context),
     );

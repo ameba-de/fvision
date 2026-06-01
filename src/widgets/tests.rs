@@ -4379,13 +4379,10 @@ fn top_level_menu_mnemonics_beat_conflicting_status_line_shortcuts() {
         0,
         u16::MAX,
         vec![StatusItem::new(
-            "Alt+F File",
+            "~F~ile",
             KeyEvent {
-                code: KeyCode::Char('f'),
-                modifiers: Modifiers {
-                    alt: true,
-                    ..Modifiers::default()
-                },
+                code: KeyCode::Function(12),
+                modifiers: Modifiers::default(),
             },
             CommandId::new(77),
         )],
@@ -4401,6 +4398,84 @@ fn top_level_menu_mnemonics_beat_conflicting_status_line_shortcuts() {
 
     assert_eq!(result, EventDispatch::Consumed(None));
     assert!(root.menu_popup.is_some());
+}
+
+#[test]
+fn status_line_alt_mnemonic_triggers_non_alt_key_item() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 10));
+    root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+        0,
+        u16::MAX,
+        vec![StatusItem::new(
+            "~Z~oom",
+            KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers: Modifiers::default(),
+            },
+            CommandId::new(77),
+        )],
+    )));
+
+    let shifted_result = root.dispatch_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('Z'),
+        modifiers: Modifiers {
+            alt: true,
+            shift: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(shifted_result, EventDispatch::Continue);
+
+    let result = root.dispatch_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('Z'),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(result, EventDispatch::Consumed(Some(CommandId::new(77))));
+}
+
+#[test]
+fn status_line_alt_mnemonic_ignores_unmarked_items_with_same_letter() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 10));
+    root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+        0,
+        u16::MAX,
+        vec![
+            StatusItem::new(
+                "F2 Save",
+                KeyEvent {
+                    code: KeyCode::Function(2),
+                    modifiers: Modifiers::default(),
+                },
+                CommandId::new(7776),
+            ),
+            StatusItem::new(
+                "~S~ize",
+                KeyEvent {
+                    code: KeyCode::Function(5),
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                },
+                CommandId::new(7777),
+            ),
+        ],
+    )));
+
+    let result = root.dispatch_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('s'),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(result, EventDispatch::Consumed(Some(CommandId::new(7777))));
 }
 
 #[test]
