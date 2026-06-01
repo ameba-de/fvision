@@ -316,6 +316,26 @@ Current practical status:
       console likely needs a native keyboard path such as `K_CODE`/`sys/kbio.h`
       or another platform-specific console API, because plain tty bytes cannot
       distinguish F6 from Shift+F6 when the console emits the same bytes
+    - postpone this until FreeBSD source/probe time; required next steps:
+      - use `/usr/src` on the FreeBSD machine if installed and matching
+        `freebsd-version -kru`; otherwise check out the matching `freebsd-src`
+        branch/tag rather than blindly using `main`
+      - inspect `sys/sys/kbio.h`, `sys/dev/kbd/kbd.c`,
+        `sys/dev/usb/input/ukbd.c`, `sys/dev/atkbdc/atkbd.c`, and
+        `usr.sbin/kbdcontrol/kbdcontrol.c`
+      - confirm whether a user process attached to the active console can save
+        the old keyboard mode, set `K_CODE` with `KDSKBMODE`, read key
+        press/release codes, and restore the old mode reliably
+      - write a tiny FreeBSD-only probe before touching the main driver; it
+        should log F5, F6, Shift+F6, Ctrl+F5, and Ctrl+F1..Ctrl+F12, including
+        both press and release bytes/codes if the kernel exposes them
+      - design the Rust path as a `cfg(target_os = "freebsd")` console input
+        backend that maintains Shift/Ctrl/Alt state itself and emits normalized
+        `KeyEvent`s, while leaving terminal emulators on the existing ANSI
+        decoder path
+      - restore console state on normal exit and panic/unwind as far as Rust can
+        reasonably guarantee; a broken keyboard mode after a crash is the main
+        operational risk for this backend
   - missing `TERM`, `TERM=dumb`, VT100-style names, `ansi`, `pcansi`, and
     `wyse` no longer inherit xterm-only features such as mouse reporting, focus
     reporting, bracketed paste, cursor-shape control, or autowrap control
