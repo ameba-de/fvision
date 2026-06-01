@@ -300,6 +300,11 @@ Current practical status:
     - mouse packets are only decoded for profiles that advertise mouse support
     - VT/basic ANSI profiles still decode ordinary cursor keys but reject
       xterm-private focus and mouse sequences
+    - FreeBSD console profiles decode modified function-key CSI forms with the
+      console's `M`..`X` F1..F12 final-byte table before falling back to xterm's
+      `P`..`S` F1..F4 interpretation, so `Esc [ 1 ; 5 M` through
+      `Esc [ 1 ; 5 X` decode as Ctrl+F1 through Ctrl+F12; in particular
+      `Esc [ 1 ; 5 Q` is Ctrl+F5 on the FreeBSD console rather than Ctrl+F2
   - session-control planning now matches the decoder capability model:
     conservative Linux/FreeBSD/VT profiles plan no xterm-private session
     controls, including focus/mouse/bracketed-paste/autowrap/cursor visibility
