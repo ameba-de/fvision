@@ -3305,6 +3305,10 @@ That will turn the current analysis into a concrete, reviewable code structure.
       as detection (`kind`, `is_supported`, `capabilities`, `terminal_family`,
       `control_profile`, and `session_plan`) so callers do not need cfg-gated
       enum matching just to report which built-in host was selected
+    - `AutoHostDriver` construction now accepts `TerminalSessionOptions` from
+      autodetect/from-detection entry points; Unix ANSI and Windows VT hosts
+      preserve caller options in their split terminal drivers while native
+      Windows keeps its placeholder default until the real console backend lands
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal

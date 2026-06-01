@@ -535,7 +535,13 @@ pub enum AutoHostDriver {
 impl AutoHostDriver {
     #[must_use]
     pub fn autodetect() -> Self {
-        Self::from_detection(AutoHostDetection::autodetect())
+        Self::autodetect_with_options(TerminalSessionOptions::default())
+    }
+
+    /// Builds the built-in platform host from autodetection and session options.
+    #[must_use]
+    pub fn autodetect_with_options(options: TerminalSessionOptions) -> Self {
+        Self::from_detection_and_options(AutoHostDetection::autodetect(), options)
     }
 
     #[must_use]
@@ -577,6 +583,20 @@ impl AutoHostDriver {
         }
     }
 
+    /// Session options stored by this constructed built-in host, when available.
+    #[must_use]
+    pub fn options(&self) -> Option<TerminalSessionOptions> {
+        match self {
+            #[cfg(unix)]
+            Self::AnsiTerminal(driver) => Some(driver.input().options()),
+            #[cfg(windows)]
+            Self::WindowsNativeConsole(_) => Some(TerminalSessionOptions::default()),
+            #[cfg(windows)]
+            Self::WindowsVirtualTerminal(driver) => Some(driver.input().options()),
+            Self::Unsupported => None,
+        }
+    }
+
     /// Terminal family selected for this constructed built-in host, when known.
     #[must_use]
     pub fn terminal_family(&self) -> Option<TerminalFamily> {
@@ -594,7 +614,10 @@ impl AutoHostDriver {
     #[must_use]
     pub fn session_plan(&self) -> Option<TerminalSessionPlan> {
         self.capabilities()
-            .map(TerminalSessionPlan::from_capabilities)
+            .zip(self.options())
+            .map(|(capabilities, options)| {
+                TerminalSessionPlan::from_capabilities_and_options(capabilities, options)
+            })
     }
 
     /// Builds the selected built-in host, reporting unsupported choices.
@@ -604,12 +627,31 @@ impl AutoHostDriver {
     /// preserves the older sentinel behavior by returning
     /// [`Self::Unsupported`] for these same cases.
     pub fn try_from_detection(detection: AutoHostDetection) -> io::Result<Self> {
-        try_auto_host_driver_from_detection(detection)
+        Self::try_from_detection_and_options(detection, TerminalSessionOptions::default())
+    }
+
+    /// Builds the selected built-in host with session options, reporting unsupported choices.
+    pub fn try_from_detection_and_options(
+        detection: AutoHostDetection,
+        options: TerminalSessionOptions,
+    ) -> io::Result<Self> {
+        try_auto_host_driver_from_detection_and_options(detection, options)
     }
 
     #[must_use]
     pub fn from_detection(detection: AutoHostDetection) -> Self {
-        match Self::try_from_detection(detection) {
+        Self::from_detection_and_options(detection, TerminalSessionOptions::default())
+    }
+
+    /// Builds the selected built-in host with session options.
+    ///
+    /// Unsupported choices preserve the sentinel behavior of [`Self::from_detection`].
+    #[must_use]
+    pub fn from_detection_and_options(
+        detection: AutoHostDetection,
+        options: TerminalSessionOptions,
+    ) -> Self {
+        match Self::try_from_detection_and_options(detection, options) {
             Ok(driver) => driver,
             Err(_) => Self::Unsupported,
         }
@@ -617,22 +659,29 @@ impl AutoHostDriver {
 }
 
 #[cfg(unix)]
-fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Result<AutoHostDriver> {
+fn try_auto_host_driver_from_detection_and_options(
+    detection: AutoHostDetection,
+    options: TerminalSessionOptions,
+) -> io::Result<AutoHostDriver> {
     if detection.kind != AutoHostKind::AnsiTerminal {
         return Err(unsupported_auto_host_detection_error(detection.kind));
     }
 
     let driver = detection.terminal.map_or_else(
-        AnsiTerminalDriver::autodetect,
-        AnsiTerminalDriver::from_detection,
+        || AnsiTerminalDriver::with_options(options),
+        |terminal| AnsiTerminalDriver::from_detection_and_options(terminal, options),
     );
     Ok(AutoHostDriver::AnsiTerminal(Box::new(driver)))
 }
 
 #[cfg(windows)]
-fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Result<AutoHostDriver> {
+fn try_auto_host_driver_from_detection_and_options(
+    detection: AutoHostDetection,
+    options: TerminalSessionOptions,
+) -> io::Result<AutoHostDriver> {
     match detection.kind {
         AutoHostKind::WindowsNativeConsole => {
+            let _ = options;
             Ok(AutoHostDriver::WindowsNativeConsole(Box::default()))
         }
         AutoHostKind::WindowsVirtualTerminal => {
@@ -646,7 +695,7 @@ fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Resu
                 |terminal| terminal.capabilities,
             );
             Ok(AutoHostDriver::WindowsVirtualTerminal(Box::new(
-                AnsiTerminalDriver::with_capabilities(capabilities),
+                AnsiTerminalDriver::with_capabilities_and_options(capabilities, options),
             )))
         }
         AutoHostKind::AnsiTerminal | AutoHostKind::Unsupported => {
@@ -656,7 +705,10 @@ fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Resu
 }
 
 #[cfg(not(any(unix, windows)))]
-fn try_auto_host_driver_from_detection(detection: AutoHostDetection) -> io::Result<AutoHostDriver> {
+fn try_auto_host_driver_from_detection_and_options(
+    detection: AutoHostDetection,
+    _options: TerminalSessionOptions,
+) -> io::Result<AutoHostDriver> {
     Err(unsupported_auto_host_detection_error(detection.kind))
 }
 
@@ -2762,6 +2814,7 @@ mod tests {
         assert_eq!(driver.kind(), AutoHostKind::AnsiTerminal);
         assert!(driver.is_supported());
         assert_eq!(driver.terminal_family(), Some(TerminalFamily::Unknown));
+        assert_eq!(driver.options(), Some(TerminalSessionOptions::default()));
         assert_eq!(
             driver.control_profile(),
             Some(TerminalControlProfile::BasicAnsi)
@@ -2798,6 +2851,45 @@ mod tests {
             TerminalFamily::Unknown
         );
         assert!(!driver.input().capabilities().mouse_reporting);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn auto_host_driver_from_detection_and_options_preserves_session_options() {
+        let mut terminal =
+            TerminalDetection::from_values("xterm-256color", "truecolor", "en_US.UTF-8");
+        terminal.capabilities = terminal.capabilities.with_alternate_screen(true);
+        let capabilities = terminal.capabilities;
+        let options = TerminalSessionOptions {
+            mouse_reporting: false,
+            focus_reporting: false,
+            hide_cursor: false,
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+
+        let driver = AutoHostDriver::from_detection_and_options(
+            AutoHostDetection::ansi_terminal(terminal),
+            options,
+        );
+
+        assert_eq!(driver.kind(), AutoHostKind::AnsiTerminal);
+        assert!(driver.is_supported());
+        assert_eq!(driver.capabilities(), Some(capabilities));
+        assert_eq!(driver.options(), Some(options));
+        assert_eq!(
+            driver.session_plan(),
+            Some(TerminalSessionPlan::from_capabilities_and_options(
+                capabilities,
+                options
+            ))
+        );
+
+        let AutoHostDriver::AnsiTerminal(driver) = driver else {
+            panic!("unix ANSI detection should build an ANSI terminal host");
+        };
+        assert_eq!(driver.input().options(), options);
+        assert_eq!(driver.output().options(), options);
     }
 
     #[cfg(unix)]
@@ -2845,6 +2937,7 @@ mod tests {
         assert_eq!(driver.capabilities(), None);
         assert_eq!(driver.terminal_family(), None);
         assert_eq!(driver.control_profile(), None);
+        assert_eq!(driver.options(), None);
         assert_eq!(driver.session_plan(), None);
         assert!(matches!(driver, AutoHostDriver::Unsupported));
 
@@ -2860,6 +2953,7 @@ mod tests {
         assert_eq!(driver.kind(), AutoHostKind::Unsupported);
         assert!(!driver.is_supported());
         assert_eq!(driver.capabilities(), None);
+        assert_eq!(driver.options(), None);
         assert!(matches!(driver, AutoHostDriver::Unsupported));
     }
 
@@ -2913,6 +3007,7 @@ mod tests {
         assert_eq!(driver.capabilities(), None);
         assert_eq!(driver.terminal_family(), None);
         assert_eq!(driver.control_profile(), None);
+        assert_eq!(driver.options(), None);
         assert_eq!(driver.session_plan(), None);
 
         let error = match driver.try_split() {
