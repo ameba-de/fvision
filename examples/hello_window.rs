@@ -396,6 +396,28 @@ mod tests {
         }
     }
 
+    fn assert_disjoint_mnemonics<'a>(
+        first_scope: &str,
+        first_labels: impl IntoIterator<Item = &'a str>,
+        second_scope: &str,
+        second_labels: impl IntoIterator<Item = &'a str>,
+    ) {
+        let first = first_labels
+            .into_iter()
+            .filter_map(|label| mnemonic(label).map(|key| (key, label)))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        for label in second_labels {
+            let Some(key) = mnemonic(label) else {
+                continue;
+            };
+            if let Some(previous) = first.get(&key) {
+                panic!(
+                    "duplicate global {key} mnemonic between {first_scope} and {second_scope}: {previous:?} and {label:?}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn sample_menu_items_are_leaf_commands_until_manual_visual_section() {
         let actions = demo_actions();
@@ -465,6 +487,20 @@ mod tests {
         let items = demo_status_items(&actions);
 
         assert_unique_mnemonics("status line", items.iter().map(StatusItem::text));
+    }
+
+    #[test]
+    fn editor_tab_mnemonics_do_not_collide_with_global_hotkeys() {
+        let actions = demo_actions();
+        let status_items = demo_status_items(&actions);
+        let global_labels = ["~F~ile", "~W~indow"]
+            .into_iter()
+            .chain(status_items.iter().map(StatusItem::text))
+            .collect::<Vec<_>>();
+        let tab_labels = ["~E~ditor", "N~o~tes", "Colo~r~", "Ad~v~anced", "Q~u~ery"];
+
+        assert_unique_mnemonics("editor tabs", tab_labels);
+        assert_disjoint_mnemonics("global shortcuts", global_labels, "editor tabs", tab_labels);
     }
 
     #[test]
@@ -973,7 +1009,7 @@ fn main() -> std::io::Result<()> {
         WidgetId::new(50),
         Rect::new(3, 4, 52, 13),
         vec![
-            TabPage::new("Editor")
+            TabPage::new("~E~ditor")
                 .with_default_focus(WidgetId::new(52))
                 .with_child(
                     StaticText::new(
@@ -995,7 +1031,7 @@ fn main() -> std::io::Result<()> {
                         .with_help_ctx(342)
                         .into(),
                 ),
-            TabPage::new("~N~otes")
+            TabPage::new("N~o~tes")
                 .with_default_focus(WidgetId::new(58))
                 .with_child(
                     EditListBox::new(
@@ -1017,7 +1053,7 @@ fn main() -> std::io::Result<()> {
                     .with_help_ctx(348)
                     .into(),
                 ),
-            TabPage::new("~F~ile")
+            TabPage::new("Colo~r~")
                 .with_child(
                     ScrollArea::new(WidgetId::new(73), Rect::new(2, 1, 42, 8))
                         .with_help_ctx(356)
@@ -1093,7 +1129,7 @@ fn main() -> std::io::Result<()> {
                         )
                         .into(),
                 ),
-            TabPage::new("~A~dvanced")
+            TabPage::new("Ad~v~anced")
                 .with_disabled(true)
                 .with_child(
                     StaticText::new(
@@ -1103,7 +1139,7 @@ fn main() -> std::io::Result<()> {
                     )
                     .into(),
                 ),
-            TabPage::new("~S~earch")
+            TabPage::new("Q~u~ery")
                 .with_default_focus(WidgetId::new(74))
                 .with_child(
                     StaticText::new(

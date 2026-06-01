@@ -93,6 +93,24 @@ pub(super) fn decode_alt_byte(byte: u8) -> Option<TerminalEvent> {
     decode_alt_bytes(&[byte])
 }
 
+pub(super) fn decode_meta_byte(byte: u8) -> Option<TerminalEvent> {
+    if byte < 0x80 {
+        return None;
+    }
+
+    let TerminalEvent::Key(mut key) = decode_byte(byte & 0x7f) else {
+        return None;
+    };
+
+    match key.code {
+        KeyCode::Char(_) | KeyCode::Enter | KeyCode::Tab | KeyCode::Backspace => {
+            key.modifiers.alt = true;
+            Some(TerminalEvent::Key(key))
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn decode_alt_bytes(bytes: &[u8]) -> Option<TerminalEvent> {
     let TerminalEvent::Key(mut key) = decode_text_bytes(bytes)? else {
         return None;

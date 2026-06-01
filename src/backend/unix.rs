@@ -20,13 +20,13 @@ use super::input::{
     ESCAPE_SEQUENCE_CONTINUATION_TIMEOUT_MS, ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS,
     ESCAPE_SEQUENCE_MAX_BYTES, bracketed_paste_char_event, decode_alt_bytes,
     decode_alt_escape_sequence_with_capabilities, decode_byte,
-    decode_known_escape_sequence_with_capabilities, decode_text_bytes,
+    decode_known_escape_sequence_with_capabilities, decode_meta_byte, decode_text_bytes,
     is_known_escape_prefix_of_longer_with_capabilities, is_known_escape_prefix_with_capabilities,
     utf8_sequence_len,
 };
 use super::{
     AnsiBackend, AnsiInputDriver, AnsiOutputDriver, TerminalCapabilities, TerminalEvent,
-    TerminalSessionOptions, trace_bytes, trace_raw_byte, trace_terminal_event,
+    TerminalFamily, TerminalSessionOptions, trace_bytes, trace_raw_byte, trace_terminal_event,
 };
 
 #[derive(Debug, Default)]
@@ -1206,6 +1206,12 @@ impl AnsiBackend {
         first_byte: u8,
         external_input_fd: Option<i32>,
     ) -> io::Result<TextEventRead> {
+        if self.uses_console_meta_bytes()
+            && let Some(event) = decode_meta_byte(first_byte)
+        {
+            return Ok(TextEventRead::Event(vec![first_byte], event));
+        }
+
         let expected_len = utf8_sequence_len(first_byte).unwrap_or(1);
         let mut bytes = vec![first_byte];
 
@@ -1230,6 +1236,13 @@ impl AnsiBackend {
 
         let event = decode_text_bytes(&bytes).unwrap_or_else(|| decode_byte(first_byte));
         Ok(TextEventRead::Event(bytes, event))
+    }
+
+    fn uses_console_meta_bytes(&self) -> bool {
+        matches!(
+            self.capabilities.family,
+            TerminalFamily::FreeBsdConsole | TerminalFamily::LinuxConsole
+        )
     }
 
     fn read_alt_text_event(

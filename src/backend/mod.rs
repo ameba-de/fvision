@@ -54,7 +54,7 @@ use input::{
     ALT_MODIFIERS, CONTROL_MODIFIERS, SHIFT_MODIFIERS, TERMINAL_ESCAPE_SEQUENCES,
     bracketed_paste_char_event, decode_alt_byte, decode_alt_bytes,
     decode_alt_escape_sequence_with_capabilities, decode_byte, decode_escape_sequence,
-    decode_known_escape_sequence, decode_known_escape_sequence_with_capabilities,
+    decode_known_escape_sequence, decode_known_escape_sequence_with_capabilities, decode_meta_byte,
     decode_text_bytes, is_known_escape_prefix, is_known_escape_prefix_of_longer,
     is_known_escape_prefix_with_capabilities, terminal_escape_sequence_action,
 };
@@ -4838,6 +4838,40 @@ mod tests {
                     alt: true,
                 },
             }))
+        );
+    }
+
+    #[test]
+    fn decodes_high_bit_meta_bytes() {
+        assert_eq!(
+            decode_meta_byte(0x80 | b'q'),
+            Some(TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: false,
+                    alt: true,
+                },
+            }))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn console_backends_decode_high_bit_meta_bytes_before_utf8() {
+        let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities::freebsd_console());
+        backend.pending_input.extend([0x80 | b'm']);
+
+        assert_eq!(
+            read_backend_event(&mut backend),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Char('m'),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: false,
+                    alt: true,
+                },
+            })
         );
     }
 
