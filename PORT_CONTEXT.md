@@ -308,14 +308,22 @@ Current practical status:
     - plain F5 and F6 reach the ANSI byte decoder and work
     - Ctrl+F5 and Shift+F6 do not reach Rust as distinguishable escape
       sequences in the current FreeBSD console path
+    - Ctrl+PgUp/PgDn do not work on the FreeBSD console either, but remain the
+      intended generic tab-cycling binding; do not add an F-key fallback unless
+      that decision is revisited explicitly
+    - Alt+q and Alt+m still do not work on the tested FreeBSD console even
+      after Rust learned to decode both Esc-prefixed Meta and high-bit Meta
+      bytes, which suggests the console/keymap path is not currently emitting
+      tty-visible Alt information for those keys
     - the failed `Esc [ 1 ; modifier M..X` hypothesis was backed out; this is
       not an escape-table problem unless tracing proves the console emits a
       different sequence
     - FV's Unix keyboard layer gets full console modifiers on Linux by querying
       kernel shift state and rewriting plain function-key scans; the FreeBSD
       console likely needs a native keyboard path such as `K_CODE`/`sys/kbio.h`
-      or another platform-specific console API, because plain tty bytes cannot
-      distinguish F6 from Shift+F6 when the console emits the same bytes
+      or another platform-specific console API, because plain tty bytes may not
+      contain enough modifier information for Shift/Ctrl function keys,
+      Ctrl+PgUp/PgDn, or Alt mnemonics
     - postpone this until FreeBSD source/probe time; required next steps:
       - use `/usr/src` on the FreeBSD machine if installed and matching
         `freebsd-version -kru`; otherwise check out the matching `freebsd-src`
@@ -327,8 +335,9 @@ Current practical status:
         the old keyboard mode, set `K_CODE` with `KDSKBMODE`, read key
         press/release codes, and restore the old mode reliably
       - write a tiny FreeBSD-only probe before touching the main driver; it
-        should log F5, F6, Shift+F6, Ctrl+F5, and Ctrl+F1..Ctrl+F12, including
-        both press and release bytes/codes if the kernel exposes them
+        should log F5, F6, Shift+F6, Ctrl+F5, Ctrl+F1..Ctrl+F12,
+        Ctrl+PgUp/PgDn, Alt+q, and Alt+m, including both press and release
+        bytes/codes if the kernel exposes them
       - design the Rust path as a `cfg(target_os = "freebsd")` console input
         backend that maintains Shift/Ctrl/Alt state itself and emits normalized
         `KeyEvent`s, while leaving terminal emulators on the existing ANSI
