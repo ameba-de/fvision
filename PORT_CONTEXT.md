@@ -538,8 +538,9 @@ Current implemented subset:
     discoverable in the UI
   - once the menu bar or popup menu is active, ordinary keyboard input is
     consumed by menu handling rather than being forwarded to the focused
-    program widget; status-line shortcuts still get first crack because that
-    matches FV's preprocess-style behavior
+    program widget; top-level menu `Alt+<mnemonic>` keys beat conflicting
+    status-line shortcuts, while non-conflicting status-line shortcuts still
+    get the early preprocess-style route
   - popup routing now allows outside clicks to continue to the underlying
     widget after dismissing the menu, which matches an important FV behavior
   - status-line shortcuts remain active while a popup is open

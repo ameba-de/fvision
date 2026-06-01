@@ -970,6 +970,10 @@ impl MenuBar {
         self.items.get(index)
     }
 
+    pub(super) fn has_mnemonic(&self, ch: char) -> bool {
+        self.items.iter().any(|item| item.matches_mnemonic(ch))
+    }
+
     pub(super) fn apply_theme(&mut self, theme: &Theme) {
         self.normal_style.apply_theme(theme.menu_bar.normal_style);
         self.selected_style

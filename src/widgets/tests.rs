@@ -4368,6 +4368,78 @@ fn menu_control_keys_beat_status_line_esc_shortcut() {
 }
 
 #[test]
+fn top_level_menu_mnemonics_beat_conflicting_status_line_shortcuts() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 10));
+    root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+        "~File~",
+        200,
+        vec![MenuItem::new("About", CommandId::new(90), 210)],
+    )]));
+    root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+        0,
+        u16::MAX,
+        vec![StatusItem::new(
+            "Alt+F File",
+            KeyEvent {
+                code: KeyCode::Char('f'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CommandId::new(77),
+        )],
+    )));
+
+    let result = root.dispatch_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('f'),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(result, EventDispatch::Consumed(None));
+    assert!(root.menu_popup.is_some());
+}
+
+#[test]
+fn status_line_alt_shortcuts_still_work_without_menu_mnemonic_conflict() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 10));
+    root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+        "~File~",
+        200,
+        vec![MenuItem::new("About", CommandId::new(90), 210)],
+    )]));
+    root.set_status_line(StatusLine::new().with_def(StatusDef::new(
+        0,
+        u16::MAX,
+        vec![StatusItem::new(
+            "Alt+B Box",
+            KeyEvent {
+                code: KeyCode::Char('b'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            },
+            CommandId::new(77),
+        )],
+    )));
+
+    let result = root.dispatch_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('b'),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(result, EventDispatch::Consumed(Some(CommandId::new(77))));
+    assert!(root.menu_popup.is_none());
+}
+
+#[test]
 fn popup_outside_click_closes_and_continues_to_underlying_widget() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(

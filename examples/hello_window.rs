@@ -742,7 +742,10 @@ fn main() -> std::io::Result<()> {
                     "~Q~uit",
                     KeyEvent {
                         code: KeyCode::Char('q'),
-                        modifiers: Modifiers::default(),
+                        modifiers: Modifiers {
+                            alt: true,
+                            ..Modifiers::default()
+                        },
                     },
                     CM_QUIT,
                 )];

@@ -889,6 +889,13 @@ impl Root {
                 });
         }
 
+        if self.is_top_level_menu_mnemonic(event) {
+            match self.handle_menu_bar_event(event) {
+                EventDispatch::Consumed(result) => return EventDispatch::Consumed(result),
+                EventDispatch::Continue => {}
+            }
+        }
+
         if let Some(result) = self.handle_status_line_event(event) {
             return EventDispatch::Consumed(result);
         }
@@ -951,6 +958,25 @@ impl Root {
                 modifiers,
             }) if *modifiers == crate::core::Modifiers::default()
         ) && (self.menu_popup.is_some() || self.menu_bar.as_ref().is_some_and(MenuBar::is_active))
+    }
+
+    pub(super) fn is_top_level_menu_mnemonic(&self, event: &Event) -> bool {
+        let Event::Key(KeyEvent {
+            code: KeyCode::Char(ch),
+            modifiers:
+                Modifiers {
+                    alt: true,
+                    shift: false,
+                    control: false,
+                },
+        }) = event
+        else {
+            return false;
+        };
+
+        self.menu_bar
+            .as_ref()
+            .is_some_and(|menu_bar| menu_bar.has_mnemonic(*ch))
     }
 
     pub(super) fn standard_window_key_command(event: &Event) -> Option<CommandId> {
