@@ -9,7 +9,7 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
-    driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver},
+    driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
         CommandPaletteEntry, CommandPaletteOptions, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
@@ -563,6 +563,7 @@ pub struct Application {
     title: String,
     bounds: Rect,
     root: Root,
+    terminal_session_options: TerminalSessionOptions,
 }
 
 impl Application {
@@ -572,6 +573,7 @@ impl Application {
             title: title.into(),
             bounds,
             root: Root::new(bounds),
+            terminal_session_options: TerminalSessionOptions::default(),
         }
     }
 
@@ -592,6 +594,29 @@ impl Application {
 
     pub fn root_mut(&mut self) -> &mut Root {
         &mut self.root
+    }
+
+    /// Session behavior used by built-in platform-driver helpers.
+    ///
+    /// This only affects methods that open [`AutoHostDriver`] internally, such
+    /// as [`Self::run`], [`Self::render_once`], and the standard modal helper
+    /// methods. Callers that pass custom drivers keep complete control through
+    /// the `*_with_driver` and `*_with_drivers` APIs.
+    #[must_use]
+    pub const fn terminal_session_options(&self) -> TerminalSessionOptions {
+        self.terminal_session_options
+    }
+
+    /// Sets session behavior for built-in platform-driver helpers.
+    pub fn set_terminal_session_options(&mut self, options: TerminalSessionOptions) {
+        self.terminal_session_options = options;
+    }
+
+    /// Builds the application with session behavior for built-in platform-driver helpers.
+    #[must_use]
+    pub const fn with_terminal_session_options(mut self, options: TerminalSessionOptions) -> Self {
+        self.terminal_session_options = options;
+        self
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
@@ -664,7 +689,7 @@ impl Application {
     /// Renders the current application state once using the built-in platform
     /// output driver.
     pub fn render_once(&self) -> io::Result<()> {
-        let mut driver = AutoHostDriver::autodetect();
+        let mut driver = AutoHostDriver::autodetect_with_options(self.terminal_session_options);
         let (_, output) = driver.try_split()?;
         with_output_driver(output, |output| self.render_with_output(output))
     }
@@ -762,14 +787,14 @@ impl Application {
 
     /// Runs the application with the built-in platform driver.
     pub fn run(&mut self) -> io::Result<()> {
-        let mut driver = AutoHostDriver::autodetect();
+        let mut driver = AutoHostDriver::autodetect_with_options(self.terminal_session_options);
         self.run_with_driver(&mut driver)
     }
 
     /// Runs until the user exits explicitly or a widget emits a command using
     /// the built-in platform driver.
     pub fn run_until_command(&mut self) -> io::Result<Option<CommandId>> {
-        let mut driver = AutoHostDriver::autodetect();
+        let mut driver = AutoHostDriver::autodetect_with_options(self.terminal_session_options);
         self.run_until_command_with_driver(&mut driver)
     }
 
@@ -777,7 +802,7 @@ impl Application {
         &mut self,
         f: impl FnOnce(&mut Self, &mut dyn InputDriver, &mut dyn OutputDriver) -> io::Result<R>,
     ) -> io::Result<R> {
-        let mut driver = AutoHostDriver::autodetect();
+        let mut driver = AutoHostDriver::autodetect_with_options(self.terminal_session_options);
         let (input, output) = driver.try_split()?;
         f(self, input, output)
     }
@@ -2148,6 +2173,29 @@ mod tests {
             code: KeyCode::Tab,
             modifiers: Modifiers::default(),
         })));
+    }
+
+    #[test]
+    fn application_builtin_host_session_options_are_configurable() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        assert_eq!(
+            app.terminal_session_options(),
+            TerminalSessionOptions::default()
+        );
+
+        let options = TerminalSessionOptions {
+            mouse_reporting: false,
+            focus_reporting: false,
+            hide_cursor: false,
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+        app.set_terminal_session_options(options);
+        assert_eq!(app.terminal_session_options(), options);
+
+        let app = Application::new("fvision", Rect::new(0, 0, 80, 25))
+            .with_terminal_session_options(options);
+        assert_eq!(app.terminal_session_options(), options);
     }
 
     #[test]

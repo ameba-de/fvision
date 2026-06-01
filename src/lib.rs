@@ -32,6 +32,9 @@
 //!   from an override, terminfo, or the built-in heuristic
 //! - [`TerminalSessionPlan`] to inspect which terminal controls the selected
 //!   profile can actually emit before entering an interactive session
+//! - [`TerminalSessionOptions`] to configure the built-in platform driver
+//!   session behavior used by [`Application::run`] and the standard helper
+//!   flows, without affecting custom host integrations
 //! - [`AnsiTerminalDriver`] as the combined default ANSI/VT terminal host
 //!   created through [`AnsiTerminalDriver::autodetect`]
 //! - [`AnsiInputDriver`] / [`AnsiOutputDriver`] for interactive terminals
@@ -50,6 +53,8 @@
 //! Special hosts, such as a true monochrome LCD with debounced microcontroller
 //! buttons, should implement [`InputDriver`] and [`OutputDriver`] for their
 //! hardware and combine them with [`DriverPair::new`].
+//! Built-in terminal applications can tune session behavior once on
+//! [`Application`] with [`Application::set_terminal_session_options`].
 //! Standard helper flows like [`Application::message_box`],
 //! [`Application::input_box`], [`Application::timed_message_box`],
 //! [`Application::file_dialog`], [`Application::list_dialog`], and [`Application::save_as`], and

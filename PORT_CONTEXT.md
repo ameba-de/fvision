@@ -3309,6 +3309,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
       autodetect/from-detection entry points; Unix ANSI and Windows VT hosts
       preserve caller options in their split terminal drivers while native
       Windows keeps its placeholder default until the real console backend lands
+    - `Application` now stores built-in host `TerminalSessionOptions` so
+      `run()`, `render_once()`, `run_until_command()`, and standard modal
+      helpers all open `AutoHostDriver` with the same caller-selected session
+      behavior, while `*_with_driver(s)` still bypass terminal detection for
+      custom GUI, scripted, embedded, or future native integrations
 
 2026-05-03: mouse movement now preserves drag button/modifier state
     - added `MouseEvent::Drag { button, position, modifiers }` for terminal
