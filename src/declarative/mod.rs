@@ -220,6 +220,19 @@ impl FormDialogBuilder {
     }
 
     #[must_use]
+    pub fn bound_field(
+        self,
+        key: impl Into<String>,
+        label: impl Into<String>,
+        input: InputLineBuilder,
+        state: &FormState,
+    ) -> Self {
+        let key = key.into();
+        let input = input.bind_text(&key, state);
+        self.keyed_field(key, label, input)
+    }
+
+    #[must_use]
     pub fn button(mut self, button: ButtonBuilder) -> Self {
         self.buttons.push(button);
         self
@@ -506,6 +519,13 @@ impl FormValues {
     pub fn into_keyed(self) -> BTreeMap<String, String> {
         self.keyed
     }
+
+    pub fn apply_to_state(&self, state: &mut FormState) -> bool {
+        for (key, value) in &self.keyed {
+            state.set(key.clone(), value.clone());
+        }
+        !self.keyed.is_empty()
+    }
 }
 
 /// Result of executing a semantic form dialog modally.
@@ -548,6 +568,70 @@ impl FormDialogResult {
 
     #[must_use]
     pub fn into_values(self) -> FormValues {
+        self.values
+    }
+
+    pub fn apply_to_state(&self, state: &mut FormState) -> bool {
+        self.values.apply_to_state(state)
+    }
+
+    pub fn apply_accepted_to_state(&self, state: &mut FormState) -> bool {
+        if self.accepted() {
+            self.apply_to_state(state)
+        } else {
+            false
+        }
+    }
+}
+
+/// String-backed state for semantic form builders.
+///
+/// This is the first explicit binding primitive: forms can be initialized from
+/// state by key, then accepted results can write their values back to the same
+/// state. Live reconciliation will build on a stricter model later.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FormState {
+    values: BTreeMap<String, String>,
+}
+
+impl FormState {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn from_pairs(
+        pairs: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        let mut state = Self::new();
+        for (key, value) in pairs {
+            state.set(key, value);
+        }
+        state
+    }
+
+    pub fn set(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        self.values.insert(key.into(), value.into());
+    }
+
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.values.get(key).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn contains_key(&self, key: &str) -> bool {
+        self.values.contains_key(key)
+    }
+
+    #[must_use]
+    pub fn values(&self) -> &BTreeMap<String, String> {
+        &self.values
+    }
+
+    #[must_use]
+    pub fn into_values(self) -> BTreeMap<String, String> {
         self.values
     }
 }
@@ -606,6 +690,14 @@ impl InputLineBuilder {
     #[must_use]
     pub fn text(mut self, text: impl Into<String>) -> Self {
         self.text = text.into();
+        self
+    }
+
+    #[must_use]
+    pub fn bind_text(mut self, key: &str, state: &FormState) -> Self {
+        if let Some(value) = state.get(key) {
+            self.text = value.to_string();
+        }
         self
     }
 
@@ -904,6 +996,63 @@ mod tests {
         }));
 
         assert_eq!(command, Some(custom));
+    }
+
+    #[test]
+    fn bound_fields_read_initial_text_from_state() {
+        let state = FormState::from_pairs([("name", "Ada"), ("city", "Berlin")]);
+        let form = dialog("User")
+            .id(WidgetId::new(950))
+            .form()
+            .bound_field("name", "~N~ame", input(), &state)
+            .bound_field("city", "~C~ity", input(), &state)
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.into());
+
+        let text = rendered_text(&root);
+        assert!(text.contains("Ada"));
+        assert!(text.contains("Berlin"));
+    }
+
+    #[test]
+    fn form_values_apply_to_state_by_key() {
+        let form = dialog("User")
+            .id(WidgetId::new(960))
+            .form()
+            .keyed_field("name", "~N~ame", input().text("Ada"))
+            .keyed_field("city", "~C~ity", input().text("Berlin"))
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+        let mut state = FormState::from_pairs([("name", "Old"), ("other", "Keep")]);
+
+        assert!(values.apply_to_state(&mut state));
+        assert_eq!(state.get("name"), Some("Ada"));
+        assert_eq!(state.get("city"), Some("Berlin"));
+        assert_eq!(state.get("other"), Some("Keep"));
+    }
+
+    #[test]
+    fn form_result_can_apply_only_when_accepted() {
+        let values = FormValues::collect(
+            &[FormField {
+                key: Some("name".to_string()),
+                label: "~N~ame".to_string(),
+                label_id: WidgetId::new(1),
+                input_id: WidgetId::new(2),
+            }],
+            |_| Some("Ada".to_string()),
+        );
+        let cancel = FormDialogResult::new(Some(CM_CANCEL), values.clone());
+        let ok = FormDialogResult::new(Some(CM_OK), values);
+        let mut state = FormState::from_pairs([("name", "Old")]);
+
+        assert!(!cancel.apply_accepted_to_state(&mut state));
+        assert_eq!(state.get("name"), Some("Old"));
+        assert!(ok.apply_accepted_to_state(&mut state));
+        assert_eq!(state.get("name"), Some("Ada"));
     }
 
     #[test]

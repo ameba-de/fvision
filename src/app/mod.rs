@@ -2108,7 +2108,7 @@ mod tests {
 
     use crate::{
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
-        declarative::{button, dialog, input},
+        declarative::{FormState, button, dialog, input},
         driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
@@ -2337,6 +2337,33 @@ mod tests {
         assert!(result.cancelled());
         assert_eq!(result.command(), Some(CM_CANCEL));
         assert_eq!(result.value("name"), Some("Ada"));
+    }
+
+    #[test]
+    fn form_dialog_result_updates_bound_state_when_accepted() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut state = FormState::from_pairs([("name", "Ada")]);
+        let form = dialog("User")
+            .id(WidgetId::new(120))
+            .form()
+            .bound_field("name", "~N~ame", input(), &state)
+            .build();
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('G'),
+            char_key('r'),
+            char_key('a'),
+            char_key('c'),
+            char_key('e'),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_dialog_with_drivers(form, &mut input, &mut output)
+            .expect("semantic form executes");
+
+        assert!(result.apply_accepted_to_state(&mut state));
+        assert_eq!(state.get("name"), Some("Grace"));
     }
 
     #[test]

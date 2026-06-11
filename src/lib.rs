@@ -90,7 +90,7 @@ pub mod prelude {
     pub use crate::core::*;
     pub use crate::declarative::{
         ButtonBuilder, DialogBuilder, FormDialog, FormDialogBuilder, FormDialogResult, FormField,
-        FormFieldValue, FormValues, InputLineBuilder, Node, button, dialog, input,
+        FormFieldValue, FormState, FormValues, InputLineBuilder, Node, button, dialog, input,
     };
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,

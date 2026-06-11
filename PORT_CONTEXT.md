@@ -476,6 +476,14 @@ Current first slice:
   - `Application::form_dialog_with_drivers(...)` and `form_dialog(...)` execute
     semantic forms modally and return the terminating command plus current field
     values, including cancel flows
+  - `FormState` is the first explicit state-binding primitive:
+    - `input().bind_text("key", &state)` and
+      `.bound_field("key", label, input(), &state)` preload field text from
+      app-owned state
+    - `FormValues::apply_to_state(...)` writes keyed values back
+    - `FormDialogResult::apply_accepted_to_state(...)` provides the common
+      "only commit on OK" flow
+    - this is intentionally not live two-way binding or reconciliation yet
 - exact `Rect` bounds remain available only as an escape hatch; they are not
   the primary declarative authoring model
 - this is not yet full Slint-style reconciliation. Remaining declarative work:
