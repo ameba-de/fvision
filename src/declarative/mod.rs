@@ -687,6 +687,13 @@ impl<'a> FormSpecSchema<'a> {
             .iter()
             .filter_map(FormActionSpec::action_binding)
     }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for field in self.fields {
+            field.validate_state_value(state)?;
+        }
+        Ok(())
+    }
 }
 
 impl FormSpec {
@@ -919,6 +926,10 @@ impl FormSpec {
         Ok(())
     }
 
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.schema().validate_state(state)
+    }
+
     pub fn into_model(self) -> Result<FormModel, FormSpecError> {
         self.validate()?;
         let mut model = form(self.title).help_ctx(self.help_ctx);
@@ -1054,6 +1065,14 @@ impl FormFieldSpec {
     pub fn bind(mut self, state: &FormState) -> Self {
         self.control = self.control.bind(&self.key, state);
         self
+    }
+
+    pub fn validate_state_value(&self, state: &FormState) -> Result<(), FormDataError> {
+        match state.get(&self.key) {
+            Some(value) => self.control.validate_state_value(&self.key, value),
+            None if self.required_value() => Err(FormDataError::missing_key(&self.key)),
+            None => Ok(()),
+        }
     }
 
     fn into_field(self) -> FormFieldBuilder {
@@ -1294,6 +1313,58 @@ impl FormControlSpec {
     #[must_use]
     pub const fn height_hint(&self) -> Option<u16> {
         self.height_value()
+    }
+
+    pub fn validate_state_value(&self, key: &str, value: &str) -> Result<(), FormDataError> {
+        match self {
+            Self::Text {
+                max_len, required, ..
+            } => {
+                if *required && value.is_empty() {
+                    return Err(FormDataError::invalid_value(key, "required value is empty"));
+                }
+                let len = value.chars().count();
+                if len > *max_len {
+                    return Err(FormDataError::invalid_value(
+                        key,
+                        format_args!("text length {len} exceeds maximum {max_len}"),
+                    ));
+                }
+                Ok(())
+            }
+            Self::Integer { range, .. } => {
+                let parsed = value
+                    .parse::<i64>()
+                    .map_err(|err| FormDataError::invalid_value(key, err))?;
+                if let Some((min, max)) = range
+                    && (parsed < *min || parsed > *max)
+                {
+                    return Err(FormDataError::invalid_value(
+                        key,
+                        format_args!("expected integer in range {min}..={max}"),
+                    ));
+                }
+                Ok(())
+            }
+            Self::CheckBox { .. } => parse_bool(value)
+                .map(|_| ())
+                .ok_or_else(|| FormDataError::invalid_value(key, "expected true or false")),
+            Self::Choice { items, .. } | Self::Select { items, .. } => {
+                let selected = value
+                    .parse::<usize>()
+                    .map_err(|err| FormDataError::invalid_value(key, err))?;
+                if selected >= items.len() {
+                    return Err(FormDataError::invalid_value(
+                        key,
+                        format_args!(
+                            "selected index {selected} is out of range for {} items",
+                            items.len()
+                        ),
+                    ));
+                }
+                Ok(())
+            }
+        }
     }
 
     #[must_use]
@@ -4705,6 +4776,99 @@ mod tests {
                 FormActionBinding::new("save", "~S~ave", ButtonRole::Default, None, None),
                 FormActionBinding::new("cancel", "~C~ancel", ButtonRole::Cancel, None, None),
             ]
+        );
+    }
+
+    #[test]
+    fn form_spec_schema_validates_form_state_values() {
+        let spec = crate::form_spec! {
+            title: "Settings",
+            fields: {
+                text name: "~N~ame" = "Ada", required, max_len(5);
+                integer age: "~A~ge" = 37, range(0, 120);
+                checkbox logs: "~L~ogs" = false;
+                select mode: "~M~ode" = ["Auto", "Manual"], selected(1);
+            },
+        };
+        let valid = FormState::from_pairs([
+            ("name", "Grace"),
+            ("age", "48"),
+            ("logs", "true"),
+            ("mode", "1"),
+        ]);
+        assert!(spec.validate_state(&valid).is_ok());
+        assert!(spec.schema().validate_state(&valid).is_ok());
+        assert!(
+            spec.field_spec("age")
+                .unwrap()
+                .validate_state_value(&valid)
+                .is_ok()
+        );
+        assert!(
+            spec.field_spec("mode")
+                .unwrap()
+                .control()
+                .validate_state_value("mode", "0")
+                .is_ok()
+        );
+
+        let optional_missing = FormState::from_pairs([("name", "Ada")]);
+        assert!(spec.validate_state(&optional_missing).is_ok());
+
+        let missing_required = FormState::new();
+        assert_eq!(
+            spec.validate_state(&missing_required)
+                .unwrap_err()
+                .message(),
+            "missing form value `name`"
+        );
+
+        let empty_required = FormState::from_pairs([("name", "")]);
+        assert!(
+            spec.validate_state(&empty_required)
+                .unwrap_err()
+                .message()
+                .contains("required value is empty")
+        );
+
+        let too_long = FormState::from_pairs([("name", "Longer"), ("age", "48")]);
+        assert!(
+            spec.validate_state(&too_long)
+                .unwrap_err()
+                .message()
+                .contains("exceeds maximum 5")
+        );
+
+        let bad_integer = FormState::from_pairs([("name", "Ada"), ("age", "old")]);
+        assert!(
+            spec.validate_state(&bad_integer)
+                .unwrap_err()
+                .message()
+                .contains("invalid digit")
+        );
+
+        let out_of_range = FormState::from_pairs([("name", "Ada"), ("age", "121")]);
+        assert!(
+            spec.validate_state(&out_of_range)
+                .unwrap_err()
+                .message()
+                .contains("expected integer in range 0..=120")
+        );
+
+        let bad_bool = FormState::from_pairs([("name", "Ada"), ("logs", "yes")]);
+        assert!(
+            spec.validate_state(&bad_bool)
+                .unwrap_err()
+                .message()
+                .contains("expected true or false")
+        );
+
+        let bad_selection = FormState::from_pairs([("name", "Ada"), ("mode", "2")]);
+        assert!(
+            spec.validate_state(&bad_selection)
+                .unwrap_err()
+                .message()
+                .contains("selected index 2 is out of range")
         );
     }
 

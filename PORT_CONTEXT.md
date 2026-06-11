@@ -572,6 +572,12 @@ Current first slice:
     - `FormSpec::validate()` catches ambiguous DSL/parser output such as
       duplicate field/action keys, empty choice/select lists, bad selected
       indexes, and invalid integer ranges
+    - `FormSpec::validate_state(...)`, `FormSpecSchema::validate_state(...)`,
+      `FormFieldSpec::validate_state_value(...)`, and
+      `FormControlSpec::validate_state_value(...)` preflight `FormState`
+      values against required text fields, max lengths, integer ranges, boolean
+      syntax, and choice/select bounds before adapters or generated DSL code
+      commit data
     - `FormSpec::bind(&state)` preloads text, integer, boolean, radio-choice,
       and select controls from `FormState` by key before validation/building
     - `FormSpec::initial_state()` exports the current field defaults as a
