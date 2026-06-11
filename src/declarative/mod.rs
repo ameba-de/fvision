@@ -2606,6 +2606,31 @@ impl FormValues {
         self.get(key).and_then(parse_bool)
     }
 
+    pub fn require(&self, key: &str) -> Result<&str, FormDataError> {
+        self.get(key).ok_or_else(|| FormDataError::missing_key(key))
+    }
+
+    pub fn require_string(&self, key: &str) -> Result<String, FormDataError> {
+        Ok(self.require(key)?.to_string())
+    }
+
+    pub fn require_i64(&self, key: &str) -> Result<i64, FormDataError> {
+        self.require(key)?
+            .parse()
+            .map_err(|err| FormDataError::invalid_value(key, err))
+    }
+
+    pub fn require_usize(&self, key: &str) -> Result<usize, FormDataError> {
+        self.require(key)?
+            .parse()
+            .map_err(|err| FormDataError::invalid_value(key, err))
+    }
+
+    pub fn require_bool(&self, key: &str) -> Result<bool, FormDataError> {
+        let value = self.require(key)?;
+        parse_bool(value).ok_or_else(|| FormDataError::invalid_value(key, "expected true or false"))
+    }
+
     #[must_use]
     pub fn keyed(&self) -> &BTreeMap<String, String> {
         &self.keyed
@@ -2701,6 +2726,26 @@ impl FormDialogResult {
     #[must_use]
     pub fn value_bool(&self, key: &str) -> Option<bool> {
         self.values.get_bool(key)
+    }
+
+    pub fn require_value(&self, key: &str) -> Result<&str, FormDataError> {
+        self.values.require(key)
+    }
+
+    pub fn require_value_string(&self, key: &str) -> Result<String, FormDataError> {
+        self.values.require_string(key)
+    }
+
+    pub fn require_value_i64(&self, key: &str) -> Result<i64, FormDataError> {
+        self.values.require_i64(key)
+    }
+
+    pub fn require_value_usize(&self, key: &str) -> Result<usize, FormDataError> {
+        self.values.require_usize(key)
+    }
+
+    pub fn require_value_bool(&self, key: &str) -> Result<bool, FormDataError> {
+        self.values.require_bool(key)
     }
 
     #[must_use]
@@ -4636,6 +4681,78 @@ mod tests {
         assert_eq!(state.get("name"), Some("Old"));
         assert!(ok.apply_accepted_to_state(&mut state));
         assert_eq!(state.get("name"), Some("Ada"));
+    }
+
+    #[test]
+    fn form_values_required_accessors_report_typed_errors() {
+        let mut values = FormValues::default();
+        values.keyed.insert("name".to_string(), "Ada".to_string());
+        values.keyed.insert("age".to_string(), "37".to_string());
+        values.keyed.insert("logs".to_string(), "true".to_string());
+        values.keyed.insert("theme".to_string(), "2".to_string());
+        values
+            .keyed
+            .insert("bad_number".to_string(), "oops".to_string());
+        values
+            .keyed
+            .insert("bad_bool".to_string(), "yes".to_string());
+
+        assert_eq!(values.require("name").expect("name exists"), "Ada");
+        assert_eq!(values.require_string("name").expect("name exists"), "Ada");
+        assert_eq!(values.require_i64("age").expect("age parses"), 37);
+        assert_eq!(values.require_usize("theme").expect("theme parses"), 2);
+        assert!(values.require_bool("logs").expect("logs parses"));
+        assert_eq!(
+            values.require("missing").expect_err("missing is reported"),
+            FormDataError::missing_key("missing")
+        );
+        assert_eq!(
+            values
+                .require_i64("bad_number")
+                .expect_err("bad integer is reported")
+                .message(),
+            "invalid form value for `bad_number`: invalid digit found in string"
+        );
+        assert_eq!(
+            values
+                .require_bool("bad_bool")
+                .expect_err("bad bool is reported")
+                .message(),
+            "invalid form value for `bad_bool`: expected true or false"
+        );
+
+        let result = FormDialogResult::new(Some(CM_OK), values);
+        assert_eq!(result.require_value("name").expect("name exists"), "Ada");
+        assert_eq!(
+            result.require_value_string("name").expect("name exists"),
+            "Ada"
+        );
+        assert_eq!(result.require_value_i64("age").expect("age parses"), 37);
+        assert_eq!(
+            result.require_value_usize("theme").expect("theme parses"),
+            2
+        );
+        assert!(result.require_value_bool("logs").expect("logs parses"));
+        assert_eq!(
+            result
+                .require_value("missing")
+                .expect_err("missing is reported"),
+            FormDataError::missing_key("missing")
+        );
+        assert_eq!(
+            result
+                .require_value_i64("bad_number")
+                .expect_err("bad integer is reported")
+                .message(),
+            "invalid form value for `bad_number`: invalid digit found in string"
+        );
+        assert_eq!(
+            result
+                .require_value_bool("bad_bool")
+                .expect_err("bad bool is reported")
+                .message(),
+            "invalid form value for `bad_bool`: expected true or false"
+        );
     }
 
     #[test]

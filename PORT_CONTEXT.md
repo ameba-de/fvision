@@ -491,6 +491,9 @@ Current first slice:
     - `FormState::require*` helpers (`require_string`, `require_i64`,
       `require_usize`, `require_bool`) now reduce adapter boilerplate while
       preserving explicit missing/invalid value errors
+    - `FormValues::require*` and `FormDialogResult::require_value*` provide
+      the same missing/invalid value reporting for callers that handle modal
+      results directly instead of using a `FormData` adapter
   - the first typed text-field helpers exist for integer values:
     - `int_input(value)` builds an integer text field on top of `InputLine`
     - `input().range(min, max)` attaches the existing range validator
