@@ -937,6 +937,10 @@ impl Application {
                 .root
                 .radio_buttons_selected_value(field.control_id())
                 .map(|selected| selected.to_string()),
+            crate::declarative::FormFieldKind::Select => self
+                .root
+                .drop_down_selected_value(field.control_id())
+                .map(|selected| selected.to_string()),
         });
         let _ = self.root.end_modal(child_id);
         let result = result?;
@@ -2127,7 +2131,7 @@ mod tests {
 
     use crate::{
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
-        declarative::{FormState, button, checkbox, choice, dialog, input},
+        declarative::{FormState, button, checkbox, choice, dialog, input, select},
         driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
@@ -2451,6 +2455,30 @@ mod tests {
         let result = app
             .form_dialog_with_drivers(form, &mut input, &mut output)
             .expect("semantic choice form executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.value_usize("theme").expect("theme parses"), Some(1));
+    }
+
+    #[test]
+    fn form_dialog_select_field_returns_selected_index() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let form = dialog("Settings")
+            .id(WidgetId::new(150))
+            .form()
+            .select_field("theme", "~T~heme", select(["Light", "Dark"]).selected(0))
+            .build();
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            key(KeyCode::Down),
+            key(KeyCode::Down),
+            key(KeyCode::Enter),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_dialog_with_drivers(form, &mut input, &mut output)
+            .expect("semantic select form executes");
 
         assert!(result.accepted());
         assert_eq!(result.value_usize("theme").expect("theme parses"), Some(1));

@@ -2882,6 +2882,80 @@ impl WidgetNode {
         }
     }
 
+    pub(super) fn drop_down_selected_owned(&self, target: WidgetId) -> Option<usize> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.drop_down_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.drop_down_selected_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.drop_down_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.drop_down_selected_owned(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.drop_down_selected_owned(target)),
+            Self::DropDown(drop_down) if drop_down.id() == target => {
+                Some(drop_down.selected_index())
+            }
+            Self::ListDlg(_)
+            | Self::CommandPalette(_)
+            | Self::ColorDialog(_)
+            | Self::SpecialCharDialog(_)
+            | Self::CommandRadioButtons(_)
+            | Self::RadioButtons(_)
+            | Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::EditWindow(_)
+            | Self::Scroller(_)
+            | Self::StaticText(_)
+            | Self::ParamText(_)
+            | Self::TimedDialogText(_)
+            | Self::ColoredText(_)
+            | Self::FileInfoPane(_)
+            | Self::StatusText(_)
+            | Self::ClockView(_)
+            | Self::Label(_)
+            | Self::History(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::BrowseButton(_)
+            | Self::ProgressBar(_)
+            | Self::Gauge(_)
+            | Self::PercentGauge(_)
+            | Self::BarGauge(_)
+            | Self::ArrowGauge(_)
+            | Self::SpinnerGauge(_)
+            | Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_)
+            | Self::CheckBoxes(_)
+            | Self::MultiCheckBoxes(_)
+            | Self::Button(_)
+            | Self::CommandCheckBoxes(_)
+            | Self::CommandIcon(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_)
+            | Self::DropDown(_) => None,
+        }
+    }
+
     pub(super) fn check_boxes_checked_mask_owned(&self, target: WidgetId) -> Option<u32> {
         match self {
             Self::Window(window) => window

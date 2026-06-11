@@ -510,6 +510,12 @@ Current first slice:
     - `FormState::set_usize(...)` / `get_usize(...)`,
       `FormValues::get_usize(...)`, and `FormDialogResult::value_usize(...)`
       provide typed selected-index access at the form boundary
+  - compact one-of-many fields now use real dropdown controls:
+    - `select([...])` builds a semantic select control on top of `DropDown`
+    - `.select_field("key", label, select(...))` and
+      `.bound_select_field(...)` add dropdown-backed rows to forms
+    - `FormFieldKind::Select` extracts the selected dropdown index, using the
+      same `usize` typed accessors as radio-backed choices
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

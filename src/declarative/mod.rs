@@ -9,7 +9,7 @@ use std::{borrow::Cow, collections::BTreeMap, num::ParseIntError};
 use crate::{
     core::{CM_CANCEL, CM_OK, CommandId, Rect},
     widgets::{
-        Button, ButtonRole, CheckBoxes, Dialog, HC_NO_CONTEXT, HelpContext, InputLine,
+        Button, ButtonRole, CheckBoxes, Dialog, DropDown, HC_NO_CONTEXT, HelpContext, InputLine,
         InputValidator, Label, RadioButtons, Root, ValidationResult, WidgetId, WidgetNode, Window,
     },
 };
@@ -56,6 +56,12 @@ pub const fn checkbox(checked: bool) -> CheckBoxBuilder {
 #[must_use]
 pub fn choice(items: impl IntoIterator<Item = impl Into<String>>) -> ChoiceBuilder {
     ChoiceBuilder::new(items)
+}
+
+/// Starts a compact one-of-many select builder for use inside semantic forms.
+#[must_use]
+pub fn select(items: impl IntoIterator<Item = impl Into<String>>) -> SelectBuilder {
+    SelectBuilder::new(items)
 }
 
 /// Starts a command button builder for use inside semantic forms.
@@ -314,6 +320,34 @@ impl FormDialogBuilder {
     }
 
     #[must_use]
+    pub fn select_field(
+        mut self,
+        key: impl Into<String>,
+        label: impl Into<String>,
+        select: SelectBuilder,
+    ) -> Self {
+        self.fields.push(FieldSpec {
+            key: Some(key.into()),
+            label: label.into(),
+            control: FieldControlSpec::Select(select),
+        });
+        self
+    }
+
+    #[must_use]
+    pub fn bound_select_field(
+        self,
+        key: impl Into<String>,
+        label: impl Into<String>,
+        select: SelectBuilder,
+        state: &FormState,
+    ) -> Self {
+        let key = key.into();
+        let select = select.bind_index(&key, state);
+        self.select_field(key, label, select)
+    }
+
+    #[must_use]
     pub fn button(mut self, button: ButtonBuilder) -> Self {
         self.buttons.push(button);
         self
@@ -428,6 +462,15 @@ impl FormDialogBuilder {
                         Label::new(label_id, Rect::new(label_x, y, label_width, 1), field.label)
                             .with_link(control_id);
                     dialog.push_child(choice.into());
+                    dialog.push_child(label.into());
+                }
+                FieldControlSpec::Select(select) => {
+                    let width = actual_input_width.max(select.preferred_width(&field.label));
+                    let select = select.build(control_id, Rect::new(input_x, y, width, 1));
+                    let label =
+                        Label::new(label_id, Rect::new(label_x, y, label_width, 1), field.label)
+                            .with_link(control_id);
+                    dialog.push_child(select.into());
                     dialog.push_child(label.into());
                 }
             }
@@ -608,6 +651,7 @@ pub enum FormFieldKind {
     Text,
     Bool,
     Choice,
+    Select,
 }
 
 /// Stable handle for a semantic form action button.
@@ -954,6 +998,7 @@ enum FieldControlSpec {
     Input(InputLineBuilder),
     CheckBox(CheckBoxBuilder),
     Choice(ChoiceBuilder),
+    Select(SelectBuilder),
 }
 
 impl FieldControlSpec {
@@ -962,6 +1007,7 @@ impl FieldControlSpec {
             Self::Input(input) => input.id,
             Self::CheckBox(checkbox) => checkbox.id,
             Self::Choice(choice) => choice.id,
+            Self::Select(select) => select.id,
         }
     }
 
@@ -970,11 +1016,12 @@ impl FieldControlSpec {
             Self::Input(_) => FormFieldKind::Text,
             Self::CheckBox(_) => FormFieldKind::Bool,
             Self::Choice(_) => FormFieldKind::Choice,
+            Self::Select(_) => FormFieldKind::Select,
         }
     }
 
     const fn uses_label_column(&self) -> bool {
-        matches!(self, Self::Input(_) | Self::Choice(_))
+        matches!(self, Self::Input(_) | Self::Choice(_) | Self::Select(_))
     }
 
     fn preferred_width(&self, label: &str) -> u16 {
@@ -982,12 +1029,13 @@ impl FieldControlSpec {
             Self::Input(input) => input.preferred_width(),
             Self::CheckBox(checkbox) => checkbox.preferred_width(label),
             Self::Choice(choice) => choice.preferred_width(label),
+            Self::Select(select) => select.preferred_width(label),
         }
     }
 
     fn preferred_height(&self) -> u16 {
         match self {
-            Self::Input(_) | Self::CheckBox(_) => 1,
+            Self::Input(_) | Self::CheckBox(_) | Self::Select(_) => 1,
             Self::Choice(choice) => choice.preferred_height(),
         }
     }
@@ -1261,6 +1309,79 @@ impl ChoiceBuilder {
     }
 }
 
+/// Builder for a semantic compact select field.
+#[derive(Debug, Clone)]
+pub struct SelectBuilder {
+    id: Option<WidgetId>,
+    items: Vec<String>,
+    selected: usize,
+    help_ctx: HelpContext,
+    width: Option<u16>,
+}
+
+impl SelectBuilder {
+    #[must_use]
+    pub fn new(items: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self {
+            id: None,
+            items: items.into_iter().map(Into::into).collect(),
+            selected: 0,
+            help_ctx: HC_NO_CONTEXT,
+            width: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(mut self, id: WidgetId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[must_use]
+    pub const fn selected(mut self, selected: usize) -> Self {
+        self.selected = selected;
+        self
+    }
+
+    #[must_use]
+    pub fn bind_index(mut self, key: &str, state: &FormState) -> Self {
+        if let Ok(Some(value)) = state.get_usize(key) {
+            self.selected = value;
+        }
+        self
+    }
+
+    #[must_use]
+    pub const fn width(mut self, width: u16) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    #[must_use]
+    pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    fn preferred_width(&self, _label: &str) -> u16 {
+        self.width.unwrap_or_else(|| {
+            self.items
+                .iter()
+                .map(|item| marked_width(item))
+                .max()
+                .unwrap_or(0)
+                .saturating_add(3)
+                .max(8)
+        })
+    }
+
+    fn build(self, id: WidgetId, bounds: Rect) -> DropDown {
+        DropDown::new(id, bounds, self.items)
+            .with_selected(self.selected)
+            .with_help_ctx(self.help_ctx)
+    }
+}
+
 /// Builder for a semantic command button.
 #[derive(Debug, Clone)]
 pub struct ButtonBuilder {
@@ -1379,6 +1500,9 @@ fn value_from_root(root: &Root, field: &FormField) -> Option<String> {
             .map(|mask| (mask & 1 != 0).to_string()),
         FormFieldKind::Choice => root
             .radio_buttons_selected_value(field.input_id)
+            .map(|selected| selected.to_string()),
+        FormFieldKind::Select => root
+            .drop_down_selected_value(field.input_id)
             .map(|selected| selected.to_string()),
     }
 }
@@ -1811,6 +1935,58 @@ mod tests {
                 "theme",
                 "~T~heme",
                 choice(["~L~ight", "~D~ark", "~S~ystem"]),
+                &state,
+            )
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(2));
+        state.set_usize("theme", 0);
+        assert!(values.apply_to_state(&mut state));
+        assert_eq!(state.get_usize("theme").expect("state parses"), Some(2));
+    }
+
+    #[test]
+    fn select_fields_render_and_collect_selected_index() {
+        let form = dialog("Settings")
+            .id(WidgetId::new(1_040))
+            .form()
+            .select_field(
+                "theme",
+                "~T~heme",
+                select(["Light", "Dark", "System"]).selected(1),
+            )
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+
+        let text = rendered_text(&root);
+        let values = form.values_from_root(&root);
+        assert!(text.contains("Dark"));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+        assert_eq!(
+            values
+                .fields()
+                .iter()
+                .find(|field| field.key() == Some("theme"))
+                .map(FormFieldValue::kind),
+            Some(FormFieldKind::Select)
+        );
+    }
+
+    #[test]
+    fn bound_select_fields_read_initial_state_and_apply_back() {
+        let mut state = FormState::new();
+        state.set_usize("theme", 2);
+        let form = dialog("Settings")
+            .id(WidgetId::new(1_050))
+            .form()
+            .bound_select_field(
+                "theme",
+                "~T~heme",
+                select(["Light", "Dark", "System"]),
                 &state,
             )
             .build();

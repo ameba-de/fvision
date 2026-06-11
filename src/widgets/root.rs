@@ -491,6 +491,12 @@ impl Root {
         self.radio_buttons_selected(target)
     }
 
+    /// Reads the selected item index from a compact dropdown by id.
+    #[must_use]
+    pub fn drop_down_selected_value(&self, target: WidgetId) -> Option<usize> {
+        self.drop_down_selected(target)
+    }
+
     /// Reads the current bit mask from a checkbox-style cluster by id.
     #[must_use]
     pub fn check_boxes_checked_mask_value(&self, target: WidgetId) -> Option<u32> {
@@ -2457,6 +2463,12 @@ impl Root {
         self.children
             .iter()
             .find_map(|child| child.radio_buttons_selected_owned(target))
+    }
+
+    pub(super) fn drop_down_selected(&self, target: WidgetId) -> Option<usize> {
+        self.children
+            .iter()
+            .find_map(|child| child.drop_down_selected_owned(target))
     }
 
     pub(super) fn check_boxes_checked_mask(&self, target: WidgetId) -> Option<u32> {
