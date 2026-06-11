@@ -537,6 +537,60 @@ impl<'a> FormStateField<'a> {
     }
 }
 
+/// Metadata for one keyed semantic action in a data-shaped form specification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FormActionBinding<'a> {
+    key: &'a str,
+    label: &'a str,
+    role: ButtonRole,
+    command_hint: Option<CommandId>,
+    width_hint: Option<u16>,
+}
+
+impl<'a> FormActionBinding<'a> {
+    #[must_use]
+    pub const fn new(
+        key: &'a str,
+        label: &'a str,
+        role: ButtonRole,
+        command_hint: Option<CommandId>,
+        width_hint: Option<u16>,
+    ) -> Self {
+        Self {
+            key,
+            label,
+            role,
+            command_hint,
+            width_hint,
+        }
+    }
+
+    #[must_use]
+    pub const fn key(&self) -> &'a str {
+        self.key
+    }
+
+    #[must_use]
+    pub const fn label(&self) -> &'a str {
+        self.label
+    }
+
+    #[must_use]
+    pub const fn role(&self) -> ButtonRole {
+        self.role
+    }
+
+    #[must_use]
+    pub const fn command_hint(&self) -> Option<CommandId> {
+        self.command_hint
+    }
+
+    #[must_use]
+    pub const fn width_hint(&self) -> Option<u16> {
+        self.width_hint
+    }
+}
+
 impl FormSpec {
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
@@ -648,6 +702,12 @@ impl FormSpec {
                 .action_key()
                 .map(|key| (key, action.label(), action.role_value()))
         })
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = FormActionBinding<'_>> {
+        self.actions
+            .iter()
+            .filter_map(FormActionSpec::action_binding)
     }
 
     #[must_use]
@@ -1277,6 +1337,33 @@ impl FormActionSpec {
     #[must_use]
     pub const fn role_value(&self) -> ButtonRole {
         self.role
+    }
+
+    #[must_use]
+    pub const fn command_value(&self) -> Option<CommandId> {
+        self.command
+    }
+
+    #[must_use]
+    pub const fn command_hint(&self) -> Option<CommandId> {
+        self.command
+    }
+
+    #[must_use]
+    pub const fn width_value(&self) -> Option<u16> {
+        self.width
+    }
+
+    #[must_use]
+    pub const fn width_hint(&self) -> Option<u16> {
+        self.width
+    }
+
+    #[must_use]
+    pub fn action_binding(&self) -> Option<FormActionBinding<'_>> {
+        self.action_key().map(|key| {
+            FormActionBinding::new(key, &self.label, self.role, self.command, self.width)
+        })
     }
 
     fn into_button(self) -> ButtonBuilder {
@@ -3855,6 +3942,7 @@ fn row_width(widths: &[u16], gap: u16) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::CM_HELP;
     use crate::{
         core::{Event, KeyCode, KeyEvent, Modifiers},
         widgets::Root,
@@ -4235,7 +4323,7 @@ mod tests {
             },
             actions: {
                 default save: "~S~ave";
-                action preview: "~P~review";
+                action preview: "~P~review", command(CM_HELP), width(12);
                 cancel cancel: "~C~ancel";
                 button "~H~elp";
             },
@@ -4249,6 +4337,34 @@ mod tests {
                 ("cancel", "~C~ancel", ButtonRole::Cancel),
             ]
         );
+        assert_eq!(
+            spec.action_schema().collect::<Vec<_>>(),
+            vec![
+                FormActionBinding::new("save", "~S~ave", ButtonRole::Default, None, None),
+                FormActionBinding::new(
+                    "preview",
+                    "~P~review",
+                    ButtonRole::Normal,
+                    Some(CM_HELP),
+                    Some(12),
+                ),
+                FormActionBinding::new("cancel", "~C~ancel", ButtonRole::Cancel, None, None),
+            ]
+        );
+        let preview = spec.action_spec("preview").expect("preview action exists");
+        assert_eq!(preview.command_value(), Some(CM_HELP));
+        assert_eq!(preview.command_hint(), Some(CM_HELP));
+        assert_eq!(preview.width_value(), Some(12));
+        assert_eq!(preview.width_hint(), Some(12));
+        let preview_binding = preview
+            .action_binding()
+            .expect("preview action is semantically keyed");
+        assert_eq!(preview_binding.key(), "preview");
+        assert_eq!(preview_binding.label(), "~P~review");
+        assert_eq!(preview_binding.role(), ButtonRole::Normal);
+        assert_eq!(preview_binding.command_hint(), Some(CM_HELP));
+        assert_eq!(preview_binding.width_hint(), Some(12));
+        assert!(spec.action_specs()[3].action_binding().is_none());
     }
 
     #[test]

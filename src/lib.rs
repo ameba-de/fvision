@@ -89,13 +89,13 @@ pub mod prelude {
     };
     pub use crate::core::*;
     pub use crate::declarative::{
-        ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction, FormActionSpec,
-        FormControlBuilder, FormControlSpec, FormData, FormDataError, FormDialog,
-        FormDialogBuilder, FormDialogResult, FormField, FormFieldBuilder, FormFieldKind,
-        FormFieldSpec, FormFieldValue, FormModel, FormSpec, FormSpecError, FormSpecParseError,
-        FormState, FormStateType, FormValues, InputLineBuilder, Node, SelectBuilder, button,
-        checkbox, choice, dialog, field, form, form_spec, input, int_input, load_form_spec,
-        parse_form_spec, select,
+        ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction,
+        FormActionBinding, FormActionSpec, FormControlBuilder, FormControlSpec, FormData,
+        FormDataError, FormDialog, FormDialogBuilder, FormDialogResult, FormField,
+        FormFieldBuilder, FormFieldKind, FormFieldSpec, FormFieldValue, FormModel, FormSpec,
+        FormSpecError, FormSpecParseError, FormState, FormStateField, FormStateType, FormValues,
+        InputLineBuilder, Node, SelectBuilder, button, checkbox, choice, dialog, field, form,
+        form_spec, input, int_input, load_form_spec, parse_form_spec, select,
     };
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,

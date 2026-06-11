@@ -554,6 +554,9 @@ Current first slice:
     - `FormSpec::action_bindings()` exposes keyed semantic actions as
       `(key, label, role)` tuples for future callback/message dispatch code
       without including unkeyed plain buttons
+    - `FormActionBinding` and `FormSpec::action_schema()` expose richer keyed
+      action rows with key, label, role, explicit command hints, and width hints
+      for future message/callback generation
     - `FormSpec::field_spec(...)` and `action_spec(...)` provide keyed
       data-layer lookup before any retained widgets are built
     - `FormSpec` also exposes parsed/authored hints (`id`, `bounds`,
