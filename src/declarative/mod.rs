@@ -620,6 +620,18 @@ impl FormSpec {
         &self.actions
     }
 
+    #[must_use]
+    pub fn field_spec(&self, key: &str) -> Option<&FormFieldSpec> {
+        self.fields.iter().find(|field| field.key() == key)
+    }
+
+    #[must_use]
+    pub fn action_spec(&self, key: &str) -> Option<&FormActionSpec> {
+        self.actions
+            .iter()
+            .find(|action| action.action_key() == Some(key))
+    }
+
     pub fn validate(&self) -> Result<(), FormSpecError> {
         let mut field_keys = BTreeSet::new();
         for (index, field) in self.fields.iter().enumerate() {
@@ -4061,6 +4073,37 @@ mod tests {
                 ("cancel", "~C~ancel", ButtonRole::Cancel),
             ]
         );
+    }
+
+    #[test]
+    fn form_spec_keyed_lookup_inspects_data_layer() {
+        let spec = crate::form_spec! {
+            title: "Settings",
+            fields: {
+                text name: "~N~ame" = "Ada";
+                checkbox logs: "~L~ogs" = true;
+            },
+            actions: {
+                default save: "~S~ave";
+                button "~H~elp";
+            },
+        };
+
+        assert_eq!(
+            spec.field_spec("logs").map(FormFieldSpec::state_type),
+            Some(FormStateType::Bool)
+        );
+        assert_eq!(
+            spec.field_spec("name").map(FormFieldSpec::initial_value),
+            Some("Ada".to_string())
+        );
+        assert_eq!(
+            spec.action_spec("save").map(FormActionSpec::role_value),
+            Some(ButtonRole::Default)
+        );
+        assert!(spec.field_spec("missing").is_none());
+        assert!(spec.action_spec("missing").is_none());
+        assert!(spec.action_spec("Help").is_none());
     }
 
     #[test]

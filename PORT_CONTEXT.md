@@ -551,6 +551,8 @@ Current first slice:
     - `FormSpec::action_bindings()` exposes keyed semantic actions as
       `(key, label, role)` tuples for future callback/message dispatch code
       without including unkeyed plain buttons
+    - `FormSpec::field_spec(...)` and `action_spec(...)` provide keyed
+      data-layer lookup before any retained widgets are built
     - `FormSpec::validate()` catches ambiguous DSL/parser output such as
       duplicate field/action keys, empty choice/select lists, bad selected
       indexes, and invalid integer ranges
