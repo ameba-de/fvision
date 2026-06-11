@@ -924,8 +924,14 @@ impl Application {
             return Err(io::Error::other("a modal dialog is already active"));
         }
         let result = self.run_with_loop(input, output, |_| true);
-        let values = FormValues::collect(&fields, |input_id| {
-            self.root.input_line_text_value(input_id)
+        let values = FormValues::collect(&fields, |field| match field.kind() {
+            crate::declarative::FormFieldKind::Text => {
+                self.root.input_line_text_value(field.control_id())
+            }
+            crate::declarative::FormFieldKind::Bool => self
+                .root
+                .check_boxes_checked_mask_value(field.control_id())
+                .map(|mask| (mask & 1 != 0).to_string()),
         });
         let _ = self.root.end_modal(child_id);
         let result = result?;
@@ -2108,7 +2114,7 @@ mod tests {
 
     use crate::{
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
-        declarative::{FormState, button, dialog, input},
+        declarative::{FormState, button, checkbox, dialog, input},
         driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
@@ -2364,6 +2370,28 @@ mod tests {
 
         assert!(result.apply_accepted_to_state(&mut state));
         assert_eq!(state.get("name"), Some("Grace"));
+    }
+
+    #[test]
+    fn form_dialog_checkbox_field_returns_boolean_value() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let form = dialog("Settings")
+            .id(WidgetId::new(130))
+            .form()
+            .checkbox_field("logs", "~L~ogs", checkbox(false))
+            .build();
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key(' '),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_dialog_with_drivers(form, &mut input, &mut output)
+            .expect("semantic checkbox form executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.value_bool("logs"), Some(true));
     }
 
     #[test]

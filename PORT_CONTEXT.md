@@ -490,8 +490,16 @@ Current first slice:
     - `FormState::set_i64(...)` / `get_i64(...)` and
       `FormValues::get_i64(...)` / `FormDialogResult::value_i64(...)` provide
       typed parsing at the form boundary
-    - booleans/options should later use real checkbox/radio/list controls, not
-      text-field shims
+  - boolean fields now use real checkbox controls:
+    - `checkbox(checked)` builds a semantic boolean control on top of
+      `CheckBoxes`
+    - `.checkbox_field("key", label, checkbox(...))` and
+      `.bound_checkbox_field(...)` add checkbox-backed rows to forms
+    - `FormFieldKind` records whether a field is text or boolean, so final
+      value extraction reads from the correct widget type
+    - `FormState::set_bool(...)` / `get_bool(...)`,
+      `FormValues::get_bool(...)`, and `FormDialogResult::value_bool(...)`
+      provide typed boolean access at the form boundary
 - exact `Rect` bounds remain available only as an escape hatch; they are not
   the primary declarative authoring model
 - this is not yet full Slint-style reconciliation. Remaining declarative work:

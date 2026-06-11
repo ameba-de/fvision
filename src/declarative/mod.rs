@@ -9,8 +9,8 @@ use std::{borrow::Cow, collections::BTreeMap, num::ParseIntError};
 use crate::{
     core::{CM_CANCEL, CM_OK, CommandId, Rect},
     widgets::{
-        Button, ButtonRole, Dialog, HC_NO_CONTEXT, HelpContext, InputLine, InputValidator, Label,
-        Root, ValidationResult, WidgetId, WidgetNode, Window,
+        Button, ButtonRole, CheckBoxes, Dialog, HC_NO_CONTEXT, HelpContext, InputLine,
+        InputValidator, Label, Root, ValidationResult, WidgetId, WidgetNode, Window,
     },
 };
 
@@ -37,6 +37,12 @@ pub fn input() -> InputLineBuilder {
 #[must_use]
 pub fn int_input(value: i64) -> InputLineBuilder {
     InputLineBuilder::new().int_value(value)
+}
+
+/// Starts a checkbox builder for use inside semantic forms.
+#[must_use]
+pub const fn checkbox(checked: bool) -> CheckBoxBuilder {
+    CheckBoxBuilder::new(checked)
 }
 
 /// Starts a command button builder for use inside semantic forms.
@@ -205,7 +211,7 @@ impl FormDialogBuilder {
         self.fields.push(FieldSpec {
             key: None,
             label: label.into(),
-            input,
+            control: FieldControlSpec::Input(input),
         });
         self
     }
@@ -220,7 +226,7 @@ impl FormDialogBuilder {
         self.fields.push(FieldSpec {
             key: Some(key.into()),
             label: label.into(),
-            input,
+            control: FieldControlSpec::Input(input),
         });
         self
     }
@@ -236,6 +242,34 @@ impl FormDialogBuilder {
         let key = key.into();
         let input = input.bind_text(&key, state);
         self.keyed_field(key, label, input)
+    }
+
+    #[must_use]
+    pub fn checkbox_field(
+        mut self,
+        key: impl Into<String>,
+        label: impl Into<String>,
+        checkbox: CheckBoxBuilder,
+    ) -> Self {
+        self.fields.push(FieldSpec {
+            key: Some(key.into()),
+            label: label.into(),
+            control: FieldControlSpec::CheckBox(checkbox),
+        });
+        self
+    }
+
+    #[must_use]
+    pub fn bound_checkbox_field(
+        self,
+        key: impl Into<String>,
+        label: impl Into<String>,
+        checkbox: CheckBoxBuilder,
+        state: &FormState,
+    ) -> Self {
+        let key = key.into();
+        let checkbox = checkbox.bind_bool(&key, state);
+        self.checkbox_field(key, label, checkbox)
     }
 
     #[must_use]
@@ -266,6 +300,7 @@ impl FormDialogBuilder {
         let label_width = self.label_width.unwrap_or_else(|| {
             fields
                 .iter()
+                .filter(|field| field.control.uses_label_column())
                 .map(|field| marked_width(&field.label) + 1)
                 .max()
                 .unwrap_or(0)
@@ -273,7 +308,7 @@ impl FormDialogBuilder {
         let input_width = self.input_width.unwrap_or_else(|| {
             fields
                 .iter()
-                .map(|field| field.input.preferred_width())
+                .map(|field| field.control.preferred_width(&field.label))
                 .max()
                 .unwrap_or(30)
         });
@@ -307,24 +342,37 @@ impl FormDialogBuilder {
         let mut field_handles = Vec::with_capacity(fields.len());
         for (index, field) in fields.into_iter().enumerate() {
             let label_id = base_id.child(FIELD_LABEL_OFFSET + index as u64 * FIELD_STRIDE);
-            let input_id = field
-                .input
-                .id
+            let control_id = field
+                .control
+                .id()
                 .unwrap_or_else(|| base_id.child(FIELD_INPUT_OFFSET + index as u64 * FIELD_STRIDE));
             let y = 2 + index as i32 * 2;
-            let input = field
-                .input
-                .build(input_id, Rect::new(input_x, y, actual_input_width, 1));
-            let label = Label::new(label_id, Rect::new(label_x, y, label_width, 1), field.label)
-                .with_link(input_id);
-            let label_text = label.text().to_string();
-            dialog.push_child(input.into());
-            dialog.push_child(label.into());
+            let kind = field.control.kind();
+            let label_text = field.label.clone();
+            match field.control {
+                FieldControlSpec::Input(input) => {
+                    let input =
+                        input.build(control_id, Rect::new(input_x, y, actual_input_width, 1));
+                    let label =
+                        Label::new(label_id, Rect::new(label_x, y, label_width, 1), field.label)
+                            .with_link(control_id);
+                    dialog.push_child(input.into());
+                    dialog.push_child(label.into());
+                }
+                FieldControlSpec::CheckBox(checkbox) => {
+                    let width =
+                        actual_input_width.max(marked_width(&field.label).saturating_add(5));
+                    let checkbox =
+                        checkbox.build(control_id, Rect::new(input_x, y, width, 1), field.label);
+                    dialog.push_child(checkbox.into());
+                }
+            }
             field_handles.push(FormField {
                 key: field.key,
                 label: label_text,
                 label_id,
-                input_id,
+                input_id: control_id,
+                kind,
             });
         }
 
@@ -393,9 +441,7 @@ impl FormDialog {
 
     #[must_use]
     pub fn values_from_root(&self, root: &Root) -> FormValues {
-        FormValues::collect(&self.fields, |input_id| {
-            root.input_line_text_value(input_id)
-        })
+        FormValues::collect(&self.fields, |field| value_from_root(root, field))
     }
 
     #[must_use]
@@ -423,6 +469,7 @@ pub struct FormField {
     label: String,
     label_id: WidgetId,
     input_id: WidgetId,
+    kind: FormFieldKind,
 }
 
 impl FormField {
@@ -445,6 +492,23 @@ impl FormField {
     pub const fn input_id(&self) -> WidgetId {
         self.input_id
     }
+
+    #[must_use]
+    pub const fn control_id(&self) -> WidgetId {
+        self.input_id
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> FormFieldKind {
+        self.kind
+    }
+}
+
+/// Semantic field control kind used for value extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormFieldKind {
+    Text,
+    Bool,
 }
 
 /// One final field value read from a semantic form.
@@ -453,6 +517,7 @@ pub struct FormFieldValue {
     key: Option<String>,
     label: String,
     input_id: WidgetId,
+    kind: FormFieldKind,
     value: String,
 }
 
@@ -473,8 +538,27 @@ impl FormFieldValue {
     }
 
     #[must_use]
+    pub const fn control_id(&self) -> WidgetId {
+        self.input_id
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> FormFieldKind {
+        self.kind
+    }
+
+    #[must_use]
     pub fn value(&self) -> &str {
         &self.value
+    }
+
+    #[must_use]
+    pub fn bool_value(&self) -> Option<bool> {
+        match self.value.as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        }
     }
 }
 
@@ -488,11 +572,11 @@ pub struct FormValues {
 impl FormValues {
     pub(crate) fn collect(
         fields: &[FormField],
-        mut value_for: impl FnMut(WidgetId) -> Option<String>,
+        mut value_for: impl FnMut(&FormField) -> Option<String>,
     ) -> Self {
         let mut values = Self::default();
         for field in fields {
-            let value = value_for(field.input_id).unwrap_or_default();
+            let value = value_for(field).unwrap_or_default();
             if let Some(key) = &field.key {
                 values.keyed.insert(key.clone(), value.clone());
             }
@@ -500,6 +584,7 @@ impl FormValues {
                 key: field.key.clone(),
                 label: field.label.clone(),
                 input_id: field.input_id,
+                kind: field.kind,
                 value,
             });
         }
@@ -518,6 +603,11 @@ impl FormValues {
 
     pub fn get_i64(&self, key: &str) -> Result<Option<i64>, ParseIntError> {
         self.get(key).map(str::parse).transpose()
+    }
+
+    #[must_use]
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
+        self.get(key).and_then(parse_bool)
     }
 
     #[must_use]
@@ -581,6 +671,11 @@ impl FormDialogResult {
     }
 
     #[must_use]
+    pub fn value_bool(&self, key: &str) -> Option<bool> {
+        self.values.get_bool(key)
+    }
+
+    #[must_use]
     pub fn into_values(self) -> FormValues {
         self.values
     }
@@ -633,6 +728,10 @@ impl FormState {
         self.set(key, value.to_string());
     }
 
+    pub fn set_bool(&mut self, key: impl Into<String>, value: bool) {
+        self.set(key, value.to_string());
+    }
+
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&str> {
         self.values.get(key).map(String::as_str)
@@ -640,6 +739,11 @@ impl FormState {
 
     pub fn get_i64(&self, key: &str) -> Result<Option<i64>, ParseIntError> {
         self.get(key).map(str::parse).transpose()
+    }
+
+    #[must_use]
+    pub fn get_bool(&self, key: &str) -> Option<bool> {
+        self.get(key).and_then(parse_bool)
     }
 
     #[must_use]
@@ -662,7 +766,40 @@ impl FormState {
 struct FieldSpec {
     key: Option<String>,
     label: String,
-    input: InputLineBuilder,
+    control: FieldControlSpec,
+}
+
+#[derive(Debug, Clone)]
+enum FieldControlSpec {
+    Input(InputLineBuilder),
+    CheckBox(CheckBoxBuilder),
+}
+
+impl FieldControlSpec {
+    const fn id(&self) -> Option<WidgetId> {
+        match self {
+            Self::Input(input) => input.id,
+            Self::CheckBox(checkbox) => checkbox.id,
+        }
+    }
+
+    const fn kind(&self) -> FormFieldKind {
+        match self {
+            Self::Input(_) => FormFieldKind::Text,
+            Self::CheckBox(_) => FormFieldKind::Bool,
+        }
+    }
+
+    const fn uses_label_column(&self) -> bool {
+        matches!(self, Self::Input(_))
+    }
+
+    fn preferred_width(&self, label: &str) -> u16 {
+        match self {
+            Self::Input(input) => input.preferred_width(),
+            Self::CheckBox(checkbox) => checkbox.preferred_width(label),
+        }
+    }
 }
 
 /// Builder for a semantic single-line input field.
@@ -779,6 +916,73 @@ impl Default for InputLineBuilder {
     }
 }
 
+/// Builder for a semantic boolean checkbox field.
+#[derive(Debug, Clone)]
+pub struct CheckBoxBuilder {
+    id: Option<WidgetId>,
+    checked: bool,
+    help_ctx: HelpContext,
+    width: Option<u16>,
+}
+
+impl CheckBoxBuilder {
+    #[must_use]
+    pub const fn new(checked: bool) -> Self {
+        Self {
+            id: None,
+            checked,
+            help_ctx: HC_NO_CONTEXT,
+            width: None,
+        }
+    }
+
+    #[must_use]
+    pub const fn id(mut self, id: WidgetId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[must_use]
+    pub const fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
+    #[must_use]
+    pub fn bind_bool(mut self, key: &str, state: &FormState) -> Self {
+        if let Some(value) = state.get_bool(key) {
+            self.checked = value;
+        }
+        self
+    }
+
+    #[must_use]
+    pub const fn width(mut self, width: u16) -> Self {
+        self.width = Some(width);
+        self
+    }
+
+    #[must_use]
+    pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    fn preferred_width(&self, label: &str) -> u16 {
+        self.width
+            .unwrap_or_else(|| marked_width(label).saturating_add(5).max(8))
+    }
+
+    fn build(self, id: WidgetId, bounds: Rect, label: impl Into<String>) -> CheckBoxes {
+        let mut check_boxes =
+            CheckBoxes::new(id, bounds, [label.into()]).with_help_ctx(self.help_ctx);
+        if self.checked {
+            check_boxes = check_boxes.with_checked_item(0);
+        }
+        check_boxes
+    }
+}
+
 /// Builder for a semantic command button.
 #[derive(Debug, Clone)]
 pub struct ButtonBuilder {
@@ -871,6 +1075,23 @@ fn required_text(value: &str) -> ValidationResult {
         ValidationResult::Invalid(Cow::Borrowed("Value is required."))
     } else {
         ValidationResult::Valid
+    }
+}
+
+fn value_from_root(root: &Root, field: &FormField) -> Option<String> {
+    match field.kind {
+        FormFieldKind::Text => root.input_line_text_value(field.input_id),
+        FormFieldKind::Bool => root
+            .check_boxes_checked_mask_value(field.input_id)
+            .map(|mask| (mask & 1 != 0).to_string()),
+    }
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
     }
 }
 
@@ -1115,6 +1336,52 @@ mod tests {
     }
 
     #[test]
+    fn checkbox_fields_render_and_collect_boolean_values() {
+        let form = dialog("Settings")
+            .id(WidgetId::new(1_000))
+            .form()
+            .checkbox_field("logs", "~L~ogs", checkbox(true))
+            .checkbox_field("debug", "~D~ebug", checkbox(false))
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+
+        let text = rendered_text(&root);
+        let values = form.values_from_root(&root);
+        assert!(text.contains("[X] Logs"));
+        assert!(text.contains("[ ] Debug"));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_bool("debug"), Some(false));
+        assert_eq!(
+            values
+                .fields()
+                .iter()
+                .find(|field| field.key() == Some("logs"))
+                .map(FormFieldValue::kind),
+            Some(FormFieldKind::Bool)
+        );
+    }
+
+    #[test]
+    fn bound_checkbox_fields_read_initial_state_and_apply_back() {
+        let mut state = FormState::new();
+        state.set_bool("logs", true);
+        let form = dialog("Settings")
+            .id(WidgetId::new(1_010))
+            .form()
+            .bound_checkbox_field("logs", "~L~ogs", checkbox(false), &state)
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get_bool("logs"), Some(true));
+        state.set_bool("logs", false);
+        assert!(values.apply_to_state(&mut state));
+        assert_eq!(state.get_bool("logs"), Some(true));
+    }
+
+    #[test]
     fn form_result_can_apply_only_when_accepted() {
         let values = FormValues::collect(
             &[FormField {
@@ -1122,6 +1389,7 @@ mod tests {
                 label: "~N~ame".to_string(),
                 label_id: WidgetId::new(1),
                 input_id: WidgetId::new(2),
+                kind: FormFieldKind::Text,
             }],
             |_| Some("Ada".to_string()),
         );
