@@ -558,6 +558,15 @@ impl FormSpec {
     }
 
     #[must_use]
+    pub fn initial_state(&self) -> FormState {
+        FormState::from_pairs(
+            self.fields
+                .iter()
+                .map(|field| (field.key().to_string(), field.initial_value())),
+        )
+    }
+
+    #[must_use]
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -702,6 +711,11 @@ impl FormFieldSpec {
     }
 
     #[must_use]
+    pub fn initial_value(&self) -> String {
+        self.control.initial_value()
+    }
+
+    #[must_use]
     pub fn with_control(mut self, control: FormControlSpec) -> Self {
         self.control = control;
         self
@@ -805,6 +819,16 @@ impl FormControlSpec {
             Self::CheckBox { .. } => FormFieldKind::Bool,
             Self::Choice { .. } => FormFieldKind::Choice,
             Self::Select { .. } => FormFieldKind::Select,
+        }
+    }
+
+    #[must_use]
+    pub fn initial_value(&self) -> String {
+        match self {
+            Self::Text { value, .. } => value.clone(),
+            Self::Integer { value, .. } => value.to_string(),
+            Self::CheckBox { checked, .. } => checked.to_string(),
+            Self::Choice { selected, .. } | Self::Select { selected, .. } => selected.to_string(),
         }
     }
 
@@ -3894,6 +3918,68 @@ mod tests {
         assert_eq!(values.get_bool("logs"), Some(true));
         assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
         assert_eq!(values.get_usize("mode").expect("mode parses"), Some(2));
+    }
+
+    #[test]
+    fn form_spec_initial_state_reports_current_field_defaults() {
+        let spec = crate::form_spec! {
+            title: "Settings",
+            fields: {
+                text name: "~N~ame" = "Ada";
+                integer age: "~A~ge" = 37;
+                checkbox logs: "~L~ogs" = true;
+                choice theme: "~T~heme" = ["Light", "Dark"], selected(1);
+                select mode: "~M~ode" = ["Auto", "Manual", "System"], selected(2);
+            },
+        };
+
+        assert_eq!(spec.field_specs()[0].initial_value(), "Ada");
+        assert_eq!(spec.field_specs()[1].initial_value(), "37");
+        assert_eq!(spec.field_specs()[2].initial_value(), "true");
+        assert_eq!(spec.field_specs()[3].initial_value(), "1");
+        assert_eq!(spec.field_specs()[4].initial_value(), "2");
+
+        let initial = spec.initial_state();
+        assert_eq!(initial.require_string("name").expect("name exists"), "Ada");
+        assert_eq!(initial.require_i64("age").expect("age parses"), 37);
+        assert!(initial.require_bool("logs").expect("logs parses"));
+        assert_eq!(initial.require_usize("theme").expect("theme parses"), 1);
+        assert_eq!(initial.require_usize("mode").expect("mode parses"), 2);
+    }
+
+    #[test]
+    fn bound_form_spec_initial_state_reflects_bound_values() {
+        let spec = form_spec("Settings").fields([
+            FormFieldSpec::text("name", "~N~ame", "Ada"),
+            FormFieldSpec::integer("age", "~A~ge", 37),
+            FormFieldSpec::checkbox("logs", "~L~ogs", false),
+            FormFieldSpec::select("theme", "~T~heme", ["Light", "Dark"])
+                .with_control(FormControlSpec::select(["Light", "Dark"]).selected(1)),
+        ]);
+        let mut state = FormState::new();
+        state.set("name", "Grace");
+        state.set_i64("age", 48);
+        state.set_bool("logs", true);
+        state.set_usize("theme", 0);
+
+        let bound = spec.clone().bind(&state);
+        let initial = spec.initial_state();
+        let bound_initial = bound.initial_state();
+
+        assert_eq!(initial.require_string("name").expect("name exists"), "Ada");
+        assert_eq!(initial.require_i64("age").expect("age parses"), 37);
+        assert!(!initial.require_bool("logs").expect("logs parses"));
+        assert_eq!(initial.require_usize("theme").expect("theme parses"), 1);
+        assert_eq!(
+            bound_initial.require_string("name").expect("name exists"),
+            "Grace"
+        );
+        assert_eq!(bound_initial.require_i64("age").expect("age parses"), 48);
+        assert!(bound_initial.require_bool("logs").expect("logs parses"));
+        assert_eq!(
+            bound_initial.require_usize("theme").expect("theme parses"),
+            0
+        );
     }
 
     #[test]

@@ -547,6 +547,9 @@ Current first slice:
       indexes, and invalid integer ranges
     - `FormSpec::bind(&state)` preloads text, integer, boolean, radio-choice,
       and select controls from `FormState` by key before validation/building
+    - `FormSpec::initial_state()` exports the current field defaults as a
+      `FormState`, using the same string boundary representation as modal
+      results and data adapters
     - `FormSpec::build()` validates and then compiles through `FormModel`, so
       builder APIs, future macros, and future text parsers converge before
       runtime widget construction
