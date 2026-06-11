@@ -11,6 +11,7 @@ use std::{
     error::Error,
     fmt,
     num::ParseIntError,
+    str::FromStr,
 };
 
 use crate::{
@@ -293,6 +294,16 @@ pub fn form(title: impl Into<String>) -> FormModel {
 #[must_use]
 pub fn form_spec(title: impl Into<String>) -> FormSpec {
     FormSpec::new(title)
+}
+
+/// Parses a small text DSL into a data-shaped semantic form specification.
+///
+/// The syntax intentionally mirrors [`form_spec!`] and stays form-only for now:
+/// parse output is still just [`FormSpec`] data, so validation, binding, app
+/// data adapters, and widget construction all use the same path as builder and
+/// macro-authored forms.
+pub fn parse_form_spec(source: &str) -> Result<FormSpec, FormSpecParseError> {
+    FormSpecTextParser::new(source)?.parse()
 }
 
 /// Starts a single-line input builder for use inside semantic forms.
@@ -1118,6 +1129,614 @@ impl fmt::Display for FormSpecError {
 }
 
 impl Error for FormSpecError {}
+
+/// Syntax or validation error from [`parse_form_spec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormSpecParseError {
+    line: usize,
+    column: usize,
+    message: String,
+}
+
+impl FormSpecParseError {
+    #[must_use]
+    pub fn new(line: usize, column: usize, message: impl Into<String>) -> Self {
+        Self {
+            line,
+            column,
+            message: message.into(),
+        }
+    }
+
+    #[must_use]
+    pub const fn line(&self) -> usize {
+        self.line
+    }
+
+    #[must_use]
+    pub const fn column(&self) -> usize {
+        self.column
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for FormSpecParseError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} at {}:{}",
+            self.message, self.line, self.column
+        )
+    }
+}
+
+impl Error for FormSpecParseError {}
+
+impl FromStr for FormSpec {
+    type Err = FormSpecParseError;
+
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
+        parse_form_spec(source)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FormSpecToken {
+    kind: FormSpecTokenKind,
+    line: usize,
+    column: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FormSpecTokenKind {
+    Identifier(String),
+    String(String),
+    Integer(i64),
+    Bool(bool),
+    LBrace,
+    RBrace,
+    LBracket,
+    RBracket,
+    Colon,
+    Equal,
+    Comma,
+    Semicolon,
+    DotDot,
+    Eof,
+}
+
+impl FormSpecTokenKind {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Identifier(_) => "identifier",
+            Self::String(_) => "string",
+            Self::Integer(_) => "integer",
+            Self::Bool(_) => "boolean",
+            Self::LBrace => "`{`",
+            Self::RBrace => "`}`",
+            Self::LBracket => "`[`",
+            Self::RBracket => "`]`",
+            Self::Colon => "`:`",
+            Self::Equal => "`=`",
+            Self::Comma => "`,`",
+            Self::Semicolon => "`;`",
+            Self::DotDot => "`..`",
+            Self::Eof => "end of input",
+        }
+    }
+}
+
+struct FormSpecTextLexer {
+    chars: Vec<char>,
+    index: usize,
+    line: usize,
+    column: usize,
+}
+
+impl FormSpecTextLexer {
+    fn new(source: &str) -> Self {
+        Self {
+            chars: source.chars().collect(),
+            index: 0,
+            line: 1,
+            column: 1,
+        }
+    }
+
+    fn lex(mut self) -> Result<Vec<FormSpecToken>, FormSpecParseError> {
+        let mut tokens = Vec::new();
+        while let Some(ch) = self.peek() {
+            match ch {
+                ' ' | '\t' | '\r' | '\n' => {
+                    self.advance();
+                }
+                '#' => self.skip_line_comment(),
+                '/' if self.peek_next() == Some('/') => self.skip_line_comment(),
+                '{' => tokens.push(self.symbol(FormSpecTokenKind::LBrace)),
+                '}' => tokens.push(self.symbol(FormSpecTokenKind::RBrace)),
+                '[' => tokens.push(self.symbol(FormSpecTokenKind::LBracket)),
+                ']' => tokens.push(self.symbol(FormSpecTokenKind::RBracket)),
+                ':' => tokens.push(self.symbol(FormSpecTokenKind::Colon)),
+                '=' => tokens.push(self.symbol(FormSpecTokenKind::Equal)),
+                ',' => tokens.push(self.symbol(FormSpecTokenKind::Comma)),
+                ';' => tokens.push(self.symbol(FormSpecTokenKind::Semicolon)),
+                '.' if self.peek_next() == Some('.') => {
+                    let line = self.line;
+                    let column = self.column;
+                    self.advance();
+                    self.advance();
+                    tokens.push(FormSpecToken {
+                        kind: FormSpecTokenKind::DotDot,
+                        line,
+                        column,
+                    });
+                }
+                '"' => tokens.push(self.string()?),
+                '-' if self.peek_next().is_some_and(|next| next.is_ascii_digit()) => {
+                    tokens.push(self.integer()?);
+                }
+                ch if ch.is_ascii_digit() => tokens.push(self.integer()?),
+                ch if is_form_spec_identifier_start(ch) => tokens.push(self.identifier()),
+                _ => {
+                    return Err(FormSpecParseError::new(
+                        self.line,
+                        self.column,
+                        format!("unexpected character `{ch}`"),
+                    ));
+                }
+            }
+        }
+        tokens.push(FormSpecToken {
+            kind: FormSpecTokenKind::Eof,
+            line: self.line,
+            column: self.column,
+        });
+        Ok(tokens)
+    }
+
+    fn symbol(&mut self, kind: FormSpecTokenKind) -> FormSpecToken {
+        let token = FormSpecToken {
+            kind,
+            line: self.line,
+            column: self.column,
+        };
+        self.advance();
+        token
+    }
+
+    fn string(&mut self) -> Result<FormSpecToken, FormSpecParseError> {
+        let line = self.line;
+        let column = self.column;
+        self.advance();
+        let mut value = String::new();
+        while let Some(ch) = self.peek() {
+            match ch {
+                '"' => {
+                    self.advance();
+                    return Ok(FormSpecToken {
+                        kind: FormSpecTokenKind::String(value),
+                        line,
+                        column,
+                    });
+                }
+                '\\' => {
+                    self.advance();
+                    let Some(escaped) = self.peek() else {
+                        return Err(FormSpecParseError::new(
+                            self.line,
+                            self.column,
+                            "unterminated escape sequence",
+                        ));
+                    };
+                    value.push(match escaped {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        '\\' => '\\',
+                        '"' => '"',
+                        other => other,
+                    });
+                    self.advance();
+                }
+                _ => {
+                    value.push(ch);
+                    self.advance();
+                }
+            }
+        }
+        Err(FormSpecParseError::new(
+            line,
+            column,
+            "unterminated string literal",
+        ))
+    }
+
+    fn integer(&mut self) -> Result<FormSpecToken, FormSpecParseError> {
+        let line = self.line;
+        let column = self.column;
+        let mut value = String::new();
+        if self.peek() == Some('-') {
+            value.push('-');
+            self.advance();
+        }
+        while let Some(ch) = self.peek() {
+            if ch.is_ascii_digit() {
+                value.push(ch);
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        let parsed = value
+            .parse::<i64>()
+            .map_err(|err| FormSpecParseError::new(line, column, err.to_string()))?;
+        Ok(FormSpecToken {
+            kind: FormSpecTokenKind::Integer(parsed),
+            line,
+            column,
+        })
+    }
+
+    fn identifier(&mut self) -> FormSpecToken {
+        let line = self.line;
+        let column = self.column;
+        let mut value = String::new();
+        while let Some(ch) = self.peek() {
+            if is_form_spec_identifier_continue(ch) {
+                value.push(ch);
+                self.advance();
+            } else {
+                break;
+            }
+        }
+        let kind = match value.as_str() {
+            "true" => FormSpecTokenKind::Bool(true),
+            "false" => FormSpecTokenKind::Bool(false),
+            _ => FormSpecTokenKind::Identifier(value),
+        };
+        FormSpecToken { kind, line, column }
+    }
+
+    fn skip_line_comment(&mut self) {
+        while let Some(ch) = self.peek() {
+            self.advance();
+            if ch == '\n' {
+                break;
+            }
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.chars.get(self.index).copied()
+    }
+
+    fn peek_next(&self) -> Option<char> {
+        self.chars.get(self.index + 1).copied()
+    }
+
+    fn advance(&mut self) -> Option<char> {
+        let ch = self.peek()?;
+        self.index += 1;
+        if ch == '\n' {
+            self.line += 1;
+            self.column = 1;
+        } else {
+            self.column += 1;
+        }
+        Some(ch)
+    }
+}
+
+struct FormSpecTextParser {
+    tokens: Vec<FormSpecToken>,
+    position: usize,
+}
+
+impl FormSpecTextParser {
+    fn new(source: &str) -> Result<Self, FormSpecParseError> {
+        Ok(Self {
+            tokens: FormSpecTextLexer::new(source).lex()?,
+            position: 0,
+        })
+    }
+
+    fn parse(mut self) -> Result<FormSpec, FormSpecParseError> {
+        self.expect_keyword("form")?;
+        let title = self.expect_title()?;
+        let mut spec = FormSpec::new(title);
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected form statement or `}`");
+            }
+            spec = self.parse_statement(spec)?;
+        }
+        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        spec.validate().map_err(|err| {
+            let token = self.peek();
+            FormSpecParseError::new(
+                token.line,
+                token.column,
+                format!("invalid form specification: {err}"),
+            )
+        })?;
+        Ok(spec)
+    }
+
+    fn parse_statement(&mut self, spec: FormSpec) -> Result<FormSpec, FormSpecParseError> {
+        let keyword = self.expect_identifier()?;
+        match keyword.as_str() {
+            "id" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let id = self.expect_u64()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.id(WidgetId::new(id)))
+            }
+            "help_ctx" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let help_ctx = self.expect_u32()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.help_ctx(help_ctx))
+            }
+            "label_width" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let width = self.expect_u16()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.label_width(width))
+            }
+            "input_width" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let width = self.expect_u16()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.input_width(width))
+            }
+            "text" | "integer" | "checkbox" | "choice" | "select" => {
+                Ok(spec.field(self.parse_field(&keyword)?))
+            }
+            "action" | "default" | "cancel" | "button" => {
+                Ok(spec.action(self.parse_action(&keyword)?))
+            }
+            _ => self.error(format!("unknown form statement `{keyword}`")),
+        }
+    }
+
+    fn parse_field(&mut self, kind: &str) -> Result<FormFieldSpec, FormSpecParseError> {
+        let key = self.expect_identifier()?;
+        self.expect_symbol(FormSpecTokenKind::Colon)?;
+        let label = self.expect_string()?;
+        self.expect_symbol(FormSpecTokenKind::Equal)?;
+        let mut control = match kind {
+            "text" => FormControlSpec::text(self.expect_string()?),
+            "integer" => FormControlSpec::integer(self.expect_integer()?),
+            "checkbox" => FormControlSpec::checkbox(self.expect_bool()?),
+            "choice" => FormControlSpec::choice(self.expect_string_list()?),
+            "select" => FormControlSpec::select(self.expect_string_list()?),
+            _ => unreachable!("caller restricts field kind"),
+        };
+        while self.consume_symbol(&FormSpecTokenKind::Comma) {
+            control = self.parse_field_option(kind, control)?;
+        }
+        self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+        Ok(FormFieldSpec::new(key, label, control))
+    }
+
+    fn parse_field_option(
+        &mut self,
+        kind: &str,
+        control: FormControlSpec,
+    ) -> Result<FormControlSpec, FormSpecParseError> {
+        let option = self.expect_identifier()?;
+        match option.as_str() {
+            "required" if kind == "text" => Ok(control.required()),
+            "password" if kind == "text" => Ok(control.password(true)),
+            "max_len" if kind == "text" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                Ok(control.max_len(self.expect_usize()?))
+            }
+            "range" if kind == "integer" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let min = self.expect_integer()?;
+                self.expect_symbol(FormSpecTokenKind::DotDot)?;
+                let max = self.expect_integer()?;
+                Ok(control.range(min, max))
+            }
+            "selected" if kind == "choice" || kind == "select" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                Ok(control.selected(self.expect_usize()?))
+            }
+            "height" if kind == "choice" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                Ok(control.height(self.expect_u16()?))
+            }
+            "width" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                Ok(control.width(self.expect_u16()?))
+            }
+            _ => self.error(format!("unknown `{kind}` option `{option}`")),
+        }
+    }
+
+    fn parse_action(&mut self, kind: &str) -> Result<FormActionSpec, FormSpecParseError> {
+        let key = if kind == "button" && self.peek_is(&FormSpecTokenKind::Colon) {
+            None
+        } else {
+            Some(self.expect_identifier()?)
+        };
+        self.expect_symbol(FormSpecTokenKind::Colon)?;
+        let label = self.expect_string()?;
+        let mut action = match key {
+            Some(key) => FormActionSpec::action(key, label),
+            None => FormActionSpec::new(label),
+        };
+        action = match kind {
+            "default" => action.default(),
+            "cancel" => action.cancel(),
+            "action" | "button" => action,
+            _ => unreachable!("caller restricts action kind"),
+        };
+        while self.consume_symbol(&FormSpecTokenKind::Comma) {
+            let option = self.expect_identifier()?;
+            match option.as_str() {
+                "width" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    action = action.width(self.expect_u16()?);
+                }
+                _ => return self.error(format!("unknown action option `{option}`")),
+            }
+        }
+        self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+        Ok(action)
+    }
+
+    fn expect_title(&mut self) -> Result<String, FormSpecParseError> {
+        match self.advance().kind {
+            FormSpecTokenKind::String(value) | FormSpecTokenKind::Identifier(value) => Ok(value),
+            found => self.error_at_previous(format!("expected form title, found {}", found.name())),
+        }
+    }
+
+    fn expect_identifier(&mut self) -> Result<String, FormSpecParseError> {
+        match self.advance().kind {
+            FormSpecTokenKind::Identifier(value) => Ok(value),
+            found => self.error_at_previous(format!("expected identifier, found {}", found.name())),
+        }
+    }
+
+    fn expect_keyword(&mut self, expected: &str) -> Result<(), FormSpecParseError> {
+        let found = self.expect_identifier()?;
+        if found == expected {
+            Ok(())
+        } else {
+            self.error_at_previous(format!("expected `{expected}`, found `{found}`"))
+        }
+    }
+
+    fn expect_string(&mut self) -> Result<String, FormSpecParseError> {
+        match self.advance().kind {
+            FormSpecTokenKind::String(value) => Ok(value),
+            found => self.error_at_previous(format!("expected string, found {}", found.name())),
+        }
+    }
+
+    fn expect_string_list(&mut self) -> Result<Vec<String>, FormSpecParseError> {
+        self.expect_symbol(FormSpecTokenKind::LBracket)?;
+        let mut items = Vec::new();
+        if !self.peek_is(&FormSpecTokenKind::RBracket) {
+            loop {
+                items.push(self.expect_string()?);
+                if !self.consume_symbol(&FormSpecTokenKind::Comma) {
+                    break;
+                }
+            }
+        }
+        self.expect_symbol(FormSpecTokenKind::RBracket)?;
+        Ok(items)
+    }
+
+    fn expect_bool(&mut self) -> Result<bool, FormSpecParseError> {
+        match self.advance().kind {
+            FormSpecTokenKind::Bool(value) => Ok(value),
+            found => self.error_at_previous(format!("expected boolean, found {}", found.name())),
+        }
+    }
+
+    fn expect_integer(&mut self) -> Result<i64, FormSpecParseError> {
+        match self.advance().kind {
+            FormSpecTokenKind::Integer(value) => Ok(value),
+            found => self.error_at_previous(format!("expected integer, found {}", found.name())),
+        }
+    }
+
+    fn expect_usize(&mut self) -> Result<usize, FormSpecParseError> {
+        let value = self.expect_integer()?;
+        usize::try_from(value).map_err(|_| self.previous_error("expected non-negative integer"))
+    }
+
+    fn expect_u16(&mut self) -> Result<u16, FormSpecParseError> {
+        let value = self.expect_integer()?;
+        u16::try_from(value).map_err(|_| self.previous_error("expected integer from 0 to 65535"))
+    }
+
+    fn expect_u32(&mut self) -> Result<u32, FormSpecParseError> {
+        let value = self.expect_integer()?;
+        u32::try_from(value)
+            .map_err(|_| self.previous_error("expected integer from 0 to 4294967295"))
+    }
+
+    fn expect_u64(&mut self) -> Result<u64, FormSpecParseError> {
+        let value = self.expect_integer()?;
+        u64::try_from(value).map_err(|_| self.previous_error("expected non-negative integer"))
+    }
+
+    fn expect_symbol(&mut self, expected: FormSpecTokenKind) -> Result<(), FormSpecParseError> {
+        if self.peek_is(&expected) {
+            self.advance();
+            Ok(())
+        } else {
+            let token = self.peek();
+            Err(FormSpecParseError::new(
+                token.line,
+                token.column,
+                format!("expected {}, found {}", expected.name(), token.kind.name()),
+            ))
+        }
+    }
+
+    fn consume_symbol(&mut self, expected: &FormSpecTokenKind) -> bool {
+        if self.peek_is(expected) {
+            self.advance();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn peek_is(&self, expected: &FormSpecTokenKind) -> bool {
+        std::mem::discriminant(&self.peek().kind) == std::mem::discriminant(expected)
+    }
+
+    fn peek(&self) -> &FormSpecToken {
+        &self.tokens[self.position]
+    }
+
+    fn advance(&mut self) -> FormSpecToken {
+        let token = self.tokens[self.position].clone();
+        if !matches!(token.kind, FormSpecTokenKind::Eof) {
+            self.position += 1;
+        }
+        token
+    }
+
+    fn previous(&self) -> &FormSpecToken {
+        &self.tokens[self.position.saturating_sub(1)]
+    }
+
+    fn previous_error(&self, message: impl Into<String>) -> FormSpecParseError {
+        let token = self.previous();
+        FormSpecParseError::new(token.line, token.column, message)
+    }
+
+    fn error<T>(&self, message: impl Into<String>) -> Result<T, FormSpecParseError> {
+        let token = self.peek();
+        Err(FormSpecParseError::new(token.line, token.column, message))
+    }
+
+    fn error_at_previous<T>(&self, message: impl Into<String>) -> Result<T, FormSpecParseError> {
+        Err(self.previous_error(message))
+    }
+}
+
+fn is_form_spec_identifier_start(ch: char) -> bool {
+    ch.is_ascii_alphabetic() || ch == '_'
+}
+
+fn is_form_spec_identifier_continue(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
 
 fn validate_items(key: &str, items: &[String], selected: usize) -> Result<(), FormSpecError> {
     if items.is_empty() {
@@ -3269,6 +3888,99 @@ mod tests {
                 len: 1
             })
         );
+    }
+
+    #[test]
+    fn text_form_spec_parser_builds_validated_form_specs() {
+        let spec = parse_form_spec(
+            r#"
+            // A deliberately small, form-only text DSL.
+            form "Settings" {
+                id: 649;
+                input_width: 18;
+                text name: "~N~ame" = "Ada", required, max_len: 40;
+                integer age: "~A~ge" = 37, range: 0..120, width: 6;
+                checkbox logs: "~L~ogs" = true;
+                choice theme: "~T~heme" = ["Light", "Dark"], selected: 1;
+                select mode: "~M~ode" = ["Auto", "Manual", "System"], selected: 2;
+                default apply: "~A~pply";
+                action preview: "~P~review";
+                cancel cancel: "~C~ancel";
+            }
+            "#,
+        )
+        .expect("text spec parses");
+
+        assert_eq!(spec.title(), "Settings");
+        assert_eq!(spec.field_specs().len(), 5);
+        assert_eq!(spec.action_specs()[1].action_key(), Some("preview"));
+
+        let form = spec.build().expect("text spec builds");
+        let mut root = Root::new(Rect::new(0, 0, 74, 28));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_i64("age").expect("age parses"), Some(37));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+        assert_eq!(values.get_usize("mode").expect("mode parses"), Some(2));
+        assert_eq!(
+            form.action("apply").map(FormAction::role),
+            Some(ButtonRole::Default)
+        );
+        assert!(form.action("preview").is_some());
+        assert_eq!(
+            form.action("cancel").map(FormAction::command),
+            Some(CM_CANCEL)
+        );
+    }
+
+    #[test]
+    fn text_form_spec_parser_uses_regular_spec_validation() {
+        let error = parse_form_spec(
+            r#"
+            form "Bad" {
+                select theme: "~T~heme" = ["Light"], selected: 2;
+            }
+            "#,
+        )
+        .expect_err("bad selected index is rejected");
+
+        assert!(error.message().contains("invalid form specification"));
+        assert!(error.message().contains("selected index 2 is out of range"));
+    }
+
+    #[test]
+    fn text_form_spec_parser_reports_syntax_locations() {
+        let error = parse_form_spec(
+            r#"
+            form "Bad" {
+                text name "~N~ame" = "Ada";
+            }
+            "#,
+        )
+        .expect_err("missing colon is rejected");
+
+        assert_eq!(error.line(), 3);
+        assert_eq!(error.column(), 27);
+        assert!(error.message().contains("expected `:`"));
+    }
+
+    #[test]
+    fn form_spec_implements_from_str_for_text_dsl() {
+        let spec = r#"
+            form Profile {
+                text name: "~N~ame" = "Ada";
+                button: "~C~lose";
+            }
+        "#
+        .parse::<FormSpec>()
+        .expect("text spec parses via FromStr");
+
+        assert_eq!(spec.title(), "Profile");
+        assert_eq!(spec.field_specs()[0].key(), "name");
+        assert_eq!(spec.action_specs()[0].action_key(), None);
     }
 
     #[test]

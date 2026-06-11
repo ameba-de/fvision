@@ -552,6 +552,14 @@ Current first slice:
       plain `button`
     - macro output uses ordinary `FormSpec::validate()` / `build()`, so later
       proc macros or text parsers can share the same semantic checks
+  - the first text DSL parser now targets that same data-shaped spec layer:
+    - `parse_form_spec(...)` and `FormSpec::from_str(...)` parse a small
+      form-only syntax such as `form "Settings" { text name: "~N~ame" = "Ada"; }`
+    - the syntax intentionally mirrors the macro for now: form hints
+      (`id`, `help_ctx`, `label_width`, `input_width`), field rows, action rows,
+      and comma-separated options
+    - parsed specs run through `FormSpec::validate()` immediately, then build,
+      bind, and execute through the same pipeline as builder and macro specs
   - application helpers can now execute declarative specs directly:
     - `Application::form_spec_with_drivers(...)` and `form_spec(...)` validate
       a `FormSpec`, build it through the normal declarative pipeline, and then
