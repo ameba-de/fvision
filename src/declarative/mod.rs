@@ -1552,16 +1552,45 @@ impl FormSpecTextParser {
         let key = self.expect_identifier()?;
         self.expect_symbol(FormSpecTokenKind::Colon)?;
         let label = self.expect_string()?;
-        self.expect_symbol(FormSpecTokenKind::Equal)?;
         let mut control = match kind {
-            "text" => FormControlSpec::text(self.expect_string()?),
-            "integer" => FormControlSpec::integer(self.expect_integer()?),
-            "checkbox" => FormControlSpec::checkbox(self.expect_bool()?),
-            "choice" => FormControlSpec::choice(self.expect_string_list()?),
-            "select" => FormControlSpec::select(self.expect_string_list()?),
+            "text" => {
+                let value = if self.consume_symbol(&FormSpecTokenKind::Equal) {
+                    self.expect_string()?
+                } else {
+                    String::new()
+                };
+                FormControlSpec::text(value)
+            }
+            "integer" => {
+                let value = if self.consume_symbol(&FormSpecTokenKind::Equal) {
+                    self.expect_integer()?
+                } else {
+                    0
+                };
+                FormControlSpec::integer(value)
+            }
+            "checkbox" => {
+                let checked = if self.consume_symbol(&FormSpecTokenKind::Equal) {
+                    self.expect_bool()?
+                } else {
+                    false
+                };
+                FormControlSpec::checkbox(checked)
+            }
+            "choice" => {
+                self.expect_symbol(FormSpecTokenKind::Equal)?;
+                FormControlSpec::choice(self.expect_string_list()?)
+            }
+            "select" => {
+                self.expect_symbol(FormSpecTokenKind::Equal)?;
+                FormControlSpec::select(self.expect_string_list()?)
+            }
             _ => unreachable!("caller restricts field kind"),
         };
         while self.consume_symbol(&FormSpecTokenKind::Comma) {
+            if self.peek_is(&FormSpecTokenKind::Semicolon) {
+                break;
+            }
             control = self.parse_field_option(kind, control)?;
         }
         self.expect_symbol(FormSpecTokenKind::Semicolon)?;
@@ -1623,6 +1652,9 @@ impl FormSpecTextParser {
             _ => unreachable!("caller restricts action kind"),
         };
         while self.consume_symbol(&FormSpecTokenKind::Comma) {
+            if self.peek_is(&FormSpecTokenKind::Semicolon) {
+                break;
+            }
             let option = self.expect_identifier()?;
             match option.as_str() {
                 "width" => {
@@ -1673,6 +1705,9 @@ impl FormSpecTextParser {
             loop {
                 items.push(self.expect_string()?);
                 if !self.consume_symbol(&FormSpecTokenKind::Comma) {
+                    break;
+                }
+                if self.peek_is(&FormSpecTokenKind::RBracket) {
                     break;
                 }
             }
@@ -4024,6 +4059,63 @@ mod tests {
         assert_eq!(values.get("name"), Some("Ada"));
         assert_eq!(values.get_i64("age").expect("age parses"), Some(37));
         assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+        assert_eq!(
+            form.action("apply").map(FormAction::role),
+            Some(ButtonRole::Default)
+        );
+    }
+
+    #[test]
+    fn text_form_spec_parser_defaults_simple_fields_without_initial_values() {
+        let spec = parse_form_spec(
+            r#"
+            form "Settings" {
+                fields {
+                    text name: "~N~ame", required;
+                    integer age: "~A~ge", range: 0..120;
+                    checkbox logs: "~L~ogs";
+                }
+            }
+            "#,
+        )
+        .expect("defaulted simple fields parse");
+        let form = spec.build().expect("defaulted spec builds");
+        let mut root = Root::new(Rect::new(0, 0, 74, 22));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some(""));
+        assert_eq!(values.get_i64("age").expect("age parses"), Some(0));
+        assert_eq!(values.get_bool("logs"), Some(false));
+    }
+
+    #[test]
+    fn text_form_spec_parser_accepts_trailing_commas() {
+        let spec = parse_form_spec(
+            r#"
+            form "Settings" {
+                fields {
+                    text name: "~N~ame" = "Ada", required, max_len: 40,;
+                    select theme: "~T~heme" = ["Light", "Dark",], selected: 1,;
+                }
+                actions {
+                    default apply: "~A~pply", width: 10,;
+                    cancel cancel: "~C~ancel",;
+                }
+            }
+            "#,
+        )
+        .expect("trailing commas parse");
+
+        assert_eq!(spec.field_specs().len(), 2);
+        assert_eq!(spec.action_specs().len(), 2);
+        let form = spec.build().expect("trailing-comma spec builds");
+        let mut root = Root::new(Rect::new(0, 0, 74, 22));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some("Ada"));
         assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
         assert_eq!(
             form.action("apply").map(FormAction::role),

@@ -7,9 +7,9 @@ const PROFILE_FORM: &str = r#"
         id: 700;
         input_width: 16;
         fields {
-            text name: "~N~ame" = "";
-            text city: "~C~ity" = "";
-            checkbox logs: "~L~ogs" = false;
+            text name: "~N~ame";
+            text city: "~C~ity";
+            checkbox logs: "~L~ogs";
             select theme: "~T~heme" = ["Light", "Dark", "System"];
         }
         actions {

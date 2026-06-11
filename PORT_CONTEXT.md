@@ -563,6 +563,9 @@ Current first slice:
     - form files can use either flat rows or grouped `fields { ... }` /
       `actions { ... }` sections; grouped syntax is preferred for examples and
       larger specs
+    - text, integer, and checkbox fields may omit initial values, defaulting to
+      empty string, `0`, and `false`; option lists and item arrays allow
+      trailing commas for easier editing
     - parsed specs run through `FormSpec::validate()` immediately, then build,
       bind, and execute through the same pipeline as builder and macro specs
   - application helpers can now execute declarative specs directly:
