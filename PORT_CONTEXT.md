@@ -538,6 +538,14 @@ Current first slice:
     - `FormSpec::build()` validates and then compiles through `FormModel`, so
       builder APIs, future macros, and future text parsers converge before
       runtime widget construction
+  - the first Rust macro DSL now targets that same data-shaped spec layer:
+    - `form_spec! { title: ..., fields: { text name: ...; ... } }` emits a
+      `FormSpec`, not retained widgets
+    - supported fields are `text`, `integer`, `checkbox`, `choice`, and
+      `select`; supported action rows are `action`, `default`, `cancel`, and
+      plain `button`
+    - macro output uses ordinary `FormSpec::validate()` / `build()`, so later
+      proc macros or text parsers can share the same semantic checks
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

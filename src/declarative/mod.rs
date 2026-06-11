@@ -34,6 +34,248 @@ const ACTION_COMMAND_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0004;
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
+/// Builds a validated-data form specification with a small Rust macro DSL.
+///
+/// The macro emits [`FormSpec`] data, not widgets. That keeps this layer useful
+/// as a prototype for future proc macros or text parsers while all validation
+/// and widget construction still flow through the normal declarative pipeline.
+///
+/// ```
+/// # use fvision::{form_spec, widgets::WidgetId};
+/// let spec = form_spec! {
+///     title: "Settings",
+///     id: WidgetId::new(42),
+///     input_width: 18,
+///     fields: {
+///         text name: "~N~ame" = "Ada", required, max_len(40);
+///         integer age: "~A~ge" = 37, range(0, 120), width(6);
+///         checkbox logs: "~L~ogs" = true;
+///         select theme: "~T~heme" = ["Light", "Dark"], selected(1);
+///     },
+///     actions: {
+///         default apply: "~A~pply";
+///         cancel cancel: "~C~ancel";
+///     },
+/// };
+/// assert!(spec.validate().is_ok());
+/// ```
+#[macro_export]
+macro_rules! form_spec {
+    (
+        title: $title:expr
+        $(, id: $id:expr)?
+        $(, bounds: $bounds:expr)?
+        $(, help_ctx: $help_ctx:expr)?
+        $(, label_width: $label_width:expr)?
+        $(, input_width: $input_width:expr)?
+        , fields: { $($fields:tt)* }
+        $(, actions: { $($actions:tt)* })?
+        $(,)?
+    ) => {{
+        #[allow(clippy::vec_init_then_push)]
+        {
+            let mut spec = $crate::declarative::FormSpec::new($title)
+                $(.id($id))?
+                $(.bounds($bounds))?
+                $(.help_ctx($help_ctx))?
+                $(.label_width($label_width))?
+                $(.input_width($input_width))?;
+            let mut fields = ::std::vec::Vec::new();
+            $crate::__fvision_form_spec_push_fields!(fields; $($fields)*);
+            spec = spec.fields(fields);
+            $(
+                let mut actions = ::std::vec::Vec::new();
+                $crate::__fvision_form_spec_push_actions!(actions; $($actions)*);
+                spec = spec.actions(actions);
+            )?
+            spec
+        }
+    }};
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_form_spec_push_fields {
+    ($fields:ident;) => {};
+    (
+        $fields:ident;
+        text $key:ident : $label:literal = $value:expr
+        $(, $option:ident $(($($args:expr),* $(,)?))?)* ;
+        $($rest:tt)*
+    ) => {
+        $fields.push($crate::declarative::FormFieldSpec::new(
+            stringify!($key),
+            $label,
+            $crate::__fvision_form_spec_control_options!(
+                $crate::declarative::FormControlSpec::text($value)
+                $(, $option $(($($args),*))?)*
+            ),
+        ));
+        $crate::__fvision_form_spec_push_fields!($fields; $($rest)*);
+    };
+    (
+        $fields:ident;
+        integer $key:ident : $label:literal = $value:expr
+        $(, $option:ident $(($($args:expr),* $(,)?))?)* ;
+        $($rest:tt)*
+    ) => {
+        $fields.push($crate::declarative::FormFieldSpec::new(
+            stringify!($key),
+            $label,
+            $crate::__fvision_form_spec_control_options!(
+                $crate::declarative::FormControlSpec::integer($value)
+                $(, $option $(($($args),*))?)*
+            ),
+        ));
+        $crate::__fvision_form_spec_push_fields!($fields; $($rest)*);
+    };
+    (
+        $fields:ident;
+        checkbox $key:ident : $label:literal = $checked:expr
+        $(, $option:ident $(($($args:expr),* $(,)?))?)* ;
+        $($rest:tt)*
+    ) => {
+        $fields.push($crate::declarative::FormFieldSpec::new(
+            stringify!($key),
+            $label,
+            $crate::__fvision_form_spec_control_options!(
+                $crate::declarative::FormControlSpec::checkbox($checked)
+                $(, $option $(($($args),*))?)*
+            ),
+        ));
+        $crate::__fvision_form_spec_push_fields!($fields; $($rest)*);
+    };
+    (
+        $fields:ident;
+        choice $key:ident : $label:literal = [$($item:expr),* $(,)?]
+        $(, $option:ident $(($($args:expr),* $(,)?))?)* ;
+        $($rest:tt)*
+    ) => {
+        $fields.push($crate::declarative::FormFieldSpec::new(
+            stringify!($key),
+            $label,
+            $crate::__fvision_form_spec_control_options!(
+                $crate::declarative::FormControlSpec::choice([$($item),*])
+                $(, $option $(($($args),*))?)*
+            ),
+        ));
+        $crate::__fvision_form_spec_push_fields!($fields; $($rest)*);
+    };
+    (
+        $fields:ident;
+        select $key:ident : $label:literal = [$($item:expr),* $(,)?]
+        $(, $option:ident $(($($args:expr),* $(,)?))?)* ;
+        $($rest:tt)*
+    ) => {
+        $fields.push($crate::declarative::FormFieldSpec::new(
+            stringify!($key),
+            $label,
+            $crate::__fvision_form_spec_control_options!(
+                $crate::declarative::FormControlSpec::select([$($item),*])
+                $(, $option $(($($args),*))?)*
+            ),
+        ));
+        $crate::__fvision_form_spec_push_fields!($fields; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_form_spec_control_options {
+    ($control:expr $(,)?) => {
+        $control
+    };
+    ($control:expr, required $($rest:tt)*) => {
+        $crate::__fvision_form_spec_control_options!($control.required() $($rest)*)
+    };
+    ($control:expr, password $($rest:tt)*) => {
+        $crate::__fvision_form_spec_control_options!($control.password(true) $($rest)*)
+    };
+    ($control:expr, max_len($max_len:expr) $($rest:tt)*) => {
+        $crate::__fvision_form_spec_control_options!($control.max_len($max_len) $($rest)*)
+    };
+    ($control:expr, range($min:expr, $max:expr) $($rest:tt)*) => {
+        $crate::__fvision_form_spec_control_options!($control.range($min, $max) $($rest)*)
+    };
+    ($control:expr, selected($selected:expr) $($rest:tt)*) => {
+        $crate::__fvision_form_spec_control_options!($control.selected($selected) $($rest)*)
+    };
+    ($control:expr, width($width:expr) $($rest:tt)*) => {
+        $crate::__fvision_form_spec_control_options!($control.width($width) $($rest)*)
+    };
+    ($control:expr, height($height:expr) $($rest:tt)*) => {
+        $crate::__fvision_form_spec_control_options!($control.height($height) $($rest)*)
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_form_spec_push_actions {
+    ($actions:ident;) => {};
+    (
+        $actions:ident;
+        action $key:ident : $label:literal
+        $(, $option:ident ($arg:expr))* ;
+        $($rest:tt)*
+    ) => {
+        $actions.push($crate::__fvision_form_spec_action_options!(
+            $crate::declarative::FormActionSpec::action(stringify!($key), $label)
+            $(, $option($arg))*
+        ));
+        $crate::__fvision_form_spec_push_actions!($actions; $($rest)*);
+    };
+    (
+        $actions:ident;
+        default $key:ident : $label:literal
+        $(, $option:ident ($arg:expr))* ;
+        $($rest:tt)*
+    ) => {
+        $actions.push($crate::__fvision_form_spec_action_options!(
+            $crate::declarative::FormActionSpec::action(stringify!($key), $label).default()
+            $(, $option($arg))*
+        ));
+        $crate::__fvision_form_spec_push_actions!($actions; $($rest)*);
+    };
+    (
+        $actions:ident;
+        cancel $key:ident : $label:literal
+        $(, $option:ident ($arg:expr))* ;
+        $($rest:tt)*
+    ) => {
+        $actions.push($crate::__fvision_form_spec_action_options!(
+            $crate::declarative::FormActionSpec::action(stringify!($key), $label).cancel()
+            $(, $option($arg))*
+        ));
+        $crate::__fvision_form_spec_push_actions!($actions; $($rest)*);
+    };
+    (
+        $actions:ident;
+        button $label:literal
+        $(, $option:ident ($arg:expr))* ;
+        $($rest:tt)*
+    ) => {
+        $actions.push($crate::__fvision_form_spec_action_options!(
+            $crate::declarative::FormActionSpec::new($label)
+            $(, $option($arg))*
+        ));
+        $crate::__fvision_form_spec_push_actions!($actions; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_form_spec_action_options {
+    ($action:expr $(,)?) => {
+        $action
+    };
+    ($action:expr, command($command:expr) $($rest:tt)*) => {
+        $crate::__fvision_form_spec_action_options!($action.command($command) $($rest)*)
+    };
+    ($action:expr, width($width:expr) $($rest:tt)*) => {
+        $crate::__fvision_form_spec_action_options!($action.width($width) $($rest)*)
+    };
+}
+
 /// Starts a semantic dialog builder.
 #[must_use]
 pub fn dialog(title: impl Into<String>) -> DialogBuilder {
@@ -2795,6 +3037,73 @@ mod tests {
             duplicate_action.validate(),
             Err(FormSpecError::DuplicateActionKey {
                 key: "apply".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn form_spec_macro_builds_validated_form_specs() {
+        let spec = crate::form_spec! {
+            title: "Settings",
+            id: WidgetId::new(647),
+            input_width: 18,
+            fields: {
+                text name: "~N~ame" = "Ada", required, max_len(40);
+                integer age: "~A~ge" = 37, range(0, 120), width(6);
+                checkbox logs: "~L~ogs" = true;
+                choice theme: "~T~heme" = ["Light", "Dark"], selected(1);
+                select mode: "~M~ode" = ["Auto", "Manual", "System"], selected(2);
+            },
+            actions: {
+                default apply: "~A~pply";
+                action preview: "~P~review";
+                cancel cancel: "~C~ancel";
+            },
+        };
+
+        assert!(spec.validate().is_ok());
+        assert_eq!(spec.title(), "Settings");
+        assert_eq!(spec.field_specs().len(), 5);
+        assert_eq!(spec.field_specs()[0].key(), "name");
+        assert_eq!(spec.action_specs().len(), 3);
+        assert_eq!(spec.action_specs()[1].action_key(), Some("preview"));
+
+        let form = spec.build().expect("macro spec builds");
+        let mut root = Root::new(Rect::new(0, 0, 74, 28));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_i64("age").expect("age parses"), Some(37));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+        assert_eq!(values.get_usize("mode").expect("mode parses"), Some(2));
+        assert_eq!(
+            form.action("apply").map(FormAction::role),
+            Some(ButtonRole::Default)
+        );
+        assert!(form.action("preview").is_some());
+        assert_eq!(
+            form.action("cancel").map(FormAction::command),
+            Some(CM_CANCEL)
+        );
+    }
+
+    #[test]
+    fn form_spec_macro_output_uses_regular_spec_validation() {
+        let spec = crate::form_spec! {
+            title: "Bad",
+            fields: {
+                select theme: "~T~heme" = ["Light"], selected(2);
+            },
+        };
+
+        assert_eq!(
+            spec.validate(),
+            Err(FormSpecError::SelectedIndexOutOfRange {
+                key: "theme".to_string(),
+                selected: 2,
+                len: 1
             })
         );
     }
