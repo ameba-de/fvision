@@ -591,6 +591,104 @@ impl<'a> FormActionBinding<'a> {
     }
 }
 
+/// Borrowed inspection view for a complete data-shaped form specification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FormSpecSchema<'a> {
+    title: &'a str,
+    state_name: Option<&'a str>,
+    id_hint: Option<WidgetId>,
+    bounds_hint: Option<Rect>,
+    help_context: HelpContext,
+    label_width_hint: Option<u16>,
+    input_width_hint: Option<u16>,
+    fields: &'a [FormFieldSpec],
+    actions: &'a [FormActionSpec],
+}
+
+impl<'a> FormSpecSchema<'a> {
+    #[must_use]
+    fn from_spec(spec: &'a FormSpec) -> Self {
+        Self {
+            title: &spec.title,
+            state_name: spec.state_name.as_deref(),
+            id_hint: spec.id,
+            bounds_hint: spec.bounds,
+            help_context: spec.help_ctx,
+            label_width_hint: spec.label_width,
+            input_width_hint: spec.input_width,
+            fields: &spec.fields,
+            actions: &spec.actions,
+        }
+    }
+
+    #[must_use]
+    pub const fn title(&self) -> &'a str {
+        self.title
+    }
+
+    #[must_use]
+    pub const fn state_name(&self) -> Option<&'a str> {
+        self.state_name
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.id_hint
+    }
+
+    #[must_use]
+    pub const fn bounds_hint(&self) -> Option<Rect> {
+        self.bounds_hint
+    }
+
+    #[must_use]
+    pub const fn help_context(&self) -> HelpContext {
+        self.help_context
+    }
+
+    #[must_use]
+    pub const fn label_width_hint(&self) -> Option<u16> {
+        self.label_width_hint
+    }
+
+    #[must_use]
+    pub const fn input_width_hint(&self) -> Option<u16> {
+        self.input_width_hint
+    }
+
+    #[must_use]
+    pub const fn field_specs(&self) -> &'a [FormFieldSpec] {
+        self.fields
+    }
+
+    #[must_use]
+    pub const fn action_specs(&self) -> &'a [FormActionSpec] {
+        self.actions
+    }
+
+    #[must_use]
+    pub fn field_spec(&self, key: &str) -> Option<&'a FormFieldSpec> {
+        self.fields.iter().find(|field| field.key() == key)
+    }
+
+    #[must_use]
+    pub fn action_spec(&self, key: &str) -> Option<&'a FormActionSpec> {
+        self.actions
+            .iter()
+            .find(|action| action.action_key() == Some(key))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = FormStateField<'a>> {
+        self.fields.iter().map(FormFieldSpec::state_field)
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = FormActionBinding<'a>> {
+        self.actions
+            .iter()
+            .filter_map(FormActionSpec::action_binding)
+    }
+}
+
 impl FormSpec {
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
@@ -708,6 +806,11 @@ impl FormSpec {
         self.actions
             .iter()
             .filter_map(FormActionSpec::action_binding)
+    }
+
+    #[must_use]
+    pub fn schema(&self) -> FormSpecSchema<'_> {
+        FormSpecSchema::from_spec(self)
     }
 
     #[must_use]
@@ -4443,6 +4546,62 @@ mod tests {
         assert_eq!(select.selected_value(), Some(1));
         assert_eq!(select.width_hint(), Some(16));
         assert_eq!(select.height_hint(), None);
+    }
+
+    #[test]
+    fn form_spec_schema_exposes_complete_borrowed_metadata() {
+        let bounds = Rect::new(4, 5, 42, 14);
+        let spec = crate::form_spec! {
+            title: "Settings",
+            state: SettingsState,
+            id: WidgetId::new(902),
+            bounds: bounds,
+            help_ctx: 88,
+            label_width: 12,
+            input_width: 20,
+            fields: {
+                text name: "~N~ame" = "Ada", required;
+                select mode: "~M~ode" = ["Auto", "Manual"], selected(1);
+            },
+            actions: {
+                default save: "~S~ave";
+                cancel cancel: "~C~ancel";
+                button "~H~elp";
+            },
+        };
+
+        let schema: FormSpecSchema<'_> = spec.schema();
+        assert_eq!(schema.title(), "Settings");
+        assert_eq!(schema.state_name(), Some("SettingsState"));
+        assert_eq!(schema.id_hint(), Some(WidgetId::new(902)));
+        assert_eq!(schema.bounds_hint(), Some(bounds));
+        assert_eq!(schema.help_context(), 88);
+        assert_eq!(schema.label_width_hint(), Some(12));
+        assert_eq!(schema.input_width_hint(), Some(20));
+        assert_eq!(schema.field_specs(), spec.field_specs());
+        assert_eq!(schema.action_specs(), spec.action_specs());
+        assert_eq!(
+            schema.field_spec("mode").map(FormFieldSpec::label),
+            Some("~M~ode")
+        );
+        assert_eq!(
+            schema.action_spec("save").map(FormActionSpec::role_value),
+            Some(ButtonRole::Default)
+        );
+        assert_eq!(
+            schema.state_schema().collect::<Vec<_>>(),
+            vec![
+                FormStateField::new("name", "~N~ame", FormStateType::String, true),
+                FormStateField::new("mode", "~M~ode", FormStateType::Usize, false),
+            ]
+        );
+        assert_eq!(
+            schema.action_schema().collect::<Vec<_>>(),
+            vec![
+                FormActionBinding::new("save", "~S~ave", ButtonRole::Default, None, None),
+                FormActionBinding::new("cancel", "~C~ancel", ButtonRole::Cancel, None, None),
+            ]
+        );
     }
 
     #[test]

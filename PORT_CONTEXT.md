@@ -555,6 +555,9 @@ Current first slice:
       lists, selected indexes, and width/height hints through read accessors so
       DSL compilers do not need to destructure enum variants for normal schema
       inspection
+    - `FormSpecSchema` and `FormSpec::schema()` provide a borrowed,
+      zero-allocation inspection view over a complete form spec, including
+      top-level hints, fields, actions, state schema, and action schema
     - `FormSpec::action_bindings()` exposes keyed semantic actions as
       `(key, label, role)` tuples for future callback/message dispatch code
       without including unkeyed plain buttons
