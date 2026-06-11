@@ -516,6 +516,13 @@ Current first slice:
       `.bound_select_field(...)` add dropdown-backed rows to forms
     - `FormFieldKind::Select` extracts the selected dropdown index, using the
       same `usize` typed accessors as radio-backed choices
+  - reusable semantic form field descriptors now exist:
+    - `field("key", label, input()/checkbox()/choice()/select())` builds a
+      `FormFieldBuilder`
+    - `FormDialogBuilder::form_field(...)` / `form_fields(...)` accept those
+      descriptors, giving future macros or parsers a stable intermediate target
+    - `FormFieldBuilder::bind(&state)` preloads text, boolean, radio, and select
+      controls from `FormState` by key
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

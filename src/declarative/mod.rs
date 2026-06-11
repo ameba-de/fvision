@@ -64,6 +64,16 @@ pub fn select(items: impl IntoIterator<Item = impl Into<String>>) -> SelectBuild
     SelectBuilder::new(items)
 }
 
+/// Creates a reusable keyed semantic form field descriptor.
+#[must_use]
+pub fn field(
+    key: impl Into<String>,
+    label: impl Into<String>,
+    control: impl Into<FormControlBuilder>,
+) -> FormFieldBuilder {
+    FormFieldBuilder::new(key, label, control)
+}
+
 /// Starts a command button builder for use inside semantic forms.
 #[must_use]
 pub fn button(label: impl Into<String>) -> ButtonBuilder {
@@ -345,6 +355,19 @@ impl FormDialogBuilder {
         let key = key.into();
         let select = select.bind_index(&key, state);
         self.select_field(key, label, select)
+    }
+
+    #[must_use]
+    pub fn form_field(mut self, field: FormFieldBuilder) -> Self {
+        self.fields.push(field.into_spec());
+        self
+    }
+
+    #[must_use]
+    pub fn form_fields(mut self, fields: impl IntoIterator<Item = FormFieldBuilder>) -> Self {
+        self.fields
+            .extend(fields.into_iter().map(FormFieldBuilder::into_spec));
+        self
     }
 
     #[must_use]
@@ -906,6 +929,129 @@ impl FormDialogResult {
         } else {
             false
         }
+    }
+}
+
+/// A reusable semantic form field descriptor.
+///
+/// This is the first public intermediate representation for declarative forms:
+/// builder APIs, future macros, or a parser can produce these descriptors and
+/// hand them to [`FormDialogBuilder::form_fields`].
+#[derive(Debug, Clone)]
+pub struct FormFieldBuilder {
+    key: String,
+    label: String,
+    control: FormControlBuilder,
+}
+
+impl FormFieldBuilder {
+    #[must_use]
+    pub fn new(
+        key: impl Into<String>,
+        label: impl Into<String>,
+        control: impl Into<FormControlBuilder>,
+    ) -> Self {
+        Self {
+            key: key.into(),
+            label: label.into(),
+            control: control.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn bind(self, state: &FormState) -> Self {
+        let key = self.key.clone();
+        Self {
+            control: self.control.bind(&key, state),
+            ..self
+        }
+    }
+
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> FormFieldKind {
+        self.control.kind()
+    }
+
+    fn into_spec(self) -> FieldSpec {
+        FieldSpec {
+            key: Some(self.key),
+            label: self.label,
+            control: self.control.into_spec(),
+        }
+    }
+}
+
+/// Public semantic form control descriptor used by [`FormFieldBuilder`].
+#[derive(Debug, Clone)]
+pub enum FormControlBuilder {
+    Input(InputLineBuilder),
+    CheckBox(CheckBoxBuilder),
+    Choice(ChoiceBuilder),
+    Select(SelectBuilder),
+}
+
+impl FormControlBuilder {
+    #[must_use]
+    pub fn bind(self, key: &str, state: &FormState) -> Self {
+        match self {
+            Self::Input(input) => Self::Input(input.bind_text(key, state)),
+            Self::CheckBox(checkbox) => Self::CheckBox(checkbox.bind_bool(key, state)),
+            Self::Choice(choice) => Self::Choice(choice.bind_index(key, state)),
+            Self::Select(select) => Self::Select(select.bind_index(key, state)),
+        }
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> FormFieldKind {
+        match self {
+            Self::Input(_) => FormFieldKind::Text,
+            Self::CheckBox(_) => FormFieldKind::Bool,
+            Self::Choice(_) => FormFieldKind::Choice,
+            Self::Select(_) => FormFieldKind::Select,
+        }
+    }
+
+    fn into_spec(self) -> FieldControlSpec {
+        match self {
+            Self::Input(input) => FieldControlSpec::Input(input),
+            Self::CheckBox(checkbox) => FieldControlSpec::CheckBox(checkbox),
+            Self::Choice(choice) => FieldControlSpec::Choice(choice),
+            Self::Select(select) => FieldControlSpec::Select(select),
+        }
+    }
+}
+
+impl From<InputLineBuilder> for FormControlBuilder {
+    fn from(value: InputLineBuilder) -> Self {
+        Self::Input(value)
+    }
+}
+
+impl From<CheckBoxBuilder> for FormControlBuilder {
+    fn from(value: CheckBoxBuilder) -> Self {
+        Self::CheckBox(value)
+    }
+}
+
+impl From<ChoiceBuilder> for FormControlBuilder {
+    fn from(value: ChoiceBuilder) -> Self {
+        Self::Choice(value)
+    }
+}
+
+impl From<SelectBuilder> for FormControlBuilder {
+    fn from(value: SelectBuilder) -> Self {
+        Self::Select(value)
     }
 }
 
@@ -1624,6 +1770,58 @@ mod tests {
         assert!(text.contains("Ada"));
         assert!(text.contains("OK"));
         assert!(text.contains("Cancel"));
+    }
+
+    #[test]
+    fn reusable_field_descriptors_build_form_fields() {
+        let name = field("name", "~N~ame", input().text("Ada"));
+        let logs = field("logs", "~L~ogs", checkbox(true));
+        let form = dialog("User")
+            .id(WidgetId::new(620))
+            .form()
+            .form_fields([name, logs])
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(
+            form.field("name").map(FormField::kind),
+            Some(FormFieldKind::Text)
+        );
+        assert_eq!(
+            form.field("logs").map(FormField::kind),
+            Some(FormFieldKind::Bool)
+        );
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_bool("logs"), Some(true));
+    }
+
+    #[test]
+    fn reusable_field_descriptors_bind_each_control_kind() {
+        let mut state = FormState::new();
+        state.set("name", "Ada");
+        state.set_bool("logs", true);
+        state.set_usize("theme", 1);
+        state.set_usize("mode", 2);
+        let form = dialog("Settings")
+            .id(WidgetId::new(630))
+            .form()
+            .form_fields([
+                field("name", "~N~ame", input()).bind(&state),
+                field("logs", "~L~ogs", checkbox(false)).bind(&state),
+                field("theme", "~T~heme", choice(["Light", "Dark"])).bind(&state),
+                field("mode", "~M~ode", select(["Auto", "Manual", "System"])).bind(&state),
+            ])
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 70, 22));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+        assert_eq!(values.get_usize("mode").expect("mode parses"), Some(2));
     }
 
     #[test]
