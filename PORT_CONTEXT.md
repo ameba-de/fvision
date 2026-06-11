@@ -545,6 +545,9 @@ Current first slice:
     - `FormSpec::state(...)` / `state_name()` carry an optional backing
       state/model name for future DSL compilers or adapter generation; this is
       metadata only and does not change runtime binding yet
+    - `FormStateType`, `FormFieldSpec::state_type()`, and
+      `FormSpec::state_fields()` expose the form's adapter-facing schema
+      (`String`, `i64`, `bool`, or `usize`) without building retained widgets
     - `FormSpec::validate()` catches ambiguous DSL/parser output such as
       duplicate field/action keys, empty choice/select lists, bad selected
       indexes, and invalid integer ranges

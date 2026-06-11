@@ -482,6 +482,15 @@ pub struct FormSpec {
     actions: Vec<FormActionSpec>,
 }
 
+/// State value type exposed by a data-shaped form field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormStateType {
+    String,
+    I64,
+    Bool,
+    Usize,
+}
+
 impl FormSpec {
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
@@ -575,6 +584,12 @@ impl FormSpec {
                 .iter()
                 .map(|field| (field.key().to_string(), field.initial_value())),
         )
+    }
+
+    pub fn state_fields(&self) -> impl Iterator<Item = (&str, FormStateType)> {
+        self.fields
+            .iter()
+            .map(|field| (field.key(), field.state_type()))
     }
 
     #[must_use]
@@ -727,6 +742,11 @@ impl FormFieldSpec {
     }
 
     #[must_use]
+    pub const fn state_type(&self) -> FormStateType {
+        self.control.state_type()
+    }
+
+    #[must_use]
     pub fn initial_value(&self) -> String {
         self.control.initial_value()
     }
@@ -835,6 +855,16 @@ impl FormControlSpec {
             Self::CheckBox { .. } => FormFieldKind::Bool,
             Self::Choice { .. } => FormFieldKind::Choice,
             Self::Select { .. } => FormFieldKind::Select,
+        }
+    }
+
+    #[must_use]
+    pub const fn state_type(&self) -> FormStateType {
+        match self {
+            Self::Text { .. } => FormStateType::String,
+            Self::Integer { .. } => FormStateType::I64,
+            Self::CheckBox { .. } => FormStateType::Bool,
+            Self::Choice { .. } | Self::Select { .. } => FormStateType::Usize,
         }
     }
 
@@ -3890,6 +3920,7 @@ mod tests {
         assert!(spec.validate().is_ok());
         assert_eq!(spec.title(), "Settings");
         assert_eq!(spec.field_specs()[0].kind(), FormFieldKind::Text);
+        assert_eq!(spec.field_specs()[2].state_type(), FormStateType::I64);
 
         let form = spec.build().expect("valid spec builds");
         let mut root = Root::new(Rect::new(0, 0, 70, 24));
@@ -3967,6 +3998,36 @@ mod tests {
         assert!(initial.require_bool("logs").expect("logs parses"));
         assert_eq!(initial.require_usize("theme").expect("theme parses"), 1);
         assert_eq!(initial.require_usize("mode").expect("mode parses"), 2);
+    }
+
+    #[test]
+    fn form_spec_state_fields_describe_adapter_schema() {
+        let spec = crate::form_spec! {
+            title: "Settings",
+            state: SettingsState,
+            fields: {
+                text name: "~N~ame" = "Ada";
+                integer age: "~A~ge" = 37;
+                checkbox logs: "~L~ogs" = true;
+                choice theme: "~T~heme" = ["Light", "Dark"], selected(1);
+                select mode: "~M~ode" = ["Auto", "Manual", "System"], selected(2);
+            },
+        };
+
+        assert_eq!(
+            spec.state_fields().collect::<Vec<_>>(),
+            vec![
+                ("name", FormStateType::String),
+                ("age", FormStateType::I64),
+                ("logs", FormStateType::Bool),
+                ("theme", FormStateType::Usize),
+                ("mode", FormStateType::Usize),
+            ]
+        );
+        assert_eq!(
+            spec.field_specs()[0].control().state_type(),
+            FormStateType::String
+        );
     }
 
     #[test]
