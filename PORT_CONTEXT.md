@@ -572,6 +572,9 @@ Current first slice:
       `form_spec_with_data(...)` perform the same flow through a `FormData`
       adapter, so plain Rust structs can own the app state while `FormState`
       remains the form-boundary representation
+    - `Application::form_text_with_drivers(...)` / `form_text(...)`,
+      `form_text_with_state...`, and `form_text_with_data...` parse the text
+      DSL and then delegate into the same spec/state/data execution paths
     - invalid specs fail with `io::ErrorKind::InvalidInput` before opening a
       modal dialog
   - form buttons can now carry semantic action keys:

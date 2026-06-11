@@ -9,7 +9,9 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
-    declarative::{FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues},
+    declarative::{
+        FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues, parse_form_spec,
+    },
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
@@ -985,6 +987,27 @@ impl Application {
         })
     }
 
+    /// Parses, validates, builds, and displays a text declarative form
+    /// specification using the supplied drivers.
+    pub fn form_text_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        source: &str,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<FormDialogResult> {
+        let form_spec = parse_form_spec(source)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.form_spec_with_drivers(form_spec, input, output)
+    }
+
+    /// Parses, validates, builds, and displays a text declarative form
+    /// specification with the built-in platform drivers.
+    pub fn form_text(&mut self, source: &str) -> io::Result<FormDialogResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.form_text_with_drivers(source, input, output)
+        })
+    }
+
     /// Binds a semantic declarative form specification from state, displays it
     /// using the supplied drivers, and writes accepted results back to state.
     pub fn form_spec_with_state_and_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -1009,6 +1032,34 @@ impl Application {
     ) -> io::Result<FormDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.form_spec_with_state_and_drivers(form_spec, state, input, output)
+        })
+    }
+
+    /// Parses a text declarative form specification, binds it from state,
+    /// displays it using the supplied drivers, and writes accepted results back
+    /// to state.
+    pub fn form_text_with_state_and_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        source: &str,
+        state: &mut FormState,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<FormDialogResult> {
+        let form_spec = parse_form_spec(source)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.form_spec_with_state_and_drivers(form_spec, state, input, output)
+    }
+
+    /// Parses a text declarative form specification, binds it from state,
+    /// displays it with the built-in platform drivers, and writes accepted
+    /// results back to state.
+    pub fn form_text_with_state(
+        &mut self,
+        source: &str,
+        state: &mut FormState,
+    ) -> io::Result<FormDialogResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.form_text_with_state_and_drivers(source, state, input, output)
         })
     }
 
@@ -1045,6 +1096,38 @@ impl Application {
     ) -> io::Result<FormDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.form_spec_with_data_and_drivers(form_spec, data, input, output)
+        })
+    }
+
+    /// Parses a text declarative form specification, converts plain app data to
+    /// form state, displays it using the supplied drivers, and writes accepted
+    /// results back to the app data.
+    pub fn form_text_with_data_and_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+        D: FormData + ?Sized,
+    >(
+        &mut self,
+        source: &str,
+        data: &mut D,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<FormDialogResult> {
+        let form_spec = parse_form_spec(source)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.form_spec_with_data_and_drivers(form_spec, data, input, output)
+    }
+
+    /// Parses a text declarative form specification, converts plain app data to
+    /// form state, displays it with the built-in platform drivers, and writes
+    /// accepted results back to the app data.
+    pub fn form_text_with_data<D: FormData + ?Sized>(
+        &mut self,
+        source: &str,
+        data: &mut D,
+    ) -> io::Result<FormDialogResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.form_text_with_data_and_drivers(source, data, input, output)
         })
     }
 
@@ -2238,6 +2321,16 @@ mod tests {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    const USER_TEXT_FORM: &str = r#"
+        form "User" {
+            id: 185;
+            text name: "~N~ame" = "";
+            text city: "~C~ity" = "Berlin";
+            default ok: "~O~K";
+            cancel cancel: "~C~ancel";
+        }
+    "#;
+
     fn output_contains(output: &MemoryOutputDriver, needle: &str) -> bool {
         output.surface().is_some_and(|surface| {
             surface.rows().any(|row| {
@@ -2629,6 +2722,47 @@ mod tests {
     }
 
     #[test]
+    fn form_text_with_drivers_parses_builds_and_executes_spec() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('A'),
+            char_key('d'),
+            char_key('a'),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_text_with_drivers(USER_TEXT_FORM, &mut input, &mut output)
+            .expect("text form spec executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.action_key(), Some("ok"));
+        assert_eq!(result.value("name"), Some("Ada"));
+        assert_eq!(result.value("city"), Some("Berlin"));
+    }
+
+    #[test]
+    fn form_text_with_drivers_rejects_invalid_text_before_modal_execution() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let source = r#"
+            form "Bad" {
+                select theme: "~T~heme" = ["Light"], selected: 2;
+            }
+        "#;
+        let mut input =
+            MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Enter)]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let error = app
+            .form_text_with_drivers(source, &mut input, &mut output)
+            .expect_err("invalid text spec is rejected");
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(output.render_count(), 0);
+    }
+
+    #[test]
     fn form_spec_with_state_commits_accepted_values_to_state() {
         let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
         let mut state = FormState::from_pairs([("name", "Ada"), ("city", "Berlin")]);
@@ -2691,6 +2825,30 @@ mod tests {
     }
 
     #[test]
+    fn form_text_with_state_commits_accepted_values_to_state() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut state = FormState::from_pairs([("name", "Ada"), ("city", "Paris")]);
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('G'),
+            char_key('r'),
+            char_key('a'),
+            char_key('c'),
+            char_key('e'),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_text_with_state_and_drivers(USER_TEXT_FORM, &mut state, &mut input, &mut output)
+            .expect("stateful text spec executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.action_key(), Some("ok"));
+        assert_eq!(state.get("name"), Some("Grace"));
+        assert_eq!(state.get("city"), Some("Paris"));
+    }
+
+    #[test]
     fn form_spec_with_data_commits_accepted_values_to_app_data() {
         #[derive(Debug, PartialEq, Eq)]
         struct UserProfile {
@@ -2741,6 +2899,57 @@ mod tests {
         let result = app
             .form_spec_with_data_and_drivers(spec, &mut profile, &mut input, &mut output)
             .expect("data-backed spec executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.action_key(), Some("ok"));
+        assert_eq!(
+            profile,
+            UserProfile {
+                name: "Grace".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn form_text_with_data_commits_accepted_values_to_app_data() {
+        #[derive(Debug, PartialEq, Eq)]
+        struct UserProfile {
+            name: String,
+        }
+
+        impl FormData for UserProfile {
+            type Error = FormDataError;
+
+            fn to_form_state(&self) -> FormState {
+                FormState::from_pairs([("name", self.name.as_str())])
+            }
+
+            fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
+                self.name = state
+                    .get("name")
+                    .ok_or_else(|| FormDataError::missing_key("name"))?
+                    .to_string();
+                Ok(())
+            }
+        }
+
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut profile = UserProfile {
+            name: "Ada".to_string(),
+        };
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('G'),
+            char_key('r'),
+            char_key('a'),
+            char_key('c'),
+            char_key('e'),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_text_with_data_and_drivers(USER_TEXT_FORM, &mut profile, &mut input, &mut output)
+            .expect("data-backed text spec executes");
 
         assert!(result.accepted());
         assert_eq!(result.action_key(), Some("ok"));
