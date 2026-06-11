@@ -577,6 +577,9 @@ Current first slice:
       DSL and then delegate into the same spec/state/data execution paths
     - invalid specs fail with `io::ErrorKind::InvalidInput` before opening a
       modal dialog
+    - `fvision::prelude::*` now exports the text parser and `FormData` adapter
+      types, and `examples/declarative_form.rs` demonstrates text DSL plus
+      plain Rust app state through memory drivers
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

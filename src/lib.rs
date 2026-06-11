@@ -90,10 +90,11 @@ pub mod prelude {
     pub use crate::core::*;
     pub use crate::declarative::{
         ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction, FormActionSpec,
-        FormControlBuilder, FormControlSpec, FormDialog, FormDialogBuilder, FormDialogResult,
-        FormField, FormFieldBuilder, FormFieldKind, FormFieldSpec, FormFieldValue, FormModel,
-        FormSpec, FormSpecError, FormState, FormValues, InputLineBuilder, Node, SelectBuilder,
-        button, checkbox, choice, dialog, field, form, form_spec, input, int_input, select,
+        FormControlBuilder, FormControlSpec, FormData, FormDataError, FormDialog,
+        FormDialogBuilder, FormDialogResult, FormField, FormFieldBuilder, FormFieldKind,
+        FormFieldSpec, FormFieldValue, FormModel, FormSpec, FormSpecError, FormSpecParseError,
+        FormState, FormValues, InputLineBuilder, Node, SelectBuilder, button, checkbox, choice,
+        dialog, field, form, form_spec, input, int_input, parse_form_spec, select,
     };
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
