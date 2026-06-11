@@ -932,6 +932,10 @@ impl Application {
                 .root
                 .check_boxes_checked_mask_value(field.control_id())
                 .map(|mask| (mask & 1 != 0).to_string()),
+            crate::declarative::FormFieldKind::Choice => self
+                .root
+                .radio_buttons_selected_value(field.control_id())
+                .map(|selected| selected.to_string()),
         });
         let _ = self.root.end_modal(child_id);
         let result = result?;
@@ -2114,7 +2118,7 @@ mod tests {
 
     use crate::{
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
-        declarative::{FormState, button, checkbox, dialog, input},
+        declarative::{FormState, button, checkbox, choice, dialog, input},
         driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
@@ -2392,6 +2396,32 @@ mod tests {
 
         assert!(result.accepted());
         assert_eq!(result.value_bool("logs"), Some(true));
+    }
+
+    #[test]
+    fn form_dialog_choice_field_returns_selected_index() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let form = dialog("Settings")
+            .id(WidgetId::new(140))
+            .form()
+            .choice_field(
+                "theme",
+                "~T~heme",
+                choice(["~L~ight", "~D~ark"]).selected(0),
+            )
+            .build();
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            key(KeyCode::Down),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_dialog_with_drivers(form, &mut input, &mut output)
+            .expect("semantic choice form executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.value_usize("theme").expect("theme parses"), Some(1));
     }
 
     #[test]

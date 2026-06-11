@@ -500,6 +500,16 @@ Current first slice:
     - `FormState::set_bool(...)` / `get_bool(...)`,
       `FormValues::get_bool(...)`, and `FormDialogResult::value_bool(...)`
       provide typed boolean access at the form boundary
+  - one-of-many fields now use real radio-button controls:
+    - `choice([...])` builds a semantic choice control on top of
+      `RadioButtons`
+    - `.choice_field("key", label, choice(...))` and
+      `.bound_choice_field(...)` add radio-backed rows to forms
+    - `FormFieldKind::Choice` makes final value extraction read the selected
+      radio index from the retained tree
+    - `FormState::set_usize(...)` / `get_usize(...)`,
+      `FormValues::get_usize(...)`, and `FormDialogResult::value_usize(...)`
+      provide typed selected-index access at the form boundary
 - exact `Rect` bounds remain available only as an escape hatch; they are not
   the primary declarative authoring model
 - this is not yet full Slint-style reconciliation. Remaining declarative work:
