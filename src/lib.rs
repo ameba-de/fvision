@@ -91,6 +91,7 @@ pub mod prelude {
     pub use crate::declarative::{
         ButtonBuilder, DialogBuilder, FormDialog, FormDialogBuilder, FormDialogResult, FormField,
         FormFieldValue, FormState, FormValues, InputLineBuilder, Node, button, dialog, input,
+        int_input,
     };
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,

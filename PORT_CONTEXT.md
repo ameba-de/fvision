@@ -484,6 +484,14 @@ Current first slice:
     - `FormDialogResult::apply_accepted_to_state(...)` provides the common
       "only commit on OK" flow
     - this is intentionally not live two-way binding or reconciliation yet
+  - the first typed text-field helpers exist for integer values:
+    - `int_input(value)` builds an integer text field on top of `InputLine`
+    - `input().range(min, max)` attaches the existing range validator
+    - `FormState::set_i64(...)` / `get_i64(...)` and
+      `FormValues::get_i64(...)` / `FormDialogResult::value_i64(...)` provide
+      typed parsing at the form boundary
+    - booleans/options should later use real checkbox/radio/list controls, not
+      text-field shims
 - exact `Rect` bounds remain available only as an escape hatch; they are not
   the primary declarative authoring model
 - this is not yet full Slint-style reconciliation. Remaining declarative work:

@@ -4,7 +4,7 @@
 //! terms of fields and actions, and the builder composes the existing retained
 //! widgets underneath.
 
-use std::{borrow::Cow, collections::BTreeMap};
+use std::{borrow::Cow, collections::BTreeMap, num::ParseIntError};
 
 use crate::{
     core::{CM_CANCEL, CM_OK, CommandId, Rect},
@@ -31,6 +31,12 @@ pub fn dialog(title: impl Into<String>) -> DialogBuilder {
 #[must_use]
 pub fn input() -> InputLineBuilder {
     InputLineBuilder::new()
+}
+
+/// Starts a signed integer input builder for use inside semantic forms.
+#[must_use]
+pub fn int_input(value: i64) -> InputLineBuilder {
+    InputLineBuilder::new().int_value(value)
 }
 
 /// Starts a command button builder for use inside semantic forms.
@@ -510,6 +516,10 @@ impl FormValues {
         self.keyed.get(key).map(String::as_str)
     }
 
+    pub fn get_i64(&self, key: &str) -> Result<Option<i64>, ParseIntError> {
+        self.get(key).map(str::parse).transpose()
+    }
+
     #[must_use]
     pub fn keyed(&self) -> &BTreeMap<String, String> {
         &self.keyed
@@ -566,6 +576,10 @@ impl FormDialogResult {
         self.values.get(key)
     }
 
+    pub fn value_i64(&self, key: &str) -> Result<Option<i64>, ParseIntError> {
+        self.values.get_i64(key)
+    }
+
     #[must_use]
     pub fn into_values(self) -> FormValues {
         self.values
@@ -615,9 +629,17 @@ impl FormState {
         self.values.insert(key.into(), value.into());
     }
 
+    pub fn set_i64(&mut self, key: impl Into<String>, value: i64) {
+        self.set(key, value.to_string());
+    }
+
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&str> {
         self.values.get(key).map(String::as_str)
+    }
+
+    pub fn get_i64(&self, key: &str) -> Result<Option<i64>, ParseIntError> {
+        self.get(key).map(str::parse).transpose()
     }
 
     #[must_use]
@@ -694,6 +716,11 @@ impl InputLineBuilder {
     }
 
     #[must_use]
+    pub fn int_value(self, value: i64) -> Self {
+        self.text(value.to_string())
+    }
+
+    #[must_use]
     pub fn bind_text(mut self, key: &str, state: &FormState) -> Self {
         if let Some(value) = state.get(key) {
             self.text = value.to_string();
@@ -711,6 +738,11 @@ impl InputLineBuilder {
     pub fn validator(mut self, validator: InputValidator) -> Self {
         self.validator = Some(validator);
         self
+    }
+
+    #[must_use]
+    pub fn range(self, min: i64, max: i64) -> Self {
+        self.validator(InputValidator::range(min, max))
     }
 
     #[must_use]
@@ -1032,6 +1064,54 @@ mod tests {
         assert_eq!(state.get("name"), Some("Ada"));
         assert_eq!(state.get("city"), Some("Berlin"));
         assert_eq!(state.get("other"), Some("Keep"));
+    }
+
+    #[test]
+    fn integer_inputs_render_and_parse_values() {
+        let form = dialog("User")
+            .id(WidgetId::new(970))
+            .form()
+            .keyed_field("age", "~A~ge", int_input(42).range(0, 120))
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+
+        let text = rendered_text(&root);
+        let values = form.values_from_root(&root);
+        assert!(text.contains("42"));
+        assert_eq!(values.get_i64("age").expect("age parses"), Some(42));
+    }
+
+    #[test]
+    fn integer_values_report_parse_errors() {
+        let form = dialog("User")
+            .id(WidgetId::new(980))
+            .form()
+            .keyed_field("age", "~A~ge", input().text("oops"))
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert!(values.get_i64("age").is_err());
+        assert_eq!(values.get_i64("missing").expect("missing is ok"), None);
+    }
+
+    #[test]
+    fn form_state_supports_integer_values() {
+        let mut state = FormState::new();
+        state.set_i64("age", 37);
+        let form = dialog("User")
+            .id(WidgetId::new(990))
+            .form()
+            .bound_field("age", "~A~ge", input().range(0, 120), &state)
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 60, 18));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(state.get_i64("age").expect("state parses"), Some(37));
+        assert_eq!(values.get_i64("age").expect("value parses"), Some(37));
     }
 
     #[test]
