@@ -560,6 +560,9 @@ Current first slice:
     - the syntax intentionally mirrors the macro for now: form hints
       (`id`, `help_ctx`, `label_width`, `input_width`), field rows, action rows,
       and comma-separated options
+    - form files can use either flat rows or grouped `fields { ... }` /
+      `actions { ... }` sections; grouped syntax is preferred for examples and
+      larger specs
     - parsed specs run through `FormSpec::validate()` immediately, then build,
       bind, and execute through the same pipeline as builder and macro specs
   - application helpers can now execute declarative specs directly:

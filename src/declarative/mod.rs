@@ -1507,8 +1507,42 @@ impl FormSpecTextParser {
             "text" | "integer" | "checkbox" | "choice" | "select" => {
                 Ok(spec.field(self.parse_field(&keyword)?))
             }
+            "fields" => {
+                self.expect_symbol(FormSpecTokenKind::LBrace)?;
+                let mut fields = Vec::new();
+                while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+                    if self.peek_is(&FormSpecTokenKind::Eof) {
+                        return self.error("expected field row or `}`");
+                    }
+                    let field_kind = self.expect_identifier()?;
+                    if !is_form_spec_field_kind(&field_kind) {
+                        return self.error_at_previous(format!(
+                            "expected field kind, found `{field_kind}`"
+                        ));
+                    }
+                    fields.push(self.parse_field(&field_kind)?);
+                }
+                Ok(spec.fields(fields))
+            }
             "action" | "default" | "cancel" | "button" => {
                 Ok(spec.action(self.parse_action(&keyword)?))
+            }
+            "actions" => {
+                self.expect_symbol(FormSpecTokenKind::LBrace)?;
+                let mut actions = Vec::new();
+                while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+                    if self.peek_is(&FormSpecTokenKind::Eof) {
+                        return self.error("expected action row or `}`");
+                    }
+                    let action_kind = self.expect_identifier()?;
+                    if !is_form_spec_action_kind(&action_kind) {
+                        return self.error_at_previous(format!(
+                            "expected action kind, found `{action_kind}`"
+                        ));
+                    }
+                    actions.push(self.parse_action(&action_kind)?);
+                }
+                Ok(spec.actions(actions))
             }
             _ => self.error(format!("unknown form statement `{keyword}`")),
         }
@@ -1746,6 +1780,14 @@ fn is_form_spec_identifier_start(ch: char) -> bool {
 
 fn is_form_spec_identifier_continue(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+fn is_form_spec_field_kind(value: &str) -> bool {
+    matches!(value, "text" | "integer" | "checkbox" | "choice" | "select")
+}
+
+fn is_form_spec_action_kind(value: &str) -> bool {
+    matches!(value, "action" | "default" | "cancel" | "button")
 }
 
 fn validate_items(key: &str, items: &[String], selected: usize) -> Result<(), FormSpecError> {
@@ -3944,6 +3986,66 @@ mod tests {
             form.action("cancel").map(FormAction::command),
             Some(CM_CANCEL)
         );
+    }
+
+    #[test]
+    fn text_form_spec_parser_accepts_grouped_fields_and_actions() {
+        let spec = parse_form_spec(
+            r#"
+            form "Settings" {
+                input_width: 18;
+                fields {
+                    text name: "~N~ame" = "Ada", required;
+                    integer age: "~A~ge" = 37, range: 0..120;
+                    checkbox logs: "~L~ogs" = true;
+                    select theme: "~T~heme" = ["Light", "Dark"], selected: 1;
+                }
+                actions {
+                    default apply: "~A~pply";
+                    action preview: "~P~review";
+                    cancel cancel: "~C~ancel";
+                }
+            }
+            "#,
+        )
+        .expect("grouped text spec parses");
+
+        assert_eq!(spec.title(), "Settings");
+        assert_eq!(spec.field_specs().len(), 4);
+        assert_eq!(spec.field_specs()[0].key(), "name");
+        assert_eq!(spec.action_specs().len(), 3);
+        assert_eq!(spec.action_specs()[1].action_key(), Some("preview"));
+
+        let form = spec.build().expect("grouped text spec builds");
+        let mut root = Root::new(Rect::new(0, 0, 74, 26));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_i64("age").expect("age parses"), Some(37));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+        assert_eq!(
+            form.action("apply").map(FormAction::role),
+            Some(ButtonRole::Default)
+        );
+    }
+
+    #[test]
+    fn text_form_spec_parser_rejects_wrong_rows_inside_groups() {
+        let error = parse_form_spec(
+            r#"
+            form "Bad" {
+                fields {
+                    default ok: "~O~K";
+                }
+            }
+            "#,
+        )
+        .expect_err("action row is not a field");
+
+        assert_eq!(error.line(), 4);
+        assert!(error.message().contains("expected field kind"));
     }
 
     #[test]

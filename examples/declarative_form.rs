@@ -6,12 +6,16 @@ const PROFILE_FORM: &str = r#"
     form "Profile" {
         id: 700;
         input_width: 16;
-        text name: "~N~ame" = "";
-        text city: "~C~ity" = "";
-        checkbox logs: "~L~ogs" = false;
-        select theme: "~T~heme" = ["Light", "Dark", "System"];
-        default save: "~S~ave";
-        cancel cancel: "~C~ancel";
+        fields {
+            text name: "~N~ame" = "";
+            text city: "~C~ity" = "";
+            checkbox logs: "~L~ogs" = false;
+            select theme: "~T~heme" = ["Light", "Dark", "System"];
+        }
+        actions {
+            default save: "~S~ave";
+            cancel cancel: "~C~ancel";
+        }
     }
 "#;
 
