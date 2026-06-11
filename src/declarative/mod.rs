@@ -592,6 +592,14 @@ impl FormSpec {
             .map(|field| (field.key(), field.state_type()))
     }
 
+    pub fn action_bindings(&self) -> impl Iterator<Item = (&str, &str, ButtonRole)> {
+        self.actions.iter().filter_map(|action| {
+            action
+                .action_key()
+                .map(|key| (key, action.label(), action.role_value()))
+        })
+    }
+
     #[must_use]
     pub fn title(&self) -> &str {
         &self.title
@@ -4027,6 +4035,31 @@ mod tests {
         assert_eq!(
             spec.field_specs()[0].control().state_type(),
             FormStateType::String
+        );
+    }
+
+    #[test]
+    fn form_spec_action_bindings_describe_semantic_actions() {
+        let spec = crate::form_spec! {
+            title: "Settings",
+            fields: {
+                text name: "~N~ame" = "Ada";
+            },
+            actions: {
+                default save: "~S~ave";
+                action preview: "~P~review";
+                cancel cancel: "~C~ancel";
+                button "~H~elp";
+            },
+        };
+
+        assert_eq!(
+            spec.action_bindings().collect::<Vec<_>>(),
+            vec![
+                ("save", "~S~ave", ButtonRole::Default),
+                ("preview", "~P~review", ButtonRole::Normal),
+                ("cancel", "~C~ancel", ButtonRole::Cancel),
+            ]
         );
     }
 

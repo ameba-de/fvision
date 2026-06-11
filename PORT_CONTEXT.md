@@ -548,6 +548,9 @@ Current first slice:
     - `FormStateType`, `FormFieldSpec::state_type()`, and
       `FormSpec::state_fields()` expose the form's adapter-facing schema
       (`String`, `i64`, `bool`, or `usize`) without building retained widgets
+    - `FormSpec::action_bindings()` exposes keyed semantic actions as
+      `(key, label, role)` tuples for future callback/message dispatch code
+      without including unkeyed plain buttons
     - `FormSpec::validate()` catches ambiguous DSL/parser output such as
       duplicate field/action keys, empty choice/select lists, bad selected
       indexes, and invalid integer ranges
