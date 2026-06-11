@@ -9,7 +9,7 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
-    declarative::{FormDialog, FormDialogResult, FormValues},
+    declarative::{FormDialog, FormDialogResult, FormSpec, FormValues},
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
@@ -960,6 +960,28 @@ impl Application {
     pub fn form_dialog(&mut self, form_dialog: FormDialog) -> io::Result<FormDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.form_dialog_with_drivers(form_dialog, input, output)
+        })
+    }
+
+    /// Validates, builds, and displays a semantic declarative form
+    /// specification using the supplied drivers.
+    pub fn form_spec_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        form_spec: FormSpec,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<FormDialogResult> {
+        let form_dialog = form_spec
+            .build()
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.form_dialog_with_drivers(form_dialog, input, output)
+    }
+
+    /// Validates, builds, and displays a semantic declarative form
+    /// specification with the built-in platform drivers.
+    pub fn form_spec(&mut self, form_spec: FormSpec) -> io::Result<FormDialogResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.form_spec_with_drivers(form_spec, input, output)
         })
     }
 
@@ -2482,6 +2504,63 @@ mod tests {
 
         assert!(result.accepted());
         assert_eq!(result.value_usize("theme").expect("theme parses"), Some(1));
+    }
+
+    #[test]
+    fn form_spec_with_drivers_validates_builds_and_executes_spec() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let spec = crate::form_spec! {
+            title: "Settings",
+            id: WidgetId::new(160),
+            fields: {
+                text name: "~N~ame" = "";
+                checkbox logs: "~L~ogs" = false;
+            },
+            actions: {
+                default apply: "~A~pply";
+                cancel cancel: "~C~ancel";
+            },
+        };
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('A'),
+            char_key('d'),
+            char_key('a'),
+            key(KeyCode::Tab),
+            char_key(' '),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_spec_with_drivers(spec, &mut input, &mut output)
+            .expect("semantic form spec executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.action_key(), Some("apply"));
+        assert_eq!(result.value("name"), Some("Ada"));
+        assert_eq!(result.value_bool("logs"), Some(true));
+    }
+
+    #[test]
+    fn form_spec_with_drivers_rejects_invalid_spec_before_modal_execution() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let spec = crate::form_spec! {
+            title: "Bad",
+            id: WidgetId::new(165),
+            fields: {
+                select theme: "~T~heme" = ["Light"], selected(2);
+            },
+        };
+        let mut input =
+            MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Enter)]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let error = app
+            .form_spec_with_drivers(spec, &mut input, &mut output)
+            .expect_err("invalid spec is rejected");
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(output.render_count(), 0);
     }
 
     #[test]

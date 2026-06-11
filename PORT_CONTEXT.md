@@ -546,6 +546,12 @@ Current first slice:
       plain `button`
     - macro output uses ordinary `FormSpec::validate()` / `build()`, so later
       proc macros or text parsers can share the same semantic checks
+  - application helpers can now execute declarative specs directly:
+    - `Application::form_spec_with_drivers(...)` and `form_spec(...)` validate
+      a `FormSpec`, build it through the normal declarative pipeline, and then
+      reuse the existing modal form execution path
+    - invalid specs fail with `io::ErrorKind::InvalidInput` before opening a
+      modal dialog
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
