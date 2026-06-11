@@ -34,6 +34,12 @@ pub fn dialog(title: impl Into<String>) -> DialogBuilder {
     DialogBuilder::new(title)
 }
 
+/// Creates a reusable semantic form descriptor.
+#[must_use]
+pub fn form(title: impl Into<String>) -> FormModel {
+    FormModel::new(title)
+}
+
 /// Starts a single-line input builder for use inside semantic forms.
 #[must_use]
 pub fn input() -> InputLineBuilder {
@@ -176,6 +182,133 @@ impl DialogBuilder {
             Some(id) => id,
             None => DEFAULT_DIALOG_ID,
         }
+    }
+}
+
+/// Reusable semantic form model.
+///
+/// This is the form-level descriptor future macros or parsers can target. It
+/// stores semantic fields and actions as data, then compiles through the same
+/// [`FormDialogBuilder`] path as the fluent builder API.
+#[derive(Debug, Clone)]
+pub struct FormModel {
+    dialog: DialogBuilder,
+    fields: Vec<FormFieldBuilder>,
+    actions: Vec<ButtonBuilder>,
+    label_width: Option<u16>,
+    input_width: Option<u16>,
+}
+
+impl FormModel {
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            dialog: DialogBuilder::new(title),
+            fields: Vec::new(),
+            actions: Vec::new(),
+            label_width: None,
+            input_width: None,
+        }
+    }
+
+    #[must_use]
+    pub fn id(mut self, id: WidgetId) -> Self {
+        self.dialog = self.dialog.id(id);
+        self
+    }
+
+    /// Overrides automatic dialog sizing.
+    ///
+    /// Prefer semantic sizing knobs such as [`Self::input_width`] for ordinary
+    /// forms; exact bounds exist for interoperability with existing layouts.
+    #[must_use]
+    pub fn bounds(mut self, bounds: Rect) -> Self {
+        self.dialog = self.dialog.bounds(bounds);
+        self
+    }
+
+    #[must_use]
+    pub fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.dialog = self.dialog.help_ctx(help_ctx);
+        self
+    }
+
+    #[must_use]
+    pub const fn label_width(mut self, width: u16) -> Self {
+        self.label_width = Some(width);
+        self
+    }
+
+    #[must_use]
+    pub const fn input_width(mut self, width: u16) -> Self {
+        self.input_width = Some(width);
+        self
+    }
+
+    #[must_use]
+    pub fn field(mut self, field: FormFieldBuilder) -> Self {
+        self.fields.push(field);
+        self
+    }
+
+    #[must_use]
+    pub fn fields(mut self, fields: impl IntoIterator<Item = FormFieldBuilder>) -> Self {
+        self.fields.extend(fields);
+        self
+    }
+
+    #[must_use]
+    pub fn action(mut self, action: ButtonBuilder) -> Self {
+        self.actions.push(action);
+        self
+    }
+
+    #[must_use]
+    pub fn actions(mut self, actions: impl IntoIterator<Item = ButtonBuilder>) -> Self {
+        self.actions.extend(actions);
+        self
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.fields = self
+            .fields
+            .into_iter()
+            .map(|field| field.bind(state))
+            .collect();
+        self
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.dialog.title
+    }
+
+    #[must_use]
+    pub fn field_descriptors(&self) -> &[FormFieldBuilder] {
+        &self.fields
+    }
+
+    #[must_use]
+    pub fn action_descriptors(&self) -> &[ButtonBuilder] {
+        &self.actions
+    }
+
+    #[must_use]
+    pub fn into_builder(self) -> FormDialogBuilder {
+        let mut builder = FormDialogBuilder::new(self.dialog).form_fields(self.fields);
+        if let Some(width) = self.label_width {
+            builder = builder.label_width(width);
+        }
+        if let Some(width) = self.input_width {
+            builder = builder.input_width(width);
+        }
+        builder.buttons(self.actions)
+    }
+
+    #[must_use]
+    pub fn build(self) -> FormDialog {
+        self.into_builder().build()
     }
 }
 
@@ -1822,6 +1955,68 @@ mod tests {
         assert_eq!(values.get_bool("logs"), Some(true));
         assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
         assert_eq!(values.get_usize("mode").expect("mode parses"), Some(2));
+    }
+
+    #[test]
+    fn form_model_builds_through_semantic_form_builder() {
+        let model = form("Settings")
+            .id(WidgetId::new(640))
+            .input_width(18)
+            .fields([
+                field("name", "~N~ame", input().text("Ada")),
+                field("logs", "~L~ogs", checkbox(true)),
+            ])
+            .actions([
+                button("~A~pply").default().action("apply"),
+                button("~C~ancel").cancel().action("cancel"),
+            ]);
+        assert_eq!(model.title(), "Settings");
+        assert_eq!(model.field_descriptors().len(), 2);
+        assert_eq!(model.field_descriptors()[0].key(), "name");
+
+        let form = model.build();
+        let mut root = Root::new(Rect::new(0, 0, 70, 20));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(
+            form.field("name").map(FormField::kind),
+            Some(FormFieldKind::Text)
+        );
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(
+            form.action("apply").map(FormAction::role),
+            Some(ButtonRole::Default)
+        );
+        assert_eq!(
+            form.action("cancel").map(FormAction::command),
+            Some(CM_CANCEL)
+        );
+    }
+
+    #[test]
+    fn form_model_bind_preloads_all_field_descriptors() {
+        let mut state = FormState::new();
+        state.set("name", "Ada");
+        state.set_bool("logs", true);
+        state.set_usize("theme", 1);
+        let form = form("Settings")
+            .id(WidgetId::new(645))
+            .fields([
+                field("name", "~N~ame", input()),
+                field("logs", "~L~ogs", checkbox(false)),
+                field("theme", "~T~heme", select(["Light", "Dark"])),
+            ])
+            .bind(&state)
+            .build();
+        let mut root = Root::new(Rect::new(0, 0, 70, 20));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
     }
 
     #[test]

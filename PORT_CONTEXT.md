@@ -523,6 +523,12 @@ Current first slice:
       descriptors, giving future macros or parsers a stable intermediate target
     - `FormFieldBuilder::bind(&state)` preloads text, boolean, radio, and select
       controls from `FormState` by key
+  - reusable semantic form models now exist:
+    - `form("Title").fields([...]).actions([...])` builds a `FormModel`
+      descriptor from field and action descriptors
+    - `FormModel::bind(&state)` preloads all fields by key before compilation
+    - `FormModel::build()` still compiles through `FormDialogBuilder`, so
+      method chains, future macros, and parsers share the same layout path
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
