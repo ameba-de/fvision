@@ -529,6 +529,15 @@ Current first slice:
     - `FormModel::bind(&state)` preloads all fields by key before compilation
     - `FormModel::build()` still compiles through `FormDialogBuilder`, so
       method chains, future macros, and parsers share the same layout path
+  - data-shaped form specifications now exist:
+    - `form_spec("Title")` builds a `FormSpec` from `FormFieldSpec`,
+      `FormControlSpec`, and `FormActionSpec` values
+    - `FormSpec::validate()` catches ambiguous DSL/parser output such as
+      duplicate field/action keys, empty choice/select lists, bad selected
+      indexes, and invalid integer ranges
+    - `FormSpec::build()` validates and then compiles through `FormModel`, so
+      builder APIs, future macros, and future text parsers converge before
+      runtime widget construction
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
