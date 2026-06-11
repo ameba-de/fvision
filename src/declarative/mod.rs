@@ -9,8 +9,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     convert::Infallible,
     error::Error,
-    fmt,
+    fmt, fs, io,
     num::ParseIntError,
+    path::Path,
     str::FromStr,
 };
 
@@ -304,6 +305,15 @@ pub fn form_spec(title: impl Into<String>) -> FormSpec {
 /// macro-authored forms.
 pub fn parse_form_spec(source: &str) -> Result<FormSpec, FormSpecParseError> {
     FormSpecTextParser::new(source)?.parse()
+}
+
+/// Loads and parses a text declarative form specification from disk.
+///
+/// File-system errors are returned as-is. Syntax and semantic form validation
+/// errors are reported as [`io::ErrorKind::InvalidInput`].
+pub fn load_form_spec(path: impl AsRef<Path>) -> io::Result<FormSpec> {
+    let source = fs::read_to_string(path)?;
+    parse_form_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
 }
 
 /// Starts a single-line input builder for use inside semantic forms.
@@ -3981,6 +3991,36 @@ mod tests {
         assert_eq!(spec.title(), "Profile");
         assert_eq!(spec.field_specs()[0].key(), "name");
         assert_eq!(spec.action_specs()[0].action_key(), None);
+    }
+
+    #[test]
+    fn load_form_spec_reads_and_parses_text_dsl_files() {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "fvision-load-form-spec-{}-{}.fvui",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock is after unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            r#"
+            form Profile {
+                text name: "~N~ame" = "Ada";
+                default save: "~S~ave";
+            }
+            "#,
+        )
+        .expect("test form file is written");
+
+        let spec = load_form_spec(&path).expect("form file loads");
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(spec.title(), "Profile");
+        assert_eq!(spec.field_specs()[0].key(), "name");
+        assert_eq!(spec.action_specs()[0].action_key(), Some("save"));
     }
 
     #[test]

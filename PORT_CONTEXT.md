@@ -555,6 +555,8 @@ Current first slice:
   - the first text DSL parser now targets that same data-shaped spec layer:
     - `parse_form_spec(...)` and `FormSpec::from_str(...)` parse a small
       form-only syntax such as `form "Settings" { text name: "~N~ame" = "Ada"; }`
+    - `load_form_spec(...)` reads that syntax from disk, returning file-system
+      errors as-is and parse/validation errors as `io::ErrorKind::InvalidInput`
     - the syntax intentionally mirrors the macro for now: form hints
       (`id`, `help_ctx`, `label_width`, `input_width`), field rows, action rows,
       and comma-separated options
@@ -575,6 +577,9 @@ Current first slice:
     - `Application::form_text_with_drivers(...)` / `form_text(...)`,
       `form_text_with_state...`, and `form_text_with_data...` parse the text
       DSL and then delegate into the same spec/state/data execution paths
+    - `Application::form_file_with_drivers(...)` / `form_file(...)`,
+      `form_file_with_state...`, and `form_file_with_data...` load DSL files
+      and delegate into those same paths
     - invalid specs fail with `io::ErrorKind::InvalidInput` before opening a
       modal dialog
     - `fvision::prelude::*` now exports the text parser and `FormData` adapter
