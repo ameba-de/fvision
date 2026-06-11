@@ -484,6 +484,10 @@ Current first slice:
     - `FormDialogResult::apply_accepted_to_state(...)` provides the common
       "only commit on OK" flow
     - this is intentionally not live two-way binding or reconciliation yet
+    - `FormData` adapts plain Rust app data to/from `FormState`, with fallible
+      commit support for typed parsing and enum-like conversions
+    - `FormDataError` is a small convenience error for hand-written adapters;
+      future derive macros or parsers can generate the same trait target
   - the first typed text-field helpers exist for integer values:
     - `int_input(value)` builds an integer text field on top of `InputLine`
     - `input().range(min, max)` attaches the existing range validator
@@ -556,6 +560,10 @@ Current first slice:
       `form_spec_with_state(...)` bind a `FormSpec` from `FormState`, run it,
       and write accepted results back into the same state while leaving
       cancelled forms unchanged
+    - `Application::form_spec_with_data_and_drivers(...)` and
+      `form_spec_with_data(...)` perform the same flow through a `FormData`
+      adapter, so plain Rust structs can own the app state while `FormState`
+      remains the form-boundary representation
     - invalid specs fail with `io::ErrorKind::InvalidInput` before opening a
       modal dialog
   - form buttons can now carry semantic action keys:

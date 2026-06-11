@@ -7,6 +7,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    convert::Infallible,
     error::Error,
     fmt,
     num::ParseIntError,
@@ -2214,6 +2215,74 @@ impl FormState {
     }
 }
 
+/// Fallible adapter between plain Rust app data and string-backed form state.
+///
+/// This keeps the current declarative form boundary small while giving later
+/// derive macros or text DSL compilers a stable target: generate a [`FormSpec`],
+/// generate or call a [`FormData`] implementation, then let the application
+/// helper run the form and commit accepted values.
+pub trait FormData {
+    type Error: Error + Send + Sync + 'static;
+
+    fn to_form_state(&self) -> FormState;
+
+    fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error>;
+}
+
+impl FormData for FormState {
+    type Error = Infallible;
+
+    fn to_form_state(&self) -> FormState {
+        self.clone()
+    }
+
+    fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
+        *self = state.clone();
+        Ok(())
+    }
+}
+
+/// Convenience error type for hand-written [`FormData`] implementations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormDataError {
+    message: String,
+}
+
+impl FormDataError {
+    #[must_use]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn missing_key(key: impl AsRef<str>) -> Self {
+        Self::new(format!("missing form value `{}`", key.as_ref()))
+    }
+
+    #[must_use]
+    pub fn invalid_value(key: impl AsRef<str>, source: impl fmt::Display) -> Self {
+        Self::new(format!(
+            "invalid form value for `{}`: {source}",
+            key.as_ref()
+        ))
+    }
+
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for FormDataError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl Error for FormDataError {}
+
 #[derive(Debug, Clone)]
 struct FieldSpec {
     key: Option<String>,
@@ -3596,6 +3665,32 @@ mod tests {
         assert_eq!(state.get("name"), Some("Old"));
         assert!(ok.apply_accepted_to_state(&mut state));
         assert_eq!(state.get("name"), Some("Ada"));
+    }
+
+    #[test]
+    fn form_state_implements_form_data_adapter() {
+        let mut data = FormState::from_pairs([("name", "Old")]);
+        let mut state = data.to_form_state();
+
+        state.set("name", "Ada");
+        state.set_bool("logs", true);
+        data.update_from_form_state(&state)
+            .expect("form state update is infallible");
+
+        assert_eq!(data.get("name"), Some("Ada"));
+        assert_eq!(data.get_bool("logs"), Some(true));
+    }
+
+    #[test]
+    fn form_data_error_reports_missing_and_invalid_values() {
+        let missing = FormDataError::missing_key("name");
+        let invalid = FormDataError::invalid_value("age", "not a number");
+
+        assert_eq!(missing.message(), "missing form value `name`");
+        assert_eq!(
+            invalid.to_string(),
+            "invalid form value for `age`: not a number"
+        );
     }
 
     #[test]

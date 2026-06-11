@@ -9,7 +9,7 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
-    declarative::{FormDialog, FormDialogResult, FormSpec, FormState, FormValues},
+    declarative::{FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues},
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
@@ -1009,6 +1009,42 @@ impl Application {
     ) -> io::Result<FormDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.form_spec_with_state_and_drivers(form_spec, state, input, output)
+        })
+    }
+
+    /// Converts plain app data to form state, displays a semantic declarative
+    /// form using the supplied drivers, and writes accepted results back to the
+    /// app data.
+    pub fn form_spec_with_data_and_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+        D: FormData + ?Sized,
+    >(
+        &mut self,
+        form_spec: FormSpec,
+        data: &mut D,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<FormDialogResult> {
+        let mut state = data.to_form_state();
+        let result = self.form_spec_with_state_and_drivers(form_spec, &mut state, input, output)?;
+        if result.accepted() {
+            data.update_from_form_state(&state)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+        }
+        Ok(result)
+    }
+
+    /// Converts plain app data to form state, displays a semantic declarative
+    /// form with the built-in platform drivers, and writes accepted results
+    /// back to the app data.
+    pub fn form_spec_with_data<D: FormData + ?Sized>(
+        &mut self,
+        form_spec: FormSpec,
+        data: &mut D,
+    ) -> io::Result<FormDialogResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.form_spec_with_data_and_drivers(form_spec, data, input, output)
         })
     }
 
@@ -2180,7 +2216,9 @@ mod tests {
 
     use crate::{
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
-        declarative::{FormState, button, checkbox, choice, dialog, input, select},
+        declarative::{
+            FormData, FormDataError, FormState, button, checkbox, choice, dialog, input, select,
+        },
         driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
@@ -2650,6 +2688,68 @@ mod tests {
         assert!(result.cancelled());
         assert_eq!(result.value("name"), Some("G"));
         assert_eq!(state.get("name"), Some("Ada"));
+    }
+
+    #[test]
+    fn form_spec_with_data_commits_accepted_values_to_app_data() {
+        #[derive(Debug, PartialEq, Eq)]
+        struct UserProfile {
+            name: String,
+        }
+
+        impl FormData for UserProfile {
+            type Error = FormDataError;
+
+            fn to_form_state(&self) -> FormState {
+                FormState::from_pairs([("name", self.name.as_str())])
+            }
+
+            fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
+                self.name = state
+                    .get("name")
+                    .ok_or_else(|| FormDataError::missing_key("name"))?
+                    .to_string();
+                Ok(())
+            }
+        }
+
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut profile = UserProfile {
+            name: "Ada".to_string(),
+        };
+        let spec = crate::form_spec! {
+            title: "User",
+            id: WidgetId::new(180),
+            fields: {
+                text name: "~N~ame" = "";
+            },
+            actions: {
+                default ok: "~O~K";
+                cancel cancel: "~C~ancel";
+            },
+        };
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('G'),
+            char_key('r'),
+            char_key('a'),
+            char_key('c'),
+            char_key('e'),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_spec_with_data_and_drivers(spec, &mut profile, &mut input, &mut output)
+            .expect("data-backed spec executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.action_key(), Some("ok"));
+        assert_eq!(
+            profile,
+            UserProfile {
+                name: "Grace".to_string()
+            }
+        );
     }
 
     #[test]
