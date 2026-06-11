@@ -616,7 +616,17 @@ impl FormSpec {
     }
 
     #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.id
+    }
+
+    #[must_use]
     pub const fn bounds_value(&self) -> Option<Rect> {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn bounds_hint(&self) -> Option<Rect> {
         self.bounds
     }
 
@@ -631,7 +641,17 @@ impl FormSpec {
     }
 
     #[must_use]
+    pub const fn label_width_hint(&self) -> Option<u16> {
+        self.label_width
+    }
+
+    #[must_use]
     pub const fn input_width_value(&self) -> Option<u16> {
+        self.input_width
+    }
+
+    #[must_use]
+    pub const fn input_width_hint(&self) -> Option<u16> {
         self.input_width
     }
 
@@ -4092,17 +4112,25 @@ mod tests {
         };
 
         assert_eq!(spec.id_value(), Some(WidgetId::new(901)));
+        assert_eq!(spec.id_hint(), Some(WidgetId::new(901)));
         assert_eq!(spec.bounds_value(), Some(bounds));
+        assert_eq!(spec.bounds_hint(), Some(bounds));
         assert_eq!(spec.help_context(), 77);
         assert_eq!(spec.label_width_value(), Some(11));
+        assert_eq!(spec.label_width_hint(), Some(11));
         assert_eq!(spec.input_width_value(), Some(18));
+        assert_eq!(spec.input_width_hint(), Some(18));
 
         let defaults = form_spec("Defaults");
         assert_eq!(defaults.id_value(), None);
+        assert_eq!(defaults.id_hint(), None);
         assert_eq!(defaults.bounds_value(), None);
+        assert_eq!(defaults.bounds_hint(), None);
         assert_eq!(defaults.help_context(), HC_NO_CONTEXT);
         assert_eq!(defaults.label_width_value(), None);
+        assert_eq!(defaults.label_width_hint(), None);
         assert_eq!(defaults.input_width_value(), None);
+        assert_eq!(defaults.input_width_hint(), None);
     }
 
     #[test]
