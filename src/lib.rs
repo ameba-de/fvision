@@ -88,6 +88,10 @@ pub mod prelude {
         WindowListCaptions, WindowListResult,
     };
     pub use crate::core::*;
+    pub use crate::declarative::{
+        ButtonBuilder, DialogBuilder, FormDialog, FormDialogBuilder, FormField, InputLineBuilder,
+        Node, button, dialog, input,
+    };
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
         AutoHostKind, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,

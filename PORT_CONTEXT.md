@@ -455,6 +455,29 @@ Possible forms later:
 
 For v1, a typed builder API is likely the simplest path.
 
+Current first slice:
+
+- `src/declarative/mod.rs` now has semantic builder entry points:
+  - `dialog(title)`
+  - `input()`
+  - `button(label)`
+- the first supported target is a modal-style form dialog:
+  - `dialog("User").form().field("~N~ame", input()).buttons([...]).build()`
+  - it compiles to the existing retained `Dialog`, `Label`, `InputLine`, and
+    `Button` widgets rather than introducing a second runtime
+  - labels are automatically linked to fields, so `Alt+<mnemonic>` focuses the
+    corresponding input
+  - dialog size, label/input alignment, button row placement, default OK/Cancel
+    buttons, and default/cancel command wiring are automatic
+  - keyed fields return stable `FormField` handles so application code can keep
+    input widget ids for reading final values from `Root`
+- exact `Rect` bounds remain available only as an escape hatch; they are not
+  the primary declarative authoring model
+- this is not yet full Slint-style reconciliation. Remaining declarative work:
+  stable keys for dynamic trees, state binding, typed actions/callbacks,
+  semantic layout primitives beyond simple forms, and update/reconcile support
+  over an existing retained tree.
+
 ## Repository Layout
 
 Current preferred direction: one public library crate, plus examples.
