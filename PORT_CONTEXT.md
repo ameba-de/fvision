@@ -535,6 +535,8 @@ Current first slice:
     - `FormSpec::validate()` catches ambiguous DSL/parser output such as
       duplicate field/action keys, empty choice/select lists, bad selected
       indexes, and invalid integer ranges
+    - `FormSpec::bind(&state)` preloads text, integer, boolean, radio-choice,
+      and select controls from `FormState` by key before validation/building
     - `FormSpec::build()` validates and then compiles through `FormModel`, so
       builder APIs, future macros, and future text parsers converge before
       runtime widget construction

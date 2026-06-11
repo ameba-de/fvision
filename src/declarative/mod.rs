@@ -526,6 +526,16 @@ impl FormSpec {
     }
 
     #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.fields = self
+            .fields
+            .into_iter()
+            .map(|field| field.bind(state))
+            .collect();
+        self
+    }
+
+    #[must_use]
     pub fn title(&self) -> &str {
         &self.title
     }
@@ -672,6 +682,12 @@ impl FormFieldSpec {
     #[must_use]
     pub fn with_control(mut self, control: FormControlSpec) -> Self {
         self.control = control;
+        self
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.control = self.control.bind(&self.key, state);
         self
     }
 
@@ -829,6 +845,33 @@ impl FormControlSpec {
     pub fn height(mut self, new_height: u16) -> Self {
         if let Self::Choice { height, .. } = &mut self {
             *height = Some(new_height);
+        }
+        self
+    }
+
+    #[must_use]
+    pub fn bind(mut self, key: &str, state: &FormState) -> Self {
+        match &mut self {
+            Self::Text { value, .. } => {
+                if let Some(bound) = state.get(key) {
+                    *value = bound.to_string();
+                }
+            }
+            Self::Integer { value, .. } => {
+                if let Ok(Some(bound)) = state.get_i64(key) {
+                    *value = bound;
+                }
+            }
+            Self::CheckBox { checked, .. } => {
+                if let Some(bound) = state.get_bool(key) {
+                    *checked = bound;
+                }
+            }
+            Self::Choice { selected, .. } | Self::Select { selected, .. } => {
+                if let Ok(Some(bound)) = state.get_usize(key) {
+                    *selected = bound;
+                }
+            }
         }
         self
     }
@@ -2974,6 +3017,57 @@ mod tests {
             form.action("cancel").map(FormAction::command),
             Some(CM_CANCEL)
         );
+    }
+
+    #[test]
+    fn form_spec_bind_preloads_all_control_kinds_from_state() {
+        let mut state = FormState::new();
+        state.set("name", "Grace");
+        state.set_i64("age", 48);
+        state.set_bool("logs", true);
+        state.set_usize("theme", 1);
+        state.set_usize("mode", 2);
+        let spec = crate::form_spec! {
+            title: "Settings",
+            id: WidgetId::new(648),
+            fields: {
+                text name: "~N~ame" = "Ada";
+                integer age: "~A~ge" = 37, range(0, 120);
+                checkbox logs: "~L~ogs" = false;
+                choice theme: "~T~heme" = ["Light", "Dark"];
+                select mode: "~M~ode" = ["Auto", "Manual", "System"];
+            },
+        }
+        .bind(&state);
+        let form = spec.build().expect("bound spec builds");
+        let mut root = Root::new(Rect::new(0, 0, 74, 28));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get("name"), Some("Grace"));
+        assert_eq!(values.get_i64("age").expect("age parses"), Some(48));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+        assert_eq!(values.get_usize("mode").expect("mode parses"), Some(2));
+    }
+
+    #[test]
+    fn form_spec_bind_keeps_defaults_for_missing_or_unparseable_values() {
+        let state = FormState::from_pairs([("age", "not-a-number"), ("theme", "also-nope")]);
+        let spec = form_spec("Settings")
+            .fields([
+                FormFieldSpec::integer("age", "~A~ge", 37),
+                FormFieldSpec::select("theme", "~T~heme", ["Light", "Dark"])
+                    .with_control(FormControlSpec::select(["Light", "Dark"]).selected(1)),
+            ])
+            .bind(&state);
+        let form = spec.build().expect("bound spec builds");
+        let mut root = Root::new(Rect::new(0, 0, 70, 20));
+        root.push_child(form.clone().into());
+        let values = form.values_from_root(&root);
+
+        assert_eq!(values.get_i64("age").expect("age parses"), Some(37));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
     }
 
     #[test]
