@@ -510,6 +510,15 @@ Current first slice:
     - `FormState::set_usize(...)` / `get_usize(...)`,
       `FormValues::get_usize(...)`, and `FormDialogResult::value_usize(...)`
       provide typed selected-index access at the form boundary
+  - form buttons can now carry semantic action keys:
+    - `button("~A~pply").action("apply")` records a stable action handle while
+      still compiling to an ordinary command-emitting `Button`
+    - `FormAction` exposes the action key, label, button id, resolved command,
+      and dialog button role
+    - ordinary action buttons without explicit commands get generated private
+      command ids; default/cancel buttons keep `CM_OK` / `CM_CANCEL`
+    - `FormDialogResult::action_key()` / `is_action(...)` report which semantic
+      action ended a modal form, alongside the existing raw command id
 - exact `Rect` bounds remain available only as an escape hatch; they are not
   the primary declarative authoring model
 - this is not yet full Slint-style reconciliation. Remaining declarative work:

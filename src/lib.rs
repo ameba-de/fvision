@@ -89,7 +89,7 @@ pub mod prelude {
     };
     pub use crate::core::*;
     pub use crate::declarative::{
-        ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormDialog,
+        ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction, FormDialog,
         FormDialogBuilder, FormDialogResult, FormField, FormFieldKind, FormFieldValue, FormState,
         FormValues, InputLineBuilder, Node, button, checkbox, choice, dialog, input, int_input,
     };

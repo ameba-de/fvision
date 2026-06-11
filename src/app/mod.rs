@@ -918,6 +918,7 @@ impl Application {
         output: &mut O,
     ) -> io::Result<FormDialogResult> {
         let fields = form_dialog.fields().to_vec();
+        let actions = form_dialog.actions().to_vec();
         let child: WidgetNode = form_dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
@@ -939,7 +940,15 @@ impl Application {
         });
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok(FormDialogResult::new(result, values))
+        let action_key = result.and_then(|command| {
+            actions
+                .iter()
+                .find(|action| action.command() == command)
+                .map(|action| action.key().to_string())
+        });
+        Ok(FormDialogResult::new_with_action(
+            result, action_key, values,
+        ))
     }
 
     /// Displays a semantic declarative form dialog with the built-in platform
@@ -2347,6 +2356,29 @@ mod tests {
         assert!(result.cancelled());
         assert_eq!(result.command(), Some(CM_CANCEL));
         assert_eq!(result.value("name"), Some("Ada"));
+    }
+
+    #[test]
+    fn form_dialog_result_reports_semantic_action_key() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let form = dialog("Actions")
+            .id(WidgetId::new(115))
+            .form()
+            .button(button("~A~pply").default().action("apply"))
+            .button(button("~C~ancel").cancel().action("cancel"))
+            .build();
+        let mut input =
+            MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Enter)]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_dialog_with_drivers(form, &mut input, &mut output)
+            .expect("semantic action form executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.command(), Some(CM_OK));
+        assert_eq!(result.action_key(), Some("apply"));
+        assert!(result.is_action("apply"));
     }
 
     #[test]

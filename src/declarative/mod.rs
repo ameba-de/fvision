@@ -20,6 +20,8 @@ const FIELD_INPUT_OFFSET: u64 = 101;
 const FIELD_STRIDE: u64 = 10;
 const BUTTON_OFFSET: u64 = 1_000;
 const BUTTON_STRIDE: u64 = 10;
+const ACTION_COMMAND_BASE: u32 = 0x8000_0000;
+const ACTION_COMMAND_STRIDE: u32 = 64;
 
 /// Starts a semantic dialog builder.
 #[must_use]
@@ -428,14 +430,25 @@ impl FormDialogBuilder {
         let button_y = bounds.size.height.saturating_sub(4) as i32;
         let button_row_width = row_width(&button_widths, 2);
         let mut button_x = ((bounds.size.width.saturating_sub(button_row_width)) / 2) as i32;
+        let mut action_handles = Vec::new();
         for (index, button) in buttons.into_iter().enumerate() {
             let id = button
                 .id
                 .unwrap_or_else(|| base_id.child(BUTTON_OFFSET + index as u64 * BUTTON_STRIDE));
             let width = button_widths[index];
+            let command = button.resolved_command(base_id, index);
+            if let Some(action_key) = button.action_key.clone() {
+                action_handles.push(FormAction {
+                    key: action_key,
+                    label: button.label.clone(),
+                    button_id: id,
+                    command,
+                    role: button.role,
+                });
+            }
             dialog.push_child(
                 button
-                    .build(id, Rect::new(button_x, button_y, width, 2))
+                    .build_with_command(id, Rect::new(button_x, button_y, width, 2), command)
                     .into(),
             );
             button_x += i32::from(width) + 2;
@@ -444,6 +457,7 @@ impl FormDialogBuilder {
         FormDialog {
             dialog,
             fields: field_handles,
+            actions: action_handles,
         }
     }
 }
@@ -453,6 +467,7 @@ impl FormDialogBuilder {
 pub struct FormDialog {
     dialog: Dialog,
     fields: Vec<FormField>,
+    actions: Vec<FormAction>,
 }
 
 impl FormDialog {
@@ -477,10 +492,25 @@ impl FormDialog {
     }
 
     #[must_use]
+    pub fn actions(&self) -> &[FormAction] {
+        &self.actions
+    }
+
+    #[must_use]
     pub fn field(&self, key: &str) -> Option<&FormField> {
         self.fields
             .iter()
             .find(|field| field.key.as_deref() == Some(key))
+    }
+
+    #[must_use]
+    pub fn action(&self, key: &str) -> Option<&FormAction> {
+        self.actions.iter().find(|action| action.key == key)
+    }
+
+    #[must_use]
+    pub fn action_for_command(&self, command: CommandId) -> Option<&FormAction> {
+        self.actions.iter().find(|action| action.command == command)
     }
 
     #[must_use]
@@ -559,6 +589,43 @@ pub enum FormFieldKind {
     Text,
     Bool,
     Choice,
+}
+
+/// Stable handle for a semantic form action button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormAction {
+    key: String,
+    label: String,
+    button_id: WidgetId,
+    command: CommandId,
+    role: ButtonRole,
+}
+
+impl FormAction {
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    #[must_use]
+    pub const fn button_id(&self) -> WidgetId {
+        self.button_id
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> CommandId {
+        self.command
+    }
+
+    #[must_use]
+    pub const fn role(&self) -> ButtonRole {
+        self.role
+    }
 }
 
 /// One final field value read from a semantic form.
@@ -686,18 +753,46 @@ impl FormValues {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormDialogResult {
     command: Option<CommandId>,
+    action_key: Option<String>,
     values: FormValues,
 }
 
 impl FormDialogResult {
     #[must_use]
     pub const fn new(command: Option<CommandId>, values: FormValues) -> Self {
-        Self { command, values }
+        Self {
+            command,
+            action_key: None,
+            values,
+        }
+    }
+
+    #[must_use]
+    pub fn new_with_action(
+        command: Option<CommandId>,
+        action_key: Option<String>,
+        values: FormValues,
+    ) -> Self {
+        Self {
+            command,
+            action_key,
+            values,
+        }
     }
 
     #[must_use]
     pub const fn command(&self) -> Option<CommandId> {
         self.command
+    }
+
+    #[must_use]
+    pub fn action_key(&self) -> Option<&str> {
+        self.action_key.as_deref()
+    }
+
+    #[must_use]
+    pub fn is_action(&self, key: &str) -> bool {
+        self.action_key.as_deref() == Some(key)
     }
 
     #[must_use]
@@ -1153,6 +1248,7 @@ pub struct ButtonBuilder {
     id: Option<WidgetId>,
     label: String,
     command: Option<CommandId>,
+    action_key: Option<String>,
     role: ButtonRole,
     width: Option<u16>,
     help_ctx: HelpContext,
@@ -1165,6 +1261,7 @@ impl ButtonBuilder {
             id: None,
             label: label.into(),
             command: None,
+            action_key: None,
             role: ButtonRole::Normal,
             width: None,
             help_ctx: HC_NO_CONTEXT,
@@ -1180,6 +1277,12 @@ impl ButtonBuilder {
     #[must_use]
     pub const fn command(mut self, command: CommandId) -> Self {
         self.command = Some(command);
+        self
+    }
+
+    #[must_use]
+    pub fn action(mut self, key: impl Into<String>) -> Self {
+        self.action_key = Some(key.into());
         self
     }
 
@@ -1218,16 +1321,17 @@ impl ButtonBuilder {
             .unwrap_or_else(|| marked_width(&self.label).saturating_add(4).max(10))
     }
 
-    fn command_or_default(&self) -> CommandId {
+    fn resolved_command(&self, base_id: WidgetId, index: usize) -> CommandId {
         match self.command {
             Some(command) => command,
             None if self.role == ButtonRole::Cancel => CM_CANCEL,
+            None if self.role == ButtonRole::Default => CM_OK,
+            None if self.action_key.is_some() => generated_action_command(base_id, index),
             None => CM_OK,
         }
     }
 
-    fn build(self, id: WidgetId, bounds: Rect) -> Button {
-        let command = self.command_or_default();
+    fn build_with_command(self, id: WidgetId, bounds: Rect, command: CommandId) -> Button {
         Button::new(id, bounds, self.label, command)
             .with_role(self.role)
             .with_help_ctx(self.help_ctx)
@@ -1252,6 +1356,14 @@ fn value_from_root(root: &Root, field: &FormField) -> Option<String> {
             .radio_buttons_selected_value(field.input_id)
             .map(|selected| selected.to_string()),
     }
+}
+
+fn generated_action_command(base_id: WidgetId, index: usize) -> CommandId {
+    CommandId::new(
+        ACTION_COMMAND_BASE
+            .wrapping_add((base_id.0 as u32).wrapping_mul(ACTION_COMMAND_STRIDE))
+            .wrapping_add(index as u32),
+    )
 }
 
 fn parse_bool(value: &str) -> Option<bool> {
@@ -1398,6 +1510,33 @@ mod tests {
 
         assert_eq!(command, None);
         assert_eq!(root.input_line_text_value(input_id).as_deref(), Some(""));
+    }
+
+    #[test]
+    fn action_buttons_expose_semantic_handles() {
+        let form = dialog("Actions")
+            .id(WidgetId::new(850))
+            .form()
+            .button(button("~P~review").action("preview"))
+            .button(button("~C~ancel").cancel().action("cancel"))
+            .build();
+
+        let preview = form.action("preview").expect("preview action");
+        assert_eq!(preview.key(), "preview");
+        assert_eq!(preview.label(), "~P~review");
+        assert_eq!(preview.button_id(), WidgetId::new(1_850));
+        assert_ne!(preview.command(), CM_OK);
+        assert_ne!(preview.command(), CM_CANCEL);
+        assert_eq!(preview.role(), ButtonRole::Normal);
+        assert_eq!(
+            form.action_for_command(preview.command())
+                .map(FormAction::key),
+            Some("preview")
+        );
+
+        let cancel = form.action("cancel").expect("cancel action");
+        assert_eq!(cancel.command(), CM_CANCEL);
+        assert_eq!(cancel.role(), ButtonRole::Cancel);
     }
 
     #[test]
