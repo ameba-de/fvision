@@ -9,7 +9,7 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
-    declarative::{FormDialog, FormDialogResult, FormSpec, FormValues},
+    declarative::{FormDialog, FormDialogResult, FormSpec, FormState, FormValues},
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
@@ -982,6 +982,33 @@ impl Application {
     pub fn form_spec(&mut self, form_spec: FormSpec) -> io::Result<FormDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.form_spec_with_drivers(form_spec, input, output)
+        })
+    }
+
+    /// Binds a semantic declarative form specification from state, displays it
+    /// using the supplied drivers, and writes accepted results back to state.
+    pub fn form_spec_with_state_and_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        form_spec: FormSpec,
+        state: &mut FormState,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<FormDialogResult> {
+        let result = self.form_spec_with_drivers(form_spec.bind(state), input, output)?;
+        let _ = result.apply_accepted_to_state(state);
+        Ok(result)
+    }
+
+    /// Binds a semantic declarative form specification from state, displays it
+    /// with the built-in platform drivers, and writes accepted results back to
+    /// state.
+    pub fn form_spec_with_state(
+        &mut self,
+        form_spec: FormSpec,
+        state: &mut FormState,
+    ) -> io::Result<FormDialogResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.form_spec_with_state_and_drivers(form_spec, state, input, output)
         })
     }
 
@@ -2561,6 +2588,68 @@ mod tests {
 
         assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
         assert_eq!(output.render_count(), 0);
+    }
+
+    #[test]
+    fn form_spec_with_state_commits_accepted_values_to_state() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut state = FormState::from_pairs([("name", "Ada"), ("city", "Berlin")]);
+        let spec = crate::form_spec! {
+            title: "User",
+            id: WidgetId::new(170),
+            fields: {
+                text name: "~N~ame" = "";
+                text city: "~C~ity" = "";
+            },
+            actions: {
+                default ok: "~O~K";
+                cancel cancel: "~C~ancel";
+            },
+        };
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('G'),
+            char_key('r'),
+            char_key('a'),
+            char_key('c'),
+            char_key('e'),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_spec_with_state_and_drivers(spec, &mut state, &mut input, &mut output)
+            .expect("stateful spec executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.action_key(), Some("ok"));
+        assert_eq!(state.get("name"), Some("Grace"));
+        assert_eq!(state.get("city"), Some("Berlin"));
+    }
+
+    #[test]
+    fn form_spec_with_state_leaves_state_unchanged_when_cancelled() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut state = FormState::from_pairs([("name", "Ada")]);
+        let spec = crate::form_spec! {
+            title: "User",
+            id: WidgetId::new(175),
+            fields: {
+                text name: "~N~ame" = "";
+            },
+        };
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('G'),
+            key(KeyCode::Escape),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_spec_with_state_and_drivers(spec, &mut state, &mut input, &mut output)
+            .expect("stateful spec cancels");
+
+        assert!(result.cancelled());
+        assert_eq!(result.value("name"), Some("G"));
+        assert_eq!(state.get("name"), Some("Ada"));
     }
 
     #[test]

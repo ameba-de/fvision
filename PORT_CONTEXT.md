@@ -552,6 +552,10 @@ Current first slice:
     - `Application::form_spec_with_drivers(...)` and `form_spec(...)` validate
       a `FormSpec`, build it through the normal declarative pipeline, and then
       reuse the existing modal form execution path
+    - `Application::form_spec_with_state_and_drivers(...)` and
+      `form_spec_with_state(...)` bind a `FormSpec` from `FormState`, run it,
+      and write accepted results back into the same state while leaving
+      cancelled forms unchanged
     - invalid specs fail with `io::ErrorKind::InvalidInput` before opening a
       modal dialog
   - form buttons can now carry semantic action keys:
