@@ -40,21 +40,10 @@ impl FormData for Profile {
     }
 
     fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
-        self.name = state
-            .get("name")
-            .ok_or_else(|| FormDataError::missing_key("name"))?
-            .to_string();
-        self.city = state
-            .get("city")
-            .ok_or_else(|| FormDataError::missing_key("city"))?
-            .to_string();
-        self.logs = state
-            .get_bool("logs")
-            .ok_or_else(|| FormDataError::missing_key("logs"))?;
-        self.theme = state
-            .get_usize("theme")
-            .map_err(|err| FormDataError::invalid_value("theme", err))?
-            .ok_or_else(|| FormDataError::missing_key("theme"))?;
+        self.name = state.require_string("name")?;
+        self.city = state.require_string("city")?;
+        self.logs = state.require_bool("logs")?;
+        self.theme = state.require_usize("theme")?;
         Ok(())
     }
 }

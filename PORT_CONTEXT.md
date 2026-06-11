@@ -488,6 +488,9 @@ Current first slice:
       commit support for typed parsing and enum-like conversions
     - `FormDataError` is a small convenience error for hand-written adapters;
       future derive macros or parsers can generate the same trait target
+    - `FormState::require*` helpers (`require_string`, `require_i64`,
+      `require_usize`, `require_bool`) now reduce adapter boilerplate while
+      preserving explicit missing/invalid value errors
   - the first typed text-field helpers exist for integer values:
     - `int_input(value)` builds an integer text field on top of `InputLine`
     - `input().range(min, max)` attaches the existing range validator

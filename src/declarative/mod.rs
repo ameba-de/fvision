@@ -2905,6 +2905,31 @@ impl FormState {
         self.get(key).and_then(parse_bool)
     }
 
+    pub fn require(&self, key: &str) -> Result<&str, FormDataError> {
+        self.get(key).ok_or_else(|| FormDataError::missing_key(key))
+    }
+
+    pub fn require_string(&self, key: &str) -> Result<String, FormDataError> {
+        Ok(self.require(key)?.to_string())
+    }
+
+    pub fn require_i64(&self, key: &str) -> Result<i64, FormDataError> {
+        self.require(key)?
+            .parse()
+            .map_err(|err| FormDataError::invalid_value(key, err))
+    }
+
+    pub fn require_usize(&self, key: &str) -> Result<usize, FormDataError> {
+        self.require(key)?
+            .parse()
+            .map_err(|err| FormDataError::invalid_value(key, err))
+    }
+
+    pub fn require_bool(&self, key: &str) -> Result<bool, FormDataError> {
+        let value = self.require(key)?;
+        parse_bool(value).ok_or_else(|| FormDataError::invalid_value(key, "expected true or false"))
+    }
+
     #[must_use]
     pub fn contains_key(&self, key: &str) -> bool {
         self.values.contains_key(key)
@@ -4636,6 +4661,43 @@ mod tests {
         assert_eq!(
             invalid.to_string(),
             "invalid form value for `age`: not a number"
+        );
+    }
+
+    #[test]
+    fn form_state_required_accessors_report_typed_adapter_errors() {
+        let state = FormState::from_pairs([
+            ("name", "Ada"),
+            ("age", "37"),
+            ("logs", "true"),
+            ("theme", "2"),
+            ("bad_number", "oops"),
+            ("bad_bool", "yes"),
+        ]);
+
+        assert_eq!(state.require("name").expect("name exists"), "Ada");
+        assert_eq!(state.require_string("name").expect("name exists"), "Ada");
+        assert_eq!(state.require_i64("age").expect("age parses"), 37);
+        assert_eq!(state.require_usize("theme").expect("theme parses"), 2);
+        assert!(state.require_bool("logs").expect("logs parses"));
+
+        assert_eq!(
+            state.require("missing").expect_err("missing is reported"),
+            FormDataError::missing_key("missing")
+        );
+        assert_eq!(
+            state
+                .require_i64("bad_number")
+                .expect_err("bad integer is reported")
+                .message(),
+            "invalid form value for `bad_number`: invalid digit found in string"
+        );
+        assert_eq!(
+            state
+                .require_bool("bad_bool")
+                .expect_err("bad bool is reported")
+                .message(),
+            "invalid form value for `bad_bool`: expected true or false"
         );
     }
 
