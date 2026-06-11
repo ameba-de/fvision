@@ -1080,6 +1080,120 @@ impl FormControlSpec {
     }
 
     #[must_use]
+    pub fn text_value(&self) -> Option<&str> {
+        match self {
+            Self::Text { value, .. } => Some(value),
+            Self::Integer { .. }
+            | Self::CheckBox { .. }
+            | Self::Choice { .. }
+            | Self::Select { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn integer_value(&self) -> Option<i64> {
+        match self {
+            Self::Integer { value, .. } => Some(*value),
+            Self::Text { .. }
+            | Self::CheckBox { .. }
+            | Self::Choice { .. }
+            | Self::Select { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn checked_value(&self) -> Option<bool> {
+        match self {
+            Self::CheckBox { checked, .. } => Some(*checked),
+            Self::Text { .. }
+            | Self::Integer { .. }
+            | Self::Choice { .. }
+            | Self::Select { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub fn items(&self) -> Option<&[String]> {
+        match self {
+            Self::Choice { items, .. } | Self::Select { items, .. } => Some(items),
+            Self::Text { .. } | Self::Integer { .. } | Self::CheckBox { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn selected_value(&self) -> Option<usize> {
+        match self {
+            Self::Choice { selected, .. } | Self::Select { selected, .. } => Some(*selected),
+            Self::Text { .. } | Self::Integer { .. } | Self::CheckBox { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn max_len_value(&self) -> Option<usize> {
+        match self {
+            Self::Text { max_len, .. } => Some(*max_len),
+            Self::Integer { .. }
+            | Self::CheckBox { .. }
+            | Self::Choice { .. }
+            | Self::Select { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn password_value(&self) -> bool {
+        match self {
+            Self::Text { password, .. } => *password,
+            Self::Integer { .. }
+            | Self::CheckBox { .. }
+            | Self::Choice { .. }
+            | Self::Select { .. } => false,
+        }
+    }
+
+    #[must_use]
+    pub const fn range_value(&self) -> Option<(i64, i64)> {
+        match self {
+            Self::Integer { range, .. } => *range,
+            Self::Text { .. }
+            | Self::CheckBox { .. }
+            | Self::Choice { .. }
+            | Self::Select { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn width_value(&self) -> Option<u16> {
+        match self {
+            Self::Text { width, .. }
+            | Self::Integer { width, .. }
+            | Self::CheckBox { width, .. }
+            | Self::Choice { width, .. }
+            | Self::Select { width, .. } => *width,
+        }
+    }
+
+    #[must_use]
+    pub const fn width_hint(&self) -> Option<u16> {
+        self.width_value()
+    }
+
+    #[must_use]
+    pub const fn height_value(&self) -> Option<u16> {
+        match self {
+            Self::Choice { height, .. } => *height,
+            Self::Text { .. }
+            | Self::Integer { .. }
+            | Self::CheckBox { .. }
+            | Self::Select { .. } => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn height_hint(&self) -> Option<u16> {
+        self.height_value()
+    }
+
+    #[must_use]
     pub fn max_len(mut self, new_max_len: usize) -> Self {
         if let Self::Text { max_len, .. } = &mut self {
             *max_len = new_max_len;
@@ -4274,6 +4388,61 @@ mod tests {
             FormStateType::String
         );
         assert!(spec.field_specs()[0].control().required_value());
+    }
+
+    #[test]
+    fn form_control_specs_expose_authored_values_and_hints() {
+        let text = FormControlSpec::text("secret")
+            .required()
+            .password(true)
+            .max_len(12)
+            .width(20);
+        assert_eq!(text.text_value(), Some("secret"));
+        assert_eq!(text.max_len_value(), Some(12));
+        assert!(text.password_value());
+        assert!(text.required_value());
+        assert_eq!(text.width_value(), Some(20));
+        assert_eq!(text.width_hint(), Some(20));
+        assert_eq!(text.integer_value(), None);
+        assert_eq!(text.items(), None);
+
+        let integer = FormControlSpec::integer(37).range(0, 120).width(6);
+        assert_eq!(integer.integer_value(), Some(37));
+        assert_eq!(integer.range_value(), Some((0, 120)));
+        assert_eq!(integer.width_value(), Some(6));
+        assert_eq!(integer.text_value(), None);
+        assert_eq!(integer.checked_value(), None);
+        assert_eq!(integer.max_len_value(), None);
+        assert!(!integer.password_value());
+
+        let checkbox = FormControlSpec::checkbox(true).width(10);
+        assert_eq!(checkbox.checked_value(), Some(true));
+        assert_eq!(checkbox.width_hint(), Some(10));
+        assert_eq!(checkbox.selected_value(), None);
+
+        let choice = FormControlSpec::choice(["Light", "Dark"])
+            .selected(1)
+            .width(18)
+            .height(2);
+        assert_eq!(
+            choice.items(),
+            Some(&["Light".to_string(), "Dark".to_string()][..])
+        );
+        assert_eq!(choice.selected_value(), Some(1));
+        assert_eq!(choice.width_hint(), Some(18));
+        assert_eq!(choice.height_value(), Some(2));
+        assert_eq!(choice.height_hint(), Some(2));
+
+        let select = FormControlSpec::select(["Auto", "Manual"])
+            .selected(1)
+            .width(16);
+        assert_eq!(
+            select.items(),
+            Some(&["Auto".to_string(), "Manual".to_string()][..])
+        );
+        assert_eq!(select.selected_value(), Some(1));
+        assert_eq!(select.width_hint(), Some(16));
+        assert_eq!(select.height_hint(), None);
     }
 
     #[test]

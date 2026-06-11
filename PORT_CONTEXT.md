@@ -551,6 +551,10 @@ Current first slice:
     - `FormStateField` and `FormSpec::state_schema()` expose richer borrowed
       schema rows with key, label, value type, and requiredness for future DSL
       compilers and adapter/code generation
+    - `FormControlSpec` exposes authored control values, constraints, option
+      lists, selected indexes, and width/height hints through read accessors so
+      DSL compilers do not need to destructure enum variants for normal schema
+      inspection
     - `FormSpec::action_bindings()` exposes keyed semantic actions as
       `(key, label, role)` tuples for future callback/message dispatch code
       without including unkeyed plain buttons
