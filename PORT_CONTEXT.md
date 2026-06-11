@@ -542,6 +542,9 @@ Current first slice:
   - data-shaped form specifications now exist:
     - `form_spec("Title")` builds a `FormSpec` from `FormFieldSpec`,
       `FormControlSpec`, and `FormActionSpec` values
+    - `FormSpec::state(...)` / `state_name()` carry an optional backing
+      state/model name for future DSL compilers or adapter generation; this is
+      metadata only and does not change runtime binding yet
     - `FormSpec::validate()` catches ambiguous DSL/parser output such as
       duplicate field/action keys, empty choice/select lists, bad selected
       indexes, and invalid integer ranges
@@ -567,8 +570,8 @@ Current first slice:
     - `load_form_spec(...)` reads that syntax from disk, returning file-system
       errors as-is and parse/validation errors as `io::ErrorKind::InvalidInput`
     - the syntax intentionally mirrors the macro for now: form hints
-      (`id`, `help_ctx`, `label_width`, `input_width`), field rows, action rows,
-      and comma-separated options
+      (`state`, `id`, `help_ctx`, `label_width`, `input_width`), field rows,
+      action rows, and comma-separated options
     - form files can use either flat rows or grouped `fields { ... }` /
       `actions { ... }` sections; grouped syntax is preferred for examples and
       larger specs

@@ -47,6 +47,7 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// # use fvision::{form_spec, widgets::WidgetId};
 /// let spec = form_spec! {
 ///     title: "Settings",
+///     state: Settings,
 ///     id: WidgetId::new(42),
 ///     input_width: 18,
 ///     fields: {
@@ -66,6 +67,7 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 macro_rules! form_spec {
     (
         title: $title:expr
+        $(, state: $state:path)?
         $(, id: $id:expr)?
         $(, bounds: $bounds:expr)?
         $(, help_ctx: $help_ctx:expr)?
@@ -78,6 +80,7 @@ macro_rules! form_spec {
         #[allow(clippy::vec_init_then_push)]
         {
             let mut spec = $crate::declarative::FormSpec::new($title)
+                $(.state(stringify!($state)))?
                 $(.id($id))?
                 $(.bounds($bounds))?
                 $(.help_ctx($help_ctx))?
@@ -469,6 +472,7 @@ impl DialogBuilder {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormSpec {
     title: String,
+    state_name: Option<String>,
     id: Option<WidgetId>,
     bounds: Option<Rect>,
     help_ctx: HelpContext,
@@ -483,6 +487,7 @@ impl FormSpec {
     pub fn new(title: impl Into<String>) -> Self {
         Self {
             title: title.into(),
+            state_name: None,
             id: None,
             bounds: None,
             help_ctx: HC_NO_CONTEXT,
@@ -491,6 +496,12 @@ impl FormSpec {
             fields: Vec::new(),
             actions: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn state(mut self, name: impl Into<String>) -> Self {
+        self.state_name = Some(name.into());
+        self
     }
 
     #[must_use]
@@ -569,6 +580,11 @@ impl FormSpec {
     #[must_use]
     pub fn title(&self) -> &str {
         &self.title
+    }
+
+    #[must_use]
+    pub fn state_name(&self) -> Option<&str> {
+        self.state_name.as_deref()
     }
 
     #[must_use]
@@ -1515,6 +1531,12 @@ impl FormSpecTextParser {
                 let help_ctx = self.expect_u32()?;
                 self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                 Ok(spec.help_ctx(help_ctx))
+            }
+            "state" => {
+                self.consume_symbol(&FormSpecTokenKind::Colon);
+                let state_name = self.expect_identifier()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.state(state_name))
             }
             "label_width" => {
                 self.expect_symbol(FormSpecTokenKind::Colon)?;
@@ -4070,6 +4092,7 @@ mod tests {
     fn form_spec_macro_builds_validated_form_specs() {
         let spec = crate::form_spec! {
             title: "Settings",
+            state: SettingsState,
             id: WidgetId::new(647),
             input_width: 18,
             fields: {
@@ -4088,6 +4111,7 @@ mod tests {
 
         assert!(spec.validate().is_ok());
         assert_eq!(spec.title(), "Settings");
+        assert_eq!(spec.state_name(), Some("SettingsState"));
         assert_eq!(spec.field_specs().len(), 5);
         assert_eq!(spec.field_specs()[0].key(), "name");
         assert_eq!(spec.action_specs().len(), 3);
@@ -4139,6 +4163,7 @@ mod tests {
             r#"
             // A deliberately small, form-only text DSL.
             form "Settings" {
+                state: SettingsState;
                 id: 649;
                 input_width: 18;
                 text name: "~N~ame" = "Ada", required, max_len: 40;
@@ -4155,6 +4180,7 @@ mod tests {
         .expect("text spec parses");
 
         assert_eq!(spec.title(), "Settings");
+        assert_eq!(spec.state_name(), Some("SettingsState"));
         assert_eq!(spec.field_specs().len(), 5);
         assert_eq!(spec.action_specs()[1].action_key(), Some("preview"));
 
@@ -4176,6 +4202,29 @@ mod tests {
         assert_eq!(
             form.action("cancel").map(FormAction::command),
             Some(CM_CANCEL)
+        );
+    }
+
+    #[test]
+    fn text_form_spec_parser_accepts_colonless_state_name() {
+        let spec = parse_form_spec(
+            r#"
+            form "Profile" {
+                state Profile;
+                fields {
+                    text name: "~N~ame";
+                }
+            }
+            "#,
+        )
+        .expect("state-bearing text spec parses");
+
+        assert_eq!(spec.state_name(), Some("Profile"));
+        assert_eq!(
+            spec.initial_state()
+                .require_string("name")
+                .expect("name exists"),
+            ""
         );
     }
 
