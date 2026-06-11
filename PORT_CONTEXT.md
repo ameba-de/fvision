@@ -519,12 +519,17 @@ Current first slice:
       command ids; default/cancel buttons keep `CM_OK` / `CM_CANCEL`
     - `FormDialogResult::action_key()` / `is_action(...)` report which semantic
       action ended a modal form, alongside the existing raw command id
+  - keyed form controls and semantic action buttons now derive their fallback
+    widget ids from their keys, so reordering a declarative form no longer
+    changes those generated runtime handles
+    - ordinary semantic action buttons also derive generated private command ids
+      from their action keys instead of their button positions
 - exact `Rect` bounds remain available only as an escape hatch; they are not
   the primary declarative authoring model
 - this is not yet full Slint-style reconciliation. Remaining declarative work:
-  stable keys for dynamic trees, state binding, typed actions/callbacks,
-  semantic layout primitives beyond simple forms, and update/reconcile support
-  over an existing retained tree.
+  full dynamic tree reconciliation, richer state binding, typed
+  actions/callbacks, semantic layout primitives beyond simple forms, and
+  update/reconcile support over an existing retained tree.
 
 ## Repository Layout
 

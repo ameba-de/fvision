@@ -21,7 +21,12 @@ const FIELD_STRIDE: u64 = 10;
 const BUTTON_OFFSET: u64 = 1_000;
 const BUTTON_STRIDE: u64 = 10;
 const ACTION_COMMAND_BASE: u32 = 0x8000_0000;
-const ACTION_COMMAND_STRIDE: u32 = 64;
+const FIELD_LABEL_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0001;
+const FIELD_INPUT_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0002;
+const ACTION_BUTTON_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0003;
+const ACTION_COMMAND_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0004;
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 /// Starts a semantic dialog builder.
 #[must_use]
@@ -382,11 +387,20 @@ impl FormDialogBuilder {
         let mut field_handles = Vec::with_capacity(fields.len());
         let mut y = 2i32;
         for (index, field) in fields.into_iter().enumerate() {
-            let label_id = base_id.child(FIELD_LABEL_OFFSET + index as u64 * FIELD_STRIDE);
-            let control_id = field
-                .control
-                .id()
-                .unwrap_or_else(|| base_id.child(FIELD_INPUT_OFFSET + index as u64 * FIELD_STRIDE));
+            let label_id = keyed_or_indexed_widget_id(
+                base_id,
+                FIELD_LABEL_KEY_NAMESPACE,
+                field.key.as_deref(),
+                FIELD_LABEL_OFFSET + index as u64 * FIELD_STRIDE,
+            );
+            let control_id = field.control.id().unwrap_or_else(|| {
+                keyed_or_indexed_widget_id(
+                    base_id,
+                    FIELD_INPUT_KEY_NAMESPACE,
+                    field.key.as_deref(),
+                    FIELD_INPUT_OFFSET + index as u64 * FIELD_STRIDE,
+                )
+            });
             let kind = field.control.kind();
             let label_text = field.label.clone();
             let row_height = field.control.preferred_height();
@@ -432,11 +446,16 @@ impl FormDialogBuilder {
         let mut button_x = ((bounds.size.width.saturating_sub(button_row_width)) / 2) as i32;
         let mut action_handles = Vec::new();
         for (index, button) in buttons.into_iter().enumerate() {
-            let id = button
-                .id
-                .unwrap_or_else(|| base_id.child(BUTTON_OFFSET + index as u64 * BUTTON_STRIDE));
+            let id = button.id.unwrap_or_else(|| {
+                keyed_or_indexed_widget_id(
+                    base_id,
+                    ACTION_BUTTON_KEY_NAMESPACE,
+                    button.action_key.as_deref(),
+                    BUTTON_OFFSET + index as u64 * BUTTON_STRIDE,
+                )
+            });
             let width = button_widths[index];
-            let command = button.resolved_command(base_id, index);
+            let command = button.resolved_command(base_id);
             if let Some(action_key) = button.action_key.clone() {
                 action_handles.push(FormAction {
                     key: action_key,
@@ -1321,14 +1340,20 @@ impl ButtonBuilder {
             .unwrap_or_else(|| marked_width(&self.label).saturating_add(4).max(10))
     }
 
-    fn resolved_command(&self, base_id: WidgetId, index: usize) -> CommandId {
-        match self.command {
-            Some(command) => command,
-            None if self.role == ButtonRole::Cancel => CM_CANCEL,
-            None if self.role == ButtonRole::Default => CM_OK,
-            None if self.action_key.is_some() => generated_action_command(base_id, index),
-            None => CM_OK,
+    fn resolved_command(&self, base_id: WidgetId) -> CommandId {
+        if let Some(command) = self.command {
+            return command;
         }
+        if self.role == ButtonRole::Cancel {
+            return CM_CANCEL;
+        }
+        if self.role == ButtonRole::Default {
+            return CM_OK;
+        }
+        if let Some(key) = self.action_key.as_deref() {
+            return generated_action_command(base_id, key);
+        }
+        CM_OK
     }
 
     fn build_with_command(self, id: WidgetId, bounds: Rect, command: CommandId) -> Button {
@@ -1358,12 +1383,41 @@ fn value_from_root(root: &Root, field: &FormField) -> Option<String> {
     }
 }
 
-fn generated_action_command(base_id: WidgetId, index: usize) -> CommandId {
-    CommandId::new(
-        ACTION_COMMAND_BASE
-            .wrapping_add((base_id.0 as u32).wrapping_mul(ACTION_COMMAND_STRIDE))
-            .wrapping_add(index as u32),
+fn keyed_or_indexed_widget_id(
+    base_id: WidgetId,
+    namespace: u64,
+    key: Option<&str>,
+    indexed_offset: u64,
+) -> WidgetId {
+    key.map_or_else(
+        || base_id.child(indexed_offset),
+        |key| stable_keyed_widget_id(base_id, namespace, key),
     )
+}
+
+fn stable_keyed_widget_id(base_id: WidgetId, namespace: u64, key: &str) -> WidgetId {
+    let value = stable_key_hash(base_id, namespace, key);
+    WidgetId::new(if value == 0 { namespace } else { value })
+}
+
+fn generated_action_command(base_id: WidgetId, key: &str) -> CommandId {
+    let value = (stable_key_hash(base_id, ACTION_COMMAND_KEY_NAMESPACE, key) as u32) & 0x7fff_ffff;
+    CommandId::new(ACTION_COMMAND_BASE | value)
+}
+
+fn stable_key_hash(base_id: WidgetId, namespace: u64, key: &str) -> u64 {
+    let mut hash = FNV_OFFSET_BASIS;
+    for byte in base_id
+        .0
+        .to_le_bytes()
+        .into_iter()
+        .chain(namespace.to_le_bytes())
+        .chain(key.bytes())
+    {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
 }
 
 fn parse_bool(value: &str) -> Option<bool> {
@@ -1449,6 +1503,28 @@ mod tests {
     }
 
     #[test]
+    fn keyed_field_widget_ids_are_stable_when_reordered() {
+        let first = dialog("User")
+            .id(WidgetId::new(650))
+            .form()
+            .keyed_field("name", "~N~ame", input())
+            .keyed_field("city", "~C~ity", input())
+            .build();
+        let second = dialog("User")
+            .id(WidgetId::new(650))
+            .form()
+            .keyed_field("city", "~C~ity", input())
+            .keyed_field("name", "~N~ame", input())
+            .build();
+
+        let first_name = first.field("name").expect("first name");
+        let second_name = second.field("name").expect("second name");
+        assert_eq!(first_name.input_id(), second_name.input_id());
+        assert_eq!(first_name.label_id(), second_name.label_id());
+        assert_ne!(first.field_input_id("name"), first.field_input_id("city"));
+    }
+
+    #[test]
     fn linked_field_mnemonic_focuses_input() {
         let form = dialog("User")
             .id(WidgetId::new(700))
@@ -1520,11 +1596,16 @@ mod tests {
             .button(button("~P~review").action("preview"))
             .button(button("~C~ancel").cancel().action("cancel"))
             .build();
+        let reordered = dialog("Actions")
+            .id(WidgetId::new(850))
+            .form()
+            .button(button("~C~ancel").cancel().action("cancel"))
+            .button(button("~P~review").action("preview"))
+            .build();
 
         let preview = form.action("preview").expect("preview action");
         assert_eq!(preview.key(), "preview");
         assert_eq!(preview.label(), "~P~review");
-        assert_eq!(preview.button_id(), WidgetId::new(1_850));
         assert_ne!(preview.command(), CM_OK);
         assert_ne!(preview.command(), CM_CANCEL);
         assert_eq!(preview.role(), ButtonRole::Normal);
@@ -1533,6 +1614,9 @@ mod tests {
                 .map(FormAction::key),
             Some("preview")
         );
+        let reordered_preview = reordered.action("preview").expect("reordered preview");
+        assert_eq!(preview.button_id(), reordered_preview.button_id());
+        assert_eq!(preview.command(), reordered_preview.command());
 
         let cancel = form.action("cancel").expect("cancel action");
         assert_eq!(cancel.command(), CM_CANCEL);
