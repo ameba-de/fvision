@@ -580,6 +580,10 @@ Current first slice:
       commit data
     - `FormSpec::bind(&state)` preloads text, integer, boolean, radio-choice,
       and select controls from `FormState` by key before validation/building
+    - `FormSpec::bind_checked(&state)` and
+      `FormFieldSpec::bind_checked(&state)` combine schema validation with
+      binding for fail-fast generated adapters while preserving permissive
+      `bind(&state)` fallback behavior for hand-written UI defaults
     - `FormSpec::initial_state()` exports the current field defaults as a
       `FormState`, using the same string boundary representation as modal
       results and data adapters

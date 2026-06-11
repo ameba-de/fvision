@@ -782,6 +782,15 @@ impl FormSpec {
         self
     }
 
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.fields = self
+            .fields
+            .into_iter()
+            .map(|field| field.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
     #[must_use]
     pub fn initial_state(&self) -> FormState {
         FormState::from_pairs(
@@ -1065,6 +1074,11 @@ impl FormFieldSpec {
     pub fn bind(mut self, state: &FormState) -> Self {
         self.control = self.control.bind(&self.key, state);
         self
+    }
+
+    pub fn bind_checked(self, state: &FormState) -> Result<Self, FormDataError> {
+        self.validate_state_value(state)?;
+        Ok(self.bind(state))
     }
 
     pub fn validate_state_value(&self, state: &FormState) -> Result<(), FormDataError> {
@@ -5046,6 +5060,75 @@ mod tests {
 
         assert_eq!(values.get_i64("age").expect("age parses"), Some(37));
         assert_eq!(values.get_usize("theme").expect("theme parses"), Some(1));
+    }
+
+    #[test]
+    fn form_spec_bind_checked_validates_state_before_binding() {
+        let spec = crate::form_spec! {
+            title: "Settings",
+            fields: {
+                text name: "~N~ame" = "Ada", required, max_len(5);
+                integer age: "~A~ge" = 37, range(0, 120);
+                checkbox logs: "~L~ogs" = false;
+                select mode: "~M~ode" = ["Auto", "Manual"], selected(1);
+            },
+        };
+
+        let valid = FormState::from_pairs([
+            ("name", "Grace"),
+            ("age", "48"),
+            ("logs", "true"),
+            ("mode", "0"),
+        ]);
+        let bound = spec
+            .clone()
+            .bind_checked(&valid)
+            .expect("valid state binds");
+        let initial = bound.initial_state();
+        assert_eq!(
+            initial.require_string("name").expect("name exists"),
+            "Grace"
+        );
+        assert_eq!(initial.require_i64("age").expect("age parses"), 48);
+        assert!(initial.require_bool("logs").expect("logs parses"));
+        assert_eq!(initial.require_usize("mode").expect("mode parses"), 0);
+
+        let invalid_age = FormState::from_pairs([("name", "Ada"), ("age", "old")]);
+        assert!(
+            spec.clone()
+                .bind_checked(&invalid_age)
+                .unwrap_err()
+                .message()
+                .contains("invalid digit")
+        );
+
+        let missing_required = FormState::new();
+        assert_eq!(
+            spec.clone()
+                .bind_checked(&missing_required)
+                .unwrap_err()
+                .message(),
+            "missing form value `name`"
+        );
+
+        assert_eq!(
+            spec.field_spec("age")
+                .unwrap()
+                .clone()
+                .bind_checked(&invalid_age)
+                .unwrap_err()
+                .message(),
+            "invalid form value for `age`: invalid digit found in string"
+        );
+
+        let tolerant = spec.bind(&invalid_age);
+        assert_eq!(
+            tolerant
+                .initial_state()
+                .require_i64("age")
+                .expect("age parses"),
+            37
+        );
     }
 
     #[test]
