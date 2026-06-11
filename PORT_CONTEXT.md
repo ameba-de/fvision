@@ -636,6 +636,10 @@ Current first slice:
       command ids; default/cancel buttons keep `CM_OK` / `CM_CANCEL`
     - `FormDialogResult::action_key()` / `is_action(...)` report which semantic
       action ended a modal form, alongside the existing raw command id
+    - `FormActionResult` preserves the terminating semantic action key plus
+      runtime label/command/role metadata when a retained form is executed;
+      key-only results can be resolved back through `FormSpecSchema` with
+      `FormDialogResult::action_binding(...)`
   - keyed form controls and semantic action buttons now derive their fallback
     widget ids from their keys, so reordering a declarative form no longer
     changes those generated runtime handles

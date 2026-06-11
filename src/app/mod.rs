@@ -10,8 +10,8 @@ use crate::{
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
     declarative::{
-        FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues, load_form_spec,
-        parse_form_spec,
+        FormActionResult, FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues,
+        load_form_spec, parse_form_spec,
     },
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
@@ -947,14 +947,14 @@ impl Application {
         });
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        let action_key = result.and_then(|command| {
+        let action = result.and_then(|command| {
             actions
                 .iter()
                 .find(|action| action.command() == command)
-                .map(|action| action.key().to_string())
+                .map(FormActionResult::from_action)
         });
-        Ok(FormDialogResult::new_with_action(
-            result, action_key, values,
+        Ok(FormDialogResult::new_with_action_result(
+            result, action, values,
         ))
     }
 
@@ -2389,9 +2389,9 @@ mod tests {
         },
         driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
-            ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
-            LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, TimedDialog, WidgetId,
-            Window,
+            ActionRegistry, ButtonRole, ClockView, CommandAction, CommandPaletteEntry, Dialog,
+            InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox,
+            TimedDialog, WidgetId, Window,
         },
     };
 
@@ -2662,6 +2662,11 @@ mod tests {
         assert_eq!(result.command(), Some(CM_OK));
         assert_eq!(result.action_key(), Some("apply"));
         assert!(result.is_action("apply"));
+        let action = result.action().expect("semantic action result");
+        assert_eq!(action.key(), "apply");
+        assert_eq!(action.label_value(), Some("~A~pply"));
+        assert_eq!(action.command_value(), Some(CM_OK));
+        assert_eq!(action.role_value(), Some(ButtonRole::Default));
     }
 
     #[test]

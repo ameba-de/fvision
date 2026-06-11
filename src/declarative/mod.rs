@@ -3024,6 +3024,85 @@ impl FormAction {
     }
 }
 
+/// Semantic action that ended a form dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormActionResult {
+    key: String,
+    label: Option<String>,
+    command: Option<CommandId>,
+    role: Option<ButtonRole>,
+}
+
+impl FormActionResult {
+    #[must_use]
+    pub fn new(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            label: None,
+            command: None,
+            role: None,
+        }
+    }
+
+    #[must_use]
+    pub fn from_key_and_command(key: impl Into<String>, command: Option<CommandId>) -> Self {
+        Self::new(key).command(command)
+    }
+
+    #[must_use]
+    pub fn from_action(action: &FormAction) -> Self {
+        Self {
+            key: action.key.clone(),
+            label: Some(action.label.clone()),
+            command: Some(action.command),
+            role: Some(action.role),
+        }
+    }
+
+    #[must_use]
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    #[must_use]
+    pub const fn command(mut self, command: Option<CommandId>) -> Self {
+        self.command = command;
+        self
+    }
+
+    #[must_use]
+    pub const fn role(mut self, role: ButtonRole) -> Self {
+        self.role = Some(role);
+        self
+    }
+
+    #[must_use]
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    #[must_use]
+    pub fn label_value(&self) -> Option<&str> {
+        self.label.as_deref()
+    }
+
+    #[must_use]
+    pub const fn command_value(&self) -> Option<CommandId> {
+        self.command
+    }
+
+    #[must_use]
+    pub const fn role_value(&self) -> Option<ButtonRole> {
+        self.role
+    }
+
+    #[must_use]
+    pub fn is(&self, key: &str) -> bool {
+        self.key == key
+    }
+}
+
 /// One final field value read from a semantic form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormFieldValue {
@@ -3174,7 +3253,7 @@ impl FormValues {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormDialogResult {
     command: Option<CommandId>,
-    action_key: Option<String>,
+    action: Option<FormActionResult>,
     values: FormValues,
 }
 
@@ -3183,7 +3262,7 @@ impl FormDialogResult {
     pub const fn new(command: Option<CommandId>, values: FormValues) -> Self {
         Self {
             command,
-            action_key: None,
+            action: None,
             values,
         }
     }
@@ -3196,7 +3275,20 @@ impl FormDialogResult {
     ) -> Self {
         Self {
             command,
-            action_key,
+            action: action_key.map(|key| FormActionResult::from_key_and_command(key, command)),
+            values,
+        }
+    }
+
+    #[must_use]
+    pub fn new_with_action_result(
+        command: Option<CommandId>,
+        action: Option<FormActionResult>,
+        values: FormValues,
+    ) -> Self {
+        Self {
+            command,
+            action,
             values,
         }
     }
@@ -3208,12 +3300,24 @@ impl FormDialogResult {
 
     #[must_use]
     pub fn action_key(&self) -> Option<&str> {
-        self.action_key.as_deref()
+        self.action.as_ref().map(FormActionResult::key)
+    }
+
+    #[must_use]
+    pub const fn action(&self) -> Option<&FormActionResult> {
+        self.action.as_ref()
+    }
+
+    #[must_use]
+    pub fn action_binding<'a>(&self, schema: FormSpecSchema<'a>) -> Option<FormActionBinding<'a>> {
+        self.action_key()
+            .and_then(|key| schema.action_spec(key))
+            .and_then(FormActionSpec::action_binding)
     }
 
     #[must_use]
     pub fn is_action(&self, key: &str) -> bool {
-        self.action_key.as_deref() == Some(key)
+        self.action.as_ref().is_some_and(|action| action.is(key))
     }
 
     #[must_use]
@@ -5573,6 +5677,47 @@ mod tests {
         assert_eq!(state.get("name"), Some("Old"));
         assert!(ok.apply_accepted_to_state(&mut state));
         assert_eq!(state.get("name"), Some("Ada"));
+    }
+
+    #[test]
+    fn form_result_exposes_semantic_action_metadata() {
+        let form = dialog("Actions")
+            .form()
+            .button(button("~P~review").action("preview"))
+            .button(button("~C~ancel").cancel().action("cancel"))
+            .build();
+        let preview = form.action("preview").expect("preview action");
+        let action_result = FormActionResult::from_action(preview);
+        let result = FormDialogResult::new_with_action_result(
+            Some(preview.command()),
+            Some(action_result.clone()),
+            FormValues::default(),
+        );
+
+        assert_eq!(action_result.key(), "preview");
+        assert_eq!(action_result.label_value(), Some("~P~review"));
+        assert_eq!(action_result.command_value(), Some(preview.command()));
+        assert_eq!(action_result.role_value(), Some(ButtonRole::Normal));
+        assert_eq!(result.action_key(), Some("preview"));
+        assert_eq!(result.action(), Some(&action_result));
+        assert!(result.is_action("preview"));
+
+        let spec = form_spec("Actions").actions([
+            FormActionSpec::action("preview", "~P~review").command(CM_HELP),
+            FormActionSpec::action("cancel", "~C~ancel").cancel(),
+        ]);
+        let key_only = FormDialogResult::new_with_action(
+            Some(CM_HELP),
+            Some("preview".to_string()),
+            FormValues::default(),
+        );
+        let binding = key_only
+            .action_binding(spec.schema())
+            .expect("schema resolves action result");
+        assert_eq!(binding.key(), "preview");
+        assert_eq!(binding.label(), "~P~review");
+        assert_eq!(binding.role(), ButtonRole::Normal);
+        assert_eq!(binding.command_hint(), Some(CM_HELP));
     }
 
     #[test]

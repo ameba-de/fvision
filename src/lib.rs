@@ -90,8 +90,8 @@ pub mod prelude {
     pub use crate::core::*;
     pub use crate::declarative::{
         ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction,
-        FormActionBinding, FormActionSpec, FormControlBuilder, FormControlSpec, FormData,
-        FormDataError, FormDialog, FormDialogBuilder, FormDialogResult, FormField,
+        FormActionBinding, FormActionResult, FormActionSpec, FormControlBuilder, FormControlSpec,
+        FormData, FormDataError, FormDialog, FormDialogBuilder, FormDialogResult, FormField,
         FormFieldBuilder, FormFieldKind, FormFieldSpec, FormFieldValue, FormModel, FormSpec,
         FormSpecError, FormSpecParseError, FormSpecSchema, FormState, FormStateField,
         FormStateType, FormValues, InputLineBuilder, Node, SelectBuilder, button, checkbox, choice,
