@@ -491,6 +491,52 @@ pub enum FormStateType {
     Usize,
 }
 
+/// Metadata for one state-backed field in a data-shaped form specification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FormStateField<'a> {
+    key: &'a str,
+    label: &'a str,
+    state_type: FormStateType,
+    required: bool,
+}
+
+impl<'a> FormStateField<'a> {
+    #[must_use]
+    pub const fn new(
+        key: &'a str,
+        label: &'a str,
+        state_type: FormStateType,
+        required: bool,
+    ) -> Self {
+        Self {
+            key,
+            label,
+            state_type,
+            required,
+        }
+    }
+
+    #[must_use]
+    pub const fn key(&self) -> &'a str {
+        self.key
+    }
+
+    #[must_use]
+    pub const fn label(&self) -> &'a str {
+        self.label
+    }
+
+    #[must_use]
+    pub const fn state_type(&self) -> FormStateType {
+        self.state_type
+    }
+
+    #[must_use]
+    pub const fn required(&self) -> bool {
+        self.required
+    }
+}
+
 impl FormSpec {
     #[must_use]
     pub fn new(title: impl Into<String>) -> Self {
@@ -590,6 +636,10 @@ impl FormSpec {
         self.fields
             .iter()
             .map(|field| (field.key(), field.state_type()))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = FormStateField<'_>> {
+        self.fields.iter().map(FormFieldSpec::state_field)
     }
 
     pub fn action_bindings(&self) -> impl Iterator<Item = (&str, &str, ButtonRole)> {
@@ -812,6 +862,21 @@ impl FormFieldSpec {
     }
 
     #[must_use]
+    pub fn state_field(&self) -> FormStateField<'_> {
+        FormStateField::new(
+            &self.key,
+            &self.label,
+            self.state_type(),
+            self.required_value(),
+        )
+    }
+
+    #[must_use]
+    pub const fn required_value(&self) -> bool {
+        self.control.required_value()
+    }
+
+    #[must_use]
     pub fn initial_value(&self) -> String {
         self.control.initial_value()
     }
@@ -930,6 +995,17 @@ impl FormControlSpec {
             Self::Integer { .. } => FormStateType::I64,
             Self::CheckBox { .. } => FormStateType::Bool,
             Self::Choice { .. } | Self::Select { .. } => FormStateType::Usize,
+        }
+    }
+
+    #[must_use]
+    pub const fn required_value(&self) -> bool {
+        match self {
+            Self::Text { required, .. } => *required,
+            Self::Integer { .. }
+            | Self::CheckBox { .. }
+            | Self::Choice { .. }
+            | Self::Select { .. } => false,
         }
     }
 
@@ -4071,7 +4147,7 @@ mod tests {
             title: "Settings",
             state: SettingsState,
             fields: {
-                text name: "~N~ame" = "Ada";
+                text name: "~N~ame" = "Ada", required;
                 integer age: "~A~ge" = 37;
                 checkbox logs: "~L~ogs" = true;
                 choice theme: "~T~heme" = ["Light", "Dark"], selected(1);
@@ -4090,9 +4166,26 @@ mod tests {
             ]
         );
         assert_eq!(
+            spec.state_schema().collect::<Vec<_>>(),
+            vec![
+                FormStateField::new("name", "~N~ame", FormStateType::String, true),
+                FormStateField::new("age", "~A~ge", FormStateType::I64, false),
+                FormStateField::new("logs", "~L~ogs", FormStateType::Bool, false),
+                FormStateField::new("theme", "~T~heme", FormStateType::Usize, false),
+                FormStateField::new("mode", "~M~ode", FormStateType::Usize, false),
+            ]
+        );
+        let name_schema = spec.field_specs()[0].state_field();
+        assert_eq!(name_schema.key(), "name");
+        assert_eq!(name_schema.label(), "~N~ame");
+        assert_eq!(name_schema.state_type(), FormStateType::String);
+        assert!(name_schema.required());
+        assert!(spec.field_specs()[0].required_value());
+        assert_eq!(
             spec.field_specs()[0].control().state_type(),
             FormStateType::String
         );
+        assert!(spec.field_specs()[0].control().required_value());
     }
 
     #[test]

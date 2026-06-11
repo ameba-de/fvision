@@ -548,6 +548,9 @@ Current first slice:
     - `FormStateType`, `FormFieldSpec::state_type()`, and
       `FormSpec::state_fields()` expose the form's adapter-facing schema
       (`String`, `i64`, `bool`, or `usize`) without building retained widgets
+    - `FormStateField` and `FormSpec::state_schema()` expose richer borrowed
+      schema rows with key, label, value type, and requiredness for future DSL
+      compilers and adapter/code generation
     - `FormSpec::action_bindings()` exposes keyed semantic actions as
       `(key, label, role)` tuples for future callback/message dispatch code
       without including unkeyed plain buttons
