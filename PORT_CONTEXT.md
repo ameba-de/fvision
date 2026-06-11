@@ -471,6 +471,11 @@ Current first slice:
     buttons, and default/cancel command wiring are automatic
   - keyed fields return stable `FormField` handles so application code can keep
     input widget ids for reading final values from `Root`
+  - `FormValues`, `FormFieldValue`, and `FormDialogResult` now model final form
+    state, preserving both ordered field values and keyed lookup
+  - `Application::form_dialog_with_drivers(...)` and `form_dialog(...)` execute
+    semantic forms modally and return the terminating command plus current field
+    values, including cancel flows
 - exact `Rect` bounds remain available only as an escape hatch; they are not
   the primary declarative authoring model
 - this is not yet full Slint-style reconciliation. Remaining declarative work:

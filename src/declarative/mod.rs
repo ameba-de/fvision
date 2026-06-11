@@ -4,13 +4,13 @@
 //! terms of fields and actions, and the builder composes the existing retained
 //! widgets underneath.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeMap};
 
 use crate::{
     core::{CM_CANCEL, CM_OK, CommandId, Rect},
     widgets::{
         Button, ButtonRole, Dialog, HC_NO_CONTEXT, HelpContext, InputLine, InputValidator, Label,
-        ValidationResult, WidgetId, WidgetNode, Window,
+        Root, ValidationResult, WidgetId, WidgetNode, Window,
     },
 };
 
@@ -373,6 +373,13 @@ impl FormDialog {
     }
 
     #[must_use]
+    pub fn values_from_root(&self, root: &Root) -> FormValues {
+        FormValues::collect(&self.fields, |input_id| {
+            root.input_line_text_value(input_id)
+        })
+    }
+
+    #[must_use]
     pub fn into_dialog(self) -> Dialog {
         self.dialog
     }
@@ -418,6 +425,130 @@ impl FormField {
     #[must_use]
     pub const fn input_id(&self) -> WidgetId {
         self.input_id
+    }
+}
+
+/// One final field value read from a semantic form.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormFieldValue {
+    key: Option<String>,
+    label: String,
+    input_id: WidgetId,
+    value: String,
+}
+
+impl FormFieldValue {
+    #[must_use]
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    #[must_use]
+    pub const fn input_id(&self) -> WidgetId {
+        self.input_id
+    }
+
+    #[must_use]
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+}
+
+/// Final values read from a semantic form.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FormValues {
+    fields: Vec<FormFieldValue>,
+    keyed: BTreeMap<String, String>,
+}
+
+impl FormValues {
+    pub(crate) fn collect(
+        fields: &[FormField],
+        mut value_for: impl FnMut(WidgetId) -> Option<String>,
+    ) -> Self {
+        let mut values = Self::default();
+        for field in fields {
+            let value = value_for(field.input_id).unwrap_or_default();
+            if let Some(key) = &field.key {
+                values.keyed.insert(key.clone(), value.clone());
+            }
+            values.fields.push(FormFieldValue {
+                key: field.key.clone(),
+                label: field.label.clone(),
+                input_id: field.input_id,
+                value,
+            });
+        }
+        values
+    }
+
+    #[must_use]
+    pub fn fields(&self) -> &[FormFieldValue] {
+        &self.fields
+    }
+
+    #[must_use]
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.keyed.get(key).map(String::as_str)
+    }
+
+    #[must_use]
+    pub fn keyed(&self) -> &BTreeMap<String, String> {
+        &self.keyed
+    }
+
+    #[must_use]
+    pub fn into_keyed(self) -> BTreeMap<String, String> {
+        self.keyed
+    }
+}
+
+/// Result of executing a semantic form dialog modally.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormDialogResult {
+    command: Option<CommandId>,
+    values: FormValues,
+}
+
+impl FormDialogResult {
+    #[must_use]
+    pub const fn new(command: Option<CommandId>, values: FormValues) -> Self {
+        Self { command, values }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        self.command
+    }
+
+    #[must_use]
+    pub const fn accepted(&self) -> bool {
+        matches!(self.command, Some(CM_OK))
+    }
+
+    #[must_use]
+    pub const fn cancelled(&self) -> bool {
+        matches!(self.command, Some(CM_CANCEL))
+    }
+
+    #[must_use]
+    pub const fn values(&self) -> &FormValues {
+        &self.values
+    }
+
+    #[must_use]
+    pub fn value(&self, key: &str) -> Option<&str> {
+        self.values.get(key)
+    }
+
+    #[must_use]
+    pub fn into_values(self) -> FormValues {
+        self.values
     }
 }
 

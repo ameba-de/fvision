@@ -9,6 +9,7 @@ use crate::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
     },
+    declarative::{FormDialog, FormDialogResult, FormValues},
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
         ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
@@ -905,6 +906,37 @@ impl Application {
     pub fn input_box(&mut self, input_box: InputBox) -> io::Result<InputBoxResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.input_box_with_drivers(input_box, input, output)
+        })
+    }
+
+    /// Displays a semantic declarative form dialog and returns its final field
+    /// values together with the terminating command.
+    pub fn form_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+        &mut self,
+        form_dialog: FormDialog,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<FormDialogResult> {
+        let fields = form_dialog.fields().to_vec();
+        let child: WidgetNode = form_dialog.into();
+        let child_id = child.id();
+        if !self.root.begin_modal(child) {
+            return Err(io::Error::other("a modal dialog is already active"));
+        }
+        let result = self.run_with_loop(input, output, |_| true);
+        let values = FormValues::collect(&fields, |input_id| {
+            self.root.input_line_text_value(input_id)
+        });
+        let _ = self.root.end_modal(child_id);
+        let result = result?;
+        Ok(FormDialogResult::new(result, values))
+    }
+
+    /// Displays a semantic declarative form dialog with the built-in platform
+    /// drivers.
+    pub fn form_dialog(&mut self, form_dialog: FormDialog) -> io::Result<FormDialogResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.form_dialog_with_drivers(form_dialog, input, output)
         })
     }
 
@@ -2076,6 +2108,7 @@ mod tests {
 
     use crate::{
         core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
+        declarative::{button, dialog, input},
         driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
         widgets::{
             ActionRegistry, ClockView, CommandAction, CommandPaletteEntry, Dialog, InputLine,
@@ -2118,6 +2151,17 @@ mod tests {
             .surface()
             .and_then(|surface| surface.get(origin.x as u16, origin.y as u16))
             .is_some_and(|cell| cell.symbol == "╔")
+    }
+
+    fn key(code: KeyCode) -> Event {
+        Event::Key(KeyEvent {
+            code,
+            modifiers: Modifiers::default(),
+        })
+    }
+
+    fn char_key(ch: char) -> Event {
+        key(KeyCode::Char(ch))
     }
 
     fn normalized_expected_path(path: &Path) -> String {
@@ -2243,6 +2287,56 @@ mod tests {
         assert_eq!(result, Some(CM_OK));
         assert!(rendered_dialog_origin(&app, Point::new(3, 2)));
         assert!(output_has_frame_origin(&output, Point::new(20, 8)));
+    }
+
+    #[test]
+    fn form_dialog_with_drivers_returns_keyed_values() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let form = dialog("User")
+            .id(WidgetId::new(100))
+            .form()
+            .keyed_field("name", "~N~ame", input())
+            .keyed_field("city", "~C~ity", input().text("Berlin"))
+            .buttons([button("~O~K").default(), button("~C~ancel").cancel()])
+            .build();
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            char_key('A'),
+            char_key('d'),
+            char_key('a'),
+            key(KeyCode::Enter),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_dialog_with_drivers(form, &mut input, &mut output)
+            .expect("semantic form executes");
+
+        assert!(result.accepted());
+        assert_eq!(result.command(), Some(CM_OK));
+        assert_eq!(result.value("name"), Some("Ada"));
+        assert_eq!(result.value("city"), Some("Berlin"));
+        assert_eq!(result.values().fields().len(), 2);
+    }
+
+    #[test]
+    fn form_dialog_cancel_returns_current_values() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let form = dialog("User")
+            .id(WidgetId::new(110))
+            .form()
+            .keyed_field("name", "~N~ame", input().text("Ada"))
+            .build();
+        let mut input =
+            MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Escape)]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .form_dialog_with_drivers(form, &mut input, &mut output)
+            .expect("semantic form cancels");
+
+        assert!(result.cancelled());
+        assert_eq!(result.command(), Some(CM_CANCEL));
+        assert_eq!(result.value("name"), Some("Ada"));
     }
 
     #[test]
