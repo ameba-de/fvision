@@ -553,6 +553,8 @@ Current first slice:
       without including unkeyed plain buttons
     - `FormSpec::field_spec(...)` and `action_spec(...)` provide keyed
       data-layer lookup before any retained widgets are built
+    - `FormSpec` also exposes parsed/authored hints (`id`, `bounds`,
+      `help_ctx`, `label_width`, `input_width`) through read accessors
     - `FormSpec::validate()` catches ambiguous DSL/parser output such as
       duplicate field/action keys, empty choice/select lists, bad selected
       indexes, and invalid integer ranges

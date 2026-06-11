@@ -611,6 +611,31 @@ impl FormSpec {
     }
 
     #[must_use]
+    pub const fn id_value(&self) -> Option<WidgetId> {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds_value(&self) -> Option<Rect> {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_context(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn label_width_value(&self) -> Option<u16> {
+        self.label_width
+    }
+
+    #[must_use]
+    pub const fn input_width_value(&self) -> Option<u16> {
+        self.input_width
+    }
+
+    #[must_use]
     pub fn field_specs(&self) -> &[FormFieldSpec] {
         &self.fields
     }
@@ -4048,6 +4073,36 @@ mod tests {
             spec.field_specs()[0].control().state_type(),
             FormStateType::String
         );
+    }
+
+    #[test]
+    fn form_spec_exposes_layout_and_runtime_hints() {
+        let bounds = Rect::new(2, 3, 40, 12);
+        let spec = crate::form_spec! {
+            title: "Settings",
+            state: SettingsState,
+            id: WidgetId::new(901),
+            bounds: bounds,
+            help_ctx: 77,
+            label_width: 11,
+            input_width: 18,
+            fields: {
+                text name: "~N~ame" = "Ada";
+            },
+        };
+
+        assert_eq!(spec.id_value(), Some(WidgetId::new(901)));
+        assert_eq!(spec.bounds_value(), Some(bounds));
+        assert_eq!(spec.help_context(), 77);
+        assert_eq!(spec.label_width_value(), Some(11));
+        assert_eq!(spec.input_width_value(), Some(18));
+
+        let defaults = form_spec("Defaults");
+        assert_eq!(defaults.id_value(), None);
+        assert_eq!(defaults.bounds_value(), None);
+        assert_eq!(defaults.help_context(), HC_NO_CONTEXT);
+        assert_eq!(defaults.label_width_value(), None);
+        assert_eq!(defaults.input_width_value(), None);
     }
 
     #[test]
