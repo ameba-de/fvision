@@ -3187,6 +3187,67 @@ mod tests {
     }
 
     #[test]
+    fn terminal_output_glyph_maps_acs_and_ascii_fallback_tables() {
+        for (symbol, acs) in [
+            ("┌", b'l'),
+            ("╗", b'k'),
+            ("╚", b'm'),
+            ("┘", b'j'),
+            ("═", b'q'),
+            ("║", b'x'),
+            ("╠", b't'),
+            ("┤", b'u'),
+            ("╦", b'w'),
+            ("┴", b'v'),
+            ("╬", b'n'),
+            ("░", b'a'),
+            ("■", b'a'),
+        ] {
+            assert_eq!(
+                terminal_output_glyph(TerminalGlyphMode::AlternateCharacterSet, symbol),
+                TerminalOutputGlyph::Acs(acs),
+                "{symbol}"
+            );
+        }
+
+        for (symbol, ascii) in [
+            ("┐", '+'),
+            ("╩", '+'),
+            ("═", '-'),
+            ("║", '|'),
+            ("▶", '>'),
+            ("←", '<'),
+            ("↑", '^'),
+            ("▼", 'v'),
+            ("□", '#'),
+            ("·", '.'),
+            ("…", '.'),
+            ("✓", 'x'),
+            ("✗", 'x'),
+            ("A", 'A'),
+        ] {
+            assert_eq!(
+                terminal_output_glyph(TerminalGlyphMode::Ascii, symbol),
+                TerminalOutputGlyph::Ascii(ascii),
+                "{symbol}"
+            );
+        }
+
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::CodePage437, "plain"),
+            TerminalOutputGlyph::Text("plain")
+        );
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::Ascii, "plain"),
+            TerminalOutputGlyph::Text("plain")
+        );
+        assert_eq!(
+            terminal_output_glyph(TerminalGlyphMode::AlternateCharacterSet, "😀"),
+            TerminalOutputGlyph::Text("😀")
+        );
+    }
+
+    #[test]
     fn mouse_tracking_sequence_respects_requested_mode_and_capabilities() {
         let capabilities = TerminalCapabilities::xterm_like();
         let mut options = TerminalSessionOptions {
@@ -4506,6 +4567,17 @@ mod tests {
             .expect("invalid fd should map to an error");
         assert_eq!(error.kind(), io::ErrorKind::Other);
         assert!(error.to_string().contains("valid polled file descriptor"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn poll_error_ignores_ready_flags_and_reports_generic_poll_errors() {
+        assert!(poll_error_from_revents(libc::POLLIN | libc::POLLOUT, "stdin").is_none());
+
+        let error =
+            poll_error_from_revents(libc::POLLERR, "stdin").expect("poll error should be reported");
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert!(error.to_string().contains("poll error"));
     }
 
     #[test]

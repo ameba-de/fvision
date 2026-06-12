@@ -1371,8 +1371,73 @@ impl OutputDriver for AnsiOutputDriver {
 
 #[cfg(test)]
 mod tests {
-    use super::AnsiOutputSession;
-    use crate::driver::TerminalSessionOptions;
+    use super::{AnsiInputSession, AnsiOutputSession, ensure_tty_fd};
+    use crate::driver::{TerminalCapabilities, TerminalSessionOptions};
+
+    #[test]
+    fn input_session_exit_unwinds_nesting_without_terminal_guards() {
+        let mut session = AnsiInputSession {
+            nesting: 2,
+            ..AnsiInputSession::default()
+        };
+
+        session.exit();
+        assert_eq!(session.nesting, 1);
+
+        session.exit();
+        assert_eq!(session.nesting, 0);
+
+        session.exit();
+        assert_eq!(session.nesting, 0);
+    }
+
+    #[test]
+    fn input_session_reports_no_external_input_without_gpm_session() {
+        let mut session = AnsiInputSession::default();
+
+        assert_eq!(session.external_input_fd(), None);
+        assert_eq!(session.read_external_input_event().unwrap(), None);
+    }
+
+    #[test]
+    fn output_session_exit_unwinds_nesting_without_terminal_guards() {
+        let mut session = AnsiOutputSession {
+            nesting: 2,
+            ..AnsiOutputSession::default()
+        };
+
+        session.exit();
+        assert_eq!(session.nesting, 1);
+
+        session.exit();
+        assert_eq!(session.nesting, 0);
+
+        session.exit();
+        assert_eq!(session.nesting, 0);
+    }
+
+    #[test]
+    fn output_finish_session_skips_clear_when_option_disabled() {
+        let mut session = AnsiOutputSession {
+            nesting: 1,
+            ..AnsiOutputSession::default()
+        };
+        let options = TerminalSessionOptions {
+            clear_on_finish: false,
+            ..TerminalSessionOptions::default()
+        };
+
+        session
+            .finish_session(TerminalCapabilities::xterm_like(), options)
+            .unwrap();
+    }
+
+    #[test]
+    fn ensure_tty_fd_reports_not_connected_for_invalid_fd() {
+        let error = ensure_tty_fd(-1, "test fd").expect_err("invalid fd is not a tty");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotConnected);
+        assert!(error.to_string().contains("test fd"));
+    }
 
     #[test]
     fn output_session_only_clears_on_outermost_finish() {

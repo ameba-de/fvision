@@ -231,9 +231,45 @@ mod tests {
     fn parses_linux_virtual_console_paths() {
         assert_eq!(parse_linux_virtual_console("/dev/tty1"), Some(1));
         assert_eq!(parse_linux_virtual_console("/dev/vc/12"), Some(12));
+        assert_eq!(parse_linux_virtual_console("/dev/tty001"), Some(1));
         assert_eq!(parse_linux_virtual_console("/dev/tty"), None);
         assert_eq!(parse_linux_virtual_console("/dev/ttyp0"), None);
         assert_eq!(parse_linux_virtual_console("/dev/pts/1"), None);
+    }
+
+    #[test]
+    fn gpm_connect_serializes_native_layout_fields() {
+        let connect = GpmConnect {
+            event_mask: GPM_MOVE | GPM_DRAG | GPM_DOWN | GPM_UP,
+            default_mask: 0x1234,
+            min_mod: 0x5678,
+            max_mod: 0x9abc,
+            pid: 0x0102_0304,
+            vc: 42,
+        };
+        let bytes = connect.to_ne_bytes();
+
+        assert_eq!(
+            u16::from_ne_bytes(bytes[0..2].try_into().unwrap()),
+            GPM_MOVE | GPM_DRAG | GPM_DOWN | GPM_UP
+        );
+        assert_eq!(
+            u16::from_ne_bytes(bytes[2..4].try_into().unwrap()),
+            0x1234
+        );
+        assert_eq!(
+            u16::from_ne_bytes(bytes[4..6].try_into().unwrap()),
+            0x5678
+        );
+        assert_eq!(
+            u16::from_ne_bytes(bytes[6..8].try_into().unwrap()),
+            0x9abc
+        );
+        assert_eq!(
+            i32::from_ne_bytes(bytes[8..12].try_into().unwrap()),
+            0x0102_0304
+        );
+        assert_eq!(i32::from_ne_bytes(bytes[12..16].try_into().unwrap()), 42);
     }
 
     #[test]
@@ -263,6 +299,83 @@ mod tests {
     }
 
     #[test]
+    fn gpm_normalizes_move_drag_up_buttons_modifiers_and_unknown_events() {
+        assert_eq!(gpm_position(0, -12), Point::new(0, 0));
+        assert_eq!(gpm_position(2, 3), Point::new(1, 2));
+        assert_eq!(gpm_button(GPM_B_LEFT | GPM_B_RIGHT), MouseButton::Left);
+        assert_eq!(gpm_button(GPM_B_MIDDLE), MouseButton::Middle);
+        assert_eq!(gpm_button(GPM_B_RIGHT), MouseButton::Right);
+        assert_eq!(gpm_button(0), MouseButton::Other(0));
+        assert_eq!(
+            gpm_modifiers((1 << 0) | (1 << 2) | (1 << 3)),
+            Modifiers {
+                shift: true,
+                control: true,
+                alt: true,
+            }
+        );
+
+        let move_event = GpmEvent {
+            buttons: 0,
+            modifiers: 0,
+            vc: 1,
+            dx: 0,
+            dy: 0,
+            x: 2,
+            y: 3,
+            event_type: i32::from(GPM_MOVE),
+            clicks: 0,
+            margin: 0,
+            wdx: 0,
+            wdy: 0,
+        };
+        assert_eq!(
+            move_event.into_terminal_event(),
+            Some(TerminalEvent::Mouse(MouseEvent::Move {
+                position: Point::new(1, 2),
+            }))
+        );
+
+        let drag_event = GpmEvent {
+            buttons: GPM_B_MIDDLE,
+            modifiers: (1 << 0) | (1 << 3),
+            event_type: i32::from(GPM_DRAG),
+            ..move_event
+        };
+        assert_eq!(
+            drag_event.into_terminal_event(),
+            Some(TerminalEvent::Mouse(MouseEvent::Drag {
+                button: MouseButton::Middle,
+                position: Point::new(1, 2),
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: true,
+                },
+            }))
+        );
+
+        let up_event = GpmEvent {
+            buttons: GPM_B_RIGHT,
+            event_type: i32::from(GPM_UP),
+            ..move_event
+        };
+        assert_eq!(
+            up_event.into_terminal_event(),
+            Some(TerminalEvent::Mouse(MouseEvent::Up {
+                button: MouseButton::Right,
+                position: Point::new(1, 2),
+            }))
+        );
+
+        let unknown_event = GpmEvent {
+            event_type: 0,
+            ..move_event
+        };
+        assert_eq!(unknown_event.into_terminal_event(), None);
+    }
+
+    #[test]
     fn gpm_wheel_events_win_over_motion_type() {
         let event = GpmEvent {
             buttons: 0,
@@ -282,6 +395,14 @@ mod tests {
         assert_eq!(
             event.into_terminal_event(),
             Some(TerminalEvent::Mouse(MouseEvent::ScrollDown {
+                position: Point::new(0, 0),
+            }))
+        );
+
+        let event = GpmEvent { wdy: 1, ..event };
+        assert_eq!(
+            event.into_terminal_event(),
+            Some(TerminalEvent::Mouse(MouseEvent::ScrollUp {
                 position: Point::new(0, 0),
             }))
         );
@@ -309,6 +430,18 @@ mod tests {
         assert_eq!(event.event_type, i32::from(GPM_UP));
         assert_eq!(event.x, 3);
         assert_eq!(event.y, 4);
+    }
+
+    #[test]
+    fn gpm_event_reader_reports_truncated_records() {
+        let mut bytes = event_bytes(GPM_B_LEFT, GPM_DOWN, 12, 7, 0).to_vec();
+        bytes.truncate(GPM_EVENT_LEN - 1);
+
+        assert!(GpmEvent::read_from(&mut Cursor::new(bytes)).is_err());
+
+        let mut magic_only = Vec::new();
+        magic_only.extend_from_slice(&GPM_MAGIC.to_ne_bytes());
+        assert!(GpmEvent::read_from(&mut Cursor::new(magic_only)).is_err());
     }
 
     fn event_bytes(buttons: u8, event_type: u16, x: i16, y: i16, wdy: i16) -> [u8; GPM_EVENT_LEN] {
