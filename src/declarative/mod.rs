@@ -950,14 +950,27 @@ impl UiWindowSpec {
 
     pub fn build(self) -> Result<WidgetNode, UiSpecError> {
         self.validate()?;
-        let mut window = Window::new(
-            self.id.unwrap_or(DEFAULT_WINDOW_ID),
-            self.title,
-            self.bounds.unwrap_or(DEFAULT_WINDOW_BOUNDS),
-        )
-        .with_help_ctx(self.help_ctx);
+        let bounds = self.bounds.unwrap_or(DEFAULT_WINDOW_BOUNDS);
+        let mut window = Window::new(self.id.unwrap_or(DEFAULT_WINDOW_ID), self.title, bounds)
+            .with_help_ctx(self.help_ctx);
+        let mut next_form_y = 2i32;
         for (index, node) in self.nodes.into_iter().enumerate() {
-            window.push_child(node.build_at(index)?);
+            match node {
+                UiNodeSpec::Form(form) => {
+                    let used_height = form
+                        .build_into_window(&mut window, bounds, next_form_y)
+                        .map_err(|source| UiSpecError::InvalidForm { index, source })?;
+                    next_form_y += i32::from(used_height) + 1;
+                }
+                UiNodeSpec::Window(window_node) => {
+                    window.push_child(window_node.build().map_err(|source| {
+                        UiSpecError::InvalidWindow {
+                            index,
+                            source: Box::new(source),
+                        }
+                    })?);
+                }
+            }
         }
         Ok(window.into())
     }
@@ -1908,6 +1921,19 @@ impl FormSpec {
 
     pub fn build(self) -> Result<FormDialog, FormSpecError> {
         Ok(self.into_model()?.build())
+    }
+
+    fn build_into_window(
+        self,
+        window: &mut Window,
+        bounds: Rect,
+        start_y: i32,
+    ) -> Result<u16, FormSpecError> {
+        let content = self.into_model()?.build_body(bounds, start_y);
+        for child in content.children {
+            window.push_child(child);
+        }
+        Ok(content.used_height)
     }
 }
 
@@ -3642,6 +3668,87 @@ impl FormModel {
     pub fn build(self) -> FormDialog {
         self.into_builder().build()
     }
+
+    fn build_body(self, bounds: Rect, start_y: i32) -> BuiltFormContent {
+        let mut builder = FormDialogBuilder::new(self.dialog).form_fields(self.fields);
+        if let Some(width) = self.label_width {
+            builder = builder.label_width(width);
+        }
+        if let Some(width) = self.input_width {
+            builder = builder.input_width(width);
+        }
+        builder
+            .buttons(self.actions)
+            .build_body_content(bounds, FormContentPlacement::Body { start_y })
+    }
+}
+
+#[derive(Debug, Clone)]
+struct BuiltFormContent {
+    children: Vec<WidgetNode>,
+    fields: Vec<FormField>,
+    actions: Vec<FormAction>,
+    used_height: u16,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum FormContentPlacement {
+    Dialog,
+    Body { start_y: i32 },
+}
+
+#[derive(Debug, Clone)]
+struct FormLayoutMetrics {
+    label_width: u16,
+    input_width: u16,
+    button_widths: Vec<u16>,
+    button_row_width: u16,
+    field_height: u16,
+}
+
+impl FormLayoutMetrics {
+    fn new(
+        fields: &[FieldSpec],
+        buttons: &[ButtonBuilder],
+        label_width_hint: Option<u16>,
+        input_width_hint: Option<u16>,
+    ) -> Self {
+        let label_width = label_width_hint.unwrap_or_else(|| {
+            fields
+                .iter()
+                .filter(|field| field.control.uses_label_column())
+                .map(|field| marked_width(&field.label) + 1)
+                .max()
+                .unwrap_or(0)
+        });
+        let input_width = input_width_hint.unwrap_or_else(|| {
+            fields
+                .iter()
+                .map(|field| field.control.preferred_width(&field.label))
+                .max()
+                .unwrap_or(30)
+        });
+        let button_widths: Vec<u16> = buttons.iter().map(ButtonBuilder::preferred_width).collect();
+        let button_row_width = row_width(&button_widths, 2);
+        let field_height = fields
+            .iter()
+            .map(|field| field.control.preferred_height())
+            .sum::<u16>()
+            .saturating_add(fields.len().saturating_sub(1) as u16);
+        Self {
+            label_width,
+            input_width,
+            button_widths,
+            button_row_width,
+            field_height,
+        }
+    }
+
+    fn content_width(&self, has_fields: bool) -> u16 {
+        self.label_width
+            .saturating_add(if has_fields { 1 } else { 0 })
+            .saturating_add(self.input_width)
+    }
 }
 
 /// Builder for a semantic form dialog.
@@ -3850,7 +3957,6 @@ impl FormDialogBuilder {
     #[must_use]
     pub fn build(self) -> FormDialog {
         let base_id = self.dialog.resolved_id();
-        let fields = self.fields;
         let buttons = if self.buttons.is_empty() {
             vec![
                 ButtonBuilder::new("~O~K").default(),
@@ -3859,156 +3965,199 @@ impl FormDialogBuilder {
         } else {
             self.buttons
         };
-
-        let label_width = self.label_width.unwrap_or_else(|| {
-            fields
-                .iter()
-                .filter(|field| field.control.uses_label_column())
-                .map(|field| marked_width(&field.label) + 1)
-                .max()
-                .unwrap_or(0)
-        });
-        let input_width = self.input_width.unwrap_or_else(|| {
-            fields
-                .iter()
-                .map(|field| field.control.preferred_width(&field.label))
-                .max()
-                .unwrap_or(30)
-        });
-        let button_widths: Vec<u16> = buttons.iter().map(ButtonBuilder::preferred_width).collect();
-        let button_row_width = row_width(&button_widths, 2);
-        let content_width = label_width
-            .saturating_add(if fields.is_empty() { 0 } else { 1 })
-            .saturating_add(input_width);
+        let metrics =
+            FormLayoutMetrics::new(&self.fields, &buttons, self.label_width, self.input_width);
+        let content_width = metrics.content_width(!self.fields.is_empty());
         let automatic_width = marked_width(&self.dialog.title)
             .saturating_add(8)
             .max(content_width.saturating_add(4))
-            .max(button_row_width.saturating_add(4))
+            .max(metrics.button_row_width.saturating_add(4))
             .max(26);
-        let field_height = fields
-            .iter()
-            .map(|field| field.control.preferred_height())
-            .sum::<u16>()
-            .saturating_add(fields.len().saturating_sub(1) as u16);
-        let automatic_height = field_height.saturating_add(7).max(6);
+        let automatic_height = metrics.field_height.saturating_add(7).max(6);
         let bounds = self
             .dialog
             .bounds
             .unwrap_or_else(|| Rect::new(0, 0, automatic_width, automatic_height));
         let mut dialog =
             Dialog::new(base_id, self.dialog.title, bounds).with_help_ctx(self.dialog.help_ctx);
-
-        let label_x = 2i32;
-        let input_x = label_x + i32::from(label_width) + 1;
-        let actual_input_width = bounds
-            .size
-            .width
-            .saturating_sub(input_x.max(0) as u16)
-            .saturating_sub(3)
-            .max(1);
-        let mut field_handles = Vec::with_capacity(fields.len());
-        let mut y = 2i32;
-        for (index, field) in fields.into_iter().enumerate() {
-            let label_id = keyed_or_indexed_widget_id(
-                base_id,
-                FIELD_LABEL_KEY_NAMESPACE,
-                field.key.as_deref(),
-                FIELD_LABEL_OFFSET + index as u64 * FIELD_STRIDE,
-            );
-            let control_id = field.control.id().unwrap_or_else(|| {
-                keyed_or_indexed_widget_id(
-                    base_id,
-                    FIELD_INPUT_KEY_NAMESPACE,
-                    field.key.as_deref(),
-                    FIELD_INPUT_OFFSET + index as u64 * FIELD_STRIDE,
-                )
-            });
-            let kind = field.control.kind();
-            let label_text = field.label.clone();
-            let row_height = field.control.preferred_height();
-            match field.control {
-                FieldControlSpec::Input(input) => {
-                    let input =
-                        input.build(control_id, Rect::new(input_x, y, actual_input_width, 1));
-                    let label =
-                        Label::new(label_id, Rect::new(label_x, y, label_width, 1), field.label)
-                            .with_link(control_id);
-                    dialog.push_child(input.into());
-                    dialog.push_child(label.into());
-                }
-                FieldControlSpec::CheckBox(checkbox) => {
-                    let width =
-                        actual_input_width.max(marked_width(&field.label).saturating_add(5));
-                    let checkbox =
-                        checkbox.build(control_id, Rect::new(input_x, y, width, 1), field.label);
-                    dialog.push_child(checkbox.into());
-                }
-                FieldControlSpec::Choice(choice) => {
-                    let width = actual_input_width.max(choice.preferred_width(&field.label));
-                    let choice = choice.build(control_id, Rect::new(input_x, y, width, row_height));
-                    let label =
-                        Label::new(label_id, Rect::new(label_x, y, label_width, 1), field.label)
-                            .with_link(control_id);
-                    dialog.push_child(choice.into());
-                    dialog.push_child(label.into());
-                }
-                FieldControlSpec::Select(select) => {
-                    let width = actual_input_width.max(select.preferred_width(&field.label));
-                    let select = select.build(control_id, Rect::new(input_x, y, width, 1));
-                    let label =
-                        Label::new(label_id, Rect::new(label_x, y, label_width, 1), field.label)
-                            .with_link(control_id);
-                    dialog.push_child(select.into());
-                    dialog.push_child(label.into());
-                }
-            }
-            field_handles.push(FormField {
-                key: field.key,
-                label: label_text,
-                label_id,
-                input_id: control_id,
-                kind,
-            });
-            y += i32::from(row_height) + 1;
-        }
-
-        let button_y = bounds.size.height.saturating_sub(4) as i32;
-        let button_row_width = row_width(&button_widths, 2);
-        let mut button_x = ((bounds.size.width.saturating_sub(button_row_width)) / 2) as i32;
-        let mut action_handles = Vec::new();
-        for (index, button) in buttons.into_iter().enumerate() {
-            let id = button.id.unwrap_or_else(|| {
-                keyed_or_indexed_widget_id(
-                    base_id,
-                    ACTION_BUTTON_KEY_NAMESPACE,
-                    button.action_key.as_deref(),
-                    BUTTON_OFFSET + index as u64 * BUTTON_STRIDE,
-                )
-            });
-            let width = button_widths[index];
-            let command = button.resolved_command(base_id);
-            if let Some(action_key) = button.action_key.clone() {
-                action_handles.push(FormAction {
-                    key: action_key,
-                    label: button.label.clone(),
-                    button_id: id,
-                    command,
-                    role: button.role,
-                });
-            }
-            dialog.push_child(
-                button
-                    .build_with_command(id, Rect::new(button_x, button_y, width, 2), command)
-                    .into(),
-            );
-            button_x += i32::from(width) + 2;
+        let content = build_form_content(
+            base_id,
+            bounds,
+            self.fields,
+            buttons,
+            metrics,
+            FormContentPlacement::Dialog,
+        );
+        for child in content.children {
+            dialog.push_child(child);
         }
 
         FormDialog {
             dialog,
-            fields: field_handles,
-            actions: action_handles,
+            fields: content.fields,
+            actions: content.actions,
         }
+    }
+
+    fn build_body_content(self, bounds: Rect, placement: FormContentPlacement) -> BuiltFormContent {
+        let metrics = FormLayoutMetrics::new(
+            &self.fields,
+            &self.buttons,
+            self.label_width,
+            self.input_width,
+        );
+        build_form_content(
+            self.dialog.resolved_id(),
+            bounds,
+            self.fields,
+            self.buttons,
+            metrics,
+            placement,
+        )
+    }
+}
+
+fn build_form_content(
+    base_id: WidgetId,
+    bounds: Rect,
+    fields: Vec<FieldSpec>,
+    buttons: Vec<ButtonBuilder>,
+    metrics: FormLayoutMetrics,
+    placement: FormContentPlacement,
+) -> BuiltFormContent {
+    let label_x = 2i32;
+    let input_x = label_x + i32::from(metrics.label_width) + 1;
+    let actual_input_width = bounds
+        .size
+        .width
+        .saturating_sub(input_x.max(0) as u16)
+        .saturating_sub(3)
+        .max(1);
+    let mut children = Vec::new();
+    let mut field_handles = Vec::with_capacity(fields.len());
+    let mut y = match placement {
+        FormContentPlacement::Dialog => 2,
+        FormContentPlacement::Body { start_y } => start_y,
+    };
+    for (index, field) in fields.into_iter().enumerate() {
+        let label_id = keyed_or_indexed_widget_id(
+            base_id,
+            FIELD_LABEL_KEY_NAMESPACE,
+            field.key.as_deref(),
+            FIELD_LABEL_OFFSET + index as u64 * FIELD_STRIDE,
+        );
+        let control_id = field.control.id().unwrap_or_else(|| {
+            keyed_or_indexed_widget_id(
+                base_id,
+                FIELD_INPUT_KEY_NAMESPACE,
+                field.key.as_deref(),
+                FIELD_INPUT_OFFSET + index as u64 * FIELD_STRIDE,
+            )
+        });
+        let kind = field.control.kind();
+        let label_text = field.label.clone();
+        let row_height = field.control.preferred_height();
+        match field.control {
+            FieldControlSpec::Input(input) => {
+                let input = input.build(control_id, Rect::new(input_x, y, actual_input_width, 1));
+                let label = Label::new(
+                    label_id,
+                    Rect::new(label_x, y, metrics.label_width, 1),
+                    field.label,
+                )
+                .with_link(control_id);
+                children.push(input.into());
+                children.push(label.into());
+            }
+            FieldControlSpec::CheckBox(checkbox) => {
+                let width = actual_input_width.max(marked_width(&field.label).saturating_add(5));
+                let checkbox =
+                    checkbox.build(control_id, Rect::new(input_x, y, width, 1), field.label);
+                children.push(checkbox.into());
+            }
+            FieldControlSpec::Choice(choice) => {
+                let width = actual_input_width.max(choice.preferred_width(&field.label));
+                let choice = choice.build(control_id, Rect::new(input_x, y, width, row_height));
+                let label = Label::new(
+                    label_id,
+                    Rect::new(label_x, y, metrics.label_width, 1),
+                    field.label,
+                )
+                .with_link(control_id);
+                children.push(choice.into());
+                children.push(label.into());
+            }
+            FieldControlSpec::Select(select) => {
+                let width = actual_input_width.max(select.preferred_width(&field.label));
+                let select = select.build(control_id, Rect::new(input_x, y, width, 1));
+                let label = Label::new(
+                    label_id,
+                    Rect::new(label_x, y, metrics.label_width, 1),
+                    field.label,
+                )
+                .with_link(control_id);
+                children.push(select.into());
+                children.push(label.into());
+            }
+        }
+        field_handles.push(FormField {
+            key: field.key,
+            label: label_text,
+            label_id,
+            input_id: control_id,
+            kind,
+        });
+        y += i32::from(row_height) + 1;
+    }
+
+    let button_y = match placement {
+        FormContentPlacement::Dialog => bounds.size.height.saturating_sub(4) as i32,
+        FormContentPlacement::Body { start_y } => {
+            start_y + i32::from(metrics.field_height) + if buttons.is_empty() { 0 } else { 1 }
+        }
+    };
+    let mut button_x = ((bounds.size.width.saturating_sub(metrics.button_row_width)) / 2) as i32;
+    let mut action_handles = Vec::new();
+    for (index, button) in buttons.into_iter().enumerate() {
+        let id = button.id.unwrap_or_else(|| {
+            keyed_or_indexed_widget_id(
+                base_id,
+                ACTION_BUTTON_KEY_NAMESPACE,
+                button.action_key.as_deref(),
+                BUTTON_OFFSET + index as u64 * BUTTON_STRIDE,
+            )
+        });
+        let width = metrics.button_widths[index];
+        let command = button.resolved_command(base_id);
+        if let Some(action_key) = button.action_key.clone() {
+            action_handles.push(FormAction {
+                key: action_key,
+                label: button.label.clone(),
+                button_id: id,
+                command,
+                role: button.role,
+            });
+        }
+        children.push(
+            button
+                .build_with_command(id, Rect::new(button_x, button_y, width, 2), command)
+                .into(),
+        );
+        button_x += i32::from(width) + 2;
+    }
+
+    let used_height = metrics
+        .field_height
+        .saturating_add(if metrics.button_widths.is_empty() {
+            0
+        } else {
+            3
+        });
+    BuiltFormContent {
+        children,
+        fields: field_handles,
+        actions: action_handles,
+        used_height,
     }
 }
 
@@ -5717,6 +5866,52 @@ mod tests {
             }
             other => panic!("expected window node, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn ui_window_form_children_render_as_flattened_content() {
+        let ui = ui().window(
+            UiWindowSpec::new("Workspace")
+                .bounds(Rect::new(0, 0, 70, 20))
+                .form(
+                    form_spec("ProfileTitle")
+                        .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                        .action(FormActionSpec::action("save", "~S~ave").default()),
+                ),
+        );
+        let mut root = Root::new(Rect::new(0, 0, 80, 25));
+
+        ui.build_into_root(&mut root)
+            .expect("window UI spec builds into root");
+        let text = rendered_text(&root);
+
+        assert!(text.contains("Workspace"));
+        assert!(text.contains("Name"));
+        assert!(text.contains("Ada"));
+        assert!(text.contains("Save"));
+        assert!(!text.contains("ProfileTitle"));
+    }
+
+    #[test]
+    fn ui_window_multiple_form_children_stack_without_overlapping() {
+        let ui = ui().window(
+            UiWindowSpec::new("Workspace")
+                .bounds(Rect::new(0, 0, 70, 24))
+                .form(form_spec("Profile").field(FormFieldSpec::text("name", "~N~ame", "Ada")))
+                .form(form_spec("Address").field(FormFieldSpec::text("city", "~C~ity", "Berlin"))),
+        );
+        let mut root = Root::new(Rect::new(0, 0, 80, 28));
+
+        ui.build_into_root(&mut root)
+            .expect("window UI spec builds into root");
+        let text = rendered_text(&root);
+
+        assert!(text.contains("Name"));
+        assert!(text.contains("Ada"));
+        assert!(text.contains("City"));
+        assert!(text.contains("Berlin"));
+        assert!(!text.contains("Profile"));
+        assert!(!text.contains("Address"));
     }
 
     #[test]

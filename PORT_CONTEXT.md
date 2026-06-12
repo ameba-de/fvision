@@ -676,9 +676,9 @@ Current first slice:
       `window "Title" { form "Child" { ... } }`; validation/build errors keep
       nested window/form indices, and root schema/action/state introspection
       recurses through window children
-    - window nodes currently compose the existing retained child widgets as-is,
-      so nested forms still build as their current dialog-shaped widgets; a
-      future form-body split can make window-contained forms visually flatter
+    - window-contained forms now build as flattened window content using the
+      shared form control layout path instead of nesting dialog shells; multiple
+      form bodies stack vertically inside the window content area
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
