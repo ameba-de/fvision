@@ -598,6 +598,9 @@ Current first slice:
       plain `button`
     - macro output uses ordinary `FormSpec::validate()` / `build()`, so later
       proc macros or text parsers can share the same semantic checks
+    - `ui_spec! { form { title: ..., fields: { ... } } }` emits a `UiSpec`
+      root and reuses the existing `form_spec!` body grammar for each nested
+      form node, so Rust macro and text UI specs share the same target
   - the first text DSL parser now targets that same data-shaped spec layer:
     - `parse_form_spec(...)` and `FormSpec::from_str(...)` parse a small
       form-only syntax such as `form "Settings" { text name: "~N~ame" = "Ada"; }`

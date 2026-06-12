@@ -37,6 +37,66 @@ const ACTION_COMMAND_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0004;
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
+/// Builds a semantic UI specification with a small Rust macro DSL.
+///
+/// The macro emits [`UiSpec`] data, not retained widgets. Each nested `form`
+/// block reuses the [`form_spec!`] grammar so the Rust macro and text DSL stay
+/// aligned as the UI root grows.
+///
+/// ```
+/// # use fvision::{ui_spec, widgets::WidgetId};
+/// let spec = ui_spec! {
+///     form {
+///         title: "Profile",
+///         id: WidgetId::new(42),
+///         fields: {
+///             text name: "~N~ame" = "Ada", required, max_len(40);
+///         },
+///         actions: {
+///             default save: "~S~ave";
+///         },
+///     }
+/// };
+/// assert!(spec.validate().is_ok());
+/// ```
+#[macro_export]
+macro_rules! ui_spec {
+    () => {
+        $crate::declarative::UiSpec::new()
+    };
+    ($($nodes:tt)+) => {{
+        #[allow(clippy::vec_init_then_push)]
+        {
+            let mut nodes = ::std::vec::Vec::new();
+            $crate::__fvision_ui_spec_push_nodes!(nodes; $($nodes)*);
+            $crate::declarative::UiSpec::new().nodes(nodes)
+        }
+    }};
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_push_nodes {
+    ($nodes:ident;) => {};
+    (
+        $nodes:ident;
+        form { $($form:tt)* }
+        ,
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::declarative::UiNodeSpec::form($crate::form_spec! { $($form)* }));
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        form { $($form:tt)* }
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::declarative::UiNodeSpec::form($crate::form_spec! { $($form)* }));
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+}
+
 /// Builds a validated-data form specification with a small Rust macro DSL.
 ///
 /// The macro emits [`FormSpec`] data, not widgets. That keeps this layer useful
@@ -6091,6 +6151,98 @@ mod tests {
                 key: "theme".to_string(),
                 selected: 2,
                 len: 1
+            })
+        );
+    }
+
+    #[test]
+    fn ui_spec_macro_builds_validated_ui_specs() {
+        let spec = crate::ui_spec! {
+            form {
+                title: "Profile",
+                state: ProfileState,
+                id: WidgetId::new(653),
+                fields: {
+                    text name: "~N~ame" = "Ada", required, max_len(40);
+                    checkbox logs: "~L~ogs" = true;
+                },
+                actions: {
+                    default save: "~S~ave";
+                },
+            },
+            form {
+                title: "Preferences",
+                fields: {
+                    select theme: "~T~heme" = ["Light", "Dark"], selected(1);
+                },
+                actions: {
+                    cancel close: "~C~lose";
+                },
+            }
+        };
+
+        assert!(spec.validate().is_ok());
+        assert_eq!(spec.len(), 2);
+        assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Form);
+        assert_eq!(
+            spec.node_specs()[0]
+                .form_spec()
+                .expect("first node is a form")
+                .state_name(),
+            Some("ProfileState")
+        );
+        assert_eq!(
+            spec.state_schema()
+                .map(|field| (field.node_index(), field.form_title(), field.key()))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, "Profile", "name"),
+                (0, "Profile", "logs"),
+                (1, "Preferences", "theme"),
+            ]
+        );
+        assert_eq!(
+            spec.action_schema()
+                .map(|action| (action.node_index(), action.form_title(), action.key()))
+                .collect::<Vec<_>>(),
+            vec![(0, "Profile", "save"), (1, "Preferences", "close")]
+        );
+
+        let widgets = spec.build().expect("macro UI spec builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::Dialog(_)));
+        assert!(matches!(widgets[1], WidgetNode::Dialog(_)));
+    }
+
+    #[test]
+    fn ui_spec_macro_output_uses_regular_ui_validation() {
+        let empty = crate::ui_spec! {};
+        assert!(empty.is_empty());
+
+        let spec = crate::ui_spec! {
+            form {
+                title: "Ok",
+                fields: {
+                    text name: "~N~ame" = "Ada";
+                },
+            }
+            form {
+                title: "Bad",
+                fields: {
+                    select theme: "~T~heme" = ["Light"], selected(2);
+                },
+            }
+        };
+
+        assert_eq!(
+            spec.validate(),
+            Err(UiSpecError::InvalidForm {
+                index: 1,
+                source: FormSpecError::SelectedIndexOutOfRange {
+                    key: "theme".to_string(),
+                    selected: 2,
+                    len: 1,
+                }
             })
         );
     }
