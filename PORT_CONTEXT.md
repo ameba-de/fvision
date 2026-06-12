@@ -690,6 +690,12 @@ Current first slice:
       through them, root sections compile to ordinary windows, and sections
       inside windows flatten as titled stacked content rather than exposing a
       raw rectangle/static-text construction model
+    - `UiTabsSpec` and `UiTabPageSpec` expose the existing retained `Tab` /
+      `TabPage` controls through the semantic layer; builder, `ui_spec!`, and
+      text DSL paths support tabbed pages containing existing semantic
+      forms/text/sections/windows/tabs, page/schema inspection preserves tab
+      metadata, and state/action schema flattening recurses through active DSL
+      page content without introducing a separate tab runtime
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

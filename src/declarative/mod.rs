@@ -19,8 +19,8 @@ use crate::{
     core::{CM_CANCEL, CM_OK, CommandId, Rect},
     widgets::{
         Button, ButtonRole, CheckBoxes, Dialog, DropDown, HC_NO_CONTEXT, HelpContext, InputLine,
-        InputValidator, Label, RadioButtons, Root, StaticText, ValidationResult, WidgetId,
-        WidgetNode, Window,
+        InputValidator, Label, RadioButtons, Root, StaticText, Tab, TabPage, TabRenderMode,
+        ValidationResult, WidgetId, WidgetNode, Window,
     },
 };
 
@@ -38,6 +38,10 @@ const TEXT_STRIDE: u64 = 10;
 const DEFAULT_SECTION_ID: WidgetId = WidgetId::new(40_000);
 const SECTION_OFFSET: u64 = 3_000;
 const SECTION_STRIDE: u64 = 10;
+const DEFAULT_TABS_ID: WidgetId = WidgetId::new(50_000);
+const TABS_OFFSET: u64 = 4_000;
+const TABS_STRIDE: u64 = 10;
+const TAB_HEADER_HEIGHT: u16 = 3;
 const ACTION_COMMAND_BASE: u32 = 0x8000_0000;
 const FIELD_LABEL_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0001;
 const FIELD_INPUT_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0002;
@@ -134,6 +138,49 @@ macro_rules! __fvision_ui_spec_push_nodes {
     };
     (
         $nodes:ident;
+        tabs {
+            $(id: $id:expr,)?
+            $(bounds: $bounds:expr,)?
+            $(help_ctx: $help_ctx:expr,)?
+            $(render_mode: $render_mode:expr,)?
+            pages: { $($pages:tt)* }
+            $(,)?
+        }
+        ,
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_tabs_node! {
+            $(id: $id,)?
+            $(bounds: $bounds,)?
+            $(help_ctx: $help_ctx,)?
+            $(render_mode: $render_mode,)?
+            pages: { $($pages)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        tabs {
+            $(id: $id:expr,)?
+            $(bounds: $bounds:expr,)?
+            $(help_ctx: $help_ctx:expr,)?
+            $(render_mode: $render_mode:expr,)?
+            pages: { $($pages:tt)* }
+            $(,)?
+        }
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_tabs_node! {
+            $(id: $id,)?
+            $(bounds: $bounds,)?
+            $(help_ctx: $help_ctx,)?
+            $(render_mode: $render_mode,)?
+            pages: { $($pages)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
         window {
             title: $title:expr
             $(, id: $id:expr)?
@@ -192,6 +239,104 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes.push($crate::declarative::UiNodeSpec::form($crate::form_spec! { $($form)* }));
         $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
     };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_tabs_node {
+    (
+        $(id: $id:expr,)?
+        $(bounds: $bounds:expr,)?
+        $(help_ctx: $help_ctx:expr,)?
+        $(render_mode: $render_mode:expr,)?
+        pages: { $($pages:tt)* }
+    ) => {{
+        #[allow(clippy::vec_init_then_push)]
+        {
+            let mut pages = ::std::vec::Vec::new();
+            $crate::__fvision_ui_spec_push_tab_pages!(pages; $($pages)*);
+            $crate::declarative::UiNodeSpec::tabs(
+                $crate::declarative::UiTabsSpec::new()
+                    $(.id($id))?
+                    $(.bounds($bounds))?
+                    $(.help_ctx($help_ctx))?
+                    $(.render_mode($render_mode))?
+                    .pages(pages),
+            )
+        }
+    }};
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_push_tab_pages {
+    ($pages:ident;) => {};
+    (
+        $pages:ident;
+        page {
+            title: $title:expr
+            $(, disabled: $disabled:expr)?
+            $(, shortcut: $shortcut:expr)?
+            $(, default_focus: $default_focus:expr)?
+            , nodes: { $($children:tt)* }
+            $(,)?
+        }
+        ,
+        $($rest:tt)*
+    ) => {
+        $pages.push($crate::__fvision_ui_spec_tab_page! {
+            title: $title
+            $(, disabled: $disabled)?
+            $(, shortcut: $shortcut)?
+            $(, default_focus: $default_focus)?
+            , nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_tab_pages!($pages; $($rest)*);
+    };
+    (
+        $pages:ident;
+        page {
+            title: $title:expr
+            $(, disabled: $disabled:expr)?
+            $(, shortcut: $shortcut:expr)?
+            $(, default_focus: $default_focus:expr)?
+            , nodes: { $($children:tt)* }
+            $(,)?
+        }
+        $($rest:tt)*
+    ) => {
+        $pages.push($crate::__fvision_ui_spec_tab_page! {
+            title: $title
+            $(, disabled: $disabled)?
+            $(, shortcut: $shortcut)?
+            $(, default_focus: $default_focus)?
+            , nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_tab_pages!($pages; $($rest)*);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_tab_page {
+    (
+        title: $title:expr
+        $(, disabled: $disabled:expr)?
+        $(, shortcut: $shortcut:expr)?
+        $(, default_focus: $default_focus:expr)?
+        , nodes: { $($children:tt)* }
+    ) => {{
+        #[allow(clippy::vec_init_then_push)]
+        {
+            let mut children = ::std::vec::Vec::new();
+            $crate::__fvision_ui_spec_push_nodes!(children; $($children)*);
+            $crate::declarative::UiTabPageSpec::new($title)
+                $(.disabled($disabled))?
+                $(.shortcut($shortcut))?
+                $(.default_focus($default_focus))?
+                .nodes(children)
+        }
+    }};
 }
 
 #[doc(hidden)]
@@ -675,6 +820,11 @@ impl UiSpec {
     }
 
     #[must_use]
+    pub fn tabs(self, tabs: UiTabsSpec) -> Self {
+        self.node(UiNodeSpec::tabs(tabs))
+    }
+
+    #[must_use]
     pub fn text(self, text: UiTextSpec) -> Self {
         self.node(UiNodeSpec::text(text))
     }
@@ -785,6 +935,7 @@ impl UiSpec {
 pub enum UiNodeSpec {
     Form(FormSpec),
     Section(UiSectionSpec),
+    Tabs(UiTabsSpec),
     Text(UiTextSpec),
     Window(UiWindowSpec),
 }
@@ -798,6 +949,11 @@ impl UiNodeSpec {
     #[must_use]
     pub const fn section(section: UiSectionSpec) -> Self {
         Self::Section(section)
+    }
+
+    #[must_use]
+    pub const fn tabs(tabs: UiTabsSpec) -> Self {
+        Self::Tabs(tabs)
     }
 
     #[must_use]
@@ -815,6 +971,7 @@ impl UiNodeSpec {
         match self {
             Self::Form(_) => UiNodeKind::Form,
             Self::Section(_) => UiNodeKind::Section,
+            Self::Tabs(_) => UiNodeKind::Tabs,
             Self::Text(_) => UiNodeKind::Text,
             Self::Window(_) => UiNodeKind::Window,
         }
@@ -824,7 +981,7 @@ impl UiNodeSpec {
     pub const fn form_spec(&self) -> Option<&FormSpec> {
         match self {
             Self::Form(form) => Some(form),
-            Self::Section(_) | Self::Text(_) | Self::Window(_) => None,
+            Self::Section(_) | Self::Tabs(_) | Self::Text(_) | Self::Window(_) => None,
         }
     }
 
@@ -832,7 +989,15 @@ impl UiNodeSpec {
     pub const fn section_spec(&self) -> Option<&UiSectionSpec> {
         match self {
             Self::Section(section) => Some(section),
-            Self::Form(_) | Self::Text(_) | Self::Window(_) => None,
+            Self::Form(_) | Self::Tabs(_) | Self::Text(_) | Self::Window(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn tabs_spec(&self) -> Option<&UiTabsSpec> {
+        match self {
+            Self::Tabs(tabs) => Some(tabs),
+            Self::Form(_) | Self::Section(_) | Self::Text(_) | Self::Window(_) => None,
         }
     }
 
@@ -840,7 +1005,7 @@ impl UiNodeSpec {
     pub const fn text_spec(&self) -> Option<&UiTextSpec> {
         match self {
             Self::Text(text) => Some(text),
-            Self::Form(_) | Self::Section(_) | Self::Window(_) => None,
+            Self::Form(_) | Self::Section(_) | Self::Tabs(_) | Self::Window(_) => None,
         }
     }
 
@@ -848,7 +1013,7 @@ impl UiNodeSpec {
     pub const fn window_spec(&self) -> Option<&UiWindowSpec> {
         match self {
             Self::Window(window) => Some(window),
-            Self::Form(_) | Self::Section(_) | Self::Text(_) => None,
+            Self::Form(_) | Self::Section(_) | Self::Tabs(_) | Self::Text(_) => None,
         }
     }
 
@@ -857,6 +1022,7 @@ impl UiNodeSpec {
         match self {
             Self::Form(form) => Self::Form(form.bind(state)),
             Self::Section(section) => Self::Section(section.bind(state)),
+            Self::Tabs(tabs) => Self::Tabs(tabs.bind(state)),
             Self::Text(text) => Self::Text(text),
             Self::Window(window) => Self::Window(window.bind(state)),
         }
@@ -866,6 +1032,7 @@ impl UiNodeSpec {
         match self {
             Self::Form(form) => Ok(Self::Form(form.bind_checked(state)?)),
             Self::Section(section) => Ok(Self::Section(section.bind_checked(state)?)),
+            Self::Tabs(tabs) => Ok(Self::Tabs(tabs.bind_checked(state)?)),
             Self::Text(text) => Ok(Self::Text(text)),
             Self::Window(window) => Ok(Self::Window(window.bind_checked(state)?)),
         }
@@ -875,6 +1042,7 @@ impl UiNodeSpec {
         match self {
             Self::Form(form) => form.validate_state(state),
             Self::Section(section) => section.validate_state(state),
+            Self::Tabs(tabs) => tabs.validate_state(state),
             Self::Text(_) => Ok(()),
             Self::Window(window) => window.validate_state(state),
         }
@@ -893,6 +1061,10 @@ impl UiNodeSpec {
                         source: Box::new(source),
                     })
             }
+            Self::Tabs(tabs) => tabs.validate().map_err(|source| UiSpecError::InvalidTabs {
+                index,
+                source: Box::new(source),
+            }),
             Self::Text(_) => Ok(()),
             Self::Window(window) => {
                 window
@@ -912,6 +1084,7 @@ impl UiNodeSpec {
                 .map(WidgetNode::from)
                 .map_err(|source| UiSpecError::InvalidForm { index: 0, source }),
             Self::Section(section) => section.build_as_window(DEFAULT_SECTION_ID),
+            Self::Tabs(tabs) => tabs.build_with_bounds(DEFAULT_TABS_ID, DEFAULT_WINDOW_BOUNDS),
             Self::Text(text) => {
                 let width = DEFAULT_WINDOW_BOUNDS.size.width;
                 let height = text.preferred_height(width);
@@ -935,6 +1108,12 @@ impl UiNodeSpec {
                         source: Box::new(source),
                     })
             }
+            Self::Tabs(tabs) => tabs
+                .build_with_bounds(default_tabs_id(index), DEFAULT_WINDOW_BOUNDS)
+                .map_err(|source| UiSpecError::InvalidTabs {
+                    index,
+                    source: Box::new(source),
+                }),
             Self::Text(text) => {
                 let width = DEFAULT_WINDOW_BOUNDS.size.width;
                 let height = text.preferred_height(width);
@@ -963,6 +1142,12 @@ impl From<UiSectionSpec> for UiNodeSpec {
     }
 }
 
+impl From<UiTabsSpec> for UiNodeSpec {
+    fn from(value: UiTabsSpec) -> Self {
+        Self::Tabs(value)
+    }
+}
+
 impl From<UiTextSpec> for UiNodeSpec {
     fn from(value: UiTextSpec) -> Self {
         Self::Text(value)
@@ -980,6 +1165,7 @@ impl From<UiWindowSpec> for UiNodeSpec {
 pub enum UiNodeKind {
     Form,
     Section,
+    Tabs,
     Text,
     Window,
 }
@@ -1069,6 +1255,11 @@ impl UiSectionSpec {
     #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
+    }
+
+    #[must_use]
+    pub fn tabs(self, tabs: UiTabsSpec) -> Self {
+        self.node(UiNodeSpec::tabs(tabs))
     }
 
     #[must_use]
@@ -1178,6 +1369,378 @@ impl UiSectionSpec {
     }
 }
 
+/// A semantic tabbed container in a [`UiSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiTabsSpec {
+    id: Option<WidgetId>,
+    bounds: Option<Rect>,
+    help_ctx: HelpContext,
+    render_mode: TabRenderMode,
+    pages: Vec<UiTabPageSpec>,
+}
+
+impl UiTabsSpec {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            id: None,
+            bounds: None,
+            help_ctx: HC_NO_CONTEXT,
+            render_mode: TabRenderMode::Wide,
+            pages: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(mut self, id: WidgetId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[must_use]
+    pub const fn bounds(mut self, bounds: Rect) -> Self {
+        self.bounds = Some(bounds);
+        self
+    }
+
+    #[must_use]
+    pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub const fn render_mode(mut self, render_mode: TabRenderMode) -> Self {
+        self.render_mode = render_mode;
+        self
+    }
+
+    #[must_use]
+    pub fn page(mut self, page: UiTabPageSpec) -> Self {
+        self.pages.push(page);
+        self
+    }
+
+    #[must_use]
+    pub fn pages(mut self, pages: impl IntoIterator<Item = UiTabPageSpec>) -> Self {
+        self.pages.extend(pages);
+        self
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds_hint(&self) -> Option<Rect> {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_context(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub const fn render_mode_hint(&self) -> TabRenderMode {
+        self.render_mode
+    }
+
+    #[must_use]
+    pub fn page_specs(&self) -> &[UiTabPageSpec] {
+        &self.pages
+    }
+
+    #[must_use]
+    pub fn schema(&self) -> UiTabsSpecSchema<'_> {
+        UiTabsSpecSchema::from_spec(self)
+    }
+
+    pub fn page_schema(&self) -> impl Iterator<Item = UiTabPageSpecSchema<'_>> {
+        self.pages
+            .iter()
+            .enumerate()
+            .map(|(index, page)| UiTabPageSpecSchema::new(index, page))
+    }
+
+    pub fn state_schema(&self) -> std::vec::IntoIter<UiStateField<'_>> {
+        self.page_schema()
+            .flat_map(|page| page.state_schema().collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    pub fn action_schema(&self) -> std::vec::IntoIter<UiActionBinding<'_>> {
+        self.page_schema()
+            .flat_map(|page| page.action_schema().collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.pages = self
+            .pages
+            .into_iter()
+            .map(|page| page.bind(state))
+            .collect();
+        self
+    }
+
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.pages = self
+            .pages
+            .into_iter()
+            .map(|page| page.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for page in &self.pages {
+            page.validate_state(state)?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), UiSpecError> {
+        for (page_index, page) in self.pages.iter().enumerate() {
+            page.validate()
+                .map_err(|source| UiSpecError::InvalidTabPage {
+                    index: page_index,
+                    source: Box::new(source),
+                })?;
+        }
+        Ok(())
+    }
+
+    fn preferred_height(&self, width: u16) -> u16 {
+        self.bounds.map_or_else(
+            || {
+                let body_width = width.saturating_sub(2).max(1);
+                let body_height = self
+                    .pages
+                    .iter()
+                    .map(|page| page.preferred_body_height(body_width))
+                    .max()
+                    .unwrap_or(1);
+                TAB_HEADER_HEIGHT
+                    .saturating_add(1)
+                    .saturating_add(body_height)
+                    .max(6)
+            },
+            |bounds| bounds.size.height,
+        )
+    }
+
+    fn build_with_bounds(
+        self,
+        default_id: WidgetId,
+        default_bounds: Rect,
+    ) -> Result<WidgetNode, UiSpecError> {
+        self.validate()?;
+        let id = self.id.unwrap_or(default_id);
+        let bounds = self.bounds.unwrap_or(default_bounds);
+        let body_bounds = Rect::new(
+            0,
+            0,
+            bounds.size.width.saturating_sub(2).max(1),
+            bounds
+                .size
+                .height
+                .saturating_sub(TAB_HEADER_HEIGHT + 1)
+                .max(1),
+        );
+        let mut pages = Vec::with_capacity(self.pages.len());
+        for (index, page) in self.pages.into_iter().enumerate() {
+            pages.push(page.build(body_bounds, child_page_id(id, index))?);
+        }
+        Ok(Tab::new(id, bounds, pages)
+            .with_help_ctx(self.help_ctx)
+            .with_render_mode(self.render_mode)
+            .into())
+    }
+}
+
+impl Default for UiTabsSpec {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// One semantic page in a [`UiTabsSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiTabPageSpec {
+    title: String,
+    disabled: bool,
+    shortcut: Option<char>,
+    default_focus: Option<WidgetId>,
+    nodes: Vec<UiNodeSpec>,
+}
+
+impl UiTabPageSpec {
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            disabled: false,
+            shortcut: None,
+            default_focus: None,
+            nodes: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    #[must_use]
+    pub const fn shortcut(mut self, shortcut: char) -> Self {
+        self.shortcut = Some(shortcut);
+        self
+    }
+
+    #[must_use]
+    pub const fn default_focus(mut self, default_focus: WidgetId) -> Self {
+        self.default_focus = Some(default_focus);
+        self
+    }
+
+    #[must_use]
+    pub fn node(mut self, node: UiNodeSpec) -> Self {
+        self.nodes.push(node);
+        self
+    }
+
+    #[must_use]
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
+        self.nodes.extend(nodes);
+        self
+    }
+
+    #[must_use]
+    pub fn form(self, form: FormSpec) -> Self {
+        self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn section(self, section: UiSectionSpec) -> Self {
+        self.node(UiNodeSpec::section(section))
+    }
+
+    #[must_use]
+    pub fn tabs(self, tabs: UiTabsSpec) -> Self {
+        self.node(UiNodeSpec::tabs(tabs))
+    }
+
+    #[must_use]
+    pub fn text(self, text: UiTextSpec) -> Self {
+        self.node(UiNodeSpec::text(text))
+    }
+
+    #[must_use]
+    pub fn window(self, window: UiWindowSpec) -> Self {
+        self.node(UiNodeSpec::window(window))
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    #[must_use]
+    pub const fn disabled_hint(&self) -> bool {
+        self.disabled
+    }
+
+    #[must_use]
+    pub const fn shortcut_hint(&self) -> Option<char> {
+        self.shortcut
+    }
+
+    #[must_use]
+    pub const fn default_focus_hint(&self) -> Option<WidgetId> {
+        self.default_focus
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &[UiNodeSpec] {
+        &self.nodes
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'_>> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'_>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'_>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind(state))
+            .collect();
+        self
+    }
+
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for node in &self.nodes {
+            node.validate_state(state)?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.validate_at(index)?;
+        }
+        Ok(())
+    }
+
+    fn preferred_body_height(&self, width: u16) -> u16 {
+        preferred_semantic_nodes_height(&self.nodes, width)
+    }
+
+    fn build(self, bounds: Rect, base_id: WidgetId) -> Result<TabPage, UiSpecError> {
+        self.validate()?;
+        let mut children = Vec::new();
+        build_semantic_nodes_into_children(self.nodes, &mut children, bounds, 0, base_id)?;
+        let mut page = TabPage::new(self.title).with_disabled(self.disabled);
+        if let Some(shortcut) = self.shortcut {
+            page = page.with_shortcut(shortcut);
+        }
+        if let Some(default_focus) = self.default_focus {
+            page = page.with_default_focus(default_focus);
+        }
+        for child in children {
+            page.push_child(child);
+        }
+        Ok(page)
+    }
+}
+
 /// A semantic window node in a [`UiSpec`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiWindowSpec {
@@ -1238,6 +1801,11 @@ impl UiWindowSpec {
     #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
+    }
+
+    #[must_use]
+    pub fn tabs(self, tabs: UiTabsSpec) -> Self {
+        self.node(UiNodeSpec::tabs(tabs))
     }
 
     #[must_use]
@@ -1349,6 +1917,14 @@ pub enum UiSpecError {
         index: usize,
         source: Box<UiSpecError>,
     },
+    InvalidTabs {
+        index: usize,
+        source: Box<UiSpecError>,
+    },
+    InvalidTabPage {
+        index: usize,
+        source: Box<UiSpecError>,
+    },
     InvalidWindow {
         index: usize,
         source: Box<UiSpecError>,
@@ -1364,6 +1940,12 @@ impl fmt::Display for UiSpecError {
             Self::InvalidSection { index, source } => {
                 write!(f, "invalid section node at index {index}: {source}")
             }
+            Self::InvalidTabs { index, source } => {
+                write!(f, "invalid tabs node at index {index}: {source}")
+            }
+            Self::InvalidTabPage { index, source } => {
+                write!(f, "invalid tab page at index {index}: {source}")
+            }
             Self::InvalidWindow { index, source } => {
                 write!(f, "invalid window node at index {index}: {source}")
             }
@@ -1376,6 +1958,8 @@ impl Error for UiSpecError {
         match self {
             Self::InvalidForm { source, .. } => Some(source),
             Self::InvalidSection { source, .. } => Some(source),
+            Self::InvalidTabs { source, .. } => Some(source),
+            Self::InvalidTabPage { source, .. } => Some(source),
             Self::InvalidWindow { source, .. } => Some(source),
         }
     }
@@ -1432,6 +2016,11 @@ impl<'a> UiSpecSchema<'a> {
     #[must_use]
     pub fn section_schema(&self, index: usize) -> Option<UiSectionSpecSchema<'a>> {
         self.node(index).and_then(|node| node.section_schema())
+    }
+
+    #[must_use]
+    pub fn tabs_schema(&self, index: usize) -> Option<UiTabsSpecSchema<'a>> {
+        self.node(index).and_then(|node| node.tabs_schema())
     }
 
     #[must_use]
@@ -1492,7 +2081,10 @@ impl<'a> UiNodeSchema<'a> {
     pub fn form_schema(&self) -> Option<FormSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Form(form) => Some(FormSpecSchema::from_spec(form)),
-            UiNodeSpec::Section(_) | UiNodeSpec::Text(_) | UiNodeSpec::Window(_) => None,
+            UiNodeSpec::Section(_)
+            | UiNodeSpec::Tabs(_)
+            | UiNodeSpec::Text(_)
+            | UiNodeSpec::Window(_) => None,
         }
     }
 
@@ -1500,7 +2092,21 @@ impl<'a> UiNodeSchema<'a> {
     pub fn section_schema(&self) -> Option<UiSectionSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Section(section) => Some(UiSectionSpecSchema::from_spec(section)),
-            UiNodeSpec::Form(_) | UiNodeSpec::Text(_) | UiNodeSpec::Window(_) => None,
+            UiNodeSpec::Form(_)
+            | UiNodeSpec::Tabs(_)
+            | UiNodeSpec::Text(_)
+            | UiNodeSpec::Window(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn tabs_schema(&self) -> Option<UiTabsSpecSchema<'a>> {
+        match self.node {
+            UiNodeSpec::Tabs(tabs) => Some(UiTabsSpecSchema::from_spec(tabs)),
+            UiNodeSpec::Form(_)
+            | UiNodeSpec::Section(_)
+            | UiNodeSpec::Text(_)
+            | UiNodeSpec::Window(_) => None,
         }
     }
 
@@ -1508,14 +2114,20 @@ impl<'a> UiNodeSchema<'a> {
     pub fn text_schema(&self) -> Option<UiTextSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Text(text) => Some(UiTextSpecSchema::from_spec(text)),
-            UiNodeSpec::Form(_) | UiNodeSpec::Section(_) | UiNodeSpec::Window(_) => None,
+            UiNodeSpec::Form(_)
+            | UiNodeSpec::Section(_)
+            | UiNodeSpec::Tabs(_)
+            | UiNodeSpec::Window(_) => None,
         }
     }
 
     #[must_use]
     pub fn window_schema(&self) -> Option<UiWindowSpecSchema<'a>> {
         match self.node {
-            UiNodeSpec::Form(_) | UiNodeSpec::Section(_) | UiNodeSpec::Text(_) => None,
+            UiNodeSpec::Form(_)
+            | UiNodeSpec::Section(_)
+            | UiNodeSpec::Tabs(_)
+            | UiNodeSpec::Text(_) => None,
             UiNodeSpec::Window(window) => Some(UiWindowSpecSchema::from_spec(window)),
         }
     }
@@ -1527,6 +2139,12 @@ impl<'a> UiNodeSchema<'a> {
                 .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field))
                 .collect::<Vec<_>>(),
             UiNodeSpec::Section(section) => section
+                .state_schema()
+                .map(move |field| {
+                    UiStateField::new(self.index, self.kind(), field.form_title(), field.field())
+                })
+                .collect::<Vec<_>>(),
+            UiNodeSpec::Tabs(tabs) => tabs
                 .state_schema()
                 .map(move |field| {
                     UiStateField::new(self.index, self.kind(), field.form_title(), field.field())
@@ -1552,6 +2170,17 @@ impl<'a> UiNodeSchema<'a> {
                 })
                 .collect::<Vec<_>>(),
             UiNodeSpec::Section(section) => section
+                .action_schema()
+                .map(move |action| {
+                    UiActionBinding::new(
+                        self.index,
+                        self.kind(),
+                        action.form_title(),
+                        action.action(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            UiNodeSpec::Tabs(tabs) => tabs
                 .action_schema()
                 .map(move |action| {
                     UiActionBinding::new(
@@ -1634,6 +2263,144 @@ impl<'a> UiSectionSpecSchema<'a> {
 
     pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
         self.section.validate_state(state)
+    }
+}
+
+/// Borrowed inspection view for one semantic tabbed container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiTabsSpecSchema<'a> {
+    tabs: &'a UiTabsSpec,
+}
+
+impl<'a> UiTabsSpecSchema<'a> {
+    #[must_use]
+    fn from_spec(tabs: &'a UiTabsSpec) -> Self {
+        Self { tabs }
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.tabs.id_hint()
+    }
+
+    #[must_use]
+    pub const fn bounds_hint(&self) -> Option<Rect> {
+        self.tabs.bounds_hint()
+    }
+
+    #[must_use]
+    pub const fn help_context(&self) -> HelpContext {
+        self.tabs.help_context()
+    }
+
+    #[must_use]
+    pub const fn render_mode(&self) -> TabRenderMode {
+        self.tabs.render_mode_hint()
+    }
+
+    #[must_use]
+    pub fn page_specs(&self) -> &'a [UiTabPageSpec] {
+        self.tabs.page_specs()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.tabs.page_specs().len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.tabs.page_specs().is_empty()
+    }
+
+    pub fn page_schema(&self) -> impl Iterator<Item = UiTabPageSpecSchema<'a>> {
+        self.tabs.page_schema()
+    }
+
+    #[must_use]
+    pub fn page(&self, index: usize) -> Option<UiTabPageSpecSchema<'a>> {
+        self.tabs
+            .page_specs()
+            .get(index)
+            .map(|page| UiTabPageSpecSchema::new(index, page))
+    }
+
+    pub fn state_schema(&self) -> std::vec::IntoIter<UiStateField<'a>> {
+        self.page_schema()
+            .flat_map(|page| page.state_schema().collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    pub fn action_schema(&self) -> std::vec::IntoIter<UiActionBinding<'a>> {
+        self.page_schema()
+            .flat_map(|page| page.action_schema().collect::<Vec<_>>())
+            .collect::<Vec<_>>()
+            .into_iter()
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.tabs.validate_state(state)
+    }
+}
+
+/// Borrowed inspection view for one semantic tab page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiTabPageSpecSchema<'a> {
+    index: usize,
+    page: &'a UiTabPageSpec,
+}
+
+impl<'a> UiTabPageSpecSchema<'a> {
+    #[must_use]
+    pub const fn new(index: usize, page: &'a UiTabPageSpec) -> Self {
+        Self { index, page }
+    }
+
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &'a str {
+        self.page.title()
+    }
+
+    #[must_use]
+    pub const fn disabled(&self) -> bool {
+        self.page.disabled_hint()
+    }
+
+    #[must_use]
+    pub const fn shortcut_hint(&self) -> Option<char> {
+        self.page.shortcut_hint()
+    }
+
+    #[must_use]
+    pub const fn default_focus_hint(&self) -> Option<WidgetId> {
+        self.page.default_focus_hint()
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &'a [UiNodeSpec] {
+        self.page.node_specs()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'a>> {
+        self.page.node_schema()
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'a>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'a>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.page.validate_state(state)
     }
 }
 
@@ -2417,6 +3184,12 @@ impl FormSpec {
 
     pub fn build(self) -> Result<FormDialog, FormSpecError> {
         Ok(self.into_model()?.build())
+    }
+
+    fn preferred_body_height(&self) -> u16 {
+        self.clone()
+            .into_model()
+            .map_or(1, |model| model.preferred_body_height())
     }
 
     fn build_into_window(
@@ -3580,6 +4353,7 @@ impl FormSpecTextParser {
         match keyword {
             "form" => Ok(UiNodeSpec::form(self.parse_form_after_keyword()?)),
             "section" => Ok(UiNodeSpec::section(self.parse_section_after_keyword()?)),
+            "tabs" => Ok(UiNodeSpec::tabs(self.parse_tabs_after_keyword()?)),
             "text" => Ok(UiNodeSpec::text(self.parse_text_after_keyword()?)),
             "window" => Ok(UiNodeSpec::window(self.parse_window_after_keyword()?)),
             _ => self.error_at_previous(format!("unknown UI node `{keyword}`")),
@@ -3608,13 +4382,86 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.id(WidgetId::new(id));
                 }
-                "form" | "section" | "text" | "window" => {
+                "form" | "section" | "tabs" | "text" | "window" => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown section statement `{keyword}`")),
             }
         }
         Ok(spec)
+    }
+
+    fn parse_tabs_after_keyword(&mut self) -> Result<UiTabsSpec, FormSpecParseError> {
+        let mut spec = UiTabsSpec::new();
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected tabs statement or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "id" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let id = self.expect_u64()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.id(WidgetId::new(id));
+                }
+                "help_ctx" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let help_ctx = self.expect_u32()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.help_ctx(help_ctx);
+                }
+                "render_mode" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let render_mode = self.expect_tab_render_mode()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.render_mode(render_mode);
+                }
+                "page" => {
+                    spec = spec.page(self.parse_tab_page_after_keyword()?);
+                }
+                _ => return self.error(format!("unknown tabs statement `{keyword}`")),
+            }
+        }
+        Ok(spec)
+    }
+
+    fn parse_tab_page_after_keyword(&mut self) -> Result<UiTabPageSpec, FormSpecParseError> {
+        let title = self.expect_title()?;
+        let mut page = UiTabPageSpec::new(title);
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected tab page statement or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "disabled" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let disabled = self.expect_bool()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    page = page.disabled(disabled);
+                }
+                "shortcut" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let shortcut = self.expect_single_char()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    page = page.shortcut(shortcut);
+                }
+                "default_focus" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let id = self.expect_u64()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    page = page.default_focus(WidgetId::new(id));
+                }
+                "form" | "section" | "tabs" | "text" | "window" => {
+                    page = page.node(self.parse_ui_node_after_keyword(&keyword)?);
+                }
+                _ => return self.error(format!("unknown tab page statement `{keyword}`")),
+            }
+        }
+        Ok(page)
     }
 
     fn parse_window_after_keyword(&mut self) -> Result<UiWindowSpec, FormSpecParseError> {
@@ -3639,7 +4486,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.help_ctx(help_ctx);
                 }
-                "form" | "section" | "text" | "window" => {
+                "form" | "section" | "tabs" | "text" | "window" => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown window statement `{keyword}`")),
@@ -3910,6 +4757,29 @@ impl FormSpecTextParser {
         match self.advance().kind {
             FormSpecTokenKind::String(value) => Ok(value),
             found => self.error_at_previous(format!("expected string, found {}", found.name())),
+        }
+    }
+
+    fn expect_single_char(&mut self) -> Result<char, FormSpecParseError> {
+        let value = self.expect_title()?;
+        let mut chars = value.chars();
+        let Some(ch) = chars.next() else {
+            return self.error_at_previous("expected single character, found empty value");
+        };
+        if chars.next().is_some() {
+            return self.error_at_previous(format!("expected single character, found `{value}`"));
+        }
+        Ok(ch)
+    }
+
+    fn expect_tab_render_mode(&mut self) -> Result<TabRenderMode, FormSpecParseError> {
+        let value = self.expect_identifier()?;
+        match value.as_str() {
+            "wide" => Ok(TabRenderMode::Wide),
+            "compact" => Ok(TabRenderMode::Compact),
+            _ => self.error_at_previous(format!(
+                "expected tab render mode `wide` or `compact`, found `{value}`"
+            )),
         }
     }
 
@@ -4196,6 +5066,24 @@ impl FormModel {
     #[must_use]
     pub fn build(self) -> FormDialog {
         self.into_builder().build()
+    }
+
+    fn preferred_body_height(self) -> u16 {
+        let fields = self
+            .fields
+            .into_iter()
+            .map(FormFieldBuilder::into_spec)
+            .collect::<Vec<_>>();
+        let metrics =
+            FormLayoutMetrics::new(&fields, &self.actions, self.label_width, self.input_width);
+        metrics
+            .field_height
+            .saturating_add(if metrics.button_widths.is_empty() {
+                0
+            } else {
+                3
+            })
+            .max(1)
     }
 
     fn build_body(self, bounds: Rect, start_y: i32) -> BuiltFormContent {
@@ -6118,6 +7006,21 @@ fn build_semantic_nodes_into_window(
                     })?;
                 next_y += i32::from(used_height) + 1;
             }
+            UiNodeSpec::Tabs(tabs) => {
+                let width = bounds.size.width.saturating_sub(4).max(1);
+                let height = tabs.preferred_height(width);
+                window.push_child(
+                    tabs.build_with_bounds(
+                        child_tabs_id(parent_id, index),
+                        Rect::new(2, next_y, width, height),
+                    )
+                    .map_err(|source| UiSpecError::InvalidTabs {
+                        index,
+                        source: Box::new(source),
+                    })?,
+                );
+                next_y += i32::from(height) + 1;
+            }
             UiNodeSpec::Text(text) => {
                 let width = bounds.size.width.saturating_sub(4).max(1);
                 let height = text.preferred_height(width);
@@ -6138,6 +7041,120 @@ fn build_semantic_nodes_into_window(
         }
     }
     Ok(next_y)
+}
+
+fn build_semantic_nodes_into_children(
+    nodes: Vec<UiNodeSpec>,
+    children: &mut Vec<WidgetNode>,
+    bounds: Rect,
+    start_y: i32,
+    parent_id: WidgetId,
+) -> Result<i32, UiSpecError> {
+    let mut next_y = start_y;
+    for (index, node) in nodes.into_iter().enumerate() {
+        match node {
+            UiNodeSpec::Form(form) => {
+                let content = form
+                    .into_model()
+                    .map_err(|source| UiSpecError::InvalidForm { index, source })?
+                    .build_body(bounds, next_y);
+                children.extend(content.children);
+                next_y += i32::from(content.used_height) + 1;
+            }
+            UiNodeSpec::Section(section) => {
+                let used_height = build_section_into_children(
+                    section,
+                    children,
+                    bounds,
+                    next_y,
+                    child_section_id(parent_id, index),
+                )
+                .map_err(|source| UiSpecError::InvalidSection {
+                    index,
+                    source: Box::new(source),
+                })?;
+                next_y += i32::from(used_height) + 1;
+            }
+            UiNodeSpec::Tabs(tabs) => {
+                let height = tabs.preferred_height(bounds.size.width);
+                children.push(
+                    tabs.build_with_bounds(
+                        child_tabs_id(parent_id, index),
+                        Rect::new(0, next_y, bounds.size.width, height),
+                    )
+                    .map_err(|source| UiSpecError::InvalidTabs {
+                        index,
+                        source: Box::new(source),
+                    })?,
+                );
+                next_y += i32::from(height) + 1;
+            }
+            UiNodeSpec::Text(text) => {
+                let height = text.preferred_height(bounds.size.width);
+                children.push(text.build_with_bounds(
+                    child_text_id(parent_id, index),
+                    Rect::new(0, next_y, bounds.size.width, height),
+                ));
+                next_y += i32::from(height) + 1;
+            }
+            UiNodeSpec::Window(window) => {
+                children.push(
+                    window
+                        .build()
+                        .map_err(|source| UiSpecError::InvalidWindow {
+                            index,
+                            source: Box::new(source),
+                        })?,
+                );
+            }
+        }
+    }
+    Ok(next_y)
+}
+
+fn build_section_into_children(
+    section: UiSectionSpec,
+    children: &mut Vec<WidgetNode>,
+    bounds: Rect,
+    start_y: i32,
+    default_id: WidgetId,
+) -> Result<u16, UiSpecError> {
+    section.validate()?;
+    let base_id = section.id.unwrap_or(default_id);
+    let title = UiTextSpec::new(section.title);
+    let height = title.preferred_height(bounds.size.width);
+    children
+        .push(title.build_with_bounds(base_id, Rect::new(0, start_y, bounds.size.width, height)));
+    let content_y = start_y + i32::from(height) + 1;
+    let next_y =
+        build_semantic_nodes_into_children(section.nodes, children, bounds, content_y, base_id)?;
+    Ok(height_between(start_y, next_y))
+}
+
+fn preferred_semantic_nodes_height(nodes: &[UiNodeSpec], width: u16) -> u16 {
+    let mut height = 0u16;
+    for node in nodes {
+        let node_height = match node {
+            UiNodeSpec::Form(form) => form.preferred_body_height(),
+            UiNodeSpec::Section(section) => {
+                let title = wrapped_ui_text_line_count(section.title(), width as usize) as u16;
+                title
+                    .saturating_add(1)
+                    .saturating_add(preferred_semantic_nodes_height(section.node_specs(), width))
+            }
+            UiNodeSpec::Tabs(tabs) => tabs.preferred_height(width),
+            UiNodeSpec::Text(text) => text.preferred_height(width),
+            UiNodeSpec::Window(window) => window
+                .bounds_hint()
+                .map_or(DEFAULT_WINDOW_BOUNDS.size.height, |bounds| {
+                    bounds.size.height
+                }),
+        };
+        height = height
+            .saturating_add(node_height)
+            .saturating_add(if height == 0 { 0 } else { 1 });
+    }
+    height.max(1)
 }
 
 fn height_between(start_y: i32, next_y: i32) -> u16 {
@@ -6161,6 +7178,18 @@ fn default_section_id(index: usize) -> WidgetId {
 
 fn child_section_id(parent: WidgetId, index: usize) -> WidgetId {
     parent.child(SECTION_OFFSET + index as u64 * SECTION_STRIDE)
+}
+
+fn default_tabs_id(index: usize) -> WidgetId {
+    DEFAULT_TABS_ID.child(index as u64 * TABS_STRIDE)
+}
+
+fn child_tabs_id(parent: WidgetId, index: usize) -> WidgetId {
+    parent.child(TABS_OFFSET + index as u64 * TABS_STRIDE)
+}
+
+fn child_page_id(parent: WidgetId, index: usize) -> WidgetId {
+    parent.child(TABS_OFFSET + 500 + index as u64 * TABS_STRIDE)
 }
 
 fn wrapped_ui_text_line_count(text: &str, width: usize) -> usize {
@@ -6601,6 +7630,44 @@ mod tests {
     }
 
     #[test]
+    fn ui_tabs_render_existing_controls_as_semantic_pages() {
+        let ui = ui().window(
+            UiWindowSpec::new("Workspace")
+                .bounds(Rect::new(0, 0, 76, 24))
+                .tabs(
+                    UiTabsSpec::new()
+                        .render_mode(TabRenderMode::Compact)
+                        .page(
+                            UiTabPageSpec::new("~G~eneral")
+                                .text(UiTextSpec::new("Edit profile data"))
+                                .form(
+                                    form_spec("Profile")
+                                        .field(FormFieldSpec::text("name", "~N~ame", "Ada")),
+                                ),
+                        )
+                        .page(
+                            UiTabPageSpec::new("~O~ptions").form(
+                                form_spec("Options")
+                                    .field(FormFieldSpec::checkbox("logs", "~L~ogs", true)),
+                            ),
+                        ),
+                ),
+        );
+        let mut root = Root::new(Rect::new(0, 0, 80, 28));
+
+        ui.build_into_root(&mut root)
+            .expect("tab-bearing window UI spec builds into root");
+        let text = rendered_text(&root);
+
+        assert!(text.contains("Workspace"));
+        assert!(text.contains("General"));
+        assert!(text.contains("Options"));
+        assert!(text.contains("Edit profile data"));
+        assert!(text.contains("Name"));
+        assert!(text.contains("Ada"));
+    }
+
+    #[test]
     fn ui_spec_reports_invalid_window_child_specs_with_nested_index() {
         let bad_form = form_spec("Bad").fields([
             FormFieldSpec::text("name", "~N~ame", "Ada"),
@@ -6970,6 +8037,82 @@ mod tests {
                 })
                 .collect::<Vec<_>>(),
             vec![(0, UiNodeKind::Section, "Profile", "save")]
+        );
+    }
+
+    #[test]
+    fn ui_spec_schema_exposes_tabs_pages_with_flattened_state_and_actions() {
+        let spec = ui().tabs(
+            UiTabsSpec::new()
+                .id(WidgetId::new(663))
+                .help_ctx(7)
+                .render_mode(TabRenderMode::Compact)
+                .page(
+                    UiTabPageSpec::new("~G~eneral").shortcut('g').form(
+                        form_spec("Profile")
+                            .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                            .action(FormActionSpec::action("save", "~S~ave").default()),
+                    ),
+                )
+                .page(
+                    UiTabPageSpec::new("~A~dvanced")
+                        .disabled(true)
+                        .text(UiTextSpec::new("Not available")),
+                ),
+        );
+        let schema = spec.schema();
+
+        assert_eq!(
+            schema
+                .node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Tabs)]
+        );
+        let tabs = schema.tabs_schema(0).expect("first node is tabs");
+        assert_eq!(tabs.id_hint(), Some(WidgetId::new(663)));
+        assert_eq!(tabs.help_context(), 7);
+        assert_eq!(tabs.render_mode(), TabRenderMode::Compact);
+        assert_eq!(tabs.len(), 2);
+        let first_page = tabs.page(0).expect("first page exists");
+        assert_eq!(first_page.title(), "~G~eneral");
+        assert_eq!(first_page.shortcut_hint(), Some('g'));
+        assert!(!first_page.disabled());
+        assert_eq!(
+            first_page
+                .node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Form)]
+        );
+        assert!(tabs.page(1).expect("second page exists").disabled());
+        assert_eq!(
+            schema
+                .state_schema()
+                .map(|field| {
+                    (
+                        field.node_index(),
+                        field.node_kind(),
+                        field.form_title(),
+                        field.key(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Tabs, "Profile", "name")]
+        );
+        assert_eq!(
+            schema
+                .action_schema()
+                .map(|action| {
+                    (
+                        action.node_index(),
+                        action.node_kind(),
+                        action.form_title(),
+                        action.key(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Tabs, "Profile", "save")]
         );
     }
 
@@ -7982,6 +9125,81 @@ mod tests {
     }
 
     #[test]
+    fn ui_spec_macro_builds_tabs_nodes() {
+        let spec = crate::ui_spec! {
+            tabs {
+                id: WidgetId::new(664),
+                render_mode: TabRenderMode::Compact,
+                pages: {
+                    page {
+                        title: "~G~eneral",
+                        shortcut: 'g',
+                        nodes: {
+                            text "Edit profile data";
+                            form {
+                                title: "Profile",
+                                fields: {
+                                    text name: "~N~ame" = "Ada";
+                                },
+                            }
+                        }
+                    }
+                    page {
+                        title: "~A~dvanced",
+                        disabled: true,
+                        nodes: {
+                            text "Not available";
+                        }
+                    }
+                }
+            }
+            window {
+                title: "Workspace",
+                nodes: {
+                    tabs {
+                        pages: {
+                            page {
+                                title: "~O~ptions",
+                                nodes: {
+                                    form {
+                                        title: "Options",
+                                        fields: {
+                                            checkbox logs: "~L~ogs" = true;
+                                        },
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        assert!(spec.validate().is_ok());
+        assert_eq!(
+            spec.node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Tabs), (1, UiNodeKind::Window)]
+        );
+        let tabs = spec.schema().tabs_schema(0).expect("root tabs");
+        assert_eq!(tabs.id_hint(), Some(WidgetId::new(664)));
+        assert_eq!(tabs.render_mode(), TabRenderMode::Compact);
+        assert_eq!(
+            tabs.page(0).expect("first page exists").title(),
+            "~G~eneral"
+        );
+
+        let window = spec.node_specs()[1].window_spec().expect("window node");
+        assert_eq!(window.node_specs()[0].kind(), UiNodeKind::Tabs);
+
+        let widgets = spec.build().expect("macro UI tabs spec builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::Tab(_)));
+        assert!(matches!(widgets[1], WidgetNode::Window(_)));
+    }
+
+    #[test]
     fn ui_spec_macro_output_uses_regular_ui_validation() {
         let empty = crate::ui_spec! {};
         assert!(empty.is_empty());
@@ -8531,6 +9749,73 @@ mod tests {
         let widgets = spec.build().expect("section UI spec builds");
         assert_eq!(widgets.len(), 2);
         assert!(matches!(widgets[0], WidgetNode::Window(_)));
+        assert!(matches!(widgets[1], WidgetNode::Window(_)));
+    }
+
+    #[test]
+    fn text_ui_spec_parser_builds_tabs_nodes() {
+        let spec = parse_ui_spec(
+            r#"
+            ui {
+                tabs {
+                    id: 665;
+                    help_ctx: 11;
+                    render_mode: compact;
+                    page "~G~eneral" {
+                        shortcut: "g";
+                        text "Edit profile data";
+                        form "Profile" {
+                            text name: "~N~ame" = "Ada";
+                        }
+                    }
+                    page "~A~dvanced" {
+                        disabled: true;
+                        text "Not available";
+                    }
+                }
+                window "Workspace" {
+                    tabs {
+                        page "~O~ptions" {
+                            form "Options" {
+                                checkbox logs: "~L~ogs" = true;
+                            }
+                        }
+                    }
+                }
+            }
+            "#,
+        )
+        .expect("tabs UI spec parses");
+
+        assert_eq!(spec.len(), 2);
+        assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Tabs);
+        let tabs = spec.node_specs()[0]
+            .tabs_spec()
+            .expect("first node is tabs");
+        assert_eq!(tabs.id_hint(), Some(WidgetId::new(665)));
+        assert_eq!(tabs.help_context(), 11);
+        assert_eq!(tabs.render_mode_hint(), TabRenderMode::Compact);
+        assert_eq!(tabs.page_specs()[0].title(), "~G~eneral");
+        assert_eq!(tabs.page_specs()[0].shortcut_hint(), Some('g'));
+        assert!(tabs.page_specs()[1].disabled_hint());
+
+        let window = spec.node_specs()[1]
+            .window_spec()
+            .expect("second node is a window");
+        assert_eq!(window.node_specs()[0].kind(), UiNodeKind::Tabs);
+        assert_eq!(
+            spec.state_schema()
+                .map(|field| (field.node_kind(), field.form_title(), field.key()))
+                .collect::<Vec<_>>(),
+            vec![
+                (UiNodeKind::Tabs, "Profile", "name"),
+                (UiNodeKind::Window, "Options", "logs"),
+            ]
+        );
+
+        let widgets = spec.build().expect("tabs UI spec builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::Tab(_)));
         assert!(matches!(widgets[1], WidgetNode::Window(_)));
     }
 
