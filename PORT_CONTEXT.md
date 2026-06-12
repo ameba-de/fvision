@@ -724,6 +724,9 @@ Current first slice:
       document component expansion happens before widgets are appended, and
       invalid component references are reported as invalid input without
       mutating the root
+    - `examples/declarative_document.rs` demonstrates the current Slint-like
+      text flow: component declaration with typed properties, a root UI that
+      instantiates it, document expansion, and rendering through `Application`
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
