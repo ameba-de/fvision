@@ -35,6 +35,9 @@ const DEFAULT_WINDOW_BOUNDS: Rect = Rect::new(0, 0, 60, 18);
 const DEFAULT_TEXT_ID: WidgetId = WidgetId::new(30_000);
 const TEXT_OFFSET: u64 = 2_000;
 const TEXT_STRIDE: u64 = 10;
+const DEFAULT_SECTION_ID: WidgetId = WidgetId::new(40_000);
+const SECTION_OFFSET: u64 = 3_000;
+const SECTION_STRIDE: u64 = 10;
 const ACTION_COMMAND_BASE: u32 = 0x8000_0000;
 const FIELD_LABEL_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0001;
 const FIELD_INPUT_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0002;
@@ -96,6 +99,41 @@ macro_rules! __fvision_ui_spec_push_nodes {
     };
     (
         $nodes:ident;
+        section {
+            title: $title:expr
+            $(, id: $id:expr)?
+            , nodes: { $($children:tt)* }
+            $(,)?
+        }
+        ,
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_section_node! {
+            title: $title
+            $(, id: $id)?
+            , nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        section {
+            title: $title:expr
+            $(, id: $id:expr)?
+            , nodes: { $($children:tt)* }
+            $(,)?
+        }
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_section_node! {
+            title: $title
+            $(, id: $id)?
+            , nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
         window {
             title: $title:expr
             $(, id: $id:expr)?
@@ -154,6 +192,27 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes.push($crate::declarative::UiNodeSpec::form($crate::form_spec! { $($form)* }));
         $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
     };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_section_node {
+    (
+        title: $title:expr
+        $(, id: $id:expr)?
+        , nodes: { $($children:tt)* }
+    ) => {{
+        #[allow(clippy::vec_init_then_push)]
+        {
+            let mut children = ::std::vec::Vec::new();
+            $crate::__fvision_ui_spec_push_nodes!(children; $($children)*);
+            $crate::declarative::UiNodeSpec::section(
+                $crate::declarative::UiSectionSpec::new($title)
+                    $(.id($id))?
+                    .nodes(children),
+            )
+        }
+    }};
 }
 
 #[doc(hidden)]
@@ -611,6 +670,11 @@ impl UiSpec {
     }
 
     #[must_use]
+    pub fn section(self, section: UiSectionSpec) -> Self {
+        self.node(UiNodeSpec::section(section))
+    }
+
+    #[must_use]
     pub fn text(self, text: UiTextSpec) -> Self {
         self.node(UiNodeSpec::text(text))
     }
@@ -720,6 +784,7 @@ impl UiSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiNodeSpec {
     Form(FormSpec),
+    Section(UiSectionSpec),
     Text(UiTextSpec),
     Window(UiWindowSpec),
 }
@@ -728,6 +793,11 @@ impl UiNodeSpec {
     #[must_use]
     pub const fn form(form: FormSpec) -> Self {
         Self::Form(form)
+    }
+
+    #[must_use]
+    pub const fn section(section: UiSectionSpec) -> Self {
+        Self::Section(section)
     }
 
     #[must_use]
@@ -744,6 +814,7 @@ impl UiNodeSpec {
     pub const fn kind(&self) -> UiNodeKind {
         match self {
             Self::Form(_) => UiNodeKind::Form,
+            Self::Section(_) => UiNodeKind::Section,
             Self::Text(_) => UiNodeKind::Text,
             Self::Window(_) => UiNodeKind::Window,
         }
@@ -753,7 +824,15 @@ impl UiNodeSpec {
     pub const fn form_spec(&self) -> Option<&FormSpec> {
         match self {
             Self::Form(form) => Some(form),
-            Self::Text(_) | Self::Window(_) => None,
+            Self::Section(_) | Self::Text(_) | Self::Window(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn section_spec(&self) -> Option<&UiSectionSpec> {
+        match self {
+            Self::Section(section) => Some(section),
+            Self::Form(_) | Self::Text(_) | Self::Window(_) => None,
         }
     }
 
@@ -761,7 +840,7 @@ impl UiNodeSpec {
     pub const fn text_spec(&self) -> Option<&UiTextSpec> {
         match self {
             Self::Text(text) => Some(text),
-            Self::Form(_) | Self::Window(_) => None,
+            Self::Form(_) | Self::Section(_) | Self::Window(_) => None,
         }
     }
 
@@ -769,7 +848,7 @@ impl UiNodeSpec {
     pub const fn window_spec(&self) -> Option<&UiWindowSpec> {
         match self {
             Self::Window(window) => Some(window),
-            Self::Form(_) | Self::Text(_) => None,
+            Self::Form(_) | Self::Section(_) | Self::Text(_) => None,
         }
     }
 
@@ -777,6 +856,7 @@ impl UiNodeSpec {
     pub fn bind(self, state: &FormState) -> Self {
         match self {
             Self::Form(form) => Self::Form(form.bind(state)),
+            Self::Section(section) => Self::Section(section.bind(state)),
             Self::Text(text) => Self::Text(text),
             Self::Window(window) => Self::Window(window.bind(state)),
         }
@@ -785,6 +865,7 @@ impl UiNodeSpec {
     pub fn bind_checked(self, state: &FormState) -> Result<Self, FormDataError> {
         match self {
             Self::Form(form) => Ok(Self::Form(form.bind_checked(state)?)),
+            Self::Section(section) => Ok(Self::Section(section.bind_checked(state)?)),
             Self::Text(text) => Ok(Self::Text(text)),
             Self::Window(window) => Ok(Self::Window(window.bind_checked(state)?)),
         }
@@ -793,6 +874,7 @@ impl UiNodeSpec {
     pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
         match self {
             Self::Form(form) => form.validate_state(state),
+            Self::Section(section) => section.validate_state(state),
             Self::Text(_) => Ok(()),
             Self::Window(window) => window.validate_state(state),
         }
@@ -803,6 +885,14 @@ impl UiNodeSpec {
             Self::Form(form) => form
                 .validate()
                 .map_err(|source| UiSpecError::InvalidForm { index, source }),
+            Self::Section(section) => {
+                section
+                    .validate()
+                    .map_err(|source| UiSpecError::InvalidSection {
+                        index,
+                        source: Box::new(source),
+                    })
+            }
             Self::Text(_) => Ok(()),
             Self::Window(window) => {
                 window
@@ -821,6 +911,7 @@ impl UiNodeSpec {
                 .build()
                 .map(WidgetNode::from)
                 .map_err(|source| UiSpecError::InvalidForm { index: 0, source }),
+            Self::Section(section) => section.build_as_window(DEFAULT_SECTION_ID),
             Self::Text(text) => {
                 let width = DEFAULT_WINDOW_BOUNDS.size.width;
                 let height = text.preferred_height(width);
@@ -836,6 +927,14 @@ impl UiNodeSpec {
                 .build()
                 .map(WidgetNode::from)
                 .map_err(|source| UiSpecError::InvalidForm { index, source }),
+            Self::Section(section) => {
+                section
+                    .build_as_window(default_section_id(index))
+                    .map_err(|source| UiSpecError::InvalidSection {
+                        index,
+                        source: Box::new(source),
+                    })
+            }
             Self::Text(text) => {
                 let width = DEFAULT_WINDOW_BOUNDS.size.width;
                 let height = text.preferred_height(width);
@@ -858,6 +957,12 @@ impl From<FormSpec> for UiNodeSpec {
     }
 }
 
+impl From<UiSectionSpec> for UiNodeSpec {
+    fn from(value: UiSectionSpec) -> Self {
+        Self::Section(value)
+    }
+}
+
 impl From<UiTextSpec> for UiNodeSpec {
     fn from(value: UiTextSpec) -> Self {
         Self::Text(value)
@@ -874,6 +979,7 @@ impl From<UiWindowSpec> for UiNodeSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiNodeKind {
     Form,
+    Section,
     Text,
     Window,
 }
@@ -916,6 +1022,159 @@ impl UiTextSpec {
 
     fn build_with_bounds(self, default_id: WidgetId, bounds: Rect) -> WidgetNode {
         StaticText::new(self.id.unwrap_or(default_id), bounds, self.text).into()
+    }
+}
+
+/// A semantic section container in a [`UiSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiSectionSpec {
+    title: String,
+    id: Option<WidgetId>,
+    nodes: Vec<UiNodeSpec>,
+}
+
+impl UiSectionSpec {
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            id: None,
+            nodes: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(mut self, id: WidgetId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[must_use]
+    pub fn node(mut self, node: UiNodeSpec) -> Self {
+        self.nodes.push(node);
+        self
+    }
+
+    #[must_use]
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
+        self.nodes.extend(nodes);
+        self
+    }
+
+    #[must_use]
+    pub fn form(self, form: FormSpec) -> Self {
+        self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn section(self, section: UiSectionSpec) -> Self {
+        self.node(UiNodeSpec::section(section))
+    }
+
+    #[must_use]
+    pub fn text(self, text: UiTextSpec) -> Self {
+        self.node(UiNodeSpec::text(text))
+    }
+
+    #[must_use]
+    pub fn window(self, window: UiWindowSpec) -> Self {
+        self.node(UiNodeSpec::window(window))
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.id
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &[UiNodeSpec] {
+        &self.nodes
+    }
+
+    #[must_use]
+    pub fn schema(&self) -> UiSectionSpecSchema<'_> {
+        UiSectionSpecSchema::from_spec(self)
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'_>> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'_>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'_>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind(state))
+            .collect();
+        self
+    }
+
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for node in &self.nodes {
+            node.validate_state(state)?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.validate_at(index)?;
+        }
+        Ok(())
+    }
+
+    fn build_as_window(self, default_id: WidgetId) -> Result<WidgetNode, UiSpecError> {
+        self.validate()?;
+        let base_id = self.id.unwrap_or(default_id);
+        let bounds = DEFAULT_WINDOW_BOUNDS;
+        let mut window = Window::new(base_id, self.title, bounds);
+        build_semantic_nodes_into_window(self.nodes, &mut window, bounds, 2, base_id)?;
+        Ok(window.into())
+    }
+
+    fn build_into_window(
+        self,
+        window: &mut Window,
+        bounds: Rect,
+        start_y: i32,
+        default_id: WidgetId,
+    ) -> Result<u16, UiSpecError> {
+        self.validate()?;
+        let base_id = self.id.unwrap_or(default_id);
+        let width = bounds.size.width.saturating_sub(4).max(1);
+        let title = UiTextSpec::new(self.title);
+        let height = title.preferred_height(width);
+        window.push_child(title.build_with_bounds(base_id, Rect::new(2, start_y, width, height)));
+        let content_y = start_y + i32::from(height) + 1;
+        let next_y =
+            build_semantic_nodes_into_window(self.nodes, window, bounds, content_y, base_id)?;
+        Ok(height_between(start_y, next_y))
     }
 }
 
@@ -974,6 +1233,11 @@ impl UiWindowSpec {
     #[must_use]
     pub fn form(self, form: FormSpec) -> Self {
         self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn section(self, section: UiSectionSpec) -> Self {
+        self.node(UiNodeSpec::section(section))
     }
 
     #[must_use]
@@ -1069,34 +1333,7 @@ impl UiWindowSpec {
         let bounds = self.bounds.unwrap_or(DEFAULT_WINDOW_BOUNDS);
         let base_id = self.id.unwrap_or(DEFAULT_WINDOW_ID);
         let mut window = Window::new(base_id, self.title, bounds).with_help_ctx(self.help_ctx);
-        let mut next_form_y = 2i32;
-        for (index, node) in self.nodes.into_iter().enumerate() {
-            match node {
-                UiNodeSpec::Form(form) => {
-                    let used_height = form
-                        .build_into_window(&mut window, bounds, next_form_y)
-                        .map_err(|source| UiSpecError::InvalidForm { index, source })?;
-                    next_form_y += i32::from(used_height) + 1;
-                }
-                UiNodeSpec::Text(text) => {
-                    let width = bounds.size.width.saturating_sub(4).max(1);
-                    let height = text.preferred_height(width);
-                    window.push_child(text.build_with_bounds(
-                        child_text_id(base_id, index),
-                        Rect::new(2, next_form_y, width, height),
-                    ));
-                    next_form_y += i32::from(height) + 1;
-                }
-                UiNodeSpec::Window(window_node) => {
-                    window.push_child(window_node.build().map_err(|source| {
-                        UiSpecError::InvalidWindow {
-                            index,
-                            source: Box::new(source),
-                        }
-                    })?);
-                }
-            }
-        }
+        build_semantic_nodes_into_window(self.nodes, &mut window, bounds, 2, base_id)?;
         Ok(window.into())
     }
 }
@@ -1107,6 +1344,10 @@ pub enum UiSpecError {
     InvalidForm {
         index: usize,
         source: FormSpecError,
+    },
+    InvalidSection {
+        index: usize,
+        source: Box<UiSpecError>,
     },
     InvalidWindow {
         index: usize,
@@ -1120,6 +1361,9 @@ impl fmt::Display for UiSpecError {
             Self::InvalidForm { index, source } => {
                 write!(f, "invalid form node at index {index}: {source}")
             }
+            Self::InvalidSection { index, source } => {
+                write!(f, "invalid section node at index {index}: {source}")
+            }
             Self::InvalidWindow { index, source } => {
                 write!(f, "invalid window node at index {index}: {source}")
             }
@@ -1131,6 +1375,7 @@ impl Error for UiSpecError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidForm { source, .. } => Some(source),
+            Self::InvalidSection { source, .. } => Some(source),
             Self::InvalidWindow { source, .. } => Some(source),
         }
     }
@@ -1182,6 +1427,11 @@ impl<'a> UiSpecSchema<'a> {
     #[must_use]
     pub fn form_schema(&self, index: usize) -> Option<FormSpecSchema<'a>> {
         self.node(index).and_then(|node| node.form_schema())
+    }
+
+    #[must_use]
+    pub fn section_schema(&self, index: usize) -> Option<UiSectionSpecSchema<'a>> {
+        self.node(index).and_then(|node| node.section_schema())
     }
 
     #[must_use]
@@ -1242,7 +1492,15 @@ impl<'a> UiNodeSchema<'a> {
     pub fn form_schema(&self) -> Option<FormSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Form(form) => Some(FormSpecSchema::from_spec(form)),
-            UiNodeSpec::Text(_) | UiNodeSpec::Window(_) => None,
+            UiNodeSpec::Section(_) | UiNodeSpec::Text(_) | UiNodeSpec::Window(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn section_schema(&self) -> Option<UiSectionSpecSchema<'a>> {
+        match self.node {
+            UiNodeSpec::Section(section) => Some(UiSectionSpecSchema::from_spec(section)),
+            UiNodeSpec::Form(_) | UiNodeSpec::Text(_) | UiNodeSpec::Window(_) => None,
         }
     }
 
@@ -1250,14 +1508,14 @@ impl<'a> UiNodeSchema<'a> {
     pub fn text_schema(&self) -> Option<UiTextSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Text(text) => Some(UiTextSpecSchema::from_spec(text)),
-            UiNodeSpec::Form(_) | UiNodeSpec::Window(_) => None,
+            UiNodeSpec::Form(_) | UiNodeSpec::Section(_) | UiNodeSpec::Window(_) => None,
         }
     }
 
     #[must_use]
     pub fn window_schema(&self) -> Option<UiWindowSpecSchema<'a>> {
         match self.node {
-            UiNodeSpec::Form(_) | UiNodeSpec::Text(_) => None,
+            UiNodeSpec::Form(_) | UiNodeSpec::Section(_) | UiNodeSpec::Text(_) => None,
             UiNodeSpec::Window(window) => Some(UiWindowSpecSchema::from_spec(window)),
         }
     }
@@ -1267,6 +1525,12 @@ impl<'a> UiNodeSchema<'a> {
             UiNodeSpec::Form(form) => form
                 .state_schema()
                 .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field))
+                .collect::<Vec<_>>(),
+            UiNodeSpec::Section(section) => section
+                .state_schema()
+                .map(move |field| {
+                    UiStateField::new(self.index, self.kind(), field.form_title(), field.field())
+                })
                 .collect::<Vec<_>>(),
             UiNodeSpec::Text(_) => Vec::new(),
             UiNodeSpec::Window(window) => window
@@ -1287,6 +1551,17 @@ impl<'a> UiNodeSchema<'a> {
                     UiActionBinding::new(self.index, self.kind(), form.title(), action)
                 })
                 .collect::<Vec<_>>(),
+            UiNodeSpec::Section(section) => section
+                .action_schema()
+                .map(move |action| {
+                    UiActionBinding::new(
+                        self.index,
+                        self.kind(),
+                        action.form_title(),
+                        action.action(),
+                    )
+                })
+                .collect::<Vec<_>>(),
             UiNodeSpec::Text(_) => Vec::new(),
             UiNodeSpec::Window(window) => window
                 .action_schema()
@@ -1301,6 +1576,64 @@ impl<'a> UiNodeSchema<'a> {
                 .collect::<Vec<_>>(),
         };
         actions.into_iter()
+    }
+}
+
+/// Borrowed inspection view for one semantic section node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiSectionSpecSchema<'a> {
+    section: &'a UiSectionSpec,
+}
+
+impl<'a> UiSectionSpecSchema<'a> {
+    #[must_use]
+    fn from_spec(section: &'a UiSectionSpec) -> Self {
+        Self { section }
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &'a str {
+        self.section.title()
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.section.id_hint()
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &'a [UiNodeSpec] {
+        self.section.node_specs()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.section.node_specs().len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.section.node_specs().is_empty()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'a>> {
+        self.section
+            .node_specs()
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'a>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'a>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.section.validate_state(state)
     }
 }
 
@@ -3246,6 +3579,7 @@ impl FormSpecTextParser {
     ) -> Result<UiNodeSpec, FormSpecParseError> {
         match keyword {
             "form" => Ok(UiNodeSpec::form(self.parse_form_after_keyword()?)),
+            "section" => Ok(UiNodeSpec::section(self.parse_section_after_keyword()?)),
             "text" => Ok(UiNodeSpec::text(self.parse_text_after_keyword()?)),
             "window" => Ok(UiNodeSpec::window(self.parse_window_after_keyword()?)),
             _ => self.error_at_previous(format!("unknown UI node `{keyword}`")),
@@ -3256,6 +3590,31 @@ impl FormSpecTextParser {
         let text = self.expect_string()?;
         self.expect_symbol(FormSpecTokenKind::Semicolon)?;
         Ok(UiTextSpec::new(text))
+    }
+
+    fn parse_section_after_keyword(&mut self) -> Result<UiSectionSpec, FormSpecParseError> {
+        let title = self.expect_title()?;
+        let mut spec = UiSectionSpec::new(title);
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected section statement or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "id" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let id = self.expect_u64()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.id(WidgetId::new(id));
+                }
+                "form" | "section" | "text" | "window" => {
+                    spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
+                }
+                _ => return self.error(format!("unknown section statement `{keyword}`")),
+            }
+        }
+        Ok(spec)
     }
 
     fn parse_window_after_keyword(&mut self) -> Result<UiWindowSpec, FormSpecParseError> {
@@ -3280,7 +3639,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.help_ctx(help_ctx);
                 }
-                "form" | "text" | "window" => {
+                "form" | "section" | "text" | "window" => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown window statement `{keyword}`")),
@@ -5734,12 +6093,74 @@ fn row_width(widths: &[u16], gap: u16) -> u16 {
     controls.saturating_add(gaps)
 }
 
+fn build_semantic_nodes_into_window(
+    nodes: Vec<UiNodeSpec>,
+    window: &mut Window,
+    bounds: Rect,
+    start_y: i32,
+    parent_id: WidgetId,
+) -> Result<i32, UiSpecError> {
+    let mut next_y = start_y;
+    for (index, node) in nodes.into_iter().enumerate() {
+        match node {
+            UiNodeSpec::Form(form) => {
+                let used_height = form
+                    .build_into_window(window, bounds, next_y)
+                    .map_err(|source| UiSpecError::InvalidForm { index, source })?;
+                next_y += i32::from(used_height) + 1;
+            }
+            UiNodeSpec::Section(section) => {
+                let used_height = section
+                    .build_into_window(window, bounds, next_y, child_section_id(parent_id, index))
+                    .map_err(|source| UiSpecError::InvalidSection {
+                        index,
+                        source: Box::new(source),
+                    })?;
+                next_y += i32::from(used_height) + 1;
+            }
+            UiNodeSpec::Text(text) => {
+                let width = bounds.size.width.saturating_sub(4).max(1);
+                let height = text.preferred_height(width);
+                window.push_child(text.build_with_bounds(
+                    child_text_id(parent_id, index),
+                    Rect::new(2, next_y, width, height),
+                ));
+                next_y += i32::from(height) + 1;
+            }
+            UiNodeSpec::Window(window_node) => {
+                window.push_child(window_node.build().map_err(|source| {
+                    UiSpecError::InvalidWindow {
+                        index,
+                        source: Box::new(source),
+                    }
+                })?);
+            }
+        }
+    }
+    Ok(next_y)
+}
+
+fn height_between(start_y: i32, next_y: i32) -> u16 {
+    next_y
+        .saturating_sub(start_y)
+        .try_into()
+        .unwrap_or(u16::MAX)
+}
+
 fn default_text_id(index: usize) -> WidgetId {
     DEFAULT_TEXT_ID.child(index as u64 * TEXT_STRIDE)
 }
 
 fn child_text_id(parent: WidgetId, index: usize) -> WidgetId {
     parent.child(TEXT_OFFSET + index as u64 * TEXT_STRIDE)
+}
+
+fn default_section_id(index: usize) -> WidgetId {
+    DEFAULT_SECTION_ID.child(index as u64 * SECTION_STRIDE)
+}
+
+fn child_section_id(parent: WidgetId, index: usize) -> WidgetId {
+    parent.child(SECTION_OFFSET + index as u64 * SECTION_STRIDE)
 }
 
 fn wrapped_ui_text_line_count(text: &str, width: usize) -> usize {
@@ -6153,6 +6574,33 @@ mod tests {
     }
 
     #[test]
+    fn ui_sections_render_as_semantic_window_content() {
+        let ui = ui().window(
+            UiWindowSpec::new("Workspace")
+                .bounds(Rect::new(0, 0, 70, 22))
+                .section(
+                    UiSectionSpec::new("Profile")
+                        .text(UiTextSpec::new("Edit the profile fields below."))
+                        .form(
+                            form_spec("Details")
+                                .field(FormFieldSpec::text("name", "~N~ame", "Ada")),
+                        ),
+                ),
+        );
+        let mut root = Root::new(Rect::new(0, 0, 80, 25));
+
+        ui.build_into_root(&mut root)
+            .expect("section-bearing window UI spec builds into root");
+        let text = rendered_text(&root);
+
+        assert!(text.contains("Workspace"));
+        assert!(text.contains("Profile"));
+        assert!(text.contains("Edit the profile fields below."));
+        assert!(text.contains("Name"));
+        assert!(text.contains("Ada"));
+    }
+
+    #[test]
     fn ui_spec_reports_invalid_window_child_specs_with_nested_index() {
         let bad_form = form_spec("Bad").fields([
             FormFieldSpec::text("name", "~N~ame", "Ada"),
@@ -6460,6 +6908,68 @@ mod tests {
                 .map(|action| action.key())
                 .collect::<Vec<_>>(),
             vec!["save"]
+        );
+    }
+
+    #[test]
+    fn ui_spec_schema_exposes_sections_with_flattened_state_and_actions() {
+        let spec = ui().section(
+            UiSectionSpec::new("Profile section")
+                .id(WidgetId::new(660))
+                .text(UiTextSpec::new("Edit profile data"))
+                .form(
+                    form_spec("Profile")
+                        .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                        .action(FormActionSpec::action("save", "~S~ave").default()),
+                ),
+        );
+        let schema = spec.schema();
+
+        assert_eq!(schema.len(), 1);
+        assert_eq!(
+            schema
+                .node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Section)]
+        );
+        let section = schema.section_schema(0).expect("first node is a section");
+        assert_eq!(section.title(), "Profile section");
+        assert_eq!(section.id_hint(), Some(WidgetId::new(660)));
+        assert_eq!(
+            section
+                .node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Text), (1, UiNodeKind::Form)]
+        );
+        assert_eq!(
+            schema
+                .state_schema()
+                .map(|field| {
+                    (
+                        field.node_index(),
+                        field.node_kind(),
+                        field.form_title(),
+                        field.key(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Section, "Profile", "name")]
+        );
+        assert_eq!(
+            schema
+                .action_schema()
+                .map(|action| {
+                    (
+                        action.node_index(),
+                        action.node_kind(),
+                        action.form_title(),
+                        action.key(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Section, "Profile", "save")]
         );
     }
 
@@ -7417,6 +7927,61 @@ mod tests {
     }
 
     #[test]
+    fn ui_spec_macro_builds_section_nodes() {
+        let spec = crate::ui_spec! {
+            section {
+                title: "Profile",
+                id: WidgetId::new(661),
+                nodes: {
+                    text "Edit profile data";
+                    form {
+                        title: "Details",
+                        fields: {
+                            text name: "~N~ame" = "Ada";
+                        },
+                    }
+                }
+            }
+            window {
+                title: "Workspace",
+                nodes: {
+                    section {
+                        title: "Preferences",
+                        nodes: {
+                            form {
+                                title: "Settings",
+                                fields: {
+                                    checkbox logs: "~L~ogs" = true;
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        assert!(spec.validate().is_ok());
+        assert_eq!(
+            spec.node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Section), (1, UiNodeKind::Window)]
+        );
+        let section = spec.schema().section_schema(0).expect("root section");
+        assert_eq!(section.title(), "Profile");
+        assert_eq!(section.id_hint(), Some(WidgetId::new(661)));
+        assert_eq!(section.node_specs()[0].kind(), UiNodeKind::Text);
+
+        let window = spec.node_specs()[1].window_spec().expect("window node");
+        assert_eq!(window.node_specs()[0].kind(), UiNodeKind::Section);
+
+        let widgets = spec.build().expect("macro UI section spec builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::Window(_)));
+        assert!(matches!(widgets[1], WidgetNode::Window(_)));
+    }
+
+    #[test]
     fn ui_spec_macro_output_uses_regular_ui_validation() {
         let empty = crate::ui_spec! {};
         assert!(empty.is_empty());
@@ -7913,6 +8478,59 @@ mod tests {
         let widgets = spec.build().expect("text UI spec builds");
         assert_eq!(widgets.len(), 2);
         assert!(matches!(widgets[0], WidgetNode::StaticText(_)));
+        assert!(matches!(widgets[1], WidgetNode::Window(_)));
+    }
+
+    #[test]
+    fn text_ui_spec_parser_builds_section_nodes() {
+        let spec = parse_ui_spec(
+            r#"
+            ui {
+                section "Profile" {
+                    id: 662;
+                    text "Edit profile data";
+                    form "Details" {
+                        text name: "~N~ame" = "Ada";
+                    }
+                }
+                window "Workspace" {
+                    section "Preferences" {
+                        form "Settings" {
+                            checkbox logs: "~L~ogs" = true;
+                        }
+                    }
+                }
+            }
+            "#,
+        )
+        .expect("section UI spec parses");
+
+        assert_eq!(spec.len(), 2);
+        assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Section);
+        let section = spec.node_specs()[0]
+            .section_spec()
+            .expect("first node is a section");
+        assert_eq!(section.title(), "Profile");
+        assert_eq!(section.id_hint(), Some(WidgetId::new(662)));
+        assert_eq!(section.node_specs()[0].kind(), UiNodeKind::Text);
+
+        let window = spec.node_specs()[1]
+            .window_spec()
+            .expect("second node is a window");
+        assert_eq!(window.node_specs()[0].kind(), UiNodeKind::Section);
+        assert_eq!(
+            spec.state_schema()
+                .map(|field| (field.node_kind(), field.form_title(), field.key()))
+                .collect::<Vec<_>>(),
+            vec![
+                (UiNodeKind::Section, "Details", "name"),
+                (UiNodeKind::Window, "Settings", "logs"),
+            ]
+        );
+
+        let widgets = spec.build().expect("section UI spec builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::Window(_)));
         assert!(matches!(widgets[1], WidgetNode::Window(_)));
     }
 
