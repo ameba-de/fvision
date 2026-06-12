@@ -649,6 +649,10 @@ Current first slice:
     - `UiSpec::bind(...)`, `bind_checked(...)`, and `validate_state(...)` apply
       the existing `FormState` binding/validation path across all contained
       form nodes, giving future file/proc-macro DSLs a non-form-only target
+    - `UiSpecSchema`, `UiNodeSchema`, `UiStateField`, and `UiActionBinding`
+      provide borrowed root-level inspection plus flattened state/action rows
+      annotated with node index, node kind, and form title for future adapter,
+      callback, and compiler generation
     - `parse_ui_spec(...)`, `load_ui_spec(...)`, and `UiSpec::from_str(...)`
       parse `ui { form "Title" { ... } }` files into that root, reusing the
       existing form grammar for nested form nodes and reporting indexed

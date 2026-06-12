@@ -491,6 +491,26 @@ impl UiSpec {
         Ok(())
     }
 
+    #[must_use]
+    pub fn schema(&self) -> UiSpecSchema<'_> {
+        UiSpecSchema::from_spec(self)
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'_>> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'_>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'_>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
     pub fn validate(&self) -> Result<(), UiSpecError> {
         for (index, node) in self.nodes.iter().enumerate() {
             node.validate_at(index)?;
@@ -630,6 +650,259 @@ impl Error for UiSpecError {
         match self {
             Self::InvalidForm { source, .. } => Some(source),
         }
+    }
+}
+
+/// Borrowed inspection view for a complete semantic UI specification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiSpecSchema<'a> {
+    nodes: &'a [UiNodeSpec],
+}
+
+impl<'a> UiSpecSchema<'a> {
+    #[must_use]
+    fn from_spec(spec: &'a UiSpec) -> Self {
+        Self {
+            nodes: spec.node_specs(),
+        }
+    }
+
+    #[must_use]
+    pub const fn node_specs(&self) -> &'a [UiNodeSpec] {
+        self.nodes
+    }
+
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'a>> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    #[must_use]
+    pub fn node(&self, index: usize) -> Option<UiNodeSchema<'a>> {
+        self.nodes
+            .get(index)
+            .map(|node| UiNodeSchema::new(index, node))
+    }
+
+    #[must_use]
+    pub fn form_schema(&self, index: usize) -> Option<FormSpecSchema<'a>> {
+        self.node(index).and_then(|node| node.form_schema())
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'a>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'a>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for node in self.nodes {
+            node.validate_state(state)?;
+        }
+        Ok(())
+    }
+}
+
+/// Borrowed inspection view for one semantic UI node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiNodeSchema<'a> {
+    index: usize,
+    node: &'a UiNodeSpec,
+}
+
+impl<'a> UiNodeSchema<'a> {
+    #[must_use]
+    pub const fn new(index: usize, node: &'a UiNodeSpec) -> Self {
+        Self { index, node }
+    }
+
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> UiNodeKind {
+        self.node.kind()
+    }
+
+    #[must_use]
+    pub const fn node_spec(&self) -> &'a UiNodeSpec {
+        self.node
+    }
+
+    #[must_use]
+    pub fn form_schema(&self) -> Option<FormSpecSchema<'a>> {
+        match self.node {
+            UiNodeSpec::Form(form) => Some(FormSpecSchema::from_spec(form)),
+        }
+    }
+
+    pub fn state_schema(self) -> impl Iterator<Item = UiStateField<'a>> {
+        match self.node {
+            UiNodeSpec::Form(form) => form
+                .state_schema()
+                .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field)),
+        }
+    }
+
+    pub fn action_schema(self) -> impl Iterator<Item = UiActionBinding<'a>> {
+        match self.node {
+            UiNodeSpec::Form(form) => form.action_schema().map(move |action| {
+                UiActionBinding::new(self.index, self.kind(), form.title(), action)
+            }),
+        }
+    }
+}
+
+/// State-field metadata flattened across a semantic UI specification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiStateField<'a> {
+    node_index: usize,
+    node_kind: UiNodeKind,
+    form_title: &'a str,
+    field: FormStateField<'a>,
+}
+
+impl<'a> UiStateField<'a> {
+    #[must_use]
+    pub const fn new(
+        node_index: usize,
+        node_kind: UiNodeKind,
+        form_title: &'a str,
+        field: FormStateField<'a>,
+    ) -> Self {
+        Self {
+            node_index,
+            node_kind,
+            form_title,
+            field,
+        }
+    }
+
+    #[must_use]
+    pub const fn node_index(&self) -> usize {
+        self.node_index
+    }
+
+    #[must_use]
+    pub const fn node_kind(&self) -> UiNodeKind {
+        self.node_kind
+    }
+
+    #[must_use]
+    pub const fn form_title(&self) -> &'a str {
+        self.form_title
+    }
+
+    #[must_use]
+    pub const fn field(&self) -> FormStateField<'a> {
+        self.field
+    }
+
+    #[must_use]
+    pub const fn key(&self) -> &'a str {
+        self.field.key()
+    }
+
+    #[must_use]
+    pub const fn label(&self) -> &'a str {
+        self.field.label()
+    }
+
+    #[must_use]
+    pub const fn state_type(&self) -> FormStateType {
+        self.field.state_type()
+    }
+
+    #[must_use]
+    pub const fn required(&self) -> bool {
+        self.field.required()
+    }
+}
+
+/// Action metadata flattened across a semantic UI specification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiActionBinding<'a> {
+    node_index: usize,
+    node_kind: UiNodeKind,
+    form_title: &'a str,
+    action: FormActionBinding<'a>,
+}
+
+impl<'a> UiActionBinding<'a> {
+    #[must_use]
+    pub const fn new(
+        node_index: usize,
+        node_kind: UiNodeKind,
+        form_title: &'a str,
+        action: FormActionBinding<'a>,
+    ) -> Self {
+        Self {
+            node_index,
+            node_kind,
+            form_title,
+            action,
+        }
+    }
+
+    #[must_use]
+    pub const fn node_index(&self) -> usize {
+        self.node_index
+    }
+
+    #[must_use]
+    pub const fn node_kind(&self) -> UiNodeKind {
+        self.node_kind
+    }
+
+    #[must_use]
+    pub const fn form_title(&self) -> &'a str {
+        self.form_title
+    }
+
+    #[must_use]
+    pub const fn action(&self) -> FormActionBinding<'a> {
+        self.action
+    }
+
+    #[must_use]
+    pub const fn key(&self) -> &'a str {
+        self.action.key()
+    }
+
+    #[must_use]
+    pub const fn label(&self) -> &'a str {
+        self.action.label()
+    }
+
+    #[must_use]
+    pub const fn role(&self) -> ButtonRole {
+        self.action.role()
+    }
+
+    #[must_use]
+    pub const fn command_hint(&self) -> Option<CommandId> {
+        self.action.command_hint()
+    }
+
+    #[must_use]
+    pub const fn width_hint(&self) -> Option<u16> {
+        self.action.width_hint()
     }
 }
 
@@ -4979,6 +5252,158 @@ mod tests {
             "Longer"
         );
         assert_eq!(initial.require_i64("age").expect("age parses"), 37);
+    }
+
+    #[test]
+    fn ui_spec_schema_flattens_state_and_action_metadata() {
+        let spec = ui()
+            .form(
+                form_spec("Profile")
+                    .state("ProfileState")
+                    .fields([
+                        FormFieldSpec::new(
+                            "name",
+                            "~N~ame",
+                            FormControlSpec::text("Ada").required(),
+                        ),
+                        FormFieldSpec::checkbox("logs", "~L~ogs", true),
+                    ])
+                    .action(FormActionSpec::action("save", "~S~ave").default()),
+            )
+            .form(
+                form_spec("Preferences")
+                    .field(FormFieldSpec::new(
+                        "theme",
+                        "~T~heme",
+                        FormControlSpec::select(["Light", "Dark"]).selected(1),
+                    ))
+                    .action(FormActionSpec::action("close", "~C~lose").cancel()),
+            );
+        let schema = spec.schema();
+
+        assert_eq!(schema.len(), 2);
+        assert!(!schema.is_empty());
+        assert_eq!(schema.node_specs(), spec.node_specs());
+        let nodes = schema.node_schema().collect::<Vec<_>>();
+        assert_eq!(nodes[0].index(), 0);
+        assert_eq!(nodes[0].kind(), UiNodeKind::Form);
+        assert_eq!(
+            nodes[0]
+                .form_schema()
+                .expect("first node is a form")
+                .state_name(),
+            Some("ProfileState")
+        );
+        assert_eq!(
+            schema
+                .form_schema(1)
+                .expect("second node is a form")
+                .title(),
+            "Preferences"
+        );
+        assert!(schema.node(2).is_none());
+        assert!(schema.form_schema(2).is_none());
+
+        assert_eq!(
+            schema
+                .state_schema()
+                .map(|field| (
+                    field.node_index(),
+                    field.node_kind(),
+                    field.form_title(),
+                    field.key(),
+                    field.label(),
+                    field.state_type(),
+                    field.required(),
+                    field.field(),
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    0,
+                    UiNodeKind::Form,
+                    "Profile",
+                    "name",
+                    "~N~ame",
+                    FormStateType::String,
+                    true,
+                    FormStateField::new("name", "~N~ame", FormStateType::String, true),
+                ),
+                (
+                    0,
+                    UiNodeKind::Form,
+                    "Profile",
+                    "logs",
+                    "~L~ogs",
+                    FormStateType::Bool,
+                    false,
+                    FormStateField::new("logs", "~L~ogs", FormStateType::Bool, false),
+                ),
+                (
+                    1,
+                    UiNodeKind::Form,
+                    "Preferences",
+                    "theme",
+                    "~T~heme",
+                    FormStateType::Usize,
+                    false,
+                    FormStateField::new("theme", "~T~heme", FormStateType::Usize, false),
+                ),
+            ]
+        );
+
+        assert_eq!(
+            spec.action_schema()
+                .map(|action| (
+                    action.node_index(),
+                    action.node_kind(),
+                    action.form_title(),
+                    action.key(),
+                    action.label(),
+                    action.role(),
+                    action.command_hint(),
+                    action.width_hint(),
+                    action.action(),
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    0,
+                    UiNodeKind::Form,
+                    "Profile",
+                    "save",
+                    "~S~ave",
+                    ButtonRole::Default,
+                    None,
+                    None,
+                    FormActionBinding::new("save", "~S~ave", ButtonRole::Default, None, None),
+                ),
+                (
+                    1,
+                    UiNodeKind::Form,
+                    "Preferences",
+                    "close",
+                    "~C~lose",
+                    ButtonRole::Cancel,
+                    None,
+                    None,
+                    FormActionBinding::new("close", "~C~lose", ButtonRole::Cancel, None, None),
+                ),
+            ]
+        );
+
+        let valid = FormState::from_pairs([("name", "Grace"), ("theme", "1")]);
+        assert!(schema.validate_state(&valid).is_ok());
+        assert!(spec.schema().validate_state(&valid).is_ok());
+
+        let invalid = FormState::from_pairs([("theme", "9")]);
+        assert!(
+            schema
+                .validate_state(&invalid)
+                .unwrap_err()
+                .message()
+                .contains("missing form value `name`")
+        );
     }
 
     #[test]
