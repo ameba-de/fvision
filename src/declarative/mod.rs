@@ -29,6 +29,8 @@ const FIELD_INPUT_OFFSET: u64 = 101;
 const FIELD_STRIDE: u64 = 10;
 const BUTTON_OFFSET: u64 = 1_000;
 const BUTTON_STRIDE: u64 = 10;
+const DEFAULT_WINDOW_ID: WidgetId = WidgetId::new(20_000);
+const DEFAULT_WINDOW_BOUNDS: Rect = Rect::new(0, 0, 60, 18);
 const ACTION_COMMAND_BASE: u32 = 0x8000_0000;
 const FIELD_LABEL_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0001;
 const FIELD_INPUT_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0002;
@@ -80,6 +82,49 @@ macro_rules! __fvision_ui_spec_push_nodes {
     ($nodes:ident;) => {};
     (
         $nodes:ident;
+        window {
+            title: $title:expr
+            $(, id: $id:expr)?
+            $(, bounds: $bounds:expr)?
+            $(, help_ctx: $help_ctx:expr)?
+            , nodes: { $($children:tt)* }
+            $(,)?
+        }
+        ,
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_window_node! {
+            title: $title
+            $(, id: $id)?
+            $(, bounds: $bounds)?
+            $(, help_ctx: $help_ctx)?
+            , nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        window {
+            title: $title:expr
+            $(, id: $id:expr)?
+            $(, bounds: $bounds:expr)?
+            $(, help_ctx: $help_ctx:expr)?
+            , nodes: { $($children:tt)* }
+            $(,)?
+        }
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_window_node! {
+            title: $title
+            $(, id: $id)?
+            $(, bounds: $bounds)?
+            $(, help_ctx: $help_ctx)?
+            , nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
         form { $($form:tt)* }
         ,
         $($rest:tt)*
@@ -95,6 +140,31 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes.push($crate::declarative::UiNodeSpec::form($crate::form_spec! { $($form)* }));
         $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
     };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_window_node {
+    (
+        title: $title:expr
+        $(, id: $id:expr)?
+        $(, bounds: $bounds:expr)?
+        $(, help_ctx: $help_ctx:expr)?
+        , nodes: { $($children:tt)* }
+    ) => {{
+        #[allow(clippy::vec_init_then_push)]
+        {
+            let mut children = ::std::vec::Vec::new();
+            $crate::__fvision_ui_spec_push_nodes!(children; $($children)*);
+            $crate::declarative::UiNodeSpec::window(
+                $crate::declarative::UiWindowSpec::new($title)
+                    $(.id($id))?
+                    $(.bounds($bounds))?
+                    $(.help_ctx($help_ctx))?
+                    .nodes(children),
+            )
+        }
+    }};
 }
 
 /// Builds a validated-data form specification with a small Rust macro DSL.
@@ -372,8 +442,9 @@ pub fn parse_form_spec(source: &str) -> Result<FormSpec, FormSpecParseError> {
 
 /// Parses a text DSL into a semantic declarative UI specification.
 ///
-/// The first UI grammar is intentionally small: `ui { form "Title" { ... } }`
-/// wraps one or more existing form specs in a data-shaped [`UiSpec`] root.
+/// The UI grammar starts small: `ui { form "Title" { ... } }` and
+/// `ui { window "Title" { form "Child" { ... } } }` wrap existing semantic
+/// controls in a data-shaped [`UiSpec`] root.
 pub fn parse_ui_spec(source: &str) -> Result<UiSpec, FormSpecParseError> {
     FormSpecTextParser::new(source)?.parse_ui()
 }
@@ -526,6 +597,11 @@ impl UiSpec {
     }
 
     #[must_use]
+    pub fn window(self, window: UiWindowSpec) -> Self {
+        self.node(UiNodeSpec::window(window))
+    }
+
+    #[must_use]
     pub fn bind(mut self, state: &FormState) -> Self {
         self.nodes = self
             .nodes
@@ -613,6 +689,7 @@ impl UiSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiNodeSpec {
     Form(FormSpec),
+    Window(UiWindowSpec),
 }
 
 impl UiNodeSpec {
@@ -622,9 +699,15 @@ impl UiNodeSpec {
     }
 
     #[must_use]
+    pub const fn window(window: UiWindowSpec) -> Self {
+        Self::Window(window)
+    }
+
+    #[must_use]
     pub const fn kind(&self) -> UiNodeKind {
         match self {
             Self::Form(_) => UiNodeKind::Form,
+            Self::Window(_) => UiNodeKind::Window,
         }
     }
 
@@ -632,6 +715,15 @@ impl UiNodeSpec {
     pub const fn form_spec(&self) -> Option<&FormSpec> {
         match self {
             Self::Form(form) => Some(form),
+            Self::Window(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn window_spec(&self) -> Option<&UiWindowSpec> {
+        match self {
+            Self::Form(_) => None,
+            Self::Window(window) => Some(window),
         }
     }
 
@@ -639,41 +731,61 @@ impl UiNodeSpec {
     pub fn bind(self, state: &FormState) -> Self {
         match self {
             Self::Form(form) => Self::Form(form.bind(state)),
+            Self::Window(window) => Self::Window(window.bind(state)),
         }
     }
 
     pub fn bind_checked(self, state: &FormState) -> Result<Self, FormDataError> {
         match self {
             Self::Form(form) => Ok(Self::Form(form.bind_checked(state)?)),
+            Self::Window(window) => Ok(Self::Window(window.bind_checked(state)?)),
         }
     }
 
     pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
         match self {
             Self::Form(form) => form.validate_state(state),
-        }
-    }
-
-    pub fn validate(&self) -> Result<(), FormSpecError> {
-        match self {
-            Self::Form(form) => form.validate(),
+            Self::Window(window) => window.validate_state(state),
         }
     }
 
     fn validate_at(&self, index: usize) -> Result<(), UiSpecError> {
-        self.validate()
-            .map_err(|source| UiSpecError::InvalidForm { index, source })
+        match self {
+            Self::Form(form) => form
+                .validate()
+                .map_err(|source| UiSpecError::InvalidForm { index, source }),
+            Self::Window(window) => {
+                window
+                    .validate()
+                    .map_err(|source| UiSpecError::InvalidWindow {
+                        index,
+                        source: Box::new(source),
+                    })
+            }
+        }
     }
 
-    pub fn build(self) -> Result<WidgetNode, FormSpecError> {
+    pub fn build(self) -> Result<WidgetNode, UiSpecError> {
         match self {
-            Self::Form(form) => Ok(form.build()?.into()),
+            Self::Form(form) => form
+                .build()
+                .map(WidgetNode::from)
+                .map_err(|source| UiSpecError::InvalidForm { index: 0, source }),
+            Self::Window(window) => window.build(),
         }
     }
 
     fn build_at(self, index: usize) -> Result<WidgetNode, UiSpecError> {
-        self.build()
-            .map_err(|source| UiSpecError::InvalidForm { index, source })
+        match self {
+            Self::Form(form) => form
+                .build()
+                .map(WidgetNode::from)
+                .map_err(|source| UiSpecError::InvalidForm { index, source }),
+            Self::Window(window) => window.build().map_err(|source| UiSpecError::InvalidWindow {
+                index,
+                source: Box::new(source),
+            }),
+        }
     }
 }
 
@@ -683,16 +795,185 @@ impl From<FormSpec> for UiNodeSpec {
     }
 }
 
+impl From<UiWindowSpec> for UiNodeSpec {
+    fn from(value: UiWindowSpec) -> Self {
+        Self::Window(value)
+    }
+}
+
 /// Semantic node kinds supported by [`UiSpec`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiNodeKind {
     Form,
+    Window,
+}
+
+/// A semantic window node in a [`UiSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiWindowSpec {
+    title: String,
+    id: Option<WidgetId>,
+    bounds: Option<Rect>,
+    help_ctx: HelpContext,
+    nodes: Vec<UiNodeSpec>,
+}
+
+impl UiWindowSpec {
+    #[must_use]
+    pub fn new(title: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            id: None,
+            bounds: None,
+            help_ctx: HC_NO_CONTEXT,
+            nodes: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn id(mut self, id: WidgetId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[must_use]
+    pub const fn bounds(mut self, bounds: Rect) -> Self {
+        self.bounds = Some(bounds);
+        self
+    }
+
+    #[must_use]
+    pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
+        self.help_ctx = help_ctx;
+        self
+    }
+
+    #[must_use]
+    pub fn node(mut self, node: UiNodeSpec) -> Self {
+        self.nodes.push(node);
+        self
+    }
+
+    #[must_use]
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
+        self.nodes.extend(nodes);
+        self
+    }
+
+    #[must_use]
+    pub fn form(self, form: FormSpec) -> Self {
+        self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn window(self, window: UiWindowSpec) -> Self {
+        self.node(UiNodeSpec::window(window))
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn bounds_hint(&self) -> Option<Rect> {
+        self.bounds
+    }
+
+    #[must_use]
+    pub const fn help_context(&self) -> HelpContext {
+        self.help_ctx
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &[UiNodeSpec] {
+        &self.nodes
+    }
+
+    #[must_use]
+    pub fn schema(&self) -> UiWindowSpecSchema<'_> {
+        UiWindowSpecSchema::from_spec(self)
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'_>> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'_>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'_>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind(state))
+            .collect();
+        self
+    }
+
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for node in &self.nodes {
+            node.validate_state(state)?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.validate_at(index)?;
+        }
+        Ok(())
+    }
+
+    pub fn build(self) -> Result<WidgetNode, UiSpecError> {
+        self.validate()?;
+        let mut window = Window::new(
+            self.id.unwrap_or(DEFAULT_WINDOW_ID),
+            self.title,
+            self.bounds.unwrap_or(DEFAULT_WINDOW_BOUNDS),
+        )
+        .with_help_ctx(self.help_ctx);
+        for (index, node) in self.nodes.into_iter().enumerate() {
+            window.push_child(node.build_at(index)?);
+        }
+        Ok(window.into())
+    }
 }
 
 /// Validation/build error for a semantic declarative UI specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiSpecError {
-    InvalidForm { index: usize, source: FormSpecError },
+    InvalidForm {
+        index: usize,
+        source: FormSpecError,
+    },
+    InvalidWindow {
+        index: usize,
+        source: Box<UiSpecError>,
+    },
 }
 
 impl fmt::Display for UiSpecError {
@@ -700,6 +981,9 @@ impl fmt::Display for UiSpecError {
         match self {
             Self::InvalidForm { index, source } => {
                 write!(f, "invalid form node at index {index}: {source}")
+            }
+            Self::InvalidWindow { index, source } => {
+                write!(f, "invalid window node at index {index}: {source}")
             }
         }
     }
@@ -709,6 +993,7 @@ impl Error for UiSpecError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidForm { source, .. } => Some(source),
+            Self::InvalidWindow { source, .. } => Some(source),
         }
     }
 }
@@ -761,6 +1046,11 @@ impl<'a> UiSpecSchema<'a> {
         self.node(index).and_then(|node| node.form_schema())
     }
 
+    #[must_use]
+    pub fn window_schema(&self, index: usize) -> Option<UiWindowSpecSchema<'a>> {
+        self.node(index).and_then(|node| node.window_schema())
+    }
+
     pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'a>> {
         self.node_schema().flat_map(|node| node.state_schema())
     }
@@ -809,23 +1099,123 @@ impl<'a> UiNodeSchema<'a> {
     pub fn form_schema(&self) -> Option<FormSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Form(form) => Some(FormSpecSchema::from_spec(form)),
+            UiNodeSpec::Window(_) => None,
         }
     }
 
-    pub fn state_schema(self) -> impl Iterator<Item = UiStateField<'a>> {
+    #[must_use]
+    pub fn window_schema(&self) -> Option<UiWindowSpecSchema<'a>> {
         match self.node {
+            UiNodeSpec::Form(_) => None,
+            UiNodeSpec::Window(window) => Some(UiWindowSpecSchema::from_spec(window)),
+        }
+    }
+
+    pub fn state_schema(self) -> std::vec::IntoIter<UiStateField<'a>> {
+        let fields = match self.node {
             UiNodeSpec::Form(form) => form
                 .state_schema()
-                .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field)),
-        }
+                .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field))
+                .collect::<Vec<_>>(),
+            UiNodeSpec::Window(window) => window
+                .state_schema()
+                .map(move |field| {
+                    UiStateField::new(self.index, self.kind(), field.form_title(), field.field())
+                })
+                .collect::<Vec<_>>(),
+        };
+        fields.into_iter()
     }
 
-    pub fn action_schema(self) -> impl Iterator<Item = UiActionBinding<'a>> {
-        match self.node {
-            UiNodeSpec::Form(form) => form.action_schema().map(move |action| {
-                UiActionBinding::new(self.index, self.kind(), form.title(), action)
-            }),
-        }
+    pub fn action_schema(self) -> std::vec::IntoIter<UiActionBinding<'a>> {
+        let actions = match self.node {
+            UiNodeSpec::Form(form) => form
+                .action_schema()
+                .map(move |action| {
+                    UiActionBinding::new(self.index, self.kind(), form.title(), action)
+                })
+                .collect::<Vec<_>>(),
+            UiNodeSpec::Window(window) => window
+                .action_schema()
+                .map(move |action| {
+                    UiActionBinding::new(
+                        self.index,
+                        self.kind(),
+                        action.form_title(),
+                        action.action(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+        };
+        actions.into_iter()
+    }
+}
+
+/// Borrowed inspection view for one semantic window node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiWindowSpecSchema<'a> {
+    window: &'a UiWindowSpec,
+}
+
+impl<'a> UiWindowSpecSchema<'a> {
+    #[must_use]
+    fn from_spec(window: &'a UiWindowSpec) -> Self {
+        Self { window }
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &'a str {
+        self.window.title()
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.window.id_hint()
+    }
+
+    #[must_use]
+    pub const fn bounds_hint(&self) -> Option<Rect> {
+        self.window.bounds_hint()
+    }
+
+    #[must_use]
+    pub const fn help_context(&self) -> HelpContext {
+        self.window.help_context()
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &'a [UiNodeSpec] {
+        self.window.node_specs()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.window.node_specs().len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.window.node_specs().is_empty()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'a>> {
+        self.window
+            .node_specs()
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'a>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'a>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.window.validate_state(state)
     }
 }
 
@@ -2647,12 +3037,7 @@ impl FormSpecTextParser {
                 return self.error("expected UI node or `}`");
             }
             let keyword = self.expect_identifier()?;
-            match keyword.as_str() {
-                "form" => {
-                    spec = spec.form(self.parse_form_after_keyword()?);
-                }
-                _ => return self.error_at_previous(format!("unknown UI node `{keyword}`")),
-            }
+            spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
         }
         self.expect_symbol(FormSpecTokenKind::Eof)?;
         spec.validate().map_err(|err| {
@@ -2663,6 +3048,48 @@ impl FormSpecTextParser {
                 format!("invalid UI specification: {err}"),
             )
         })?;
+        Ok(spec)
+    }
+
+    fn parse_ui_node_after_keyword(
+        &mut self,
+        keyword: &str,
+    ) -> Result<UiNodeSpec, FormSpecParseError> {
+        match keyword {
+            "form" => Ok(UiNodeSpec::form(self.parse_form_after_keyword()?)),
+            "window" => Ok(UiNodeSpec::window(self.parse_window_after_keyword()?)),
+            _ => self.error_at_previous(format!("unknown UI node `{keyword}`")),
+        }
+    }
+
+    fn parse_window_after_keyword(&mut self) -> Result<UiWindowSpec, FormSpecParseError> {
+        let title = self.expect_title()?;
+        let mut spec = UiWindowSpec::new(title);
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected window statement or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "id" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let id = self.expect_u64()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.id(WidgetId::new(id));
+                }
+                "help_ctx" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let help_ctx = self.expect_u32()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.help_ctx(help_ctx);
+                }
+                "form" | "window" => {
+                    spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
+                }
+                _ => return self.error(format!("unknown window statement `{keyword}`")),
+            }
+        }
         Ok(spec)
     }
 
@@ -5266,6 +5693,65 @@ mod tests {
     }
 
     #[test]
+    fn ui_spec_builds_window_nodes_with_semantic_children() {
+        let form = form_spec("Profile")
+            .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+            .action(FormActionSpec::action("save", "~S~ave").default());
+        let window = UiWindowSpec::new("Workspace")
+            .id(WidgetId::new(654))
+            .bounds(Rect::new(1, 1, 64, 20))
+            .form(form.clone());
+        let ui = ui().window(window.clone());
+
+        assert_eq!(ui.len(), 1);
+        assert_eq!(ui.node_specs()[0].kind(), UiNodeKind::Window);
+        assert_eq!(ui.node_specs()[0].window_spec(), Some(&window));
+        assert!(ui.validate().is_ok());
+
+        let widgets = ui.build().expect("window UI spec builds");
+        assert_eq!(widgets.len(), 1);
+        match &widgets[0] {
+            WidgetNode::Window(window) => {
+                assert_eq!(window.title(), "Workspace");
+                assert_eq!(window.bounds(), Rect::new(1, 1, 64, 20));
+            }
+            other => panic!("expected window node, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ui_spec_reports_invalid_window_child_specs_with_nested_index() {
+        let bad_form = form_spec("Bad").fields([
+            FormFieldSpec::text("name", "~N~ame", "Ada"),
+            FormFieldSpec::text("name", "~O~ther", "Grace"),
+        ]);
+        let ui = ui().window(
+            UiWindowSpec::new("Workspace")
+                .form(form_spec("Ok"))
+                .form(bad_form),
+        );
+
+        assert_eq!(
+            ui.validate(),
+            Err(UiSpecError::InvalidWindow {
+                index: 0,
+                source: Box::new(UiSpecError::InvalidForm {
+                    index: 1,
+                    source: FormSpecError::DuplicateFieldKey {
+                        key: "name".to_string()
+                    }
+                })
+            })
+        );
+        assert!(
+            ui.build()
+                .unwrap_err()
+                .to_string()
+                .contains("invalid window node at index 0: invalid form node at index 1")
+        );
+    }
+
+    #[test]
     fn ui_spec_binds_form_nodes_from_shared_state() {
         let spec = form_spec("Settings")
             .fields([
@@ -5312,6 +5798,44 @@ mod tests {
             "Longer"
         );
         assert_eq!(initial.require_i64("age").expect("age parses"), 37);
+    }
+
+    #[test]
+    fn ui_spec_window_nodes_bind_state_through_semantic_children() {
+        let spec = form_spec("Settings")
+            .field(FormFieldSpec::new(
+                "name",
+                "~N~ame",
+                FormControlSpec::text("Ada").required().max_len(5),
+            ))
+            .action(FormActionSpec::action("save", "~S~ave").default());
+        let valid = FormState::from_pairs([("name", "Grace")]);
+        let bound = ui()
+            .window(UiWindowSpec::new("Workspace").form(spec.clone()))
+            .bind_checked(&valid)
+            .expect("valid nested state binds");
+        let form = bound.node_specs()[0]
+            .window_spec()
+            .expect("node is a window")
+            .node_specs()[0]
+            .form_spec()
+            .expect("child node is a form");
+
+        assert_eq!(
+            form.initial_state()
+                .require_string("name")
+                .expect("name exists"),
+            "Grace"
+        );
+
+        let invalid = FormState::from_pairs([("name", "Longer")]);
+        assert!(
+            ui().window(UiWindowSpec::new("Workspace").form(spec))
+                .bind_checked(&invalid)
+                .unwrap_err()
+                .message()
+                .contains("exceeds maximum 5")
+        );
     }
 
     #[test]
@@ -5464,6 +5988,91 @@ mod tests {
                 .message()
                 .contains("missing form value `name`")
         );
+    }
+
+    #[test]
+    fn ui_spec_schema_flattens_window_child_state_and_action_metadata() {
+        let spec = ui().window(
+            UiWindowSpec::new("Workspace")
+                .id(WidgetId::new(655))
+                .form(
+                    form_spec("Profile")
+                        .field(FormFieldSpec::new(
+                            "name",
+                            "~N~ame",
+                            FormControlSpec::text("Ada").required(),
+                        ))
+                        .action(FormActionSpec::action("save", "~S~ave").default()),
+                )
+                .form(
+                    form_spec("Preferences")
+                        .field(FormFieldSpec::checkbox("logs", "~L~ogs", true))
+                        .action(FormActionSpec::action("close", "~C~lose").cancel()),
+                ),
+        );
+        let schema = spec.schema();
+        let window_schema = schema.window_schema(0).expect("root node is a window");
+
+        assert_eq!(window_schema.title(), "Workspace");
+        assert_eq!(window_schema.id_hint(), Some(WidgetId::new(655)));
+        assert_eq!(window_schema.len(), 2);
+        assert_eq!(
+            window_schema
+                .node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Form), (1, UiNodeKind::Form)]
+        );
+
+        assert_eq!(
+            schema
+                .state_schema()
+                .map(|field| (
+                    field.node_index(),
+                    field.node_kind(),
+                    field.form_title(),
+                    field.key(),
+                    field.required(),
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, UiNodeKind::Window, "Profile", "name", true),
+                (0, UiNodeKind::Window, "Preferences", "logs", false),
+            ]
+        );
+        assert_eq!(
+            spec.action_schema()
+                .map(|action| {
+                    (
+                        action.node_index(),
+                        action.node_kind(),
+                        action.form_title(),
+                        action.key(),
+                        action.role(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![
+                (
+                    0,
+                    UiNodeKind::Window,
+                    "Profile",
+                    "save",
+                    ButtonRole::Default,
+                ),
+                (
+                    0,
+                    UiNodeKind::Window,
+                    "Preferences",
+                    "close",
+                    ButtonRole::Cancel,
+                ),
+            ]
+        );
+
+        let valid = FormState::from_pairs([("name", "Grace"), ("logs", "false")]);
+        assert!(window_schema.validate_state(&valid).is_ok());
+        assert!(schema.validate_state(&valid).is_ok());
     }
 
     #[test]
@@ -6215,6 +6824,62 @@ mod tests {
     }
 
     #[test]
+    fn ui_spec_macro_builds_window_nodes_with_nested_forms() {
+        let spec = crate::ui_spec! {
+            window {
+                title: "Workspace",
+                id: WidgetId::new(656),
+                bounds: Rect::new(1, 1, 64, 20),
+                nodes: {
+                    form {
+                        title: "Profile",
+                        fields: {
+                            text name: "~N~ame" = "Ada", required;
+                        },
+                        actions: {
+                            default save: "~S~ave";
+                        },
+                    }
+                }
+            }
+        };
+
+        assert!(spec.validate().is_ok());
+        assert_eq!(spec.len(), 1);
+        assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Window);
+        assert_eq!(
+            spec.state_schema()
+                .map(|field| {
+                    (
+                        field.node_index(),
+                        field.node_kind(),
+                        field.form_title(),
+                        field.key(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Window, "Profile", "name")]
+        );
+        assert_eq!(
+            spec.action_schema()
+                .map(|action| {
+                    (
+                        action.node_index(),
+                        action.node_kind(),
+                        action.form_title(),
+                        action.key(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Window, "Profile", "save")]
+        );
+
+        let widgets = spec.build().expect("macro window UI spec builds");
+        assert_eq!(widgets.len(), 1);
+        assert!(matches!(widgets[0], WidgetNode::Window(_)));
+    }
+
+    #[test]
     fn ui_spec_macro_output_uses_regular_ui_validation() {
         let empty = crate::ui_spec! {};
         assert!(empty.is_empty());
@@ -6609,6 +7274,62 @@ mod tests {
     }
 
     #[test]
+    fn text_ui_spec_parser_builds_window_nodes_with_nested_forms() {
+        let spec = parse_ui_spec(
+            r#"
+            ui {
+                window "Workspace" {
+                    id: 657;
+                    help_ctx: 9;
+                    form "Profile" {
+                        fields {
+                            text name: "~N~ame" = "Ada", required;
+                        }
+                        actions {
+                            default save: "~S~ave";
+                        }
+                    }
+                }
+            }
+            "#,
+        )
+        .expect("window UI spec parses");
+
+        assert_eq!(spec.len(), 1);
+        assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Window);
+        let window = spec.node_specs()[0]
+            .window_spec()
+            .expect("root node is a window");
+        assert_eq!(window.title(), "Workspace");
+        assert_eq!(window.id_hint(), Some(WidgetId::new(657)));
+        assert_eq!(window.help_context(), 9);
+        assert_eq!(
+            window.node_specs()[0]
+                .form_spec()
+                .expect("child node is a form")
+                .title(),
+            "Profile"
+        );
+        assert_eq!(
+            spec.state_schema()
+                .map(|field| {
+                    (
+                        field.node_index(),
+                        field.node_kind(),
+                        field.form_title(),
+                        field.key(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Window, "Profile", "name")]
+        );
+
+        let widgets = spec.build().expect("window UI spec builds");
+        assert_eq!(widgets.len(), 1);
+        assert!(matches!(widgets[0], WidgetNode::Window(_)));
+    }
+
+    #[test]
     fn text_ui_spec_parser_uses_indexed_ui_validation() {
         let error = parse_ui_spec(
             r#"
@@ -6631,6 +7352,31 @@ mod tests {
     }
 
     #[test]
+    fn text_ui_spec_parser_uses_nested_window_validation() {
+        let error = parse_ui_spec(
+            r#"
+            ui {
+                window "Workspace" {
+                    form "Ok" {
+                        text name: "~N~ame";
+                    }
+                    form "Bad" {
+                        text name: "~N~ame";
+                        text name: "~O~ther";
+                    }
+                }
+            }
+            "#,
+        )
+        .expect_err("duplicate field in nested window form is rejected");
+
+        assert!(error.message().contains("invalid UI specification"));
+        assert!(error.message().contains("invalid window node at index 0"));
+        assert!(error.message().contains("invalid form node at index 1"));
+        assert!(error.message().contains("duplicate field key"));
+    }
+
+    #[test]
     fn text_ui_spec_parser_rejects_unknown_ui_nodes() {
         let error = parse_ui_spec(
             r#"
@@ -6643,6 +7389,20 @@ mod tests {
 
         assert_eq!(error.line(), 3);
         assert!(error.message().contains("unknown UI node `label`"));
+
+        let error = parse_ui_spec(
+            r#"
+            ui {
+                window "Workspace" {
+                    label: "Nope";
+                }
+            }
+            "#,
+        )
+        .expect_err("unknown window statement is rejected");
+
+        assert_eq!(error.line(), 4);
+        assert!(error.message().contains("unknown window statement `label`"));
     }
 
     #[test]

@@ -96,8 +96,8 @@ pub mod prelude {
         FormSpecError, FormSpecParseError, FormSpecSchema, FormState, FormStateField,
         FormStateType, FormValues, InputLineBuilder, Node, SelectBuilder, UiActionBinding,
         UiNodeKind, UiNodeSchema, UiNodeSpec, UiSpec, UiSpecError, UiSpecSchema, UiStateField,
-        button, checkbox, choice, dialog, field, form, form_spec, input, int_input, load_form_spec,
-        load_ui_spec, parse_form_spec, parse_ui_spec, select, ui,
+        UiWindowSpec, UiWindowSpecSchema, button, checkbox, choice, dialog, field, form, form_spec,
+        input, int_input, load_form_spec, load_ui_spec, parse_form_spec, parse_ui_spec, select, ui,
     };
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,

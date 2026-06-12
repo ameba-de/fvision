@@ -671,6 +671,14 @@ Current first slice:
     - `push_ui_spec_checked_with_state(...)` validates state against the full UI
       root before mutating the application tree, giving generated adapters a
       strict entry point
+    - `UiWindowSpec` adds the first semantic container node above forms:
+      builder, `ui_spec!`, and text DSL paths can now express
+      `window "Title" { form "Child" { ... } }`; validation/build errors keep
+      nested window/form indices, and root schema/action/state introspection
+      recurses through window children
+    - window nodes currently compose the existing retained child widgets as-is,
+      so nested forms still build as their current dialog-shaped widgets; a
+      future form-body split can make window-contained forms visually flatter
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
