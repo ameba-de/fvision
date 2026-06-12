@@ -696,6 +696,11 @@ Current first slice:
       forms/text/sections/windows/tabs, page/schema inspection preserves tab
       metadata, and state/action schema flattening recurses through active DSL
       page content without introducing a separate tab runtime
+    - `UiComponentSpec` adds the first named declaration boundary above
+      anonymous `UiSpec` roots; `component Name { ... }` text DSL files parse
+      into named UI specs, component schema exposes the name plus the same
+      state/action/node metadata as the underlying UI, and `Application`
+      exposes additive `push_component_*` helpers parallel to `push_ui_*`
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

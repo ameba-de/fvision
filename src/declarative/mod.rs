@@ -648,6 +648,12 @@ pub fn form_spec(title: impl Into<String>) -> FormSpec {
     FormSpec::new(title)
 }
 
+/// Creates a named semantic UI component descriptor.
+#[must_use]
+pub fn component(name: impl Into<String>) -> UiComponentSpec {
+    UiComponentSpec::new(name)
+}
+
 /// Parses a small text DSL into a data-shaped semantic form specification.
 ///
 /// The syntax intentionally mirrors [`form_spec!`] and stays form-only for now:
@@ -667,6 +673,15 @@ pub fn parse_ui_spec(source: &str) -> Result<UiSpec, FormSpecParseError> {
     FormSpecTextParser::new(source)?.parse_ui()
 }
 
+/// Parses a named component in the text declarative UI DSL.
+///
+/// Components are named [`UiSpec`] roots. They do not introduce a second
+/// runtime; they provide a stable declaration boundary for future properties,
+/// generated adapters, callbacks, and reusable DSL files.
+pub fn parse_component_spec(source: &str) -> Result<UiComponentSpec, FormSpecParseError> {
+    FormSpecTextParser::new(source)?.parse_component()
+}
+
 /// Loads and parses a text declarative form specification from disk.
 ///
 /// File-system errors are returned as-is. Syntax and semantic form validation
@@ -683,6 +698,15 @@ pub fn load_form_spec(path: impl AsRef<Path>) -> io::Result<FormSpec> {
 pub fn load_ui_spec(path: impl AsRef<Path>) -> io::Result<UiSpec> {
     let source = fs::read_to_string(path)?;
     parse_ui_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
+}
+
+/// Loads and parses a named text declarative UI component from disk.
+///
+/// File-system errors are returned as-is. Syntax and semantic validation errors
+/// are reported as [`io::ErrorKind::InvalidInput`].
+pub fn load_component_spec(path: impl AsRef<Path>) -> io::Result<UiComponentSpec> {
+    let source = fs::read_to_string(path)?;
+    parse_component_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
 }
 
 /// Starts a single-line input builder for use inside semantic forms.
@@ -783,6 +807,147 @@ impl From<Window> for Node {
 #[must_use]
 pub fn ui() -> UiSpec {
     UiSpec::new()
+}
+
+/// A named semantic UI component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiComponentSpec {
+    name: String,
+    ui: UiSpec,
+}
+
+impl UiComponentSpec {
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ui: UiSpec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn with_ui(name: impl Into<String>, ui: UiSpec) -> Self {
+        Self {
+            name: name.into(),
+            ui,
+        }
+    }
+
+    #[must_use]
+    pub fn node(mut self, node: UiNodeSpec) -> Self {
+        self.ui = self.ui.node(node);
+        self
+    }
+
+    #[must_use]
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
+        self.ui = self.ui.nodes(nodes);
+        self
+    }
+
+    #[must_use]
+    pub fn form(self, form: FormSpec) -> Self {
+        self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn section(self, section: UiSectionSpec) -> Self {
+        self.node(UiNodeSpec::section(section))
+    }
+
+    #[must_use]
+    pub fn tabs(self, tabs: UiTabsSpec) -> Self {
+        self.node(UiNodeSpec::tabs(tabs))
+    }
+
+    #[must_use]
+    pub fn text(self, text: UiTextSpec) -> Self {
+        self.node(UiNodeSpec::text(text))
+    }
+
+    #[must_use]
+    pub fn window(self, window: UiWindowSpec) -> Self {
+        self.node(UiNodeSpec::window(window))
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.ui = self.ui.bind(state);
+        self
+    }
+
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.ui = self.ui.bind_checked(state)?;
+        Ok(self)
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.ui.validate_state(state)
+    }
+
+    #[must_use]
+    pub fn schema(&self) -> UiComponentSpecSchema<'_> {
+        UiComponentSpecSchema::from_spec(self)
+    }
+
+    #[must_use]
+    pub fn ui_schema(&self) -> UiSpecSchema<'_> {
+        self.ui.schema()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'_>> {
+        self.ui.node_schema()
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'_>> {
+        self.ui.state_schema()
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'_>> {
+        self.ui.action_schema()
+    }
+
+    pub fn validate(&self) -> Result<(), UiSpecError> {
+        self.ui.validate()
+    }
+
+    pub fn build(self) -> Result<Vec<WidgetNode>, UiSpecError> {
+        self.ui.build()
+    }
+
+    pub fn build_into_root(self, root: &mut Root) -> Result<(), UiSpecError> {
+        self.ui.build_into_root(root)
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    #[must_use]
+    pub fn ui_spec(&self) -> &UiSpec {
+        &self.ui
+    }
+
+    #[must_use]
+    pub fn into_ui_spec(self) -> UiSpec {
+        self.ui
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &[UiNodeSpec] {
+        self.ui.node_specs()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.ui.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.ui.is_empty()
+    }
 }
 
 /// A semantic declarative UI specification.
@@ -1962,6 +2127,60 @@ impl Error for UiSpecError {
             Self::InvalidTabPage { source, .. } => Some(source),
             Self::InvalidWindow { source, .. } => Some(source),
         }
+    }
+}
+
+/// Borrowed inspection view for one named semantic UI component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiComponentSpecSchema<'a> {
+    component: &'a UiComponentSpec,
+}
+
+impl<'a> UiComponentSpecSchema<'a> {
+    #[must_use]
+    fn from_spec(component: &'a UiComponentSpec) -> Self {
+        Self { component }
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &'a str {
+        self.component.name()
+    }
+
+    #[must_use]
+    pub fn ui_schema(&self) -> UiSpecSchema<'a> {
+        self.component.ui_schema()
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &'a [UiNodeSpec] {
+        self.component.node_specs()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.component.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.component.is_empty()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'a>> {
+        self.component.node_schema()
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'a>> {
+        self.component.state_schema()
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'a>> {
+        self.component.action_schema()
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.component.validate_state(state)
     }
 }
 
@@ -4044,6 +4263,14 @@ impl FromStr for UiSpec {
     }
 }
 
+impl FromStr for UiComponentSpec {
+    type Err = FormSpecParseError;
+
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
+        parse_component_spec(source)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FormSpecToken {
     kind: FormSpecTokenKind,
@@ -4325,6 +4552,21 @@ impl FormSpecTextParser {
 
     fn parse_ui(mut self) -> Result<UiSpec, FormSpecParseError> {
         self.expect_keyword("ui")?;
+        let spec = self.parse_ui_body()?;
+        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        self.validate_ui_spec(spec)
+    }
+
+    fn parse_component(mut self) -> Result<UiComponentSpec, FormSpecParseError> {
+        self.expect_keyword("component")?;
+        let name = self.expect_title()?;
+        let ui = self.parse_ui_body()?;
+        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        let ui = self.validate_ui_spec(ui)?;
+        Ok(UiComponentSpec::with_ui(name, ui))
+    }
+
+    fn parse_ui_body(&mut self) -> Result<UiSpec, FormSpecParseError> {
         let mut spec = UiSpec::new();
         self.expect_symbol(FormSpecTokenKind::LBrace)?;
         while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
@@ -4334,7 +4576,10 @@ impl FormSpecTextParser {
             let keyword = self.expect_identifier()?;
             spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
         }
-        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        Ok(spec)
+    }
+
+    fn validate_ui_spec(&self, spec: UiSpec) -> Result<UiSpec, FormSpecParseError> {
         spec.validate().map_err(|err| {
             let token = self.peek();
             FormSpecParseError::new(
@@ -8905,6 +9150,48 @@ mod tests {
     }
 
     #[test]
+    fn ui_component_spec_wraps_named_ui_roots() {
+        let component = component("ProfileView")
+            .text(UiTextSpec::new("Edit profile data"))
+            .form(
+                form_spec("Profile")
+                    .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                    .action(FormActionSpec::action("save", "~S~ave").default()),
+            );
+        let schema = component.schema();
+
+        assert_eq!(component.name(), "ProfileView");
+        assert_eq!(schema.name(), "ProfileView");
+        assert_eq!(schema.len(), 2);
+        assert_eq!(
+            schema
+                .node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Text), (1, UiNodeKind::Form)]
+        );
+        assert_eq!(
+            schema
+                .state_schema()
+                .map(|field| (field.form_title(), field.key()))
+                .collect::<Vec<_>>(),
+            vec![("Profile", "name")]
+        );
+        assert_eq!(
+            schema
+                .action_schema()
+                .map(|action| (action.form_title(), action.key()))
+                .collect::<Vec<_>>(),
+            vec![("Profile", "save")]
+        );
+
+        let widgets = component.build().expect("component UI builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::StaticText(_)));
+        assert!(matches!(widgets[1], WidgetNode::Dialog(_)));
+    }
+
+    #[test]
     fn ui_spec_macro_builds_validated_ui_specs() {
         let spec = crate::ui_spec! {
             form {
@@ -9817,6 +10104,101 @@ mod tests {
         assert_eq!(widgets.len(), 2);
         assert!(matches!(widgets[0], WidgetNode::Tab(_)));
         assert!(matches!(widgets[1], WidgetNode::Window(_)));
+    }
+
+    #[test]
+    fn text_component_parser_builds_named_components() {
+        let component = parse_component_spec(
+            r#"
+            component ProfileView {
+                text "Edit profile data";
+                window "Workspace" {
+                    form "Profile" {
+                        text name: "~N~ame" = "Ada";
+                        default save: "~S~ave";
+                    }
+                }
+            }
+            "#,
+        )
+        .expect("component spec parses");
+
+        assert_eq!(component.name(), "ProfileView");
+        assert_eq!(component.len(), 2);
+        assert_eq!(
+            component
+                .node_schema()
+                .map(|node| (node.index(), node.kind()))
+                .collect::<Vec<_>>(),
+            vec![(0, UiNodeKind::Text), (1, UiNodeKind::Window)]
+        );
+        assert_eq!(
+            component
+                .state_schema()
+                .map(|field| (field.node_kind(), field.form_title(), field.key()))
+                .collect::<Vec<_>>(),
+            vec![(UiNodeKind::Window, "Profile", "name")]
+        );
+        assert_eq!(
+            component
+                .action_schema()
+                .map(|action| (action.node_kind(), action.form_title(), action.key()))
+                .collect::<Vec<_>>(),
+            vec![(UiNodeKind::Window, "Profile", "save")]
+        );
+
+        let widgets = component.build().expect("component builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::StaticText(_)));
+        assert!(matches!(widgets[1], WidgetNode::Window(_)));
+    }
+
+    #[test]
+    fn component_spec_implements_from_str_and_loads_from_text_files() {
+        let component = r#"
+            component ProfileView {
+                form Profile {
+                    text name: "~N~ame" = "Ada";
+                }
+            }
+        "#
+        .parse::<UiComponentSpec>()
+        .expect("component parses via FromStr");
+        assert_eq!(component.name(), "ProfileView");
+        assert_eq!(component.len(), 1);
+
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "fvision-load-component-spec-{}-{}.fvui",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock is after unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            r#"
+            component ProfileView {
+                form Profile {
+                    text name: "~N~ame" = "Ada";
+                }
+            }
+            "#,
+        )
+        .expect("test component file is written");
+
+        let loaded = load_component_spec(&path).expect("component file loads");
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(loaded.name(), "ProfileView");
+        assert_eq!(
+            loaded.node_specs()[0]
+                .form_spec()
+                .expect("component child is a form")
+                .title(),
+            "Profile"
+        );
     }
 
     #[test]
