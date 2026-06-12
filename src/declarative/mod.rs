@@ -310,6 +310,14 @@ pub fn parse_form_spec(source: &str) -> Result<FormSpec, FormSpecParseError> {
     FormSpecTextParser::new(source)?.parse()
 }
 
+/// Parses a text DSL into a semantic declarative UI specification.
+///
+/// The first UI grammar is intentionally small: `ui { form "Title" { ... } }`
+/// wraps one or more existing form specs in a data-shaped [`UiSpec`] root.
+pub fn parse_ui_spec(source: &str) -> Result<UiSpec, FormSpecParseError> {
+    FormSpecTextParser::new(source)?.parse_ui()
+}
+
 /// Loads and parses a text declarative form specification from disk.
 ///
 /// File-system errors are returned as-is. Syntax and semantic form validation
@@ -317,6 +325,15 @@ pub fn parse_form_spec(source: &str) -> Result<FormSpec, FormSpecParseError> {
 pub fn load_form_spec(path: impl AsRef<Path>) -> io::Result<FormSpec> {
     let source = fs::read_to_string(path)?;
     parse_form_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
+}
+
+/// Loads and parses a text declarative UI specification from disk.
+///
+/// File-system errors are returned as-is. Syntax and semantic validation errors
+/// are reported as [`io::ErrorKind::InvalidInput`].
+pub fn load_ui_spec(path: impl AsRef<Path>) -> io::Result<UiSpec> {
+    let source = fs::read_to_string(path)?;
+    parse_ui_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
 }
 
 /// Starts a single-line input builder for use inside semantic forms.
@@ -2001,6 +2018,14 @@ impl FromStr for FormSpec {
     }
 }
 
+impl FromStr for UiSpec {
+    type Err = FormSpecParseError;
+
+    fn from_str(source: &str) -> Result<Self, Self::Err> {
+        parse_ui_spec(source)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct FormSpecToken {
     kind: FormSpecTokenKind,
@@ -2275,6 +2300,40 @@ impl FormSpecTextParser {
 
     fn parse(mut self) -> Result<FormSpec, FormSpecParseError> {
         self.expect_keyword("form")?;
+        let spec = self.parse_form_after_keyword()?;
+        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        self.validate_form_spec(spec)
+    }
+
+    fn parse_ui(mut self) -> Result<UiSpec, FormSpecParseError> {
+        self.expect_keyword("ui")?;
+        let mut spec = UiSpec::new();
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected UI node or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "form" => {
+                    spec = spec.form(self.parse_form_after_keyword()?);
+                }
+                _ => return self.error_at_previous(format!("unknown UI node `{keyword}`")),
+            }
+        }
+        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        spec.validate().map_err(|err| {
+            let token = self.peek();
+            FormSpecParseError::new(
+                token.line,
+                token.column,
+                format!("invalid UI specification: {err}"),
+            )
+        })?;
+        Ok(spec)
+    }
+
+    fn parse_form_after_keyword(&mut self) -> Result<FormSpec, FormSpecParseError> {
         let title = self.expect_title()?;
         let mut spec = FormSpec::new(title);
         self.expect_symbol(FormSpecTokenKind::LBrace)?;
@@ -2284,7 +2343,10 @@ impl FormSpecTextParser {
             }
             spec = self.parse_statement(spec)?;
         }
-        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        Ok(spec)
+    }
+
+    fn validate_form_spec(&self, spec: FormSpec) -> Result<FormSpec, FormSpecParseError> {
         spec.validate().map_err(|err| {
             let token = self.peek();
             FormSpecParseError::new(
@@ -5910,6 +5972,147 @@ mod tests {
         assert_eq!(spec.title(), "Profile");
         assert_eq!(spec.field_specs()[0].key(), "name");
         assert_eq!(spec.action_specs()[0].action_key(), Some("save"));
+    }
+
+    #[test]
+    fn text_ui_spec_parser_builds_ui_specs_with_form_nodes() {
+        let spec = parse_ui_spec(
+            r#"
+            ui {
+                form "Profile" {
+                    fields {
+                        text name: "~N~ame" = "Ada";
+                        checkbox logs: "~L~ogs" = true;
+                    }
+                    actions {
+                        default save: "~S~ave";
+                    }
+                }
+                form "Preferences" {
+                    fields {
+                        select theme: "~T~heme" = ["Light", "Dark"], selected(1);
+                    }
+                    actions {
+                        cancel close: "~C~lose";
+                    }
+                }
+            }
+            "#,
+        )
+        .expect("UI spec parses");
+
+        assert_eq!(spec.len(), 2);
+        assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Form);
+        assert_eq!(
+            spec.node_specs()[0]
+                .form_spec()
+                .expect("first node is a form")
+                .title(),
+            "Profile"
+        );
+        assert_eq!(
+            spec.node_specs()[1]
+                .form_spec()
+                .expect("second node is a form")
+                .field_spec("theme")
+                .expect("theme field exists")
+                .control()
+                .selected_value(),
+            Some(1)
+        );
+
+        let widgets = spec.clone().build().expect("UI spec builds");
+        assert_eq!(widgets.len(), 2);
+        assert!(matches!(widgets[0], WidgetNode::Dialog(_)));
+        assert!(matches!(widgets[1], WidgetNode::Dialog(_)));
+
+        let mut root = Root::new(Rect::new(0, 0, 80, 28));
+        spec.build_into_root(&mut root)
+            .expect("UI spec builds into root");
+    }
+
+    #[test]
+    fn text_ui_spec_parser_uses_indexed_ui_validation() {
+        let error = parse_ui_spec(
+            r#"
+            ui {
+                form "Ok" {
+                    text name: "~N~ame";
+                }
+                form "Bad" {
+                    text name: "~N~ame";
+                    text name: "~O~ther";
+                }
+            }
+            "#,
+        )
+        .expect_err("duplicate field in nested form is rejected");
+
+        assert!(error.message().contains("invalid UI specification"));
+        assert!(error.message().contains("invalid form node at index 1"));
+        assert!(error.message().contains("duplicate field key"));
+    }
+
+    #[test]
+    fn text_ui_spec_parser_rejects_unknown_ui_nodes() {
+        let error = parse_ui_spec(
+            r#"
+            ui {
+                label "Nope";
+            }
+            "#,
+        )
+        .expect_err("unknown UI node is rejected");
+
+        assert_eq!(error.line(), 3);
+        assert!(error.message().contains("unknown UI node `label`"));
+    }
+
+    #[test]
+    fn ui_spec_implements_from_str_and_loads_from_text_files() {
+        let spec = r#"
+            ui {
+                form Profile {
+                    text name: "~N~ame" = "Ada";
+                }
+            }
+        "#
+        .parse::<UiSpec>()
+        .expect("UI spec parses via FromStr");
+        assert_eq!(spec.len(), 1);
+
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "fvision-load-ui-spec-{}-{}.fvui",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock is after unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            r#"
+            ui {
+                form Profile {
+                    text name: "~N~ame" = "Ada";
+                }
+            }
+            "#,
+        )
+        .expect("test UI file is written");
+
+        let loaded = load_ui_spec(&path).expect("UI file loads");
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(
+            loaded.node_specs()[0]
+                .form_spec()
+                .expect("loaded node is a form")
+                .title(),
+            "Profile"
+        );
     }
 
     #[test]

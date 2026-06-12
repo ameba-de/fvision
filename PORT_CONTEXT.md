@@ -649,6 +649,10 @@ Current first slice:
     - `UiSpec::bind(...)`, `bind_checked(...)`, and `validate_state(...)` apply
       the existing `FormState` binding/validation path across all contained
       form nodes, giving future file/proc-macro DSLs a non-form-only target
+    - `parse_ui_spec(...)`, `load_ui_spec(...)`, and `UiSpec::from_str(...)`
+      parse `ui { form "Title" { ... } }` files into that root, reusing the
+      existing form grammar for nested form nodes and reporting indexed
+      validation errors through `UiSpecError`
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
