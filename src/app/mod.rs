@@ -11,8 +11,9 @@ use crate::{
     },
     declarative::{
         FormActionResult, FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues,
-        UiComponentSpec, UiSpec, load_component_spec, load_form_spec, load_ui_spec,
-        parse_component_spec, parse_form_spec, parse_ui_spec,
+        UiComponentSpec, UiDocumentSpec, UiSpec, load_component_spec, load_form_spec,
+        load_ui_document, load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_document,
+        parse_ui_spec,
     },
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
@@ -625,6 +626,28 @@ impl Application {
     /// specification from disk into the application root.
     pub fn push_ui_file<P: AsRef<Path>>(&mut self, path: P) -> io::Result<()> {
         self.push_ui_spec(load_ui_spec(path)?)
+    }
+
+    /// Expands, validates, and pushes a full declarative UI document into the
+    /// application root.
+    pub fn push_ui_document(&mut self, document: UiDocumentSpec) -> io::Result<()> {
+        document
+            .build_into_root(&mut self.root)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
+    }
+
+    /// Parses, expands, validates, and pushes a full text declarative UI
+    /// document into the application root.
+    pub fn push_ui_document_text(&mut self, source: &str) -> io::Result<()> {
+        let document = parse_ui_document(source)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.push_ui_document(document)
+    }
+
+    /// Loads, parses, expands, validates, and pushes a full declarative UI
+    /// document from disk into the application root.
+    pub fn push_ui_document_file<P: AsRef<Path>>(&mut self, path: P) -> io::Result<()> {
+        self.push_ui_document(load_ui_document(path)?)
     }
 
     /// Validates and pushes a named semantic UI component into the application
@@ -2650,6 +2673,23 @@ mod tests {
         }
     "#;
 
+    const USER_TEXT_DOCUMENT: &str = r#"
+        component UserView {
+            property string name = "Ada";
+            form "User" {
+                id: 188;
+                text name: "~N~ame";
+                default ok: "~O~K";
+            }
+        }
+
+        ui {
+            component UserView {
+                name: "Grace";
+            }
+        }
+    "#;
+
     fn write_user_text_form_file(name: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
         path.push(format!(
@@ -2689,6 +2729,20 @@ mod tests {
                 .as_nanos()
         ));
         fs::write(&path, USER_TEXT_COMPONENT).expect("test component file is written");
+        path
+    }
+
+    fn write_user_text_document_file(name: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "fvision-{name}-{}-{}.fvui",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock is after unix epoch")
+                .as_nanos()
+        ));
+        fs::write(&path, USER_TEXT_DOCUMENT).expect("test document file is written");
         path
     }
 
@@ -3257,6 +3311,58 @@ mod tests {
 
         assert!(output_contains(&output, "User"));
         assert!(output_contains(&output, "Ada"));
+    }
+
+    #[test]
+    fn push_ui_document_text_expands_and_pushes_widgets_into_application_root() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_document_text(USER_TEXT_DOCUMENT)
+            .expect("document text pushes into root");
+        app.render_with_output(&mut output)
+            .expect("pushed document renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Grace"));
+    }
+
+    #[test]
+    fn push_ui_document_file_loads_expands_and_pushes_widgets_into_application_root() {
+        let path = write_user_text_document_file("plain-file-document");
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_document_file(&path)
+            .expect("document file pushes into root");
+        let _ = fs::remove_file(&path);
+        app.render_with_output(&mut output)
+            .expect("pushed document renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Grace"));
+    }
+
+    #[test]
+    fn push_ui_document_rejects_invalid_component_references_before_mutating_root() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let source = r#"
+            ui {
+                component MissingView {
+                    name: "Ada";
+                }
+            }
+        "#;
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let error = app
+            .push_ui_document_text(source)
+            .expect_err("missing component is rejected");
+        app.render_with_output(&mut output)
+            .expect("empty root renders");
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(!output_contains(&output, "Ada"));
     }
 
     #[test]

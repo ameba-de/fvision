@@ -720,6 +720,10 @@ Current first slice:
       declarations plus exactly one root `ui` block; `UiDocumentSpec` builds a
       component registry, expands the root UI, and can build the expanded
       ordinary widget tree
+    - `Application` can now push full UI documents from specs, text, or files;
+      document component expansion happens before widgets are appended, and
+      invalid component references are reported as invalid input without
+      mutating the root
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
