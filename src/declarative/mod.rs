@@ -1811,6 +1811,8 @@ enum FormSpecTokenKind {
     RBrace,
     LBracket,
     RBracket,
+    LParen,
+    RParen,
     Colon,
     Equal,
     Comma,
@@ -1830,6 +1832,8 @@ impl FormSpecTokenKind {
             Self::RBrace => "`}`",
             Self::LBracket => "`[`",
             Self::RBracket => "`]`",
+            Self::LParen => "`(`",
+            Self::RParen => "`)`",
             Self::Colon => "`:`",
             Self::Equal => "`=`",
             Self::Comma => "`,`",
@@ -1870,6 +1874,8 @@ impl FormSpecTextLexer {
                 '}' => tokens.push(self.symbol(FormSpecTokenKind::RBrace)),
                 '[' => tokens.push(self.symbol(FormSpecTokenKind::LBracket)),
                 ']' => tokens.push(self.symbol(FormSpecTokenKind::RBracket)),
+                '(' => tokens.push(self.symbol(FormSpecTokenKind::LParen)),
+                ')' => tokens.push(self.symbol(FormSpecTokenKind::RParen)),
                 ':' => tokens.push(self.symbol(FormSpecTokenKind::Colon)),
                 '=' => tokens.push(self.symbol(FormSpecTokenKind::Equal)),
                 ',' => tokens.push(self.symbol(FormSpecTokenKind::Comma)),
@@ -2046,6 +2052,12 @@ struct FormSpecTextParser {
     position: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FormSpecOptionArgs {
+    Colon,
+    Paren,
+}
+
 impl FormSpecTextParser {
     fn new(source: &str) -> Result<Self, FormSpecParseError> {
         Ok(Self {
@@ -2213,27 +2225,39 @@ impl FormSpecTextParser {
             "required" if kind == "text" => Ok(control.required()),
             "password" if kind == "text" => Ok(control.password(true)),
             "max_len" if kind == "text" => {
-                self.expect_symbol(FormSpecTokenKind::Colon)?;
-                Ok(control.max_len(self.expect_usize()?))
+                let args = self.expect_option_args()?;
+                let max_len = self.expect_usize()?;
+                self.finish_option_args(args)?;
+                Ok(control.max_len(max_len))
             }
             "range" if kind == "integer" => {
-                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let args = self.expect_option_args()?;
                 let min = self.expect_integer()?;
-                self.expect_symbol(FormSpecTokenKind::DotDot)?;
+                match args {
+                    FormSpecOptionArgs::Colon => self.expect_symbol(FormSpecTokenKind::DotDot)?,
+                    FormSpecOptionArgs::Paren => self.expect_symbol(FormSpecTokenKind::Comma)?,
+                }
                 let max = self.expect_integer()?;
+                self.finish_option_args(args)?;
                 Ok(control.range(min, max))
             }
             "selected" if kind == "choice" || kind == "select" => {
-                self.expect_symbol(FormSpecTokenKind::Colon)?;
-                Ok(control.selected(self.expect_usize()?))
+                let args = self.expect_option_args()?;
+                let selected = self.expect_usize()?;
+                self.finish_option_args(args)?;
+                Ok(control.selected(selected))
             }
             "height" if kind == "choice" => {
-                self.expect_symbol(FormSpecTokenKind::Colon)?;
-                Ok(control.height(self.expect_u16()?))
+                let args = self.expect_option_args()?;
+                let height = self.expect_u16()?;
+                self.finish_option_args(args)?;
+                Ok(control.height(height))
             }
             "width" => {
-                self.expect_symbol(FormSpecTokenKind::Colon)?;
-                Ok(control.width(self.expect_u16()?))
+                let args = self.expect_option_args()?;
+                let width = self.expect_u16()?;
+                self.finish_option_args(args)?;
+                Ok(control.width(width))
             }
             _ => self.error(format!("unknown `{kind}` option `{option}`")),
         }
@@ -2264,8 +2288,9 @@ impl FormSpecTextParser {
             let option = self.expect_identifier()?;
             match option.as_str() {
                 "width" => {
-                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let args = self.expect_option_args()?;
                     action = action.width(self.expect_u16()?);
+                    self.finish_option_args(args)?;
                 }
                 _ => return self.error(format!("unknown action option `{option}`")),
             }
@@ -2368,6 +2393,22 @@ impl FormSpecTextParser {
                 token.column,
                 format!("expected {}, found {}", expected.name(), token.kind.name()),
             ))
+        }
+    }
+
+    fn expect_option_args(&mut self) -> Result<FormSpecOptionArgs, FormSpecParseError> {
+        if self.consume_symbol(&FormSpecTokenKind::Colon) {
+            Ok(FormSpecOptionArgs::Colon)
+        } else {
+            self.expect_symbol(FormSpecTokenKind::LParen)?;
+            Ok(FormSpecOptionArgs::Paren)
+        }
+    }
+
+    fn finish_option_args(&mut self, args: FormSpecOptionArgs) -> Result<(), FormSpecParseError> {
+        match args {
+            FormSpecOptionArgs::Colon => Ok(()),
+            FormSpecOptionArgs::Paren => self.expect_symbol(FormSpecTokenKind::RParen),
         }
     }
 
@@ -5434,6 +5475,45 @@ mod tests {
             form.action("apply").map(FormAction::role),
             Some(ButtonRole::Default)
         );
+    }
+
+    #[test]
+    fn text_form_spec_parser_accepts_macro_style_option_arguments() {
+        let spec = parse_form_spec(
+            r#"
+            form "Settings" {
+                fields {
+                    text name: "~N~ame" = "Ada", required, max_len(40), width(20);
+                    integer age: "~A~ge" = 37, range(0, 120), width(6);
+                    choice theme: "~T~heme" = ["Light", "Dark"], selected(1), height(2);
+                    select mode: "~M~ode" = ["Auto", "Manual", "System"], selected(2), width(14);
+                }
+                actions {
+                    default apply: "~A~pply", width(10);
+                }
+            }
+            "#,
+        )
+        .expect("macro-style option arguments parse");
+
+        let text = spec.field_spec("name").unwrap().control();
+        assert!(text.required_value());
+        assert_eq!(text.max_len_value(), Some(40));
+        assert_eq!(text.width_value(), Some(20));
+
+        let integer = spec.field_spec("age").unwrap().control();
+        assert_eq!(integer.range_value(), Some((0, 120)));
+        assert_eq!(integer.width_value(), Some(6));
+
+        let choice = spec.field_spec("theme").unwrap().control();
+        assert_eq!(choice.selected_value(), Some(1));
+        assert_eq!(choice.height_value(), Some(2));
+
+        let select = spec.field_spec("mode").unwrap().control();
+        assert_eq!(select.selected_value(), Some(2));
+        assert_eq!(select.width_value(), Some(14));
+
+        assert_eq!(spec.action_spec("apply").unwrap().width_value(), Some(10));
     }
 
     #[test]

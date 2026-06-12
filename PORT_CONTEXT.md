@@ -612,6 +612,10 @@ Current first slice:
     - text, integer, and checkbox fields may omit initial values, defaulting to
       empty string, `0`, and `false`; option lists and item arrays allow
       trailing commas for easier editing
+    - field/action options accept both the original text form (`max_len: 40`,
+      `range: 0..120`, `width: 10`) and macro-style option arguments
+      (`max_len(40)`, `range(0, 120)`, `width(10)`) so hand-authored text specs
+      can converge toward the Rust macro and future Slint-like syntax
     - parsed specs run through `FormSpec::validate()` immediately, then build,
       bind, and execute through the same pipeline as builder and macro specs
   - application helpers can now execute declarative specs directly:
