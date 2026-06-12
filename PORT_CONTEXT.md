@@ -716,6 +716,10 @@ Current first slice:
       assignments over component defaults, validate assignment types and
       unknown properties, expand nested components, and reject recursive
       component references
+    - full UI documents can now be parsed/loaded with top-level `component`
+      declarations plus exactly one root `ui` block; `UiDocumentSpec` builds a
+      component registry, expands the root UI, and can build the expanded
+      ordinary widget tree
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

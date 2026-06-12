@@ -688,6 +688,11 @@ pub fn parse_component_spec(source: &str) -> Result<UiComponentSpec, FormSpecPar
     FormSpecTextParser::new(source)?.parse_component()
 }
 
+/// Parses a full declarative UI document with component declarations and a root UI.
+pub fn parse_ui_document(source: &str) -> Result<UiDocumentSpec, FormSpecParseError> {
+    FormSpecTextParser::new(source)?.parse_document()
+}
+
 /// Loads and parses a text declarative form specification from disk.
 ///
 /// File-system errors are returned as-is. Syntax and semantic form validation
@@ -713,6 +718,12 @@ pub fn load_ui_spec(path: impl AsRef<Path>) -> io::Result<UiSpec> {
 pub fn load_component_spec(path: impl AsRef<Path>) -> io::Result<UiComponentSpec> {
     let source = fs::read_to_string(path)?;
     parse_component_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
+}
+
+/// Loads and parses a full declarative UI document from disk.
+pub fn load_ui_document(path: impl AsRef<Path>) -> io::Result<UiDocumentSpec> {
+    let source = fs::read_to_string(path)?;
+    parse_ui_document(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
 }
 
 /// Starts a single-line input builder for use inside semantic forms.
@@ -1701,6 +1712,120 @@ fn validate_property_assignment(
             expected,
             value: value.value().to_string(),
         })
+    }
+}
+
+/// A full declarative UI document: component declarations plus one root UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiDocumentSpec {
+    components: Vec<UiComponentSpec>,
+    ui: UiSpec,
+}
+
+impl UiDocumentSpec {
+    #[must_use]
+    pub fn new(ui: UiSpec) -> Self {
+        Self {
+            components: Vec::new(),
+            ui,
+        }
+    }
+
+    #[must_use]
+    pub fn component(mut self, component: UiComponentSpec) -> Self {
+        self.components.push(component);
+        self
+    }
+
+    #[must_use]
+    pub fn components(mut self, components: impl IntoIterator<Item = UiComponentSpec>) -> Self {
+        self.components.extend(components);
+        self
+    }
+
+    #[must_use]
+    pub fn component_specs(&self) -> &[UiComponentSpec] {
+        &self.components
+    }
+
+    #[must_use]
+    pub fn component_spec(&self, name: &str) -> Option<&UiComponentSpec> {
+        self.components
+            .iter()
+            .find(|component| component.name() == name)
+    }
+
+    #[must_use]
+    pub const fn ui_spec(&self) -> &UiSpec {
+        &self.ui
+    }
+
+    #[must_use]
+    pub fn into_ui_spec(self) -> UiSpec {
+        self.ui
+    }
+
+    pub fn registry(&self) -> Result<UiComponentRegistry, UiComponentRegistryError> {
+        UiComponentRegistry::from_components(self.components.clone())
+    }
+
+    pub fn expand_ui(&self) -> Result<UiSpec, UiComponentRegistryError> {
+        self.ui.expand_components(&self.registry()?)
+    }
+
+    pub fn build(&self) -> Result<Vec<WidgetNode>, UiDocumentError> {
+        Ok(self.expand_ui()?.build()?)
+    }
+
+    pub fn build_into_root(&self, root: &mut Root) -> Result<(), UiDocumentError> {
+        Ok(self.expand_ui()?.build_into_root(root)?)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.components.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.components.is_empty()
+    }
+}
+
+/// Error returned while expanding or building a full declarative UI document.
+#[derive(Debug)]
+pub enum UiDocumentError {
+    ComponentRegistry(UiComponentRegistryError),
+    Ui(UiSpecError),
+}
+
+impl fmt::Display for UiDocumentError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::ComponentRegistry(source) => write!(f, "{source}"),
+            Self::Ui(source) => write!(f, "{source}"),
+        }
+    }
+}
+
+impl Error for UiDocumentError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::ComponentRegistry(source) => Some(source),
+            Self::Ui(source) => Some(source),
+        }
+    }
+}
+
+impl From<UiComponentRegistryError> for UiDocumentError {
+    fn from(value: UiComponentRegistryError) -> Self {
+        Self::ComponentRegistry(value)
+    }
+}
+
+impl From<UiSpecError> for UiDocumentError {
+    fn from(value: UiSpecError) -> Self {
+        Self::Ui(value)
     }
 }
 
@@ -5608,9 +5733,41 @@ impl FormSpecTextParser {
 
     fn parse_component(mut self) -> Result<UiComponentSpec, FormSpecParseError> {
         self.expect_keyword("component")?;
+        let component = self.parse_component_after_keyword()?;
+        self.expect_symbol(FormSpecTokenKind::Eof)?;
+        Ok(component)
+    }
+
+    fn parse_document(mut self) -> Result<UiDocumentSpec, FormSpecParseError> {
+        let mut components = Vec::new();
+        let mut ui = None;
+        while !self.peek_is(&FormSpecTokenKind::Eof) {
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "component" => components.push(self.parse_component_after_keyword()?),
+                "ui" => {
+                    if ui.is_some() {
+                        return self.error_at_previous("duplicate root `ui` block");
+                    }
+                    let spec = self.parse_ui_body()?;
+                    ui = Some(self.validate_ui_spec(spec)?);
+                }
+                _ => {
+                    return self.error_at_previous(format!(
+                        "expected top-level `component` or `ui`, found `{keyword}`"
+                    ));
+                }
+            }
+        }
+        let Some(ui) = ui else {
+            return self.error("expected root `ui` block");
+        };
+        Ok(UiDocumentSpec::new(ui).components(components))
+    }
+
+    fn parse_component_after_keyword(&mut self) -> Result<UiComponentSpec, FormSpecParseError> {
         let name = self.expect_title()?;
         let component = self.parse_component_body(name)?;
-        self.expect_symbol(FormSpecTokenKind::Eof)?;
         self.validate_component_spec(component)
     }
 
@@ -10613,6 +10770,113 @@ mod tests {
                 name: "Loop".to_string()
             })
         );
+    }
+
+    #[test]
+    fn ui_document_parser_expands_and_builds_component_instances() {
+        let document = parse_ui_document(
+            r#"
+            component ProfileView {
+                property string name = "Ada";
+                property bool logs = false;
+                window "Profile" {
+                    form "Details" {
+                        text name: "~N~ame";
+                        checkbox logs: "~L~ogs";
+                    }
+                }
+            }
+
+            ui {
+                component ProfileView {
+                    name: "Grace";
+                    logs: true;
+                }
+            }
+            "#,
+        )
+        .expect("document parses");
+
+        assert_eq!(document.len(), 1);
+        assert!(document.component_spec("ProfileView").is_some());
+        assert_eq!(
+            document.ui_spec().node_specs()[0].kind(),
+            UiNodeKind::Component
+        );
+        let expanded = document.expand_ui().expect("document expands");
+        assert_eq!(expanded.node_specs()[0].kind(), UiNodeKind::Window);
+
+        let mut root = Root::new(Rect::new(0, 0, 70, 22));
+        document
+            .build_into_root(&mut root)
+            .expect("document builds into root");
+        let text = rendered_text(&root);
+        assert!(text.contains("Profile"));
+        assert!(text.contains("Grace"));
+        assert!(text.contains("Logs"));
+    }
+
+    #[test]
+    fn load_ui_document_reads_and_parses_text_files() {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "fvision-load-ui-document-{}-{}.fvui",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("system clock is after unix epoch")
+                .as_nanos()
+        ));
+        std::fs::write(
+            &path,
+            r#"
+            component MessageView {
+                property string text = "Hello";
+                text "Message";
+                form "Message" {
+                    text text: "~T~ext";
+                }
+            }
+            ui {
+                component MessageView {
+                    text: "Loaded";
+                }
+            }
+            "#,
+        )
+        .expect("test document file is written");
+
+        let document = load_ui_document(&path).expect("document file loads");
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(document.component_specs()[0].name(), "MessageView");
+        assert_eq!(
+            document
+                .expand_ui()
+                .expect("document expands")
+                .node_specs()
+                .iter()
+                .map(UiNodeSpec::kind)
+                .collect::<Vec<_>>(),
+            vec![UiNodeKind::Text, UiNodeKind::Form]
+        );
+    }
+
+    #[test]
+    fn ui_document_parser_rejects_duplicate_root_ui_blocks() {
+        let error = parse_ui_document(
+            r#"
+            ui {
+                text "One";
+            }
+            ui {
+                text "Two";
+            }
+            "#,
+        )
+        .expect_err("duplicate root UI blocks are rejected");
+
+        assert!(error.message().contains("duplicate root `ui` block"));
     }
 
     #[test]
