@@ -641,6 +641,14 @@ Current first slice:
     - `fvision::prelude::*` now exports the text parser and `FormData` adapter
       types, and `examples/declarative_form.rs` demonstrates text DSL plus
       plain Rust app state through memory drivers
+  - a first data-shaped UI root now exists above individual forms:
+    - `ui().form(form_spec)` builds a `UiSpec` containing semantic
+      `UiNodeSpec` children instead of already-retained widgets
+    - `UiSpec::validate()`, `build()`, and `build_into_root(...)` validate
+      child specs and compile them into ordinary retained `WidgetNode`s
+    - `UiSpec::bind(...)`, `bind_checked(...)`, and `validate_state(...)` apply
+      the existing `FormState` binding/validation path across all contained
+      form nodes, giving future file/proc-macro DSLs a non-form-only target
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`

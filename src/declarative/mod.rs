@@ -409,6 +409,213 @@ impl From<Window> for Node {
     }
 }
 
+/// Starts a semantic declarative UI specification.
+///
+/// This is the first data-shaped root above individual forms. It deliberately
+/// compiles into the existing retained widget tree rather than introducing a
+/// second runtime.
+#[must_use]
+pub fn ui() -> UiSpec {
+    UiSpec::new()
+}
+
+/// A semantic declarative UI specification.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct UiSpec {
+    nodes: Vec<UiNodeSpec>,
+}
+
+impl UiSpec {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { nodes: Vec::new() }
+    }
+
+    #[must_use]
+    pub fn node(mut self, node: UiNodeSpec) -> Self {
+        self.nodes.push(node);
+        self
+    }
+
+    #[must_use]
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
+        self.nodes.extend(nodes);
+        self
+    }
+
+    #[must_use]
+    pub fn form(self, form: FormSpec) -> Self {
+        self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind(state))
+            .collect();
+        self
+    }
+
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for node in &self.nodes {
+            node.validate_state(state)?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.validate_at(index)?;
+        }
+        Ok(())
+    }
+
+    pub fn build(self) -> Result<Vec<WidgetNode>, UiSpecError> {
+        self.nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| node.build_at(index))
+            .collect()
+    }
+
+    pub fn build_into_root(self, root: &mut Root) -> Result<(), UiSpecError> {
+        for node in self.build()? {
+            root.push_child(node);
+        }
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &[UiNodeSpec] {
+        &self.nodes
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+}
+
+/// One semantic node in a [`UiSpec`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiNodeSpec {
+    Form(FormSpec),
+}
+
+impl UiNodeSpec {
+    #[must_use]
+    pub const fn form(form: FormSpec) -> Self {
+        Self::Form(form)
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> UiNodeKind {
+        match self {
+            Self::Form(_) => UiNodeKind::Form,
+        }
+    }
+
+    #[must_use]
+    pub const fn form_spec(&self) -> Option<&FormSpec> {
+        match self {
+            Self::Form(form) => Some(form),
+        }
+    }
+
+    #[must_use]
+    pub fn bind(self, state: &FormState) -> Self {
+        match self {
+            Self::Form(form) => Self::Form(form.bind(state)),
+        }
+    }
+
+    pub fn bind_checked(self, state: &FormState) -> Result<Self, FormDataError> {
+        match self {
+            Self::Form(form) => Ok(Self::Form(form.bind_checked(state)?)),
+        }
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        match self {
+            Self::Form(form) => form.validate_state(state),
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), FormSpecError> {
+        match self {
+            Self::Form(form) => form.validate(),
+        }
+    }
+
+    fn validate_at(&self, index: usize) -> Result<(), UiSpecError> {
+        self.validate()
+            .map_err(|source| UiSpecError::InvalidForm { index, source })
+    }
+
+    pub fn build(self) -> Result<WidgetNode, FormSpecError> {
+        match self {
+            Self::Form(form) => Ok(form.build()?.into()),
+        }
+    }
+
+    fn build_at(self, index: usize) -> Result<WidgetNode, UiSpecError> {
+        self.build()
+            .map_err(|source| UiSpecError::InvalidForm { index, source })
+    }
+}
+
+impl From<FormSpec> for UiNodeSpec {
+    fn from(value: FormSpec) -> Self {
+        Self::Form(value)
+    }
+}
+
+/// Semantic node kinds supported by [`UiSpec`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiNodeKind {
+    Form,
+}
+
+/// Validation/build error for a semantic declarative UI specification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiSpecError {
+    InvalidForm { index: usize, source: FormSpecError },
+}
+
+impl fmt::Display for UiSpecError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidForm { index, source } => {
+                write!(f, "invalid form node at index {index}: {source}")
+            }
+        }
+    }
+}
+
+impl Error for UiSpecError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidForm { source, .. } => Some(source),
+        }
+    }
+}
+
 /// Builder for a dialog shell before a semantic body is selected.
 #[derive(Debug, Clone)]
 pub struct DialogBuilder {
@@ -4615,6 +4822,101 @@ mod tests {
             form.action("cancel").map(FormAction::command),
             Some(CM_CANCEL)
         );
+    }
+
+    #[test]
+    fn ui_spec_builds_semantic_form_nodes_into_widgets() {
+        let spec = form_spec("Settings")
+            .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+            .action(FormActionSpec::action("save", "~S~ave").default());
+        let ui = ui().form(spec.clone());
+
+        assert_eq!(ui.len(), 1);
+        assert_eq!(ui.node_specs()[0].kind(), UiNodeKind::Form);
+        assert_eq!(ui.node_specs()[0].form_spec(), Some(&spec));
+        assert!(ui.validate().is_ok());
+
+        let widgets = ui.clone().build().expect("ui spec builds");
+        assert_eq!(widgets.len(), 1);
+        assert!(matches!(widgets[0], WidgetNode::Dialog(_)));
+
+        let mut root = Root::new(Rect::new(0, 0, 70, 20));
+        ui.build_into_root(&mut root)
+            .expect("ui spec builds into root");
+    }
+
+    #[test]
+    fn ui_spec_reports_invalid_child_specs_with_node_index() {
+        let bad_form = form_spec("Bad").fields([
+            FormFieldSpec::text("name", "~N~ame", "Ada"),
+            FormFieldSpec::text("name", "~O~ther", "Grace"),
+        ]);
+        let ui = ui().form(form_spec("Ok")).form(bad_form);
+
+        assert_eq!(
+            ui.validate(),
+            Err(UiSpecError::InvalidForm {
+                index: 1,
+                source: FormSpecError::DuplicateFieldKey {
+                    key: "name".to_string()
+                }
+            })
+        );
+        assert!(
+            ui.build()
+                .unwrap_err()
+                .to_string()
+                .contains("invalid form node at index 1")
+        );
+    }
+
+    #[test]
+    fn ui_spec_binds_form_nodes_from_shared_state() {
+        let spec = form_spec("Settings")
+            .fields([
+                FormFieldSpec::new(
+                    "name",
+                    "~N~ame",
+                    FormControlSpec::text("Ada").required().max_len(5),
+                ),
+                FormFieldSpec::integer("age", "~A~ge", 37),
+            ])
+            .action(FormActionSpec::action("save", "~S~ave").default());
+        let valid = FormState::from_pairs([("name", "Grace"), ("age", "48")]);
+        let bound = ui()
+            .form(spec.clone())
+            .bind_checked(&valid)
+            .expect("valid state binds");
+        let initial = bound.node_specs()[0]
+            .form_spec()
+            .expect("node is a form")
+            .initial_state();
+        assert_eq!(
+            initial.require_string("name").expect("name exists"),
+            "Grace"
+        );
+        assert_eq!(initial.require_i64("age").expect("age parses"), 48);
+        assert!(bound.validate_state(&valid).is_ok());
+
+        let invalid = FormState::from_pairs([("name", "Longer"), ("age", "old")]);
+        assert!(
+            ui().form(spec.clone())
+                .bind_checked(&invalid)
+                .unwrap_err()
+                .message()
+                .contains("exceeds maximum 5")
+        );
+
+        let tolerant = ui().form(spec).bind(&invalid);
+        let initial = tolerant.node_specs()[0]
+            .form_spec()
+            .expect("node is a form")
+            .initial_state();
+        assert_eq!(
+            initial.require_string("name").expect("name exists"),
+            "Longer"
+        );
+        assert_eq!(initial.require_i64("age").expect("age parses"), 37);
     }
 
     #[test]
