@@ -679,6 +679,10 @@ Current first slice:
     - window-contained forms now build as flattened window content using the
       shared form control layout path instead of nesting dialog shells; multiple
       form bodies stack vertically inside the window content area
+    - `UiTextSpec` adds passive semantic copy/heading text to UI roots and
+      windows; builder, `ui_spec!`, and text DSL paths support `text "..." ;`,
+      text nodes auto-place in the current semantic stack, and state/action
+      introspection intentionally ignores them
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
