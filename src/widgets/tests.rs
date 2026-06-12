@@ -9481,6 +9481,177 @@ fn color_field_helpers_preserve_flags_and_round_trip_theme_slots() {
 }
 
 #[test]
+fn option_flag_types_support_common_bit_operations() {
+    let mut status = StatusDialogFlags::empty();
+    assert_eq!(status.bits(), 0);
+    assert!(!status.contains(SD_CANCEL_BUTTON));
+    status |= SD_CANCEL_BUTTON;
+    status |= SD_PAUSE_BUTTON;
+    assert!(status.contains(SD_CANCEL_BUTTON));
+    assert!(status.contains(SD_PAUSE_BUTTON));
+    assert!(status.intersects(SD_ALL_BUTTONS));
+    assert_eq!(status & SD_ALL_BUTTONS, SD_CANCEL_BUTTON.bits() | SD_PAUSE_BUTTON.bits());
+    assert_eq!(status & SD_RESUME_BUTTON.bits(), 0);
+
+    let message = MF_ERROR | MF_OK_CANCEL;
+    assert!(message.contains(MF_ERROR));
+    assert!(message.contains(MF_OK_BUTTON));
+    assert!(message.contains(MF_CANCEL_BUTTON));
+    assert!(MF_WARNING.contains(MessageBoxOptions::empty()));
+    assert!(MF_CONFIRMATION.intersects(MF_ERROR | MF_INFORMATION));
+
+    let list = LD_NEW_EDIT_DELETE | LD_HELP;
+    assert!(list.contains(LD_ALL_BUTTONS));
+    assert!(!list.intersects(LD_NO_SCROLLBAR));
+
+    let file = FD_OPEN_BUTTON | FD_HELP_BUTTON | FD_NO_LOAD_DIR;
+    assert!(file.contains(FD_OPEN_BUTTON));
+    assert!(file.intersects(FD_OK_BUTTON | FD_OPEN_BUTTON));
+    assert_eq!(file & FD_REPLACE_BUTTON, 0);
+    assert_eq!(
+        FileDialogOptions::from_bits_retain(0xFFFF).bits(),
+        0xFFFF
+    );
+}
+
+#[test]
+fn indicator_tracks_state_and_draws_flags_location_and_clip() {
+    let mut indicator = Indicator::default();
+    assert_eq!(indicator.width(), 14);
+    assert_eq!(indicator.location(), Point::new(0, 0));
+    assert!(!indicator.modified());
+    assert!(!indicator.auto_indent());
+    assert!(!indicator.word_wrap());
+    assert_eq!(
+        indicator.bounds_in(Rect::new(2, 3, 30, 10)),
+        Rect::new(4, 12, 14, 1)
+    );
+
+    indicator.set_value(Point::new(23, 4), true, true, true);
+    assert_eq!(indicator.location(), Point::new(23, 4));
+    assert!(indicator.modified());
+    assert!(indicator.auto_indent());
+    assert!(indicator.word_wrap());
+
+    let style = Style {
+        foreground: Color::Rgb(1, 2, 3),
+        background: Color::Rgb(4, 5, 6),
+        bold: true,
+        underline: false,
+        reverse: false,
+    };
+    let mut surface = Surface::new(Size::new(24, 4));
+    indicator.draw(
+        &mut surface,
+        Rect::new(2, 1, indicator.width(), 1),
+        Rect::new(0, 0, 24, 4),
+        Point::new(0, 0),
+        style,
+        '═',
+    );
+
+    assert_eq!(surface.get(2, 1).unwrap().symbol, "I");
+    assert_eq!(surface.get(3, 1).unwrap().symbol, "M");
+    assert_eq!(surface.get(4, 1).unwrap().symbol, "W");
+    assert_eq!(surface.get(9, 1).unwrap().symbol, "5");
+    assert_eq!(surface.get(10, 1).unwrap().symbol, ":");
+    assert_eq!(surface.get(11, 1).unwrap().symbol, "2");
+    assert_eq!(surface.get(13, 1).unwrap().symbol, " ");
+    assert_eq!(surface.get(2, 1).unwrap().style, style);
+
+    let mut clipped = Surface::new(Size::new(8, 2));
+    indicator.draw(
+        &mut clipped,
+        Rect::new(0, 0, indicator.width(), 1),
+        Rect::new(4, 0, 4, 1),
+        Point::new(0, 0),
+        style,
+        '-',
+    );
+    assert_eq!(clipped.get(0, 0).unwrap().symbol, " ");
+    assert_eq!(clipped.get(4, 0).unwrap().symbol, "-");
+    assert_eq!(clipped.get(7, 0).unwrap().symbol, "5");
+
+    indicator.draw(
+        &mut clipped,
+        Rect::new(0, 1, indicator.width(), 1),
+        Rect::new(30, 30, 2, 1),
+        Point::new(0, 0),
+        style,
+        '-',
+    );
+    assert_eq!(clipped.get(4, 0).unwrap().symbol, "-");
+}
+
+#[test]
+fn progress_bar_clamps_ranges_hit_tests_and_handles_unlabelled_edges() {
+    let mut progress =
+        ProgressBar::new(WidgetId::new(1), Rect::new(2, 1, 4, 1), 100, 0).with_help_ctx(55);
+    assert_eq!(progress.id(), WidgetId::new(1));
+    assert_eq!(progress.bounds(), Rect::new(2, 1, 4, 1));
+    assert_eq!(progress.help_ctx(), 55);
+    assert_eq!(
+        progress.hit_test(Point::new(3, 1), Point::new(0, 0), Rect::new(0, 0, 10, 4)),
+        Some(WidgetId::new(1))
+    );
+    assert_eq!(
+        progress.hit_test(Point::new(3, 1), Point::new(0, 0), Rect::new(0, 0, 2, 4)),
+        None
+    );
+
+    assert!(!progress.set_position(1000));
+    assert!(progress.set_position(0));
+    assert!(!progress.set_position(0));
+
+    let mut surface = Surface::new(Size::new(10, 4));
+    progress.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 10, 4),
+        Point::new(0, 0),
+    );
+    assert_eq!(
+        surface.get(2, 1).unwrap().style.background,
+        Theme::default()
+            .desktop_controls
+            .progress_bar
+            .empty_style
+            .background
+    );
+    assert_eq!(surface.get(2, 1).unwrap().symbol, " ");
+
+    let full =
+        ProgressBar::new(WidgetId::new(2), Rect::new(1, 2, 5, 1), 7, 7).with_label(true);
+    full.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 10, 4),
+        Point::new(0, 0),
+    );
+    assert_eq!(surface.get(1, 2).unwrap().symbol, "1");
+    assert_eq!(surface.get(4, 2).unwrap().symbol, "%");
+
+    let tiny = ProgressBar::new(WidgetId::new(3), Rect::new(7, 2, 1, 1), 0, 100)
+        .with_position(100)
+        .with_label(true);
+    tiny.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 10, 4),
+        Point::new(0, 0),
+    );
+    assert_eq!(surface.get(7, 2).unwrap().symbol, " ");
+
+    let zero = ProgressBar::new(WidgetId::new(4), Rect::new(8, 2, 0, 1), 0, 100);
+    zero.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 10, 4),
+        Point::new(0, 0),
+    );
+}
+
+#[test]
 fn list_box_attached_scrollbar_arrow_updates_selection() {
     let mut list_box = ListBox::new(
         WidgetId::new(2),
