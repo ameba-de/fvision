@@ -8689,6 +8689,318 @@ fn command_icon_mouse_down_emits_command() {
 }
 
 #[test]
+fn command_radio_buttons_mouse_release_emits_changed_item_command() {
+    let mut radio = CommandRadioButtons::new(
+        WidgetId::new(1),
+        Rect::new(0, 0, 18, 3),
+        [
+            ("~A~NSI", CommandId::new(10)),
+            ("~V~GA", CommandId::new(11)),
+            ("~D~ark", CommandId::new(12)),
+        ],
+    )
+    .with_help_ctx(44)
+    .with_selected(0);
+    let clip = Rect::new(0, 0, 20, 5);
+
+    assert_eq!(radio.id(), WidgetId::new(1));
+    assert_eq!(radio.bounds(), Rect::new(0, 0, 18, 3));
+    assert_eq!(radio.help_ctx(), 44);
+    assert!(radio.is_focusable());
+    assert_eq!(
+        radio.hit_test(Point::new(1, 1), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+    assert_eq!(
+        radio.focus_target_at(Point::new(1, 1), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+
+    let down = radio.route_mouse_event_to(
+        radio.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 1),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(down.is_handled());
+    assert_eq!(down.command_id(), None);
+    assert_eq!(radio.selected(), Some(1));
+
+    let up = radio.route_mouse_event_to(
+        radio.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 1),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(up.command_id(), Some(CommandId::new(11)));
+    assert_eq!(up.focus(), Some(WidgetId::new(1)));
+}
+
+#[test]
+fn command_radio_buttons_ignore_disabled_wrong_target_and_cancelled_mouse_paths() {
+    let mut radio = CommandRadioButtons::new(
+        WidgetId::new(1),
+        Rect::new(0, 0, 18, 3),
+        [
+            ("~A~NSI", CommandId::new(10)),
+            ("~V~GA", CommandId::new(11)),
+            ("~D~ark", CommandId::new(12)),
+        ],
+    )
+    .with_selected(0)
+    .with_disabled_item(1);
+    let clip = Rect::new(0, 0, 20, 5);
+
+    let wrong_target = radio.route_mouse_event_to(
+        WidgetId::new(99),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(!wrong_target.is_handled());
+    assert_eq!(radio.selected(), Some(0));
+
+    let disabled = radio.route_mouse_event_to(
+        radio.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 1),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(!disabled.is_handled());
+    assert_eq!(radio.selected(), Some(0));
+
+    let down = radio.route_mouse_event_to(
+        radio.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(down.is_handled());
+    assert!(radio.cancel_pointer_interaction(radio.id()));
+    assert!(!radio.cancel_pointer_interaction(WidgetId::new(99)));
+    let up = radio.route_mouse_event_to(
+        radio.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(up.command_id(), None);
+}
+
+#[test]
+fn command_check_boxes_mouse_release_emits_toggled_item_command() {
+    let mut checks = CommandCheckBoxes::new(
+        WidgetId::new(1),
+        Rect::new(0, 0, 18, 3),
+        [
+            ("~L~og", CommandId::new(20)),
+            ("~S~ync", CommandId::new(21)),
+            ("~T~race", CommandId::new(22)),
+        ],
+    )
+    .with_help_ctx(45)
+    .with_selected(0)
+    .with_checked_item(0);
+    let clip = Rect::new(0, 0, 20, 5);
+
+    assert_eq!(checks.id(), WidgetId::new(1));
+    assert_eq!(checks.bounds(), Rect::new(0, 0, 18, 3));
+    assert_eq!(checks.help_ctx(), 45);
+    assert!(checks.is_focusable());
+    assert_eq!(checks.checked_mask(), 0b001);
+    assert_eq!(
+        checks.hit_test(Point::new(1, 2), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+    assert_eq!(
+        checks.focus_target_at(Point::new(1, 2), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+
+    let down = checks.route_mouse_event_to(
+        checks.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(down.is_handled());
+    assert_eq!(down.command_id(), None);
+    assert_eq!(checks.selected(), Some(2));
+
+    let up = checks.route_mouse_event_to(
+        checks.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(checks.checked_mask(), 0b101);
+    assert_eq!(up.command_id(), Some(CommandId::new(22)));
+    assert_eq!(up.focus(), Some(WidgetId::new(1)));
+}
+
+#[test]
+fn command_check_boxes_ignore_disabled_wrong_target_and_cancelled_mouse_paths() {
+    let mut checks = CommandCheckBoxes::new(
+        WidgetId::new(1),
+        Rect::new(0, 0, 18, 3),
+        [
+            ("~L~og", CommandId::new(20)),
+            ("~S~ync", CommandId::new(21)),
+            ("~T~race", CommandId::new(22)),
+        ],
+    )
+    .with_selected(0)
+    .with_checked_mask(0b001)
+    .with_disabled_item(1);
+    let clip = Rect::new(0, 0, 20, 5);
+
+    let wrong_target = checks.route_mouse_event_to(
+        WidgetId::new(99),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(!wrong_target.is_handled());
+    assert_eq!(checks.checked_mask(), 0b001);
+
+    let disabled = checks.route_mouse_event_to(
+        checks.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 1),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(!disabled.is_handled());
+    assert_eq!(checks.checked_mask(), 0b001);
+
+    let down = checks.route_mouse_event_to(
+        checks.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(down.is_handled());
+    assert!(checks.cancel_pointer_interaction(checks.id()));
+    assert!(!checks.cancel_pointer_interaction(WidgetId::new(99)));
+    let up = checks.route_mouse_event_to(
+        checks.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(checks.checked_mask(), 0b001);
+    assert_eq!(up.command_id(), None);
+}
+
+#[test]
+fn command_icon_ignores_non_hit_paths_and_reports_command_metadata() {
+    let mut icon = CommandIcon::new(
+        WidgetId::new(1),
+        Rect::new(2, 1, 12, 1),
+        "[ click ]",
+        CommandId::new(30),
+    )
+    .with_help_ctx(46);
+    let clip = Rect::new(0, 0, 20, 5);
+
+    assert_eq!(icon.id(), WidgetId::new(1));
+    assert_eq!(icon.bounds(), Rect::new(2, 1, 12, 1));
+    assert_eq!(icon.help_ctx(), 46);
+    assert_eq!(icon.command(), CommandId::new(30));
+    assert_eq!(
+        icon.hit_test(Point::new(4, 1), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+    assert_eq!(
+        icon.hit_test(Point::new(4, 1), Point::new(0, 0), Rect::new(0, 0, 3, 3)),
+        None
+    );
+    assert_eq!(
+        icon.focus_target_at(Point::new(4, 1), Point::new(0, 0), clip),
+        None
+    );
+
+    let key_result = icon.route_event_to(
+        icon.id(),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(!key_result.is_handled());
+
+    let wrong_target = icon.route_mouse_event_to(
+        WidgetId::new(99),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(4, 1),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(!wrong_target.is_handled());
+
+    let right_button = icon.route_mouse_event_to(
+        icon.id(),
+        MouseEvent::Down {
+            button: MouseButton::Right,
+            position: Point::new(4, 1),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(!right_button.is_handled());
+
+    let outside = icon.route_mouse_event_to(
+        icon.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(15, 1),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(!outside.is_handled());
+    assert!(icon.cancel_pointer_interaction(icon.id()));
+    assert!(!icon.cancel_pointer_interaction(WidgetId::new(99)));
+}
+
+#[test]
 fn multi_check_boxes_space_cycles_selected_item_state() {
     let mut multi = MultiCheckBoxes::new(
         WidgetId::new(1),
@@ -8946,6 +9258,226 @@ fn progress_bar_renders_fill_and_centered_label() {
             .empty_style
             .background
     );
+}
+
+#[test]
+fn gauge_family_renders_and_updates_through_root() {
+    let mut root = Root::new(Rect::new(0, 0, 36, 14));
+    root.push_child(
+        Dialog::new(WidgetId::new(1), "Gauges", Rect::new(1, 1, 28, 9))
+            .with_child(
+                Gauge::new(WidgetId::new(2), Rect::new(2, 1, 8, 1), 0, 100)
+                    .with_current(42)
+                    .into(),
+            )
+            .with_child(
+                PercentGauge::new(WidgetId::new(3), Rect::new(2, 2, 8, 1), 0, 100)
+                    .with_current(25)
+                    .into(),
+            )
+            .with_child(
+                BarGauge::new(WidgetId::new(4), Rect::new(2, 3, 10, 1), 0, 100)
+                    .with_current(60)
+                    .into(),
+            )
+            .with_child(
+                ArrowGauge::new(WidgetId::new(5), Rect::new(2, 4, 8, 1), 0, 100, true)
+                    .with_current(50)
+                    .into(),
+            )
+            .with_child(
+                ArrowGauge::new(WidgetId::new(6), Rect::new(12, 4, 8, 1), 0, 100, false)
+                    .with_current(50)
+                    .into(),
+            )
+            .with_child(
+                SpinnerGauge::new(WidgetId::new(7), Rect::new(2, 5, 5, 1))
+                    .with_current(3)
+                    .into(),
+            )
+            .into(),
+    );
+
+    let surface = root.render();
+    assert_eq!(surface.get(4, 3).unwrap().symbol, "4");
+    assert_eq!(surface.get(5, 3).unwrap().symbol, "2");
+    assert_eq!(surface.get(6, 4).unwrap().symbol, "2");
+    assert_eq!(surface.get(8, 4).unwrap().symbol, "%");
+    assert_eq!(surface.get(7, 5).unwrap().symbol, "6");
+    assert_eq!(surface.get(9, 5).unwrap().symbol, "%");
+    assert_eq!(
+        surface.get(4, 5).unwrap().style.background,
+        root.theme.dialog_controls.gauge.filled_style.background
+    );
+    assert_eq!(
+        surface.get(13, 5).unwrap().style.background,
+        root.theme.dialog_controls.gauge.empty_style.background
+    );
+    assert_eq!(surface.get(4, 6).unwrap().symbol, ">");
+    assert_eq!(surface.get(7, 6).unwrap().symbol, ">");
+    assert_eq!(surface.get(8, 6).unwrap().symbol, " ");
+    assert_eq!(surface.get(14, 6).unwrap().symbol, " ");
+    assert_eq!(surface.get(18, 6).unwrap().symbol, "<");
+    assert_eq!(surface.get(21, 6).unwrap().symbol, "<");
+    assert_eq!(surface.get(6, 7).unwrap().symbol, "─");
+
+    assert!(root.set_gauge_current(WidgetId::new(2), 250));
+    assert!(!root.set_gauge_current(WidgetId::new(2), 250));
+    assert!(root.set_gauge_current(WidgetId::new(3), 100));
+    assert!(root.set_gauge_current(WidgetId::new(4), 0));
+    assert!(root.set_gauge_current(WidgetId::new(5), 0));
+    assert!(root.set_gauge_current(WidgetId::new(6), 100));
+    assert!(root.set_gauge_current(WidgetId::new(7), 4));
+    assert!(!root.set_gauge_current(WidgetId::new(99), 1));
+
+    let surface = root.render();
+    assert_eq!(surface.get(4, 3).unwrap().symbol, "1");
+    assert_eq!(surface.get(6, 3).unwrap().symbol, "0");
+    assert_eq!(surface.get(6, 4).unwrap().symbol, "1");
+    assert_eq!(surface.get(9, 4).unwrap().symbol, "%");
+    assert_eq!(surface.get(8, 5).unwrap().symbol, "0");
+    assert_eq!(surface.get(4, 6).unwrap().symbol, " ");
+    assert_eq!(surface.get(14, 6).unwrap().symbol, "<");
+    assert_eq!(surface.get(21, 6).unwrap().symbol, "<");
+    assert_eq!(surface.get(6, 7).unwrap().symbol, "\\");
+}
+
+#[test]
+fn gauges_clamp_reversed_and_zero_width_ranges() {
+    let mut root = Root::new(Rect::new(0, 0, 26, 8));
+    root.push_child(
+        Dialog::new(WidgetId::new(1), "Clamp", Rect::new(1, 1, 20, 5))
+            .with_child(
+                Gauge::new(WidgetId::new(2), Rect::new(2, 1, 8, 1), 100, 0)
+                    .with_current(250)
+                    .into(),
+            )
+            .with_child(
+                PercentGauge::new(WidgetId::new(3), Rect::new(2, 2, 8, 1), 5, 5)
+                    .with_current(99)
+                    .into(),
+            )
+            .with_child(
+                BarGauge::new(WidgetId::new(4), Rect::new(2, 3, 8, 1), 5, 5)
+                    .with_current(0)
+                    .into(),
+            )
+            .into(),
+    );
+
+    let surface = root.render();
+    assert_eq!(surface.get(4, 3).unwrap().symbol, "1");
+    assert_eq!(surface.get(6, 3).unwrap().symbol, "0");
+    assert_eq!(surface.get(6, 4).unwrap().symbol, "1");
+    assert_eq!(surface.get(9, 4).unwrap().symbol, "%");
+    assert_eq!(
+        surface.get(11, 5).unwrap().style,
+        surface.get(6, 5).unwrap().style
+    );
+}
+
+#[test]
+fn status_views_draw_update_and_clock_text() {
+    let mut root = Root::new(Rect::new(0, 0, 28, 8));
+    root.push_child(
+        StatusText::new(
+            WidgetId::new(1),
+            Rect::new(1, 1, 10, 2),
+            CommandId::new(77),
+            "one\ntwo\nthree",
+        )
+        .with_help_ctx(33)
+        .into(),
+    );
+    root.push_child(
+        AppStatusText::new(
+            WidgetId::new(2),
+            Rect::new(1, 4, 10, 1),
+            CommandId::new(78),
+            "app",
+        )
+        .with_text("app2")
+        .into(),
+    );
+    root.push_child(ClockView::new(WidgetId::new(3), Rect::new(14, 1, 8, 1)).into());
+
+    let surface = root.render();
+    assert_eq!(surface.get(1, 1).unwrap().symbol, "o");
+    assert_eq!(surface.get(1, 2).unwrap().symbol, "t");
+    assert_eq!(surface.get(1, 4).unwrap().symbol, "a");
+    assert_eq!(surface.get(4, 4).unwrap().symbol, "2");
+    assert_eq!(surface.get(16, 1).unwrap().symbol, ":");
+    assert_eq!(surface.get(19, 1).unwrap().symbol, ":");
+
+    assert!(root.set_status_text(WidgetId::new(1), "red\nblue"));
+    assert!(!root.set_status_text(WidgetId::new(1), "red\nblue"));
+    assert!(!root.set_status_text(WidgetId::new(99), "missing"));
+    let surface = root.render();
+    assert_eq!(surface.get(1, 1).unwrap().symbol, "r");
+    assert_eq!(surface.get(1, 2).unwrap().symbol, "b");
+
+    let time = super::status_views::current_local_time_string();
+    assert_eq!(time.len(), 8);
+    assert_eq!(&time[2..3], ":");
+    assert_eq!(&time[5..6], ":");
+}
+
+#[test]
+fn color_field_helpers_preserve_flags_and_round_trip_theme_slots() {
+    assert_eq!(
+        super::color_fields::rgb_components(Color::Rgb(1, 2, 3)),
+        (1, 2, 3)
+    );
+    assert_eq!(
+        super::color_fields::rgb_components(Color::Indexed(0x00)),
+        (0x00, 0x00, 0x00)
+    );
+    assert_eq!(
+        super::color_fields::rgb_components(Color::Indexed(0x0F)),
+        (0xFF, 0xFF, 0xFF)
+    );
+    assert_eq!(
+        super::color_fields::rgb_components(Color::Indexed(0x1F)),
+        (0xFF, 0xFF, 0xFF)
+    );
+    assert_eq!(
+        super::color_fields::rgb_components(Color::Default),
+        (0x00, 0x00, 0x00)
+    );
+
+    let base = Style {
+        foreground: Color::Indexed(1),
+        background: Color::Indexed(2),
+        bold: true,
+        underline: true,
+        reverse: true,
+    };
+    let updated =
+        super::color_fields::style_with_colors(base, Color::Rgb(9, 8, 7), Color::Rgb(6, 5, 4));
+    assert_eq!(updated.foreground, Color::Rgb(9, 8, 7));
+    assert_eq!(updated.background, Color::Rgb(6, 5, 4));
+    assert!(updated.bold);
+    assert!(updated.underline);
+    assert!(updated.reverse);
+
+    let mut theme = Theme::default();
+    for (group_index, group) in super::color_fields::COLOR_GROUPS.iter().enumerate() {
+        assert!(!group.name.is_empty());
+        assert!(!group.fields.is_empty());
+        for (field_index, field) in group.fields.iter().enumerate() {
+            assert!(!field.name().is_empty());
+            let seed = (group_index * 8 + field_index) as u8;
+            let style = Style {
+                foreground: Color::Indexed(seed),
+                background: Color::Indexed(seed.wrapping_add(1)),
+                bold: seed & 1 != 0,
+                underline: seed & 2 != 0,
+                reverse: seed & 4 != 0,
+            };
+            field.set_style(&mut theme, style);
+            assert_eq!(field.style(&theme), style);
+        }
+    }
 }
 
 #[test]
