@@ -813,6 +813,7 @@ pub fn ui() -> UiSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiComponentSpec {
     name: String,
+    properties: Vec<UiPropertySpec>,
     ui: UiSpec,
 }
 
@@ -821,6 +822,7 @@ impl UiComponentSpec {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            properties: Vec::new(),
             ui: UiSpec::new(),
         }
     }
@@ -829,8 +831,21 @@ impl UiComponentSpec {
     pub fn with_ui(name: impl Into<String>, ui: UiSpec) -> Self {
         Self {
             name: name.into(),
+            properties: Vec::new(),
             ui,
         }
+    }
+
+    #[must_use]
+    pub fn property(mut self, property: UiPropertySpec) -> Self {
+        self.properties.push(property);
+        self
+    }
+
+    #[must_use]
+    pub fn properties(mut self, properties: impl IntoIterator<Item = UiPropertySpec>) -> Self {
+        self.properties.extend(properties);
+        self
     }
 
     #[must_use]
@@ -930,6 +945,29 @@ impl UiComponentSpec {
     }
 
     #[must_use]
+    pub fn property_specs(&self) -> &[UiPropertySpec] {
+        &self.properties
+    }
+
+    #[must_use]
+    pub fn property_spec(&self, name: &str) -> Option<&UiPropertySpec> {
+        self.properties
+            .iter()
+            .find(|property| property.name() == name)
+    }
+
+    #[must_use]
+    pub fn initial_state(&self) -> FormState {
+        let mut state = FormState::new();
+        for property in &self.properties {
+            if let Some(value) = property.default_value() {
+                state.set(property.name(), value);
+            }
+        }
+        state
+    }
+
+    #[must_use]
     pub fn into_ui_spec(self) -> UiSpec {
         self.ui
     }
@@ -947,6 +985,86 @@ impl UiComponentSpec {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.ui.is_empty()
+    }
+}
+
+/// One typed property declared by a named UI component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiPropertySpec {
+    name: String,
+    state_type: FormStateType,
+    default: Option<String>,
+}
+
+impl UiPropertySpec {
+    #[must_use]
+    pub fn new(name: impl Into<String>, state_type: FormStateType) -> Self {
+        Self {
+            name: name.into(),
+            state_type,
+            default: None,
+        }
+    }
+
+    #[must_use]
+    pub fn string(name: impl Into<String>) -> Self {
+        Self::new(name, FormStateType::String)
+    }
+
+    #[must_use]
+    pub fn i64(name: impl Into<String>) -> Self {
+        Self::new(name, FormStateType::I64)
+    }
+
+    #[must_use]
+    pub fn bool(name: impl Into<String>) -> Self {
+        Self::new(name, FormStateType::Bool)
+    }
+
+    #[must_use]
+    pub fn usize(name: impl Into<String>) -> Self {
+        Self::new(name, FormStateType::Usize)
+    }
+
+    #[must_use]
+    pub fn default(mut self, value: impl Into<String>) -> Self {
+        self.default = Some(value.into());
+        self
+    }
+
+    #[must_use]
+    pub fn default_string(self, value: impl Into<String>) -> Self {
+        self.default(value)
+    }
+
+    #[must_use]
+    pub fn default_i64(self, value: i64) -> Self {
+        self.default(value.to_string())
+    }
+
+    #[must_use]
+    pub fn default_bool(self, value: bool) -> Self {
+        self.default(value.to_string())
+    }
+
+    #[must_use]
+    pub fn default_usize(self, value: usize) -> Self {
+        self.default(value.to_string())
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    #[must_use]
+    pub const fn state_type(&self) -> FormStateType {
+        self.state_type
+    }
+
+    #[must_use]
+    pub fn default_value(&self) -> Option<&str> {
+        self.default.as_deref()
     }
 }
 
@@ -2153,6 +2271,29 @@ impl<'a> UiComponentSpecSchema<'a> {
     }
 
     #[must_use]
+    pub fn property_specs(&self) -> &'a [UiPropertySpec] {
+        self.component.property_specs()
+    }
+
+    pub fn property_schema(&self) -> impl Iterator<Item = UiPropertySpecSchema<'a>> {
+        self.component
+            .property_specs()
+            .iter()
+            .enumerate()
+            .map(|(index, property)| UiPropertySpecSchema::new(index, property))
+    }
+
+    #[must_use]
+    pub fn property(&self, name: &str) -> Option<UiPropertySpecSchema<'a>> {
+        self.component
+            .property_specs()
+            .iter()
+            .enumerate()
+            .find(|(_, property)| property.name() == name)
+            .map(|(index, property)| UiPropertySpecSchema::new(index, property))
+    }
+
+    #[must_use]
     pub fn node_specs(&self) -> &'a [UiNodeSpec] {
         self.component.node_specs()
     }
@@ -2181,6 +2322,40 @@ impl<'a> UiComponentSpecSchema<'a> {
 
     pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
         self.component.validate_state(state)
+    }
+}
+
+/// Borrowed inspection view for one component property.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiPropertySpecSchema<'a> {
+    index: usize,
+    property: &'a UiPropertySpec,
+}
+
+impl<'a> UiPropertySpecSchema<'a> {
+    #[must_use]
+    pub const fn new(index: usize, property: &'a UiPropertySpec) -> Self {
+        Self { index, property }
+    }
+
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &'a str {
+        self.property.name()
+    }
+
+    #[must_use]
+    pub const fn state_type(&self) -> FormStateType {
+        self.property.state_type()
+    }
+
+    #[must_use]
+    pub fn default_value(&self) -> Option<&'a str> {
+        self.property.default_value()
     }
 }
 
@@ -4560,10 +4735,9 @@ impl FormSpecTextParser {
     fn parse_component(mut self) -> Result<UiComponentSpec, FormSpecParseError> {
         self.expect_keyword("component")?;
         let name = self.expect_title()?;
-        let ui = self.parse_ui_body()?;
+        let component = self.parse_component_body(name)?;
         self.expect_symbol(FormSpecTokenKind::Eof)?;
-        let ui = self.validate_ui_spec(ui)?;
-        Ok(UiComponentSpec::with_ui(name, ui))
+        self.validate_component_spec(component)
     }
 
     fn parse_ui_body(&mut self) -> Result<UiSpec, FormSpecParseError> {
@@ -4579,6 +4753,29 @@ impl FormSpecTextParser {
         Ok(spec)
     }
 
+    fn parse_component_body(
+        &mut self,
+        name: String,
+    ) -> Result<UiComponentSpec, FormSpecParseError> {
+        let mut component = UiComponentSpec::new(name);
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected component statement or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "property" => {
+                    component = component.property(self.parse_property_after_keyword()?);
+                }
+                _ => {
+                    component = component.node(self.parse_ui_node_after_keyword(&keyword)?);
+                }
+            }
+        }
+        Ok(component)
+    }
+
     fn validate_ui_spec(&self, spec: UiSpec) -> Result<UiSpec, FormSpecParseError> {
         spec.validate().map_err(|err| {
             let token = self.peek();
@@ -4589,6 +4786,34 @@ impl FormSpecTextParser {
             )
         })?;
         Ok(spec)
+    }
+
+    fn validate_component_spec(
+        &self,
+        component: UiComponentSpec,
+    ) -> Result<UiComponentSpec, FormSpecParseError> {
+        let mut names = BTreeSet::new();
+        for (index, property) in component.property_specs().iter().enumerate() {
+            if property.name().is_empty() {
+                return self.error(format!("empty component property name at index {index}"));
+            }
+            if !names.insert(property.name().to_string()) {
+                return self.error(format!(
+                    "duplicate component property `{}`",
+                    property.name()
+                ));
+            }
+            self.validate_property_default(property)?;
+        }
+        component.validate().map_err(|err| {
+            let token = self.peek();
+            FormSpecParseError::new(
+                token.line,
+                token.column,
+                format!("invalid component specification: {err}"),
+            )
+        })?;
+        Ok(component)
     }
 
     fn parse_ui_node_after_keyword(
@@ -4609,6 +4834,53 @@ impl FormSpecTextParser {
         let text = self.expect_string()?;
         self.expect_symbol(FormSpecTokenKind::Semicolon)?;
         Ok(UiTextSpec::new(text))
+    }
+
+    fn parse_property_after_keyword(&mut self) -> Result<UiPropertySpec, FormSpecParseError> {
+        let state_type = self.expect_property_type()?;
+        let name = self.expect_identifier()?;
+        let mut property = UiPropertySpec::new(name, state_type);
+        if self.consume_symbol(&FormSpecTokenKind::Equal) {
+            let value = match state_type {
+                FormStateType::String => self.expect_string()?,
+                FormStateType::I64 => self.expect_integer()?.to_string(),
+                FormStateType::Bool => self.expect_bool()?.to_string(),
+                FormStateType::Usize => self.expect_usize()?.to_string(),
+            };
+            property = property.default(value);
+        }
+        self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+        Ok(property)
+    }
+
+    fn validate_property_default(
+        &self,
+        property: &UiPropertySpec,
+    ) -> Result<(), FormSpecParseError> {
+        let Some(value) = property.default_value() else {
+            return Ok(());
+        };
+        match property.state_type() {
+            FormStateType::String => Ok(()),
+            FormStateType::I64 => value.parse::<i64>().map(|_| ()).map_err(|err| {
+                self.previous_error(format!(
+                    "invalid default for i64 property `{}`: {err}",
+                    property.name()
+                ))
+            }),
+            FormStateType::Bool => value.parse::<bool>().map(|_| ()).map_err(|err| {
+                self.previous_error(format!(
+                    "invalid default for bool property `{}`: {err}",
+                    property.name()
+                ))
+            }),
+            FormStateType::Usize => value.parse::<usize>().map(|_| ()).map_err(|err| {
+                self.previous_error(format!(
+                    "invalid default for usize property `{}`: {err}",
+                    property.name()
+                ))
+            }),
+        }
     }
 
     fn parse_section_after_keyword(&mut self) -> Result<UiSectionSpec, FormSpecParseError> {
@@ -5024,6 +5296,19 @@ impl FormSpecTextParser {
             "compact" => Ok(TabRenderMode::Compact),
             _ => self.error_at_previous(format!(
                 "expected tab render mode `wide` or `compact`, found `{value}`"
+            )),
+        }
+    }
+
+    fn expect_property_type(&mut self) -> Result<FormStateType, FormSpecParseError> {
+        let value = self.expect_identifier()?;
+        match value.as_str() {
+            "string" => Ok(FormStateType::String),
+            "i64" | "int" | "integer" => Ok(FormStateType::I64),
+            "bool" | "boolean" => Ok(FormStateType::Bool),
+            "usize" | "index" => Ok(FormStateType::Usize),
+            _ => self.error_at_previous(format!(
+                "expected property type `string`, `i64`, `bool`, or `usize`, found `{value}`"
             )),
         }
     }
@@ -9152,6 +9437,8 @@ mod tests {
     #[test]
     fn ui_component_spec_wraps_named_ui_roots() {
         let component = component("ProfileView")
+            .property(UiPropertySpec::string("name").default_string("Ada"))
+            .property(UiPropertySpec::bool("logs").default_bool(true))
             .text(UiTextSpec::new("Edit profile data"))
             .form(
                 form_spec("Profile")
@@ -9163,6 +9450,33 @@ mod tests {
         assert_eq!(component.name(), "ProfileView");
         assert_eq!(schema.name(), "ProfileView");
         assert_eq!(schema.len(), 2);
+        assert_eq!(
+            schema
+                .property_schema()
+                .map(|property| {
+                    (
+                        property.index(),
+                        property.name(),
+                        property.state_type(),
+                        property.default_value(),
+                    )
+                })
+                .collect::<Vec<_>>(),
+            vec![
+                (0, "name", FormStateType::String, Some("Ada")),
+                (1, "logs", FormStateType::Bool, Some("true")),
+            ]
+        );
+        assert_eq!(
+            schema
+                .property("name")
+                .expect("name property exists")
+                .state_type(),
+            FormStateType::String
+        );
+        let defaults = component.initial_state();
+        assert_eq!(defaults.get("name"), Some("Ada"));
+        assert_eq!(defaults.get_bool("logs"), Some(true));
         assert_eq!(
             schema
                 .node_schema()
@@ -10111,6 +10425,9 @@ mod tests {
         let component = parse_component_spec(
             r#"
             component ProfileView {
+                property string name = "Ada";
+                property bool logs = true;
+                property usize theme = 2;
                 text "Edit profile data";
                 window "Workspace" {
                     form "Profile" {
@@ -10124,6 +10441,23 @@ mod tests {
         .expect("component spec parses");
 
         assert_eq!(component.name(), "ProfileView");
+        assert_eq!(
+            component
+                .schema()
+                .property_schema()
+                .map(|property| (
+                    property.name(),
+                    property.state_type(),
+                    property.default_value()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                ("name", FormStateType::String, Some("Ada")),
+                ("logs", FormStateType::Bool, Some("true")),
+                ("theme", FormStateType::Usize, Some("2")),
+            ]
+        );
+        assert_eq!(component.initial_state().get("name"), Some("Ada"));
         assert_eq!(component.len(), 2);
         assert_eq!(
             component
@@ -10154,9 +10488,26 @@ mod tests {
     }
 
     #[test]
+    fn text_component_parser_rejects_duplicate_properties() {
+        let error = parse_component_spec(
+            r#"
+            component Bad {
+                property string name;
+                property bool name = true;
+            }
+            "#,
+        )
+        .expect_err("duplicate component property is rejected");
+
+        assert!(error.message().contains("duplicate component property"));
+        assert!(error.message().contains("name"));
+    }
+
+    #[test]
     fn component_spec_implements_from_str_and_loads_from_text_files() {
         let component = r#"
             component ProfileView {
+                property string name = "Ada";
                 form Profile {
                     text name: "~N~ame" = "Ada";
                 }
@@ -10165,6 +10516,10 @@ mod tests {
         .parse::<UiComponentSpec>()
         .expect("component parses via FromStr");
         assert_eq!(component.name(), "ProfileView");
+        assert_eq!(
+            component.property_spec("name").unwrap().default_value(),
+            Some("Ada")
+        );
         assert_eq!(component.len(), 1);
 
         let mut path = std::env::temp_dir();
@@ -10180,6 +10535,7 @@ mod tests {
             &path,
             r#"
             component ProfileView {
+                property string name = "Ada";
                 form Profile {
                     text name: "~N~ame" = "Ada";
                 }
@@ -10192,6 +10548,14 @@ mod tests {
         let _ = std::fs::remove_file(&path);
 
         assert_eq!(loaded.name(), "ProfileView");
+        assert_eq!(
+            loaded
+                .schema()
+                .property("name")
+                .expect("name property exists")
+                .default_value(),
+            Some("Ada")
+        );
         assert_eq!(
             loaded.node_specs()[0]
                 .form_spec()

@@ -96,11 +96,12 @@ pub mod prelude {
         FormSpecError, FormSpecParseError, FormSpecSchema, FormState, FormStateField,
         FormStateType, FormValues, InputLineBuilder, Node, SelectBuilder, UiActionBinding,
         UiComponentSpec, UiComponentSpecSchema, UiNodeKind, UiNodeSchema, UiNodeSpec,
-        UiSectionSpec, UiSectionSpecSchema, UiSpec, UiSpecError, UiSpecSchema, UiStateField,
-        UiTabPageSpec, UiTabPageSpecSchema, UiTabsSpec, UiTabsSpecSchema, UiTextSpec,
-        UiTextSpecSchema, UiWindowSpec, UiWindowSpecSchema, button, checkbox, choice, component,
-        dialog, field, form, form_spec, input, int_input, load_component_spec, load_form_spec,
-        load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_spec, select, ui,
+        UiPropertySpec, UiPropertySpecSchema, UiSectionSpec, UiSectionSpecSchema, UiSpec,
+        UiSpecError, UiSpecSchema, UiStateField, UiTabPageSpec, UiTabPageSpecSchema, UiTabsSpec,
+        UiTabsSpecSchema, UiTextSpec, UiTextSpecSchema, UiWindowSpec, UiWindowSpecSchema, button,
+        checkbox, choice, component, dialog, field, form, form_spec, input, int_input,
+        load_component_spec, load_form_spec, load_ui_spec, parse_component_spec, parse_form_spec,
+        parse_ui_spec, select, ui,
     };
     pub use crate::driver::{
         AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,

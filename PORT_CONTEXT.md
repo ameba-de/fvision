@@ -701,6 +701,11 @@ Current first slice:
       into named UI specs, component schema exposes the name plus the same
       state/action/node metadata as the underlying UI, and `Application`
       exposes additive `push_component_*` helpers parallel to `push_ui_*`
+    - component declarations can now carry typed interface properties:
+      `property string/i64/bool/usize name = ...;`; `UiPropertySpec` and
+      `UiPropertySpecSchema` expose property metadata, component defaults can
+      be exported as `FormState`, and duplicate properties are rejected by the
+      text DSL parser
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
