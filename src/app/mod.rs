@@ -11,7 +11,7 @@ use crate::{
     },
     declarative::{
         FormActionResult, FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues,
-        load_form_spec, parse_form_spec,
+        UiSpec, load_form_spec, load_ui_spec, parse_form_spec, parse_ui_spec,
     },
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
@@ -598,6 +598,32 @@ impl Application {
 
     pub fn root_mut(&mut self) -> &mut Root {
         &mut self.root
+    }
+
+    /// Validates and pushes a semantic declarative UI specification into the
+    /// application root.
+    ///
+    /// This is an additive build step, not live reconciliation. It compiles the
+    /// semantic spec into ordinary retained widgets and appends them to the
+    /// current root tree.
+    pub fn push_ui_spec(&mut self, ui_spec: UiSpec) -> io::Result<()> {
+        ui_spec
+            .build_into_root(&mut self.root)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
+    }
+
+    /// Parses, validates, and pushes a text declarative UI specification into
+    /// the application root.
+    pub fn push_ui_text(&mut self, source: &str) -> io::Result<()> {
+        let ui_spec = parse_ui_spec(source)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.push_ui_spec(ui_spec)
+    }
+
+    /// Loads, parses, validates, and pushes a text declarative UI
+    /// specification from disk into the application root.
+    pub fn push_ui_file<P: AsRef<Path>>(&mut self, path: P) -> io::Result<()> {
+        self.push_ui_spec(load_ui_spec(path)?)
     }
 
     /// Session behavior used by built-in platform-driver helpers.
@@ -2416,6 +2442,16 @@ mod tests {
         }
     "#;
 
+    const USER_TEXT_UI: &str = r#"
+        ui {
+            form "User" {
+                id: 186;
+                text name: "~N~ame" = "Ada";
+                default ok: "~O~K";
+            }
+        }
+    "#;
+
     fn write_user_text_form_file(name: &str) -> PathBuf {
         let mut path = std::env::temp_dir();
         path.push(format!(
@@ -2427,6 +2463,20 @@ mod tests {
                 .as_nanos()
         ));
         fs::write(&path, USER_TEXT_FORM).expect("test form file is written");
+        path
+    }
+
+    fn write_user_text_ui_file(name: &str) -> PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "fvision-{name}-{}-{}.fvui",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("system clock is after unix epoch")
+                .as_nanos()
+        ));
+        fs::write(&path, USER_TEXT_UI).expect("test UI file is written");
         path
     }
 
@@ -2887,6 +2937,84 @@ mod tests {
         assert_eq!(result.action_key(), Some("ok"));
         assert_eq!(result.value("name"), Some("Ada"));
         assert_eq!(result.value("city"), Some("Berlin"));
+    }
+
+    #[test]
+    fn push_ui_spec_builds_widgets_into_application_root() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let spec = crate::declarative::ui().form(crate::form_spec! {
+            title: "User",
+            id: WidgetId::new(190),
+            fields: {
+                text name: "~N~ame" = "Ada";
+            },
+            actions: {
+                default ok: "~O~K";
+            },
+        });
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_spec(spec).expect("UI spec pushes into root");
+        app.render_with_output(&mut output)
+            .expect("pushed UI renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Ada"));
+    }
+
+    #[test]
+    fn push_ui_text_parses_and_pushes_widgets_into_application_root() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_text(USER_TEXT_UI)
+            .expect("UI text pushes into root");
+        app.render_with_output(&mut output)
+            .expect("pushed UI renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Ada"));
+    }
+
+    #[test]
+    fn push_ui_text_rejects_invalid_specs_before_mutating_root() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let source = r#"
+            ui {
+                form "Ok" {
+                    text name: "~N~ame";
+                }
+                form "Bad" {
+                    select theme: "~T~heme" = ["Light"], selected(2);
+                }
+            }
+        "#;
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let error = app
+            .push_ui_text(source)
+            .expect_err("invalid UI text is rejected");
+        app.render_with_output(&mut output)
+            .expect("empty root renders");
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(!output_contains(&output, "Ok"));
+        assert!(!output_contains(&output, "Bad"));
+    }
+
+    #[test]
+    fn push_ui_file_loads_parses_and_pushes_widgets_into_application_root() {
+        let path = write_user_text_ui_file("plain-file-ui");
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_file(&path).expect("UI file pushes into root");
+        let _ = fs::remove_file(&path);
+        app.render_with_output(&mut output)
+            .expect("pushed UI renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Ada"));
     }
 
     #[test]

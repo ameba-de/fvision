@@ -653,6 +653,10 @@ Current first slice:
       parse `ui { form "Title" { ... } }` files into that root, reusing the
       existing form grammar for nested form nodes and reporting indexed
       validation errors through `UiSpecError`
+    - `Application::push_ui_spec(...)`, `push_ui_text(...)`, and
+      `push_ui_file(...)` validate/parse those UI roots and append the compiled
+      retained widgets to the current application root; this is an additive
+      build step, not live reconciliation yet
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
