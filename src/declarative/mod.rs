@@ -654,6 +654,12 @@ pub fn component(name: impl Into<String>) -> UiComponentSpec {
     UiComponentSpec::new(name)
 }
 
+/// Creates a reusable semantic component instance node.
+#[must_use]
+pub fn component_instance(name: impl Into<String>) -> UiComponentInstanceSpec {
+    UiComponentInstanceSpec::new(name)
+}
+
 /// Parses a small text DSL into a data-shaped semantic form specification.
 ///
 /// The syntax intentionally mirrors [`form_spec!`] and stays form-only for now:
@@ -866,6 +872,11 @@ impl UiComponentSpec {
     }
 
     #[must_use]
+    pub fn component(self, component: UiComponentInstanceSpec) -> Self {
+        self.node(UiNodeSpec::component(component))
+    }
+
+    #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
     }
@@ -1068,6 +1079,213 @@ impl UiPropertySpec {
     }
 }
 
+/// Literal kind used by a component instance property assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiPropertyValueKind {
+    String,
+    Integer,
+    Bool,
+}
+
+/// One literal value assigned to a component instance property.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiPropertyValueSpec {
+    kind: UiPropertyValueKind,
+    value: String,
+}
+
+impl UiPropertyValueSpec {
+    #[must_use]
+    pub fn string(value: impl Into<String>) -> Self {
+        Self {
+            kind: UiPropertyValueKind::String,
+            value: value.into(),
+        }
+    }
+
+    #[must_use]
+    pub fn i64(value: i64) -> Self {
+        Self {
+            kind: UiPropertyValueKind::Integer,
+            value: value.to_string(),
+        }
+    }
+
+    #[must_use]
+    pub fn usize(value: usize) -> Self {
+        Self {
+            kind: UiPropertyValueKind::Integer,
+            value: value.to_string(),
+        }
+    }
+
+    #[must_use]
+    pub fn bool(value: bool) -> Self {
+        Self {
+            kind: UiPropertyValueKind::Bool,
+            value: value.to_string(),
+        }
+    }
+
+    #[must_use]
+    pub const fn kind(&self) -> UiPropertyValueKind {
+        self.kind
+    }
+
+    #[must_use]
+    pub fn value(&self) -> &str {
+        &self.value
+    }
+
+    pub fn as_i64(&self) -> Result<Option<i64>, ParseIntError> {
+        if self.kind == UiPropertyValueKind::Integer {
+            self.value.parse::<i64>().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    pub fn as_usize(&self) -> Result<Option<usize>, ParseIntError> {
+        if self.kind == UiPropertyValueKind::Integer {
+            self.value.parse::<usize>().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    #[must_use]
+    pub fn as_bool(&self) -> Option<bool> {
+        if self.kind == UiPropertyValueKind::Bool {
+            parse_bool(&self.value)
+        } else {
+            None
+        }
+    }
+}
+
+/// One property assignment supplied by a component instance node.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiPropertyAssignmentSpec {
+    name: String,
+    value: UiPropertyValueSpec,
+}
+
+impl UiPropertyAssignmentSpec {
+    #[must_use]
+    pub fn new(name: impl Into<String>, value: UiPropertyValueSpec) -> Self {
+        Self {
+            name: name.into(),
+            value,
+        }
+    }
+
+    #[must_use]
+    pub fn string(name: impl Into<String>, value: impl Into<String>) -> Self {
+        Self::new(name, UiPropertyValueSpec::string(value))
+    }
+
+    #[must_use]
+    pub fn i64(name: impl Into<String>, value: i64) -> Self {
+        Self::new(name, UiPropertyValueSpec::i64(value))
+    }
+
+    #[must_use]
+    pub fn usize(name: impl Into<String>, value: usize) -> Self {
+        Self::new(name, UiPropertyValueSpec::usize(value))
+    }
+
+    #[must_use]
+    pub fn bool(name: impl Into<String>, value: bool) -> Self {
+        Self::new(name, UiPropertyValueSpec::bool(value))
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    #[must_use]
+    pub const fn value(&self) -> &UiPropertyValueSpec {
+        &self.value
+    }
+}
+
+/// A semantic node that instantiates a named UI component.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiComponentInstanceSpec {
+    name: String,
+    properties: Vec<UiPropertyAssignmentSpec>,
+}
+
+impl UiComponentInstanceSpec {
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            properties: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn property(mut self, property: UiPropertyAssignmentSpec) -> Self {
+        self.properties.push(property);
+        self
+    }
+
+    #[must_use]
+    pub fn properties(
+        mut self,
+        properties: impl IntoIterator<Item = UiPropertyAssignmentSpec>,
+    ) -> Self {
+        self.properties.extend(properties);
+        self
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    #[must_use]
+    pub fn property_assignments(&self) -> &[UiPropertyAssignmentSpec] {
+        &self.properties
+    }
+
+    #[must_use]
+    pub fn property_assignment(&self, name: &str) -> Option<&UiPropertyAssignmentSpec> {
+        self.properties
+            .iter()
+            .find(|property| property.name() == name)
+    }
+
+    #[must_use]
+    pub fn property_values(&self) -> FormState {
+        FormState::from_pairs(
+            self.properties
+                .iter()
+                .map(|property| (property.name().to_string(), property.value().value())),
+        )
+    }
+
+    pub fn validate(&self) -> Result<(), UiComponentInstanceError> {
+        if self.name.is_empty() {
+            return Err(UiComponentInstanceError::EmptyComponentName);
+        }
+        let mut names = BTreeSet::new();
+        for (index, property) in self.properties.iter().enumerate() {
+            if property.name().is_empty() {
+                return Err(UiComponentInstanceError::EmptyPropertyName { index });
+            }
+            if !names.insert(property.name().to_string()) {
+                return Err(UiComponentInstanceError::DuplicateProperty {
+                    name: property.name().to_string(),
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A semantic declarative UI specification.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiSpec {
@@ -1095,6 +1313,11 @@ impl UiSpec {
     #[must_use]
     pub fn form(self, form: FormSpec) -> Self {
         self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn component(self, component: UiComponentInstanceSpec) -> Self {
+        self.node(UiNodeSpec::component(component))
     }
 
     #[must_use]
@@ -1216,6 +1439,7 @@ impl UiSpec {
 /// One semantic node in a [`UiSpec`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiNodeSpec {
+    Component(UiComponentInstanceSpec),
     Form(FormSpec),
     Section(UiSectionSpec),
     Tabs(UiTabsSpec),
@@ -1224,6 +1448,11 @@ pub enum UiNodeSpec {
 }
 
 impl UiNodeSpec {
+    #[must_use]
+    pub const fn component(component: UiComponentInstanceSpec) -> Self {
+        Self::Component(component)
+    }
+
     #[must_use]
     pub const fn form(form: FormSpec) -> Self {
         Self::Form(form)
@@ -1252,6 +1481,7 @@ impl UiNodeSpec {
     #[must_use]
     pub const fn kind(&self) -> UiNodeKind {
         match self {
+            Self::Component(_) => UiNodeKind::Component,
             Self::Form(_) => UiNodeKind::Form,
             Self::Section(_) => UiNodeKind::Section,
             Self::Tabs(_) => UiNodeKind::Tabs,
@@ -1261,10 +1491,24 @@ impl UiNodeSpec {
     }
 
     #[must_use]
+    pub const fn component_spec(&self) -> Option<&UiComponentInstanceSpec> {
+        match self {
+            Self::Component(component) => Some(component),
+            Self::Form(_) | Self::Section(_) | Self::Tabs(_) | Self::Text(_) | Self::Window(_) => {
+                None
+            }
+        }
+    }
+
+    #[must_use]
     pub const fn form_spec(&self) -> Option<&FormSpec> {
         match self {
             Self::Form(form) => Some(form),
-            Self::Section(_) | Self::Tabs(_) | Self::Text(_) | Self::Window(_) => None,
+            Self::Component(_)
+            | Self::Section(_)
+            | Self::Tabs(_)
+            | Self::Text(_)
+            | Self::Window(_) => None,
         }
     }
 
@@ -1272,7 +1516,11 @@ impl UiNodeSpec {
     pub const fn section_spec(&self) -> Option<&UiSectionSpec> {
         match self {
             Self::Section(section) => Some(section),
-            Self::Form(_) | Self::Tabs(_) | Self::Text(_) | Self::Window(_) => None,
+            Self::Component(_)
+            | Self::Form(_)
+            | Self::Tabs(_)
+            | Self::Text(_)
+            | Self::Window(_) => None,
         }
     }
 
@@ -1280,7 +1528,11 @@ impl UiNodeSpec {
     pub const fn tabs_spec(&self) -> Option<&UiTabsSpec> {
         match self {
             Self::Tabs(tabs) => Some(tabs),
-            Self::Form(_) | Self::Section(_) | Self::Text(_) | Self::Window(_) => None,
+            Self::Component(_)
+            | Self::Form(_)
+            | Self::Section(_)
+            | Self::Text(_)
+            | Self::Window(_) => None,
         }
     }
 
@@ -1288,7 +1540,11 @@ impl UiNodeSpec {
     pub const fn text_spec(&self) -> Option<&UiTextSpec> {
         match self {
             Self::Text(text) => Some(text),
-            Self::Form(_) | Self::Section(_) | Self::Tabs(_) | Self::Window(_) => None,
+            Self::Component(_)
+            | Self::Form(_)
+            | Self::Section(_)
+            | Self::Tabs(_)
+            | Self::Window(_) => None,
         }
     }
 
@@ -1296,13 +1552,18 @@ impl UiNodeSpec {
     pub const fn window_spec(&self) -> Option<&UiWindowSpec> {
         match self {
             Self::Window(window) => Some(window),
-            Self::Form(_) | Self::Section(_) | Self::Tabs(_) | Self::Text(_) => None,
+            Self::Component(_)
+            | Self::Form(_)
+            | Self::Section(_)
+            | Self::Tabs(_)
+            | Self::Text(_) => None,
         }
     }
 
     #[must_use]
     pub fn bind(self, state: &FormState) -> Self {
         match self {
+            Self::Component(component) => Self::Component(component),
             Self::Form(form) => Self::Form(form.bind(state)),
             Self::Section(section) => Self::Section(section.bind(state)),
             Self::Tabs(tabs) => Self::Tabs(tabs.bind(state)),
@@ -1313,6 +1574,7 @@ impl UiNodeSpec {
 
     pub fn bind_checked(self, state: &FormState) -> Result<Self, FormDataError> {
         match self {
+            Self::Component(component) => Ok(Self::Component(component)),
             Self::Form(form) => Ok(Self::Form(form.bind_checked(state)?)),
             Self::Section(section) => Ok(Self::Section(section.bind_checked(state)?)),
             Self::Tabs(tabs) => Ok(Self::Tabs(tabs.bind_checked(state)?)),
@@ -1323,6 +1585,7 @@ impl UiNodeSpec {
 
     pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
         match self {
+            Self::Component(_) => Ok(()),
             Self::Form(form) => form.validate_state(state),
             Self::Section(section) => section.validate_state(state),
             Self::Tabs(tabs) => tabs.validate_state(state),
@@ -1333,6 +1596,9 @@ impl UiNodeSpec {
 
     fn validate_at(&self, index: usize) -> Result<(), UiSpecError> {
         match self {
+            Self::Component(component) => component
+                .validate()
+                .map_err(|source| UiSpecError::InvalidComponent { index, source }),
             Self::Form(form) => form
                 .validate()
                 .map_err(|source| UiSpecError::InvalidForm { index, source }),
@@ -1362,6 +1628,10 @@ impl UiNodeSpec {
 
     pub fn build(self) -> Result<WidgetNode, UiSpecError> {
         match self {
+            Self::Component(component) => Err(UiSpecError::UnresolvedComponent {
+                index: 0,
+                name: component.name().to_string(),
+            }),
             Self::Form(form) => form
                 .build()
                 .map(WidgetNode::from)
@@ -1379,6 +1649,10 @@ impl UiNodeSpec {
 
     fn build_at(self, index: usize) -> Result<WidgetNode, UiSpecError> {
         match self {
+            Self::Component(component) => Err(UiSpecError::UnresolvedComponent {
+                index,
+                name: component.name().to_string(),
+            }),
             Self::Form(form) => form
                 .build()
                 .map(WidgetNode::from)
@@ -1419,6 +1693,12 @@ impl From<FormSpec> for UiNodeSpec {
     }
 }
 
+impl From<UiComponentInstanceSpec> for UiNodeSpec {
+    fn from(value: UiComponentInstanceSpec) -> Self {
+        Self::Component(value)
+    }
+}
+
 impl From<UiSectionSpec> for UiNodeSpec {
     fn from(value: UiSectionSpec) -> Self {
         Self::Section(value)
@@ -1446,6 +1726,7 @@ impl From<UiWindowSpec> for UiNodeSpec {
 /// Semantic node kinds supported by [`UiSpec`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiNodeKind {
+    Component,
     Form,
     Section,
     Tabs,
@@ -1533,6 +1814,11 @@ impl UiSectionSpec {
     #[must_use]
     pub fn form(self, form: FormSpec) -> Self {
         self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn component(self, component: UiComponentInstanceSpec) -> Self {
+        self.node(UiNodeSpec::component(component))
     }
 
     #[must_use]
@@ -1910,6 +2196,11 @@ impl UiTabPageSpec {
     }
 
     #[must_use]
+    pub fn component(self, component: UiComponentInstanceSpec) -> Self {
+        self.node(UiNodeSpec::component(component))
+    }
+
+    #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
     }
@@ -2082,6 +2373,11 @@ impl UiWindowSpec {
     }
 
     #[must_use]
+    pub fn component(self, component: UiComponentInstanceSpec) -> Self {
+        self.node(UiNodeSpec::component(component))
+    }
+
+    #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
     }
@@ -2189,9 +2485,37 @@ impl UiWindowSpec {
     }
 }
 
+/// Validation error for a component instance node before registry expansion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiComponentInstanceError {
+    EmptyComponentName,
+    EmptyPropertyName { index: usize },
+    DuplicateProperty { name: String },
+}
+
+impl fmt::Display for UiComponentInstanceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyComponentName => write!(f, "empty component name"),
+            Self::EmptyPropertyName { index } => {
+                write!(f, "empty component property assignment at index {index}")
+            }
+            Self::DuplicateProperty { name } => {
+                write!(f, "duplicate component property assignment `{name}`")
+            }
+        }
+    }
+}
+
+impl Error for UiComponentInstanceError {}
+
 /// Validation/build error for a semantic declarative UI specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiSpecError {
+    InvalidComponent {
+        index: usize,
+        source: UiComponentInstanceError,
+    },
     InvalidForm {
         index: usize,
         source: FormSpecError,
@@ -2212,11 +2536,18 @@ pub enum UiSpecError {
         index: usize,
         source: Box<UiSpecError>,
     },
+    UnresolvedComponent {
+        index: usize,
+        name: String,
+    },
 }
 
 impl fmt::Display for UiSpecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidComponent { index, source } => {
+                write!(f, "invalid component node at index {index}: {source}")
+            }
             Self::InvalidForm { index, source } => {
                 write!(f, "invalid form node at index {index}: {source}")
             }
@@ -2232,6 +2563,12 @@ impl fmt::Display for UiSpecError {
             Self::InvalidWindow { index, source } => {
                 write!(f, "invalid window node at index {index}: {source}")
             }
+            Self::UnresolvedComponent { index, name } => {
+                write!(
+                    f,
+                    "unresolved component node `{name}` at index {index}; expand with a component registry before building widgets"
+                )
+            }
         }
     }
 }
@@ -2239,11 +2576,13 @@ impl fmt::Display for UiSpecError {
 impl Error for UiSpecError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            Self::InvalidComponent { source, .. } => Some(source),
             Self::InvalidForm { source, .. } => Some(source),
             Self::InvalidSection { source, .. } => Some(source),
             Self::InvalidTabs { source, .. } => Some(source),
             Self::InvalidTabPage { source, .. } => Some(source),
             Self::InvalidWindow { source, .. } => Some(source),
+            Self::UnresolvedComponent { .. } => None,
         }
     }
 }
@@ -2359,6 +2698,90 @@ impl<'a> UiPropertySpecSchema<'a> {
     }
 }
 
+/// Borrowed inspection view for one component instance node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiComponentInstanceSpecSchema<'a> {
+    component: &'a UiComponentInstanceSpec,
+}
+
+impl<'a> UiComponentInstanceSpecSchema<'a> {
+    #[must_use]
+    fn from_spec(component: &'a UiComponentInstanceSpec) -> Self {
+        Self { component }
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &'a str {
+        self.component.name()
+    }
+
+    #[must_use]
+    pub fn property_assignments(&self) -> &'a [UiPropertyAssignmentSpec] {
+        self.component.property_assignments()
+    }
+
+    pub fn property_schema(&self) -> impl Iterator<Item = UiPropertyAssignmentSpecSchema<'a>> {
+        self.component
+            .property_assignments()
+            .iter()
+            .enumerate()
+            .map(|(index, property)| UiPropertyAssignmentSpecSchema::new(index, property))
+    }
+
+    #[must_use]
+    pub fn property(&self, name: &str) -> Option<UiPropertyAssignmentSpecSchema<'a>> {
+        self.component
+            .property_assignments()
+            .iter()
+            .enumerate()
+            .find(|(_, property)| property.name() == name)
+            .map(|(index, property)| UiPropertyAssignmentSpecSchema::new(index, property))
+    }
+
+    pub fn validate(&self) -> Result<(), UiComponentInstanceError> {
+        self.component.validate()
+    }
+}
+
+/// Borrowed inspection view for one component instance property assignment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiPropertyAssignmentSpecSchema<'a> {
+    index: usize,
+    property: &'a UiPropertyAssignmentSpec,
+}
+
+impl<'a> UiPropertyAssignmentSpecSchema<'a> {
+    #[must_use]
+    pub const fn new(index: usize, property: &'a UiPropertyAssignmentSpec) -> Self {
+        Self { index, property }
+    }
+
+    #[must_use]
+    pub const fn index(&self) -> usize {
+        self.index
+    }
+
+    #[must_use]
+    pub fn name(&self) -> &'a str {
+        self.property.name()
+    }
+
+    #[must_use]
+    pub const fn value(&self) -> &'a UiPropertyValueSpec {
+        self.property.value()
+    }
+
+    #[must_use]
+    pub const fn value_kind(&self) -> UiPropertyValueKind {
+        self.property.value().kind()
+    }
+
+    #[must_use]
+    pub fn value_text(&self) -> &'a str {
+        self.property.value().value()
+    }
+}
+
 /// Borrowed inspection view for a complete semantic UI specification.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UiSpecSchema<'a> {
@@ -2405,6 +2828,11 @@ impl<'a> UiSpecSchema<'a> {
     #[must_use]
     pub fn form_schema(&self, index: usize) -> Option<FormSpecSchema<'a>> {
         self.node(index).and_then(|node| node.form_schema())
+    }
+
+    #[must_use]
+    pub fn component_schema(&self, index: usize) -> Option<UiComponentInstanceSpecSchema<'a>> {
+        self.node(index).and_then(|node| node.component_schema())
     }
 
     #[must_use]
@@ -2475,7 +2903,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn form_schema(&self) -> Option<FormSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Form(form) => Some(FormSpecSchema::from_spec(form)),
-            UiNodeSpec::Section(_)
+            UiNodeSpec::Component(_)
+            | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_)
             | UiNodeSpec::Window(_) => None,
@@ -2483,10 +2912,25 @@ impl<'a> UiNodeSchema<'a> {
     }
 
     #[must_use]
+    pub fn component_schema(&self) -> Option<UiComponentInstanceSpecSchema<'a>> {
+        match self.node {
+            UiNodeSpec::Component(component) => {
+                Some(UiComponentInstanceSpecSchema::from_spec(component))
+            }
+            UiNodeSpec::Section(_)
+            | UiNodeSpec::Tabs(_)
+            | UiNodeSpec::Text(_)
+            | UiNodeSpec::Window(_)
+            | UiNodeSpec::Form(_) => None,
+        }
+    }
+
+    #[must_use]
     pub fn section_schema(&self) -> Option<UiSectionSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Section(section) => Some(UiSectionSpecSchema::from_spec(section)),
-            UiNodeSpec::Form(_)
+            UiNodeSpec::Component(_)
+            | UiNodeSpec::Form(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_)
             | UiNodeSpec::Window(_) => None,
@@ -2497,7 +2941,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn tabs_schema(&self) -> Option<UiTabsSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Tabs(tabs) => Some(UiTabsSpecSchema::from_spec(tabs)),
-            UiNodeSpec::Form(_)
+            UiNodeSpec::Component(_)
+            | UiNodeSpec::Form(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Text(_)
             | UiNodeSpec::Window(_) => None,
@@ -2508,7 +2953,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn text_schema(&self) -> Option<UiTextSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Text(text) => Some(UiTextSpecSchema::from_spec(text)),
-            UiNodeSpec::Form(_)
+            UiNodeSpec::Component(_)
+            | UiNodeSpec::Form(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Window(_) => None,
@@ -2518,7 +2964,8 @@ impl<'a> UiNodeSchema<'a> {
     #[must_use]
     pub fn window_schema(&self) -> Option<UiWindowSpecSchema<'a>> {
         match self.node {
-            UiNodeSpec::Form(_)
+            UiNodeSpec::Component(_)
+            | UiNodeSpec::Form(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_) => None,
@@ -2528,6 +2975,7 @@ impl<'a> UiNodeSchema<'a> {
 
     pub fn state_schema(self) -> std::vec::IntoIter<UiStateField<'a>> {
         let fields = match self.node {
+            UiNodeSpec::Component(_) => Vec::new(),
             UiNodeSpec::Form(form) => form
                 .state_schema()
                 .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field))
@@ -2557,6 +3005,7 @@ impl<'a> UiNodeSchema<'a> {
 
     pub fn action_schema(self) -> std::vec::IntoIter<UiActionBinding<'a>> {
         let actions = match self.node {
+            UiNodeSpec::Component(_) => Vec::new(),
             UiNodeSpec::Form(form) => form
                 .action_schema()
                 .map(move |action| {
@@ -4821,6 +5270,9 @@ impl FormSpecTextParser {
         keyword: &str,
     ) -> Result<UiNodeSpec, FormSpecParseError> {
         match keyword {
+            "component" => Ok(UiNodeSpec::component(
+                self.parse_component_instance_after_keyword()?,
+            )),
             "form" => Ok(UiNodeSpec::form(self.parse_form_after_keyword()?)),
             "section" => Ok(UiNodeSpec::section(self.parse_section_after_keyword()?)),
             "tabs" => Ok(UiNodeSpec::tabs(self.parse_tabs_after_keyword()?)),
@@ -4851,6 +5303,25 @@ impl FormSpecTextParser {
         }
         self.expect_symbol(FormSpecTokenKind::Semicolon)?;
         Ok(property)
+    }
+
+    fn parse_component_instance_after_keyword(
+        &mut self,
+    ) -> Result<UiComponentInstanceSpec, FormSpecParseError> {
+        let name = self.expect_title()?;
+        let mut component = UiComponentInstanceSpec::new(name);
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected component property assignment or `}`");
+            }
+            let name = self.expect_identifier()?;
+            self.expect_symbol(FormSpecTokenKind::Colon)?;
+            let value = self.expect_property_value()?;
+            self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+            component = component.property(UiPropertyAssignmentSpec::new(name, value));
+        }
+        Ok(component)
     }
 
     fn validate_property_default(
@@ -4899,7 +5370,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.id(WidgetId::new(id));
                 }
-                "form" | "section" | "tabs" | "text" | "window" => {
+                "component" | "form" | "section" | "tabs" | "text" | "window" => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown section statement `{keyword}`")),
@@ -4972,7 +5443,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     page = page.default_focus(WidgetId::new(id));
                 }
-                "form" | "section" | "tabs" | "text" | "window" => {
+                "component" | "form" | "section" | "tabs" | "text" | "window" => {
                     page = page.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown tab page statement `{keyword}`")),
@@ -5003,7 +5474,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.help_ctx(help_ctx);
                 }
-                "form" | "section" | "tabs" | "text" | "window" => {
+                "component" | "form" | "section" | "tabs" | "text" | "window" => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown window statement `{keyword}`")),
@@ -5309,6 +5780,23 @@ impl FormSpecTextParser {
             "usize" | "index" => Ok(FormStateType::Usize),
             _ => self.error_at_previous(format!(
                 "expected property type `string`, `i64`, `bool`, or `usize`, found `{value}`"
+            )),
+        }
+    }
+
+    fn expect_property_value(&mut self) -> Result<UiPropertyValueSpec, FormSpecParseError> {
+        let token = self.advance();
+        match token.kind {
+            FormSpecTokenKind::String(value) => Ok(UiPropertyValueSpec::string(value)),
+            FormSpecTokenKind::Integer(value) => Ok(UiPropertyValueSpec::i64(value)),
+            FormSpecTokenKind::Bool(value) => Ok(UiPropertyValueSpec::bool(value)),
+            other => Err(FormSpecParseError::new(
+                token.line,
+                token.column,
+                format!(
+                    "expected component property value string, integer, or boolean, found {}",
+                    other.name()
+                ),
             )),
         }
     }
@@ -7521,6 +8009,12 @@ fn build_semantic_nodes_into_window(
     let mut next_y = start_y;
     for (index, node) in nodes.into_iter().enumerate() {
         match node {
+            UiNodeSpec::Component(component) => {
+                return Err(UiSpecError::UnresolvedComponent {
+                    index,
+                    name: component.name().to_string(),
+                });
+            }
             UiNodeSpec::Form(form) => {
                 let used_height = form
                     .build_into_window(window, bounds, next_y)
@@ -7583,6 +8077,12 @@ fn build_semantic_nodes_into_children(
     let mut next_y = start_y;
     for (index, node) in nodes.into_iter().enumerate() {
         match node {
+            UiNodeSpec::Component(component) => {
+                return Err(UiSpecError::UnresolvedComponent {
+                    index,
+                    name: component.name().to_string(),
+                });
+            }
             UiNodeSpec::Form(form) => {
                 let content = form
                     .into_model()
@@ -7665,6 +8165,7 @@ fn preferred_semantic_nodes_height(nodes: &[UiNodeSpec], width: u16) -> u16 {
     let mut height = 0u16;
     for node in nodes {
         let node_height = match node {
+            UiNodeSpec::Component(_) => 1,
             UiNodeSpec::Form(form) => form.preferred_body_height(),
             UiNodeSpec::Section(section) => {
                 let title = wrapped_ui_text_line_count(section.title(), width as usize) as u16;
@@ -9506,6 +10007,66 @@ mod tests {
     }
 
     #[test]
+    fn ui_component_instances_are_schema_nodes_until_expanded() {
+        let instance = component_instance("ProfileView")
+            .property(UiPropertyAssignmentSpec::string("name", "Ada"))
+            .property(UiPropertyAssignmentSpec::bool("logs", true))
+            .property(UiPropertyAssignmentSpec::usize("theme", 2));
+        let ui = ui().component(instance.clone());
+        let schema = ui.schema();
+
+        assert_eq!(ui.node_specs()[0].kind(), UiNodeKind::Component);
+        assert_eq!(ui.node_specs()[0].component_spec(), Some(&instance));
+        let component = schema.component_schema(0).expect("component node exists");
+        assert_eq!(component.name(), "ProfileView");
+        assert_eq!(
+            component
+                .property_schema()
+                .map(|property| (property.index(), property.name(), property.value_kind()))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, "name", UiPropertyValueKind::String),
+                (1, "logs", UiPropertyValueKind::Bool),
+                (2, "theme", UiPropertyValueKind::Integer),
+            ]
+        );
+        assert_eq!(component.property("name").unwrap().value_text(), "Ada");
+        let values = instance.property_values();
+        assert_eq!(values.get("name"), Some("Ada"));
+        assert_eq!(values.get_bool("logs"), Some(true));
+        assert_eq!(values.get_usize("theme").expect("theme parses"), Some(2));
+        assert!(ui.validate().is_ok());
+        assert_eq!(ui.state_schema().collect::<Vec<_>>(), Vec::new());
+        assert_eq!(ui.action_schema().collect::<Vec<_>>(), Vec::new());
+        assert_eq!(
+            ui.build().unwrap_err(),
+            UiSpecError::UnresolvedComponent {
+                index: 0,
+                name: "ProfileView".to_string()
+            }
+        );
+    }
+
+    #[test]
+    fn ui_component_instances_reject_duplicate_assignments() {
+        let ui = ui().component(
+            component_instance("ProfileView")
+                .property(UiPropertyAssignmentSpec::string("name", "Ada"))
+                .property(UiPropertyAssignmentSpec::string("name", "Grace")),
+        );
+
+        assert_eq!(
+            ui.validate(),
+            Err(UiSpecError::InvalidComponent {
+                index: 0,
+                source: UiComponentInstanceError::DuplicateProperty {
+                    name: "name".to_string()
+                }
+            })
+        );
+    }
+
+    #[test]
     fn ui_spec_macro_builds_validated_ui_specs() {
         let spec = crate::ui_spec! {
             form {
@@ -10418,6 +10979,71 @@ mod tests {
         assert_eq!(widgets.len(), 2);
         assert!(matches!(widgets[0], WidgetNode::Tab(_)));
         assert!(matches!(widgets[1], WidgetNode::Window(_)));
+    }
+
+    #[test]
+    fn text_ui_spec_parser_builds_component_instance_nodes() {
+        let spec = parse_ui_spec(
+            r#"
+            ui {
+                component ProfileView {
+                    name: "Ada";
+                    logs: true;
+                    theme: 2;
+                }
+                window "Workspace" {
+                    component ProfileView {
+                        name: "Grace";
+                    }
+                }
+            }
+            "#,
+        )
+        .expect("component instance UI spec parses");
+
+        assert_eq!(spec.len(), 2);
+        assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Component);
+        let root_component = spec
+            .schema()
+            .component_schema(0)
+            .expect("root component node exists");
+        assert_eq!(root_component.name(), "ProfileView");
+        assert_eq!(
+            root_component
+                .property_schema()
+                .map(|property| (
+                    property.name(),
+                    property.value_kind(),
+                    property.value_text()
+                ))
+                .collect::<Vec<_>>(),
+            vec![
+                ("name", UiPropertyValueKind::String, "Ada"),
+                ("logs", UiPropertyValueKind::Bool, "true"),
+                ("theme", UiPropertyValueKind::Integer, "2"),
+            ]
+        );
+        let window = spec.node_specs()[1]
+            .window_spec()
+            .expect("second node is a window");
+        assert_eq!(window.node_specs()[0].kind(), UiNodeKind::Component);
+        assert_eq!(
+            window.node_specs()[0]
+                .component_spec()
+                .expect("window child is a component")
+                .property_assignment("name")
+                .expect("name assignment exists")
+                .value()
+                .value(),
+            "Grace"
+        );
+        assert_eq!(
+            spec.build().unwrap_err(),
+            UiSpecError::UnresolvedComponent {
+                index: 0,
+                name: "ProfileView".to_string()
+            }
+        );
     }
 
     #[test]

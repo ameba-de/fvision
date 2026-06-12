@@ -706,6 +706,11 @@ Current first slice:
       `UiPropertySpecSchema` expose property metadata, component defaults can
       be exported as `FormState`, and duplicate properties are rejected by the
       text DSL parser
+    - UI trees can now carry unresolved named component instance nodes via
+      `component_instance("Name")` or text DSL `component Name { prop: value; }`;
+      instances expose typed literal assignment metadata and duplicate
+      assignments are rejected, while widget building returns an explicit
+      unresolved-component error until registry expansion is implemented
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
