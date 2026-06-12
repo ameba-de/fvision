@@ -945,6 +945,13 @@ impl UiComponentSpec {
         self.ui.build_into_root(root)
     }
 
+    pub fn expand_components(
+        &self,
+        registry: &UiComponentRegistry,
+    ) -> Result<UiSpec, UiComponentRegistryError> {
+        registry.expand_component(self)
+    }
+
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
@@ -1286,6 +1293,417 @@ impl UiComponentInstanceSpec {
     }
 }
 
+/// Registry for resolving named component instance nodes into plain UI specs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UiComponentRegistry {
+    components: BTreeMap<String, UiComponentSpec>,
+}
+
+impl UiComponentRegistry {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn from_components(
+        components: impl IntoIterator<Item = UiComponentSpec>,
+    ) -> Result<Self, UiComponentRegistryError> {
+        let mut registry = Self::new();
+        for component in components {
+            registry.register(component)?;
+        }
+        Ok(registry)
+    }
+
+    pub fn with_component(
+        mut self,
+        component: UiComponentSpec,
+    ) -> Result<Self, UiComponentRegistryError> {
+        self.register(component)?;
+        Ok(self)
+    }
+
+    pub fn register(&mut self, component: UiComponentSpec) -> Result<(), UiComponentRegistryError> {
+        validate_component_definition(&component)?;
+        let name = component.name().to_string();
+        if self.components.contains_key(&name) {
+            return Err(UiComponentRegistryError::DuplicateComponent { name });
+        }
+        self.components.insert(name, component);
+        Ok(())
+    }
+
+    #[must_use]
+    pub fn component(&self, name: &str) -> Option<&UiComponentSpec> {
+        self.components.get(name)
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.components.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.components.is_empty()
+    }
+
+    pub fn component_names(&self) -> impl Iterator<Item = &str> {
+        self.components.keys().map(String::as_str)
+    }
+
+    pub fn expand_ui(&self, ui: &UiSpec) -> Result<UiSpec, UiComponentRegistryError> {
+        let mut stack = Vec::new();
+        Ok(UiSpec {
+            nodes: self.expand_nodes(ui.node_specs(), &mut stack)?,
+        })
+    }
+
+    pub fn expand_component(
+        &self,
+        component: &UiComponentSpec,
+    ) -> Result<UiSpec, UiComponentRegistryError> {
+        validate_component_definition(component)?;
+        let mut stack = vec![component.name().to_string()];
+        let bound = component.ui_spec().clone().bind(&component.initial_state());
+        Ok(UiSpec {
+            nodes: self.expand_nodes(bound.node_specs(), &mut stack)?,
+        })
+    }
+
+    fn expand_nodes(
+        &self,
+        nodes: &[UiNodeSpec],
+        stack: &mut Vec<String>,
+    ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
+        let mut expanded = Vec::new();
+        for node in nodes {
+            expanded.extend(self.expand_node(node, stack)?);
+        }
+        Ok(expanded)
+    }
+
+    fn expand_node(
+        &self,
+        node: &UiNodeSpec,
+        stack: &mut Vec<String>,
+    ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
+        match node {
+            UiNodeSpec::Component(component) => self.expand_instance(component, stack),
+            UiNodeSpec::Form(form) => Ok(vec![UiNodeSpec::Form(form.clone())]),
+            UiNodeSpec::Section(section) => Ok(vec![UiNodeSpec::Section(UiSectionSpec {
+                title: section.title.clone(),
+                id: section.id,
+                nodes: self.expand_nodes(section.node_specs(), stack)?,
+            })]),
+            UiNodeSpec::Tabs(tabs) => {
+                let mut pages = Vec::with_capacity(tabs.pages.len());
+                for page in &tabs.pages {
+                    pages.push(UiTabPageSpec {
+                        title: page.title.clone(),
+                        disabled: page.disabled,
+                        shortcut: page.shortcut,
+                        default_focus: page.default_focus,
+                        nodes: self.expand_nodes(page.node_specs(), stack)?,
+                    });
+                }
+                Ok(vec![UiNodeSpec::Tabs(UiTabsSpec {
+                    id: tabs.id,
+                    bounds: tabs.bounds,
+                    help_ctx: tabs.help_ctx,
+                    render_mode: tabs.render_mode,
+                    pages,
+                })])
+            }
+            UiNodeSpec::Text(text) => Ok(vec![UiNodeSpec::Text(text.clone())]),
+            UiNodeSpec::Window(window) => Ok(vec![UiNodeSpec::Window(UiWindowSpec {
+                title: window.title.clone(),
+                id: window.id,
+                bounds: window.bounds,
+                help_ctx: window.help_ctx,
+                nodes: self.expand_nodes(window.node_specs(), stack)?,
+            })]),
+        }
+    }
+
+    fn expand_instance(
+        &self,
+        instance: &UiComponentInstanceSpec,
+        stack: &mut Vec<String>,
+    ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
+        instance
+            .validate()
+            .map_err(|source| UiComponentRegistryError::InvalidInstance {
+                name: instance.name().to_string(),
+                source,
+            })?;
+        let component = self.component(instance.name()).ok_or_else(|| {
+            UiComponentRegistryError::MissingComponent {
+                name: instance.name().to_string(),
+            }
+        })?;
+        validate_component_definition(component)?;
+        if stack.iter().any(|name| name == component.name()) {
+            return Err(UiComponentRegistryError::RecursiveComponent {
+                name: component.name().to_string(),
+            });
+        }
+
+        let mut state = component.initial_state();
+        for assignment in instance.property_assignments() {
+            let property = component.property_spec(assignment.name()).ok_or_else(|| {
+                UiComponentRegistryError::UnknownProperty {
+                    component: component.name().to_string(),
+                    property: assignment.name().to_string(),
+                }
+            })?;
+            validate_property_assignment(component.name(), property, assignment.value())?;
+            state.set(assignment.name(), assignment.value().value());
+        }
+
+        stack.push(component.name().to_string());
+        let bound = component.ui_spec().clone().bind(&state);
+        let expanded = self.expand_nodes(bound.node_specs(), stack);
+        stack.pop();
+        expanded
+    }
+}
+
+/// Error returned while registering or expanding declarative UI components.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiComponentRegistryError {
+    EmptyComponentName,
+    DuplicateComponent {
+        name: String,
+    },
+    EmptyComponentProperty {
+        component: String,
+        index: usize,
+    },
+    DuplicateComponentProperty {
+        component: String,
+        property: String,
+    },
+    InvalidComponentPropertyDefault {
+        component: String,
+        property: String,
+        expected: FormStateType,
+        value: String,
+    },
+    InvalidInstance {
+        name: String,
+        source: UiComponentInstanceError,
+    },
+    MissingComponent {
+        name: String,
+    },
+    RecursiveComponent {
+        name: String,
+    },
+    UnknownProperty {
+        component: String,
+        property: String,
+    },
+    InvalidPropertyType {
+        component: String,
+        property: String,
+        expected: FormStateType,
+        found: UiPropertyValueKind,
+    },
+    InvalidPropertyValue {
+        component: String,
+        property: String,
+        expected: FormStateType,
+        value: String,
+    },
+}
+
+impl fmt::Display for UiComponentRegistryError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyComponentName => write!(f, "empty component name"),
+            Self::DuplicateComponent { name } => {
+                write!(f, "duplicate component `{name}`")
+            }
+            Self::EmptyComponentProperty { component, index } => {
+                write!(
+                    f,
+                    "empty property name at index {index} in component `{component}`"
+                )
+            }
+            Self::DuplicateComponentProperty {
+                component,
+                property,
+            } => {
+                write!(
+                    f,
+                    "duplicate property `{property}` in component `{component}`"
+                )
+            }
+            Self::InvalidComponentPropertyDefault {
+                component,
+                property,
+                expected,
+                value,
+            } => {
+                write!(
+                    f,
+                    "invalid default `{value}` for {expected:?} property `{property}` in component `{component}`"
+                )
+            }
+            Self::InvalidInstance { name, source } => {
+                write!(f, "invalid component instance `{name}`: {source}")
+            }
+            Self::MissingComponent { name } => {
+                write!(f, "missing component `{name}`")
+            }
+            Self::RecursiveComponent { name } => {
+                write!(f, "recursive component expansion through `{name}`")
+            }
+            Self::UnknownProperty {
+                component,
+                property,
+            } => {
+                write!(
+                    f,
+                    "unknown property `{property}` for component `{component}`"
+                )
+            }
+            Self::InvalidPropertyType {
+                component,
+                property,
+                expected,
+                found,
+            } => {
+                write!(
+                    f,
+                    "invalid {found:?} value for {expected:?} property `{property}` in component `{component}`"
+                )
+            }
+            Self::InvalidPropertyValue {
+                component,
+                property,
+                expected,
+                value,
+            } => {
+                write!(
+                    f,
+                    "invalid value `{value}` for {expected:?} property `{property}` in component `{component}`"
+                )
+            }
+        }
+    }
+}
+
+impl Error for UiComponentRegistryError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidInstance { source, .. } => Some(source),
+            Self::EmptyComponentName
+            | Self::DuplicateComponent { .. }
+            | Self::EmptyComponentProperty { .. }
+            | Self::DuplicateComponentProperty { .. }
+            | Self::InvalidComponentPropertyDefault { .. }
+            | Self::MissingComponent { .. }
+            | Self::RecursiveComponent { .. }
+            | Self::UnknownProperty { .. }
+            | Self::InvalidPropertyType { .. }
+            | Self::InvalidPropertyValue { .. } => None,
+        }
+    }
+}
+
+fn validate_component_definition(
+    component: &UiComponentSpec,
+) -> Result<(), UiComponentRegistryError> {
+    if component.name().is_empty() {
+        return Err(UiComponentRegistryError::EmptyComponentName);
+    }
+    let mut names = BTreeSet::new();
+    for (index, property) in component.property_specs().iter().enumerate() {
+        if property.name().is_empty() {
+            return Err(UiComponentRegistryError::EmptyComponentProperty {
+                component: component.name().to_string(),
+                index,
+            });
+        }
+        if !names.insert(property.name().to_string()) {
+            return Err(UiComponentRegistryError::DuplicateComponentProperty {
+                component: component.name().to_string(),
+                property: property.name().to_string(),
+            });
+        }
+        if let Some(value) = property.default_value() {
+            validate_component_property_default(component.name(), property, value)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_component_property_default(
+    component_name: &str,
+    property: &UiPropertySpec,
+    value: &str,
+) -> Result<(), UiComponentRegistryError> {
+    let valid = match property.state_type() {
+        FormStateType::String => true,
+        FormStateType::I64 => value.parse::<i64>().is_ok(),
+        FormStateType::Bool => parse_bool(value).is_some(),
+        FormStateType::Usize => value.parse::<usize>().is_ok(),
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(UiComponentRegistryError::InvalidComponentPropertyDefault {
+            component: component_name.to_string(),
+            property: property.name().to_string(),
+            expected: property.state_type(),
+            value: value.to_string(),
+        })
+    }
+}
+
+fn validate_property_assignment(
+    component_name: &str,
+    property: &UiPropertySpec,
+    value: &UiPropertyValueSpec,
+) -> Result<(), UiComponentRegistryError> {
+    let expected = property.state_type();
+    let valid_type = matches!(
+        (expected, value.kind()),
+        (FormStateType::String, UiPropertyValueKind::String)
+            | (
+                FormStateType::I64 | FormStateType::Usize,
+                UiPropertyValueKind::Integer
+            )
+            | (FormStateType::Bool, UiPropertyValueKind::Bool)
+    );
+    if !valid_type {
+        return Err(UiComponentRegistryError::InvalidPropertyType {
+            component: component_name.to_string(),
+            property: property.name().to_string(),
+            expected,
+            found: value.kind(),
+        });
+    }
+    let valid_value = match expected {
+        FormStateType::String => true,
+        FormStateType::I64 => value.as_i64().is_ok_and(|parsed| parsed.is_some()),
+        FormStateType::Bool => value.as_bool().is_some(),
+        FormStateType::Usize => value.as_usize().is_ok_and(|parsed| parsed.is_some()),
+    };
+    if valid_value {
+        Ok(())
+    } else {
+        Err(UiComponentRegistryError::InvalidPropertyValue {
+            component: component_name.to_string(),
+            property: property.name().to_string(),
+            expected,
+            value: value.value().to_string(),
+        })
+    }
+}
+
 /// A semantic declarative UI specification.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiSpec {
@@ -1391,6 +1809,13 @@ impl UiSpec {
             node.validate_at(index)?;
         }
         Ok(())
+    }
+
+    pub fn expand_components(
+        &self,
+        registry: &UiComponentRegistry,
+    ) -> Result<Self, UiComponentRegistryError> {
+        registry.expand_ui(self)
     }
 
     pub fn build(self) -> Result<Vec<WidgetNode>, UiSpecError> {
@@ -10062,6 +10487,130 @@ mod tests {
                 source: UiComponentInstanceError::DuplicateProperty {
                     name: "name".to_string()
                 }
+            })
+        );
+    }
+
+    #[test]
+    fn component_registry_expands_instances_with_property_bindings() {
+        let profile = component("ProfileView")
+            .property(UiPropertySpec::string("name").default_string("Ada"))
+            .property(UiPropertySpec::bool("logs").default_bool(false))
+            .window(
+                UiWindowSpec::new("Profile")
+                    .bounds(Rect::new(0, 0, 60, 18))
+                    .form(
+                        form_spec("Details")
+                            .field(FormFieldSpec::text("name", "~N~ame", ""))
+                            .field(FormFieldSpec::checkbox("logs", "~L~ogs", false)),
+                    ),
+            );
+        let registry = UiComponentRegistry::from_components([profile]).expect("registry builds");
+        let spec = ui().component(
+            component_instance("ProfileView")
+                .property(UiPropertyAssignmentSpec::string("name", "Grace"))
+                .property(UiPropertyAssignmentSpec::bool("logs", true)),
+        );
+
+        let expanded = spec
+            .expand_components(&registry)
+            .expect("component instance expands");
+
+        assert_eq!(expanded.len(), 1);
+        assert_eq!(expanded.node_specs()[0].kind(), UiNodeKind::Window);
+        assert_eq!(
+            expanded
+                .state_schema()
+                .map(|field| (field.node_kind(), field.form_title(), field.key()))
+                .collect::<Vec<_>>(),
+            vec![
+                (UiNodeKind::Window, "Details", "name"),
+                (UiNodeKind::Window, "Details", "logs"),
+            ]
+        );
+        let mut root = Root::new(Rect::new(0, 0, 70, 22));
+        expanded
+            .build_into_root(&mut root)
+            .expect("expanded component UI builds");
+        let text = rendered_text(&root);
+        assert!(text.contains("Profile"));
+        assert!(text.contains("Grace"));
+        assert!(text.contains("Logs"));
+    }
+
+    #[test]
+    fn component_registry_expands_nested_instances() {
+        let inner = component("Inner").text(UiTextSpec::new("Nested body"));
+        let outer = component("Outer").component(component_instance("Inner"));
+        let registry =
+            UiComponentRegistry::from_components([inner, outer]).expect("registry builds");
+        let spec = ui().window(
+            UiWindowSpec::new("Workspace")
+                .bounds(Rect::new(0, 0, 60, 18))
+                .component(component_instance("Outer")),
+        );
+
+        let expanded = spec
+            .expand_components(&registry)
+            .expect("nested component expands");
+
+        let window = expanded.node_specs()[0]
+            .window_spec()
+            .expect("expanded root is a window");
+        assert_eq!(window.node_specs()[0].kind(), UiNodeKind::Text);
+        let mut root = Root::new(Rect::new(0, 0, 70, 22));
+        expanded
+            .build_into_root(&mut root)
+            .expect("expanded nested component UI builds");
+        assert!(rendered_text(&root).contains("Nested body"));
+    }
+
+    #[test]
+    fn component_registry_rejects_invalid_assignments() {
+        let registry = UiComponentRegistry::from_components([component("ProfileView")
+            .property(UiPropertySpec::bool("logs"))
+            .text(UiTextSpec::new("Body"))])
+        .expect("registry builds");
+        let spec = ui().component(
+            component_instance("ProfileView")
+                .property(UiPropertyAssignmentSpec::string("logs", "true")),
+        );
+
+        assert_eq!(
+            spec.expand_components(&registry),
+            Err(UiComponentRegistryError::InvalidPropertyType {
+                component: "ProfileView".to_string(),
+                property: "logs".to_string(),
+                expected: FormStateType::Bool,
+                found: UiPropertyValueKind::String,
+            })
+        );
+
+        let unknown = ui().component(
+            component_instance("ProfileView")
+                .property(UiPropertyAssignmentSpec::bool("missing", true)),
+        );
+        assert_eq!(
+            unknown.expand_components(&registry),
+            Err(UiComponentRegistryError::UnknownProperty {
+                component: "ProfileView".to_string(),
+                property: "missing".to_string(),
+            })
+        );
+    }
+
+    #[test]
+    fn component_registry_rejects_recursive_expansion() {
+        let registry = UiComponentRegistry::from_components([
+            component("Loop").component(component_instance("Loop"))
+        ])
+        .expect("registry builds");
+        let spec = ui().component(component_instance("Loop"));
+
+        assert_eq!(
+            spec.expand_components(&registry),
+            Err(UiComponentRegistryError::RecursiveComponent {
+                name: "Loop".to_string()
             })
         );
     }

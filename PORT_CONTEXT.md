@@ -711,6 +711,11 @@ Current first slice:
       instances expose typed literal assignment metadata and duplicate
       assignments are rejected, while widget building returns an explicit
       unresolved-component error until registry expansion is implemented
+    - `UiComponentRegistry` can register component declarations, expand
+      component instance nodes into ordinary `UiSpec` trees, apply instance
+      assignments over component defaults, validate assignment types and
+      unknown properties, expand nested components, and reject recursive
+      component references
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
