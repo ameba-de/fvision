@@ -626,6 +626,89 @@ impl Application {
         self.push_ui_spec(load_ui_spec(path)?)
     }
 
+    /// Binds initial values from state into a semantic declarative UI root,
+    /// then validates and pushes it into the application root.
+    ///
+    /// This pre-populates retained widgets during the additive build step. It
+    /// does not establish live or two-way binding after the widgets are pushed.
+    pub fn push_ui_spec_with_state(
+        &mut self,
+        ui_spec: UiSpec,
+        state: &FormState,
+    ) -> io::Result<()> {
+        self.push_ui_spec(ui_spec.bind(state))
+    }
+
+    /// Strictly validates state against a semantic declarative UI root, binds
+    /// the initial values, then pushes it into the application root.
+    ///
+    /// If validation fails, the application root is left unchanged.
+    pub fn push_ui_spec_checked_with_state(
+        &mut self,
+        ui_spec: UiSpec,
+        state: &FormState,
+    ) -> io::Result<()> {
+        let ui_spec = ui_spec
+            .bind_checked(state)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.push_ui_spec(ui_spec)
+    }
+
+    /// Parses a text declarative UI specification, binds initial values from
+    /// state, and pushes it into the application root.
+    pub fn push_ui_text_with_state(&mut self, source: &str, state: &FormState) -> io::Result<()> {
+        let ui_spec = parse_ui_spec(source)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+        self.push_ui_spec_with_state(ui_spec, state)
+    }
+
+    /// Loads a text declarative UI specification from disk, binds initial
+    /// values from state, and pushes it into the application root.
+    pub fn push_ui_file_with_state<P: AsRef<Path>>(
+        &mut self,
+        path: P,
+        state: &FormState,
+    ) -> io::Result<()> {
+        self.push_ui_spec_with_state(load_ui_spec(path)?, state)
+    }
+
+    /// Converts plain app data to form state, binds initial values into a
+    /// semantic declarative UI root, and pushes it into the application root.
+    ///
+    /// This is an initial-value bridge only. Unlike modal form helpers, it does
+    /// not write retained widget changes back to the app data.
+    pub fn push_ui_spec_with_data<D: FormData + ?Sized>(
+        &mut self,
+        ui_spec: UiSpec,
+        data: &D,
+    ) -> io::Result<()> {
+        let state = data.to_form_state();
+        self.push_ui_spec_with_state(ui_spec, &state)
+    }
+
+    /// Parses a text declarative UI specification, converts plain app data to
+    /// form state, and pushes the initially-bound UI into the application root.
+    pub fn push_ui_text_with_data<D: FormData + ?Sized>(
+        &mut self,
+        source: &str,
+        data: &D,
+    ) -> io::Result<()> {
+        let state = data.to_form_state();
+        self.push_ui_text_with_state(source, &state)
+    }
+
+    /// Loads a text declarative UI specification from disk, converts plain app
+    /// data to form state, and pushes the initially-bound UI into the
+    /// application root.
+    pub fn push_ui_file_with_data<P: AsRef<Path>, D: FormData + ?Sized>(
+        &mut self,
+        path: P,
+        data: &D,
+    ) -> io::Result<()> {
+        let state = data.to_form_state();
+        self.push_ui_file_with_state(path, &state)
+    }
+
     /// Session behavior used by built-in platform-driver helpers.
     ///
     /// This only affects methods that open [`AutoHostDriver`] internally, such
@@ -3015,6 +3098,112 @@ mod tests {
 
         assert!(output_contains(&output, "User"));
         assert!(output_contains(&output, "Ada"));
+    }
+
+    #[test]
+    fn push_ui_spec_with_state_binds_initial_values_into_application_root() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let state = FormState::from_pairs([("name", "Grace")]);
+        let spec = crate::declarative::ui().form(crate::form_spec! {
+            title: "User",
+            id: WidgetId::new(191),
+            fields: {
+                text name: "~N~ame" = "Ada";
+            },
+            actions: {
+                default ok: "~O~K";
+            },
+        });
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_spec_with_state(spec, &state)
+            .expect("state-bound UI spec pushes into root");
+        app.render_with_output(&mut output)
+            .expect("pushed UI renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Grace"));
+        assert!(!output_contains(&output, "Ada"));
+    }
+
+    #[test]
+    fn push_ui_spec_checked_with_state_rejects_invalid_state_before_mutating_root() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let invalid_state = FormState::from_pairs([("name", "Grace Hopper")]);
+        let spec = crate::declarative::ui().form(crate::form_spec! {
+            title: "User",
+            id: WidgetId::new(192),
+            fields: {
+                text name: "~N~ame" = "Ada", required, max_len(5);
+            },
+            actions: {
+                default ok: "~O~K";
+            },
+        });
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let error = app
+            .push_ui_spec_checked_with_state(spec, &invalid_state)
+            .expect_err("invalid state is rejected");
+        app.render_with_output(&mut output)
+            .expect("empty root renders");
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(!output_contains(&output, "User"));
+        assert!(!output_contains(&output, "Grace"));
+    }
+
+    #[test]
+    fn push_ui_text_with_state_parses_binds_and_pushes_widgets() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let state = FormState::from_pairs([("name", "Grace")]);
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_text_with_state(USER_TEXT_UI, &state)
+            .expect("state-bound UI text pushes into root");
+        app.render_with_output(&mut output)
+            .expect("pushed UI renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Grace"));
+        assert!(!output_contains(&output, "Ada"));
+    }
+
+    #[test]
+    fn push_ui_file_with_data_loads_binds_and_pushes_widgets() {
+        #[derive(Debug)]
+        struct UserProfile {
+            name: String,
+        }
+
+        impl FormData for UserProfile {
+            type Error = FormDataError;
+
+            fn to_form_state(&self) -> FormState {
+                FormState::from_pairs([("name", self.name.as_str())])
+            }
+
+            fn update_from_form_state(&mut self, _state: &FormState) -> Result<(), Self::Error> {
+                Ok(())
+            }
+        }
+
+        let path = write_user_text_ui_file("data-file-ui");
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+        let profile = UserProfile {
+            name: "Grace".to_string(),
+        };
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        app.push_ui_file_with_data(&path, &profile)
+            .expect("data-bound UI file pushes into root");
+        let _ = fs::remove_file(&path);
+        app.render_with_output(&mut output)
+            .expect("pushed UI renders");
+
+        assert!(output_contains(&output, "User"));
+        assert!(output_contains(&output, "Grace"));
+        assert!(!output_contains(&output, "Ada"));
     }
 
     #[test]

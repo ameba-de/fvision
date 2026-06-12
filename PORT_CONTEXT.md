@@ -664,6 +664,13 @@ Current first slice:
       `push_ui_file(...)` validate/parse those UI roots and append the compiled
       retained widgets to the current application root; this is an additive
       build step, not live reconciliation yet
+    - `Application::push_ui_*_with_state(...)` and
+      `push_ui_*_with_data(...)` pre-bind initial form values across a UI root
+      before appending retained widgets; this bridges plain app state/data into
+      pushed UIs, but still does not provide live/two-way reconciliation
+    - `push_ui_spec_checked_with_state(...)` validates state against the full UI
+      root before mutating the application tree, giving generated adapters a
+      strict entry point
   - form buttons can now carry semantic action keys:
     - `button("~A~pply").action("apply")` records a stable action handle while
       still compiling to an ordinary command-emitting `Button`
