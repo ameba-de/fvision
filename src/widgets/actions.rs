@@ -436,7 +436,9 @@ impl CommandAction {
         }
         if self.menu_path.is_empty() {
             self.menu_path = other.menu_path;
-            self.update_full_label_from_menu_path();
+            if self.full_label.is_none() {
+                self.update_full_label_from_menu_path();
+            }
         }
         if self.hotkey.is_none() {
             self.hotkey = other.hotkey;

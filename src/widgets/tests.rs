@@ -2,16 +2,17 @@ use super::*;
 use crate::Size;
 use crate::core::{
     CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_CLOSE_ALL, CM_CUT, CM_DELETE, CM_EDIT,
-    CM_FILE_OPEN, CM_FILTER_CHANGED, CM_HELP, CM_HIDE, CM_NEW, CM_NEXT, CM_OK, CM_PASTE, CM_PREV,
-    CM_RECORD_HISTORY, CM_RESIZE, CM_SAVE, CM_STATUS_RESUME, CM_TILE, CM_WINDOW_LIST, CM_ZOOM,
-    Color, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
-    MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
+    CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILTER_CHANGED, CM_HELP, CM_HIDE, CM_NEW, CM_NEXT, CM_NO,
+    CM_OK, CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_RESIZE, CM_REVERT, CM_SAVE, CM_STATUS_PAUSE,
+    CM_STATUS_RESUME, CM_TILE, CM_WINDOW_LIST, CM_YES, CM_ZOOM, Color, CommandId,
+    ControlThemeContext, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
+    PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
 };
 use std::borrow::Cow;
 use std::{
     fs,
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, SystemTime},
 };
 
 use super::chdir_dialogs::directory_string_without_trailing_separator;
@@ -283,6 +284,92 @@ fn scroll_area_scrolls_horizontal_content_into_view() {
 
     let after = root.render();
     assert_eq!(after.get(4, 1).unwrap().symbol, "R");
+}
+
+#[test]
+fn scroll_area_self_focus_and_keyboard_scrolling_clamp_to_child_extent() {
+    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(2, 3, 4, 3))
+        .with_help_ctx(77)
+        .with_child(StaticText::new(WidgetId::new(2), Rect::new(7, 5, 5, 1), "Far away").into());
+    let clip = Rect::new(0, 0, 30, 20);
+
+    assert_eq!(scroll_area.help_ctx(), 77);
+    assert_eq!(scroll_area.first_focusable(), Some(WidgetId::new(1)));
+    assert_eq!(scroll_area.scrollbar_visibility(), (true, true));
+
+    assert!(scroll_area.scroll_to(99, 99));
+    assert_eq!(
+        scroll_area.child_origin_and_clip(Point::new(0, 0), clip),
+        Some((Point::new(-7, -1), Rect::new(2, 3, 3, 2)))
+    );
+
+    let home = scroll_area.route_event_to(
+        WidgetId::new(1),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Home,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(home.is_handled());
+    assert_eq!(
+        scroll_area.child_origin_and_clip(Point::new(0, 0), clip),
+        Some((Point::new(2, 3), Rect::new(2, 3, 3, 2)))
+    );
+
+    let end = scroll_area.route_event_to(
+        WidgetId::new(1),
+        &Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(end.is_handled());
+    assert_eq!(
+        scroll_area.child_origin_and_clip(Point::new(0, 0), clip),
+        Some((Point::new(-7, -1), Rect::new(2, 3, 3, 2)))
+    );
+}
+
+#[test]
+fn scroll_area_routes_mouse_wheel_and_child_hit_testing_through_viewport() {
+    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(1, 1, 5, 4)).with_child(
+        Button::new(
+            WidgetId::new(2),
+            Rect::new(0, 4, 4, 1),
+            "~O~k",
+            CommandId::new(42),
+        )
+        .into(),
+    );
+    let clip = Rect::new(0, 0, 20, 10);
+
+    assert_eq!(
+        scroll_area.focus_target_at(Point::new(1, 1), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+
+    let result = scroll_area.route_mouse_event_to(
+        WidgetId::new(1),
+        MouseEvent::ScrollDown {
+            position: Point::new(2, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(result.is_handled());
+
+    assert_eq!(
+        scroll_area.hit_test(Point::new(1, 4), Point::new(0, 0), clip),
+        Some(WidgetId::new(2))
+    );
+    assert_eq!(
+        scroll_area.focus_target_at(Point::new(1, 4), Point::new(0, 0), clip),
+        Some(WidgetId::new(2))
+    );
+    assert_eq!(
+        scroll_area.command_for(WidgetId::new(2)),
+        Some(CommandId::new(42))
+    );
 }
 
 #[test]
@@ -706,6 +793,83 @@ fn command_palette_options_select_surfaces_and_static_disabled_entries() {
 }
 
 #[test]
+fn command_palette_options_and_key_labels_cover_public_modes() {
+    let defaults = CommandPaletteOptions::new();
+    assert!(defaults.include_menu());
+    assert!(defaults.include_status_line());
+    assert!(!defaults.include_static_disabled());
+    assert!(!defaults.show_full_command_path());
+    assert!(!defaults.show_hotkeys());
+
+    let menu_only = CommandPaletteOptions::menu_only()
+        .with_full_command_path(true)
+        .with_hotkeys(true);
+    assert!(menu_only.include_menu());
+    assert!(!menu_only.include_status_line());
+    assert!(menu_only.show_full_command_path());
+    assert!(menu_only.show_hotkeys());
+
+    let status_only = CommandPaletteOptions::status_line_only()
+        .with_static_disabled(true)
+        .with_menu(true)
+        .with_status_line(false);
+    assert!(status_only.include_menu());
+    assert!(!status_only.include_status_line());
+    assert!(status_only.include_static_disabled());
+
+    let shifted_char = KeyEvent {
+        code: KeyCode::Char('q'),
+        modifiers: Modifiers {
+            control: true,
+            alt: true,
+            shift: true,
+        },
+    };
+    assert_eq!(
+        super::actions::command_palette_key_label(shifted_char),
+        "Ctrl+Alt+Shift+Q"
+    );
+    assert_eq!(
+        super::actions::command_palette_key_label(KeyEvent {
+            code: KeyCode::BackTab,
+            modifiers: Modifiers {
+                control: true,
+                alt: true,
+                shift: true,
+            },
+        }),
+        "Shift+Tab"
+    );
+
+    let labels = [
+        (KeyCode::Escape, "Esc"),
+        (KeyCode::Enter, "Enter"),
+        (KeyCode::Tab, "Tab"),
+        (KeyCode::Backspace, "Backspace"),
+        (KeyCode::Up, "Up"),
+        (KeyCode::Down, "Down"),
+        (KeyCode::Left, "Left"),
+        (KeyCode::Right, "Right"),
+        (KeyCode::Home, "Home"),
+        (KeyCode::End, "End"),
+        (KeyCode::PageUp, "PgUp"),
+        (KeyCode::PageDown, "PgDn"),
+        (KeyCode::Insert, "Ins"),
+        (KeyCode::Delete, "Del"),
+        (KeyCode::Function(12), "F12"),
+    ];
+    for (code, label) in labels {
+        assert_eq!(
+            super::actions::command_palette_key_label(KeyEvent {
+                code,
+                modifiers: Modifiers::default(),
+            }),
+            label
+        );
+    }
+}
+
+#[test]
 fn action_registry_builds_command_palette_entries() {
     let command = CommandId::new(720);
     let registry = ActionRegistry::new().with_action(
@@ -767,6 +931,89 @@ fn action_registry_respects_static_disabled_option() {
             .collect::<Vec<_>>(),
         vec![enabled, disabled]
     );
+}
+
+#[test]
+fn action_registry_merges_duplicate_action_metadata() {
+    let command = CommandId::new(734);
+    let key = KeyEvent {
+        code: KeyCode::Function(4),
+        modifiers: Modifiers::default(),
+    };
+    let mut registry = ActionRegistry::new();
+    assert!(registry.is_empty());
+
+    registry.add_action(
+        CommandAction::new("~O~pen", command)
+            .with_full_label("Primary ~O~pen")
+            .with_keyword("existing")
+            .disabled(),
+    );
+    registry.add_action(
+        CommandAction::new("Ignored", command)
+            .with_menu_path(["~F~ile", "~R~ecent"])
+            .with_status_label("~O~pen")
+            .with_hotkey("F4", key)
+            .with_hotkey_label("")
+            .with_status_hint("Open recent file")
+            .with_help_ctx(240)
+            .with_keywords(["existing", "recent"])
+            .with_enabled(true),
+    );
+
+    assert_eq!(registry.actions().len(), 1);
+    assert!(!registry.is_empty());
+    let action = registry.action(command).expect("action should merge");
+    assert_eq!(action.command(), command);
+    assert_eq!(action.label(), "~O~pen");
+    assert_eq!(action.full_label(), Some("Primary Open"));
+    assert_eq!(action.status_label(), Some("~O~pen"));
+    assert_eq!(action.menu_path().len(), 2);
+    assert_eq!(action.menu_path()[0].text(), "~F~ile");
+    assert_eq!(action.menu_path()[0].help_ctx(), HC_NO_CONTEXT);
+    assert_eq!(action.hotkey(), Some(key));
+    assert_eq!(action.hotkey_label(), Some("F4"));
+    assert_eq!(
+        action.status_hint().map(|hint| hint.as_ref()),
+        Some("Open recent file")
+    );
+    assert_eq!(action.help_ctx(), 240);
+    assert_eq!(
+        action.keywords(),
+        &["existing".to_string(), "recent".to_string()]
+    );
+    assert!(action.enabled());
+
+    let entry = action.command_palette_entry();
+    assert_eq!(entry.label(), "Open");
+    assert_eq!(entry.full_label(), Some("Primary Open"));
+    assert_eq!(entry.hotkey_label(), Some("F4"));
+}
+
+#[test]
+fn command_palette_entry_push_merges_duplicate_command_metadata() {
+    let command = CommandId::new(739);
+    let mut entries = Vec::new();
+    let mut seen = std::collections::BTreeMap::new();
+
+    super::actions::push_command_palette_entry(
+        &mut entries,
+        &mut seen,
+        CommandPaletteEntry::new("Open", command).with_keywords(["file"]),
+    );
+    super::actions::push_command_palette_entry(
+        &mut entries,
+        &mut seen,
+        CommandPaletteEntry::new("Open duplicate", command)
+            .with_full_label("File / Open")
+            .with_hotkey_label("F3")
+            .with_keywords(["file", "load"]),
+    );
+
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].label(), "Open");
+    assert_eq!(entries[0].full_label(), Some("File / Open"));
+    assert_eq!(entries[0].hotkey_label(), Some("F3"));
 }
 
 #[test]
@@ -1168,6 +1415,53 @@ fn filter_input_clears_on_escape_and_emits_change_command() {
 }
 
 #[test]
+fn filter_input_custom_change_command_and_escape_mode_are_configurable() {
+    let command = CommandId::new(716);
+    let mut input = FilterInput::new(WidgetId::new(1), Rect::new(2, 3, 10, 1), 10)
+        .with_help_ctx(88)
+        .with_change_command(command)
+        .with_clear_on_escape(false)
+        .with_text("query");
+
+    assert_eq!(input.id(), WidgetId::new(1));
+    assert_eq!(input.bounds(), Rect::new(2, 3, 10, 1));
+    assert_eq!(input.help_ctx(), 88);
+    assert_eq!(input.change_command(), command);
+
+    let escape = input.route_event_to(
+        WidgetId::new(1),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert_eq!(escape, EventResult::ignored());
+    assert_eq!(input.text(), "query");
+
+    let typed = input.route_event_to(
+        WidgetId::new(1),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Char('!'),
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert_eq!(typed.command_id(), Some(command));
+    assert_eq!(typed.focus(), Some(WidgetId::new(1)));
+    assert_eq!(input.text(), "!");
+
+    assert_eq!(
+        input.route_event_to(
+            WidgetId::new(999),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+}
+
+#[test]
 fn command_palette_absorbs_filter_change_commands() {
     let mut palette = CommandPalette::new(
         WidgetId::new(1),
@@ -1189,6 +1483,276 @@ fn command_palette_absorbs_filter_change_commands() {
     assert_eq!(palette.filter.text(), "f");
     assert_eq!(result.command_id(), None);
     assert_eq!(result.focus(), Some(palette.filter.id()));
+    assert_eq!(palette.selected_command(), Some(CommandId::new(70)));
+}
+
+#[test]
+fn command_palette_hit_testing_and_focus_targets_cover_dialog_controls() {
+    let palette = CommandPalette::with_bounds(
+        WidgetId::new(1),
+        "Palette",
+        Rect::new(2, 2, 60, 20),
+        [
+            CommandPaletteEntry::new("Open", CommandId::new(70)),
+            CommandPaletteEntry::new("Close", CommandId::new(71)),
+        ],
+    );
+    let clip = Rect::new(0, 0, 80, 30);
+
+    assert_eq!(
+        palette.hit_test(Point::new(4, 5), Point::new(0, 0), clip),
+        Some(palette.filter.id())
+    );
+    assert_eq!(
+        palette.focus_target_at(Point::new(4, 8), Point::new(0, 0), clip),
+        Some(palette.list.id())
+    );
+    assert_eq!(
+        palette.hit_test(Point::new(4, 18), Point::new(0, 0), clip),
+        Some(palette.display_options.id())
+    );
+    assert_eq!(
+        palette.focus_target_at(Point::new(50, 5), Point::new(0, 0), clip),
+        Some(palette.buttons[0].id())
+    );
+    assert_eq!(
+        palette.focus_target_at(Point::new(30, 21), Point::new(0, 0), clip),
+        Some(palette.id())
+    );
+}
+
+#[test]
+fn command_palette_shell_helpers_cover_focus_help_and_pointer_lifecycle() {
+    let mut palette = CommandPalette::with_bounds(
+        WidgetId::new(1),
+        "Palette",
+        Rect::new(2, 2, 60, 20),
+        [CommandPaletteEntry::new("Open", CommandId::new(70))],
+    )
+    .with_title("Commands")
+    .with_help_ctx(321)
+    .with_palette_family(PaletteFamily::Secondary);
+    let clip = Rect::new(0, 0, 80, 30);
+
+    assert_eq!(palette.id(), WidgetId::new(1));
+    assert_eq!(palette.title(), "Commands");
+    assert_eq!(palette.bounds(), Rect::new(2, 2, 60, 20));
+    assert_eq!(palette.help_ctx(), 321);
+    assert_eq!(palette.first_focusable(), Some(palette.filter.id()));
+    assert_eq!(palette.help_ctx_for(palette.filter.id()), Some(321));
+    assert_eq!(palette.help_ctx_for(WidgetId::new(999)), None);
+    assert_eq!(palette.feedback_for(palette.filter.id()), None);
+    assert_eq!(
+        palette.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('o'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        palette.find_button_by_role(ButtonRole::Default)
+    );
+
+    let mut focusable = Vec::new();
+    palette.collect_focusable_ids(&mut focusable);
+    assert_eq!(
+        focusable,
+        vec![
+            palette.filter.id(),
+            palette.list.id(),
+            palette.display_options.id(),
+            palette.buttons[0].id(),
+            palette.buttons[1].id(),
+        ]
+    );
+
+    palette.apply_focus_change(None, Some(palette.filter.id()));
+    assert!(
+        palette
+            .text_cursor_position(Point::new(0, 0), clip, Some(palette.filter.id()))
+            .is_some()
+    );
+    palette.apply_focus_change(Some(palette.filter.id()), None);
+    assert_eq!(
+        palette.text_cursor_position(Point::new(0, 0), clip, None),
+        None
+    );
+
+    assert!(!palette.cancel_pointer_interaction(palette.id()));
+    assert!(!palette.cancel_pointer_interaction(palette.filter.id()));
+    assert!(!palette.cancel_pointer_interaction(WidgetId::new(999)));
+    assert_eq!(
+        palette.route_event_to(
+            WidgetId::new(999),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        palette.route_mouse_event_to(
+            palette.id(),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(2, 2),
+            },
+            Point::new(0, 0),
+            Rect::new(70, 20, 5, 5),
+        ),
+        EventResult::ignored()
+    );
+
+    palette.recenter_within(Rect::new(0, 0, 100, 40));
+    assert_eq!(palette.bounds().origin, Point::new(20, 10));
+}
+
+#[test]
+fn command_palette_mouse_toggles_display_options_and_close_frame_cancels() {
+    let mut palette = CommandPalette::with_bounds(
+        WidgetId::new(1),
+        "Palette",
+        Rect::new(2, 2, 60, 20),
+        [CommandPaletteEntry::new("Tile", CommandId::new(70)).with_full_label("Window / Tile")],
+    );
+    let clip = Rect::new(0, 0, 80, 30);
+    let full_path_checkbox = Point::new(4, 18);
+
+    assert_eq!(
+        palette.route_mouse_event_to(
+            palette.display_options.id(),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: full_path_checkbox,
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::handled()
+    );
+    let result = palette.route_mouse_event_to(
+        palette.display_options.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: full_path_checkbox,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(result.command_id(), None);
+    assert_eq!(result.focus(), Some(palette.display_options.id()));
+    assert!(palette.display_options.is_checked(0));
+    assert_eq!(palette.list.items, vec!["Window / Tile".to_string()]);
+    assert!(palette.cancel_pointer_interaction(palette.display_options.id()));
+
+    let close_button = Point::new(4, 2);
+    assert!(
+        palette
+            .route_mouse_event_to(
+                palette.id(),
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    position: close_button,
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert_eq!(
+        palette.route_mouse_event_to(
+            palette.id(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position: close_button,
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::command(CM_CANCEL)
+    );
+}
+
+#[test]
+fn command_palette_escape_enter_hotkeys_and_button_commands_are_modal() {
+    let mut palette = CommandPalette::new(
+        WidgetId::new(1),
+        "Palette",
+        [CommandPaletteEntry::new("Open", CommandId::new(70))],
+    );
+
+    assert_eq!(
+        palette.route_event_to(
+            palette.filter.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::command(CM_CANCEL)
+    );
+    assert_eq!(
+        palette.route_event_to(
+            palette.filter.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::command(CM_OK)
+    );
+    assert_eq!(
+        palette.route_event_to(
+            palette.filter.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('o'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        ),
+        EventResult::command(CM_OK)
+    );
+
+    let ok_button = palette.find_button_by_role(ButtonRole::Default).unwrap();
+    assert_eq!(
+        palette.route_command_to(ok_button, CM_OK, &mut None),
+        EventResult::command(CM_OK)
+    );
+    assert_eq!(
+        palette.command_enabled_for(ok_button, CM_OK, false),
+        Some(true)
+    );
+
+    let empty_palette = CommandPalette::new(WidgetId::new(20), "Empty", Vec::new());
+    let empty_ok = empty_palette
+        .find_button_by_role(ButtonRole::Default)
+        .unwrap();
+    assert_eq!(
+        empty_palette.command_enabled_for(empty_ok, CM_OK, false),
+        Some(false)
+    );
+}
+
+#[test]
+fn command_palette_entry_merges_only_missing_metadata_and_unique_keywords() {
+    let mut entry = CommandPaletteEntry::new("Open", CommandId::new(70))
+        .with_full_label("File / Open")
+        .with_keywords(["file", "open"]);
+
+    entry.merge_missing_metadata(
+        CommandPaletteEntry::new("Open", CommandId::new(70))
+            .with_full_label("Ignored / Open")
+            .with_hotkey_label("Ctrl+O")
+            .with_keywords(["open", "load"]),
+    );
+
+    assert_eq!(entry.full_label(), Some("File / Open"));
+    assert_eq!(entry.hotkey_label(), Some("Ctrl+O"));
+    let palette =
+        CommandPalette::new(WidgetId::new(1), "Palette", [entry]).with_filter_text("load");
     assert_eq!(palette.selected_command(), Some(CommandId::new(70)));
 }
 
@@ -1259,6 +1823,57 @@ fn command_palette_can_show_hotkey_labels_in_visible_rows() {
             "Window / Tile    Alt+T".to_string(),
             "File / Samples / Message Box    Alt+B".to_string()
         ]
+    );
+}
+
+#[test]
+fn command_palette_captions_preserve_display_option_state() {
+    let palette = CommandPalette::new(
+        WidgetId::new(1),
+        "Palette",
+        [CommandPaletteEntry::new("Tile", CommandId::new(70))
+            .with_full_label("Window / Tile")
+            .with_hotkey_label("Alt+T")],
+    )
+    .with_full_command_path(true)
+    .with_hotkeys(true)
+    .with_captions(
+        CommandPaletteCaptions::default()
+            .with_filter("Search")
+            .with_commands("Matches")
+            .with_display_options("View")
+            .with_full_command_path("Full path")
+            .with_show_hotkeys("Keys")
+            .with_open("Run")
+            .with_cancel("Dismiss"),
+    );
+
+    assert_eq!(palette.captions.filter, "Search");
+    assert_eq!(palette.captions.commands, "Matches");
+    assert_eq!(palette.captions.display_options, "View");
+    assert_eq!(palette.display_options.item_text(0), Some("Full path"));
+    assert_eq!(palette.display_options.item_text(1), Some("Keys"));
+    assert!(palette.display_options.is_checked(0));
+    assert!(palette.display_options.is_checked(1));
+    assert_eq!(
+        palette.list.items,
+        vec!["Window / Tile    Alt+T".to_string()]
+    );
+    assert_eq!(
+        palette
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_OK)
+            .map(Button::label),
+        Some("Run")
+    );
+    assert_eq!(
+        palette
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_CANCEL)
+            .map(Button::label),
+        Some("Dismiss")
     );
 }
 
@@ -1554,6 +2169,200 @@ fn focused_standard_dialogs_keep_unrelated_global_commands_enabled() {
 }
 
 #[test]
+fn widget_node_window_shell_helpers_delegate_without_affecting_non_shells() {
+    let mut window: WidgetNode = Window::new(WidgetId::new(10), "Main", Rect::new(1, 2, 20, 8))
+        .with_number(7)
+        .into();
+
+    assert!(window.is_tileable_window_shell());
+    assert!(window.is_visible_window_shell());
+    assert_eq!(window.window_list_title(), Some("Main"));
+    assert_eq!(window.window_number(), 7);
+
+    assert!(window.hide_window_shell());
+    assert!(window.is_hidden_window_shell());
+    assert!(!window.is_visible_window_shell());
+    assert!(!window.hide_window_shell());
+
+    assert!(window.show_window_shell());
+    window.locate_tileable_window(Rect::new(3, 4, 18, 6));
+    assert_eq!(window.bounds(), Rect::new(3, 4, 18, 6));
+
+    let mut text: WidgetNode =
+        StaticText::new(WidgetId::new(20), Rect::new(0, 0, 4, 1), "Info").into();
+    assert!(!text.is_dialog_shell());
+    assert!(!text.is_tileable_window_shell());
+    assert!(!text.is_hidden_window_shell());
+    assert!(!text.hide_window_shell());
+    assert!(!text.show_window_shell());
+    assert_eq!(text.window_list_title(), None);
+    assert_eq!(text.window_number(), 0);
+
+    let original_bounds = text.bounds();
+    text.locate_tileable_window(Rect::new(9, 9, 9, 9));
+    assert_eq!(text.bounds(), original_bounds);
+}
+
+#[test]
+fn widget_node_direct_command_controls_expose_metadata_and_pointer_lifecycle() {
+    let command = CommandId::new(707);
+    let mut button: WidgetNode =
+        Button::new(WidgetId::new(30), Rect::new(2, 2, 8, 1), "~R~un", command)
+            .with_role(ButtonRole::Default)
+            .with_help_ctx(88)
+            .into();
+
+    assert_eq!(button.id(), WidgetId::new(30));
+    assert_eq!(button.first_focusable(), Some(WidgetId::new(30)));
+    assert_eq!(
+        button.find_button_by_role(ButtonRole::Default),
+        Some(WidgetId::new(30))
+    );
+    assert_eq!(
+        button.role_for(WidgetId::new(30)),
+        Some(ButtonRole::Default)
+    );
+    assert_eq!(button.command_for(WidgetId::new(30)), Some(command));
+    assert_eq!(button.help_ctx_for(WidgetId::new(30)), Some(88));
+    assert_eq!(
+        button.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('r'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(WidgetId::new(30))
+    );
+    let key_command = button.route_event_to(
+        WidgetId::new(30),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert_eq!(key_command.command_id(), Some(command));
+
+    let clip = Rect::new(0, 0, 20, 10);
+    assert!(
+        button
+            .route_mouse_event_to(
+                WidgetId::new(30),
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    position: Point::new(3, 2),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert!(button.cancel_pointer_interaction(WidgetId::new(30)));
+    let canceled_up = button.route_mouse_event_to(
+        WidgetId::new(30),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(3, 2),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(canceled_up.is_handled());
+    assert_eq!(canceled_up.command_id(), None);
+
+    let icon: WidgetNode = CommandIcon::new(
+        WidgetId::new(40),
+        Rect::new(1, 1, 3, 1),
+        "[*]",
+        CommandId::new(808),
+    )
+    .with_help_ctx(99)
+    .into();
+    assert_eq!(
+        icon.command_for(WidgetId::new(40)),
+        Some(CommandId::new(808))
+    );
+    assert_eq!(icon.help_ctx_for(WidgetId::new(40)), Some(99));
+    assert_eq!(
+        icon.hit_test(Point::new(2, 1), Point::new(0, 0), clip),
+        Some(WidgetId::new(40))
+    );
+    assert_eq!(
+        icon.focus_target_at(Point::new(2, 1), Point::new(0, 0), clip),
+        None
+    );
+}
+
+#[test]
+fn widget_node_scroll_area_delegates_nested_focus_hotkeys_and_text_lookup() {
+    let command = CommandId::new(909);
+    let mut node: WidgetNode = ScrollArea::new(WidgetId::new(1), Rect::new(2, 2, 18, 5))
+        .with_child(
+            Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "~N~ame")
+                .with_link(WidgetId::new(3))
+                .with_markers(true)
+                .into(),
+        )
+        .with_child(
+            InputLine::new(WidgetId::new(3), Rect::new(10, 1, 6, 1), 12)
+                .with_text("Ada")
+                .with_help_ctx(33)
+                .into(),
+        )
+        .with_child(Button::new(WidgetId::new(4), Rect::new(1, 3, 6, 1), "~O~k", command).into())
+        .into();
+    let clip = Rect::new(0, 0, 40, 15);
+
+    let mut focusable = Vec::new();
+    node.collect_focusable_ids(&mut focusable);
+    assert_eq!(node.first_focusable(), Some(WidgetId::new(3)));
+    assert_eq!(focusable, vec![WidgetId::new(3), WidgetId::new(4)]);
+    assert_eq!(
+        node.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('n'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(WidgetId::new(3))
+    );
+    assert_eq!(
+        node.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('o'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(WidgetId::new(4))
+    );
+    assert_eq!(node.command_for(WidgetId::new(4)), Some(command));
+    assert_eq!(
+        node.input_line_text_owned(WidgetId::new(3)),
+        Some("Ada".to_string())
+    );
+    assert_eq!(node.help_ctx_for(WidgetId::new(3)), Some(33));
+    assert_eq!(
+        node.focus_target_at(Point::new(13, 3), Point::new(0, 0), clip),
+        Some(WidgetId::new(3))
+    );
+
+    let typed = node.route_event_to(
+        WidgetId::new(3),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Char('!'),
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(typed.is_handled());
+    assert_eq!(
+        node.input_line_text_owned(WidgetId::new(3)),
+        Some("!".to_string())
+    );
+}
+
+#[test]
 fn colored_text_uses_explicit_attribute_in_color_mode() {
     let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Color", 0x1E);
     text.apply_theme(
@@ -1610,6 +2419,34 @@ fn colored_text_supports_center_marker() {
 
     assert_eq!(surface.get(5, 0).unwrap().symbol, "H");
     assert_eq!(surface.get(6, 0).unwrap().symbol, "i");
+}
+
+#[test]
+fn colored_text_clears_bounds_wraps_lines_and_strips_dos_line_endings() {
+    let style = Style::new(Color::Rgb(1, 2, 3), Color::Rgb(4, 5, 6));
+    let text = ColoredText::new_with_style(
+        WidgetId::new(1),
+        Rect::new(0, 0, 4, 4),
+        "ab cd\r\n\u{3}xy",
+        style,
+    );
+    let mut surface = Surface::new(Size::new(4, 4));
+
+    text.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 4, 4),
+        Point::new(0, 0),
+    );
+
+    assert_eq!(surface.get(0, 0).unwrap().symbol, "a");
+    assert_eq!(surface.get(1, 0).unwrap().symbol, "b");
+    assert_eq!(surface.get(0, 1).unwrap().symbol, "c");
+    assert_eq!(surface.get(1, 1).unwrap().symbol, "d");
+    assert_eq!(surface.get(1, 2).unwrap().symbol, "x");
+    assert_eq!(surface.get(2, 2).unwrap().symbol, "y");
+    assert_eq!(surface.get(0, 3).unwrap().symbol, " ");
+    assert_eq!(surface.get(0, 3).unwrap().style, style);
 }
 
 #[test]
@@ -1764,6 +2601,57 @@ fn input_line_replaces_selection_when_typing() {
 }
 
 #[test]
+fn input_line_clamps_content_selection_and_ignores_unowned_input() {
+    let mut input = InputLine::new(WidgetId::new(1), Rect::new(1, 2, 5, 1), 3).with_help_ctx(42);
+
+    let feedback = input.set_text_content("abcdef");
+    assert!(feedback.is_none());
+    assert_eq!(input.id(), WidgetId::new(1));
+    assert_eq!(input.bounds(), Rect::new(1, 2, 5, 1));
+    assert_eq!(input.help_ctx(), 42);
+    assert_eq!(input.text(), "abc");
+    assert_eq!(input.char_len(), 3);
+    assert_eq!(input.selection_range(), Some((0, 3)));
+
+    input.cursor = 99;
+    input.selection_anchor = Some(99);
+    input.clamp_state();
+    assert_eq!(input.cursor, 3);
+    assert_eq!(input.selection_anchor, Some(3));
+    assert_eq!(input.selection_range(), None);
+
+    assert_eq!(
+        input.route_event_to(
+            WidgetId::new(999),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        input.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('\n'),
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::handled()
+    );
+    assert_eq!(input.text(), "abc");
+    assert_eq!(
+        input.hit_test(Point::new(2, 2), Point::new(0, 0), Rect::new(0, 0, 10, 5)),
+        Some(WidgetId::new(1))
+    );
+    assert_eq!(
+        input.hit_test(Point::new(2, 2), Point::new(0, 0), Rect::new(8, 8, 1, 1)),
+        None
+    );
+}
+
+#[test]
 fn modal_input_line_enter_returns_ok_when_valid() {
     let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
         .with_text("abc")
@@ -1872,6 +2760,57 @@ fn timed_dialog_text_initially_shows_full_requested_seconds() {
 }
 
 #[test]
+fn expired_timed_dialog_reports_cancel_without_live_timer() {
+    let dialog = TimedDialog::with_deadline(
+        WidgetId::new(1),
+        "Expired",
+        Rect::new(0, 0, 20, 5),
+        SystemTime::UNIX_EPOCH,
+    )
+    .with_help_ctx(77)
+    .with_palette_family(PaletteFamily::Secondary);
+
+    assert_eq!(dialog.title(), "Expired");
+    assert_eq!(dialog.help_ctx(), 77);
+    assert_eq!(dialog.deadline(), SystemTime::UNIX_EPOCH);
+    assert_eq!(dialog.remaining_secs(), 0);
+    assert!(dialog.is_expired());
+    assert!(!dialog.has_live_timer());
+    assert_eq!(dialog.periodic_command(), Some(CM_CANCEL));
+}
+
+#[test]
+fn live_timed_dialog_forwards_dialog_queries_to_children() {
+    let dialog = TimedDialog::with_deadline(
+        WidgetId::new(1),
+        "Live",
+        Rect::new(2, 2, 24, 7),
+        SystemTime::now() + Duration::from_secs(30),
+    )
+    .with_child(
+        Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK)
+            .default()
+            .into(),
+    );
+    let mut focusable = Vec::new();
+
+    dialog.collect_focusable_ids(&mut focusable);
+
+    assert!(dialog.has_live_timer());
+    assert_eq!(dialog.periodic_command(), None);
+    assert_eq!(focusable, vec![WidgetId::new(2)]);
+    assert_eq!(dialog.first_focusable(), Some(WidgetId::new(2)));
+    assert_eq!(
+        dialog.find_button_by_role(ButtonRole::Default),
+        Some(WidgetId::new(2))
+    );
+    assert_eq!(dialog.command_for(WidgetId::new(2)), Some(CM_OK));
+    assert_eq!(dialog.role_for(WidgetId::new(2)), Some(ButtonRole::Default));
+    assert!(dialog.contains_id(WidgetId::new(2)));
+    assert!(!dialog.contains_id(WidgetId::new(99)));
+}
+
+#[test]
 fn timed_dialog_draws_countdown_in_close_gadget_slot() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
@@ -1964,6 +2903,571 @@ fn param_text_formats_basic_placeholders() {
         ]);
 
     assert_eq!(text.formatted_text(), "12 FF items ! %");
+}
+
+#[test]
+fn param_text_formats_lossy_placeholders_and_reports_real_param_changes() {
+    let mut text = ParamText::new(WidgetId::new(1), Rect::new(0, 0, 30, 1), "%u %c %c %z %d %");
+
+    assert!(text.set_params(vec![
+        ParamTextArg::from(-5),
+        ParamTextArg::from(65u32),
+        ParamTextArg::from(""),
+        ParamTextArg::from(42),
+    ]));
+    assert_eq!(text.formatted_text(), "0 A ? %z 42 %");
+    assert!(!text.set_params(vec![
+        ParamTextArg::from(-5),
+        ParamTextArg::from(65u32),
+        ParamTextArg::from(""),
+        ParamTextArg::from(42),
+    ]));
+    assert!(text.set_params(vec![
+        ParamTextArg::from(7),
+        ParamTextArg::from('B'),
+        ParamTextArg::from("cat"),
+        ParamTextArg::from(9),
+    ]));
+    assert_eq!(text.formatted_text(), "7 B c %z 9 %");
+}
+
+#[test]
+fn static_and_param_text_metadata_wrapping_and_clipping_are_stable() {
+    let mut static_text =
+        StaticText::new(WidgetId::new(1), Rect::new(1, 1, 4, 3), "ab cd\n\nlongword")
+            .with_help_ctx(12);
+    let theme = Theme::default();
+    static_text.apply_control_theme(&theme.control_themes(ControlThemeContext::Desktop));
+
+    assert_eq!(static_text.id(), WidgetId::new(1));
+    assert_eq!(static_text.bounds(), Rect::new(1, 1, 4, 3));
+    assert_eq!(static_text.help_ctx(), 12);
+
+    let mut surface = Surface::new(Size::new(8, 5));
+    static_text.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 8, 5),
+        Point::new(0, 0),
+    );
+    assert_eq!(surface.get(1, 1).unwrap().symbol, "a");
+    assert_eq!(surface.get(1, 2).unwrap().symbol, "c");
+    assert_eq!(surface.get(1, 3).unwrap().symbol, " ");
+
+    let before = surface.clone();
+    StaticText::new(WidgetId::new(2), Rect::new(0, 0, 0, 2), "hidden").draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 8, 5),
+        Point::new(0, 0),
+    );
+    assert_eq!(surface, before);
+
+    let param = ParamText::new(WidgetId::new(3), Rect::new(0, 0, 4, 2), "%s %d")
+        .with_help_ctx(34)
+        .with_params(vec![ParamTextArg::from("word"), ParamTextArg::from(9)]);
+    assert_eq!(param.id(), WidgetId::new(3));
+    assert_eq!(param.bounds(), Rect::new(0, 0, 4, 2));
+    assert_eq!(param.help_ctx(), 34);
+
+    let mut surface = Surface::new(Size::new(6, 3));
+    param.draw(
+        &mut surface,
+        Point::new(1, 1),
+        Rect::new(0, 0, 6, 3),
+        Point::new(0, 0),
+    );
+    assert_eq!(surface.get(1, 1).unwrap().symbol, "w");
+    assert_eq!(surface.get(1, 2).unwrap().symbol, "9");
+}
+
+#[test]
+fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
+    struct Case {
+        name: &'static str,
+        node: WidgetNode,
+        id: WidgetId,
+        bounds: Rect,
+        focusable: bool,
+        command: Option<CommandId>,
+    }
+
+    let rect = Rect::new(1, 1, 12, 2);
+    let cases = vec![
+        Case {
+            name: "static text",
+            node: StaticText::new(WidgetId::new(1), rect, "plain")
+                .with_help_ctx(101)
+                .into(),
+            id: WidgetId::new(1),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "param text",
+            node: ParamText::new(WidgetId::new(2), rect, "%s")
+                .with_help_ctx(102)
+                .with_params(vec![ParamTextArg::from("value")])
+                .into(),
+            id: WidgetId::new(2),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "timed dialog text",
+            node: TimedDialogText::new(WidgetId::new(3), rect, 5)
+                .with_help_ctx(103)
+                .into(),
+            id: WidgetId::new(3),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "colored text",
+            node: ColoredText::new(WidgetId::new(4), rect, "colored", 0x1e)
+                .with_help_ctx(104)
+                .into(),
+            id: WidgetId::new(4),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "file info pane",
+            node: FileInfoPane::new(WidgetId::new(5), rect)
+                .with_help_ctx(105)
+                .with_contents("/tmp/file", "1K")
+                .into(),
+            id: WidgetId::new(5),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "status text",
+            node: StatusText::new(WidgetId::new(6), rect, CommandId::new(600), "ready")
+                .with_help_ctx(106)
+                .into(),
+            id: WidgetId::new(6),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "clock view",
+            node: ClockView::new(WidgetId::new(7), rect)
+                .with_help_ctx(107)
+                .into(),
+            id: WidgetId::new(7),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "label",
+            node: Label::new(WidgetId::new(8), rect, "~N~ame")
+                .with_help_ctx(108)
+                .into(),
+            id: WidgetId::new(8),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "history trigger",
+            node: History::new(WidgetId::new(9), rect, WidgetId::new(90), 9)
+                .with_help_ctx(109)
+                .into(),
+            id: WidgetId::new(9),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "browse input",
+            node: BrowseInputLine::new(WidgetId::new(10), rect, 20, 10)
+                .with_help_ctx(110)
+                .into(),
+            id: WidgetId::new(10),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "filter input",
+            node: FilterInput::new(WidgetId::new(11), rect, 20)
+                .with_help_ctx(111)
+                .into(),
+            id: WidgetId::new(11),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "browse button",
+            node: BrowseButton::new(
+                WidgetId::new(12),
+                rect,
+                "~B~rowse",
+                CommandId::new(1200),
+                WidgetId::new(10),
+            )
+            .with_help_ctx(112)
+            .into(),
+            id: WidgetId::new(12),
+            bounds: rect,
+            focusable: true,
+            command: Some(CommandId::new(1200)),
+        },
+        Case {
+            name: "drop down",
+            node: DropDown::new(WidgetId::new(13), rect, ["one", "two"])
+                .with_help_ctx(113)
+                .into(),
+            id: WidgetId::new(13),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "progress bar",
+            node: ProgressBar::new(WidgetId::new(14), rect, 0, 10)
+                .with_help_ctx(114)
+                .into(),
+            id: WidgetId::new(14),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "gauge",
+            node: Gauge::new(WidgetId::new(15), rect, 0, 10)
+                .with_help_ctx(115)
+                .into(),
+            id: WidgetId::new(15),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "percent gauge",
+            node: PercentGauge::new(WidgetId::new(16), rect, 0, 10)
+                .with_help_ctx(116)
+                .into(),
+            id: WidgetId::new(16),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "bar gauge",
+            node: BarGauge::new(WidgetId::new(17), rect, 0, 10)
+                .with_help_ctx(117)
+                .into(),
+            id: WidgetId::new(17),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "arrow gauge",
+            node: ArrowGauge::new(WidgetId::new(18), rect, 0, 10, true)
+                .with_help_ctx(118)
+                .into(),
+            id: WidgetId::new(18),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "spinner gauge",
+            node: SpinnerGauge::new(WidgetId::new(19), rect)
+                .with_help_ctx(119)
+                .into(),
+            id: WidgetId::new(19),
+            bounds: rect,
+            focusable: false,
+            command: None,
+        },
+        Case {
+            name: "input long",
+            node: InputLong::new(WidgetId::new(20), rect, 8, -10, 10)
+                .with_help_ctx(120)
+                .into(),
+            id: WidgetId::new(20),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "input line",
+            node: InputLine::new(WidgetId::new(21), rect, 20)
+                .with_help_ctx(121)
+                .into(),
+            id: WidgetId::new(21),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "modal input line",
+            node: ModalInputLine::new(WidgetId::new(22), rect, 20)
+                .with_help_ctx(122)
+                .into(),
+            id: WidgetId::new(22),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "list box",
+            node: ListBox::new(WidgetId::new(23), rect, ["one", "two"])
+                .with_help_ctx(123)
+                .into(),
+            id: WidgetId::new(23),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "edit list box",
+            node: EditListBox::new(WidgetId::new(24), rect, ["one", "two"])
+                .with_help_ctx(124)
+                .into(),
+            id: WidgetId::new(24),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "tree view",
+            node: TreeView::new(WidgetId::new(25), rect, TreeViewNode::new("root"))
+                .with_help_ctx(125)
+                .into(),
+            id: WidgetId::new(25),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "command radio buttons",
+            node: CommandRadioButtons::new(
+                WidgetId::new(26),
+                rect,
+                [("~O~ne", CommandId::new(2600))],
+            )
+            .with_help_ctx(126)
+            .into(),
+            id: WidgetId::new(26),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "command check boxes",
+            node: CommandCheckBoxes::new(
+                WidgetId::new(27),
+                rect,
+                [("~O~ne", CommandId::new(2700))],
+            )
+            .with_help_ctx(127)
+            .into(),
+            id: WidgetId::new(27),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "command icon",
+            node: CommandIcon::new(WidgetId::new(28), rect, "*", CommandId::new(2800))
+                .with_help_ctx(128)
+                .into(),
+            id: WidgetId::new(28),
+            bounds: rect,
+            focusable: false,
+            command: Some(CommandId::new(2800)),
+        },
+        Case {
+            name: "radio buttons",
+            node: RadioButtons::new(WidgetId::new(29), rect, ["~O~ne"])
+                .with_help_ctx(129)
+                .into(),
+            id: WidgetId::new(29),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "check boxes",
+            node: CheckBoxes::new(WidgetId::new(30), rect, ["~O~ne"])
+                .with_help_ctx(130)
+                .into(),
+            id: WidgetId::new(30),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "multi check boxes",
+            node: MultiCheckBoxes::new(WidgetId::new(31), rect, ["~O~ne"], 2, " ?")
+                .with_help_ctx(131)
+                .into(),
+            id: WidgetId::new(31),
+            bounds: rect,
+            focusable: true,
+            command: None,
+        },
+        Case {
+            name: "button",
+            node: Button::new(WidgetId::new(32), rect, "~O~K", CommandId::new(3200))
+                .with_help_ctx(132)
+                .into(),
+            id: WidgetId::new(32),
+            bounds: rect,
+            focusable: true,
+            command: Some(CommandId::new(3200)),
+        },
+    ];
+
+    let theme = Theme::default();
+    let clip = Rect::new(0, 0, 40, 10);
+    let mouse = MouseEvent::Down {
+        position: Point::new(99, 99),
+        button: MouseButton::Left,
+    };
+    let key = Event::Key(KeyEvent {
+        code: KeyCode::Char('x'),
+        modifiers: Modifiers::default(),
+    });
+
+    for mut case in cases {
+        assert_eq!(case.node.id(), case.id, "{}", case.name);
+        assert_eq!(case.node.bounds(), case.bounds, "{}", case.name);
+        assert!(case.node.contains_id(case.id), "{}", case.name);
+        assert!(!case.node.contains_id(WidgetId::new(9999)), "{}", case.name);
+        assert_eq!(
+            case.node.help_ctx_for(case.id),
+            Some(100 + case.id.0 as HelpContext),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            case.node.command_for(case.id),
+            case.command,
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            case.node.first_focusable(),
+            case.focusable.then_some(case.id),
+            "{}",
+            case.name
+        );
+
+        let mut focusable = Vec::new();
+        case.node.collect_focusable_ids(&mut focusable);
+        assert_eq!(
+            focusable.contains(&case.id),
+            case.focusable,
+            "{}",
+            case.name
+        );
+
+        case.node.apply_theme(&theme);
+        case.node
+            .apply_theme_in_context(&theme, ControlThemeContext::Dialog(PaletteFamily::Primary));
+        assert_eq!(
+            case.node.route_event_to(WidgetId::new(9999), &key),
+            EventResult::ignored(),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            case.node
+                .route_mouse_event_to(WidgetId::new(9999), mouse, Point::new(0, 0), clip),
+            EventResult::ignored(),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            case.node
+                .hit_test(Point::new(99, 99), Point::new(0, 0), clip),
+            None,
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            case.node
+                .focus_target_at(Point::new(99, 99), Point::new(0, 0), clip),
+            None,
+            "{}",
+            case.name
+        );
+        assert!(
+            !case.node.cancel_pointer_interaction(WidgetId::new(9999)),
+            "{}",
+            case.name
+        );
+    }
+}
+
+#[test]
+fn text_helpers_cover_mnemonics_graphemes_columns_and_menu_highlights() {
+    assert_eq!(super::text::marked_text_width("~O~pen ~~"), 5);
+    assert_eq!(super::text::text_mnemonic("E~x~it"), Some('X'));
+    assert_eq!(super::text::text_mnemonic("Plain"), None);
+    assert_eq!(super::text::text_mnemonic("Save~"), None);
+    assert_eq!(super::text::byte_index_at_char("aé文", 2), 3);
+    assert_eq!(super::text::byte_index_at_char("aé文", 99), "aé文".len());
+    assert_eq!(
+        super::text::colored_text_dos_style(0x1E),
+        Style::new(Color::Rgb(0xFF, 0xFF, 0x55), Color::Rgb(0x00, 0x00, 0xAA))
+    );
+    assert_eq!(
+        super::text::colored_text_dos_style(0xF0),
+        Style::new(Color::Rgb(0x00, 0x00, 0x00), Color::Rgb(0xFF, 0xFF, 0xFF))
+    );
+
+    let cells = super::text::grapheme_cells("a🙂b");
+    assert_eq!(cells.len(), 3);
+    assert_eq!(cells[0].text, "a");
+    assert_eq!(cells[0].start_char, 0);
+    assert_eq!(cells[0].end_char, 1);
+    assert_eq!(cells[1].text, "🙂");
+    assert_eq!(cells[1].start_char, 1);
+    assert_eq!(cells[1].end_char, 2);
+    assert_eq!(cells[1].width, 2);
+    assert_eq!(super::text::display_width_up_to_char("a🙂b", 2), 3);
+    assert_eq!(super::text::char_index_for_display_column("a🙂b", 0), 0);
+    assert_eq!(super::text::char_index_for_display_column("a🙂b", 1), 1);
+    assert_eq!(super::text::char_index_for_display_column("a🙂b", 2), 2);
+    assert_eq!(super::text::char_index_for_display_column("a🙂b", 99), 3);
+    assert_eq!(super::text::display_width_up_to_char("e\u{301}x", 2), 1);
+    assert_eq!(
+        super::text::char_index_for_display_column("e\u{301}x", 1),
+        2
+    );
+
+    let normal = Style::new(Color::Rgb(1, 2, 3), Color::Rgb(4, 5, 6));
+    let hotkey = Style::new(Color::Rgb(7, 8, 9), Color::Rgb(10, 11, 12));
+    let mut surface = Surface::new(Size::new(8, 1));
+    super::text::draw_menu_text(
+        &mut surface,
+        Point::new(0, 0),
+        "~F~ile",
+        normal,
+        hotkey,
+        Point::new(0, 0),
+        Rect::new(0, 0, 8, 1),
+    );
+
+    assert_eq!(surface.get(0, 0).unwrap().symbol, "F");
+    assert_eq!(surface.get(0, 0).unwrap().style, hotkey);
+    assert_eq!(surface.get(1, 0).unwrap().symbol, "i");
+    assert_eq!(surface.get(1, 0).unwrap().style, normal);
 }
 
 #[test]
@@ -2230,6 +3734,122 @@ fn list_dlg_alt_new_hotkey_reaches_button_while_list_has_focus() {
 }
 
 #[test]
+fn list_dlg_label_hit_testing_and_mnemonic_focus_the_list() {
+    let dialog = ListDlg::new(
+        WidgetId::new(1),
+        "List",
+        "~I~tems",
+        ["Alpha", "Beta"],
+        LD_NEW_EDIT_DELETE,
+    );
+    let clip = Rect::new(0, 0, 80, 30);
+
+    assert_eq!(
+        dialog.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('i'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(dialog.list_box.id())
+    );
+    assert_eq!(
+        dialog.hit_test(Point::new(2, 2), Point::new(0, 0), clip),
+        Some(WidgetId::new(2))
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(2, 2), Point::new(0, 0), clip),
+        Some(dialog.list_box.id())
+    );
+    assert_eq!(
+        dialog.help_ctx_for(WidgetId::new(2)),
+        Some(dialog.list_box.help_ctx())
+    );
+}
+
+#[test]
+fn list_dlg_double_clicking_item_accepts_selection() {
+    let mut dialog = ListDlg::new(
+        WidgetId::new(1),
+        "List",
+        "~I~tems",
+        ["Alpha", "Beta"],
+        LD_NEW_EDIT_DELETE,
+    );
+    let clip = Rect::new(0, 0, 80, 30);
+    let item_point = Point::new(2, 3);
+
+    for _ in 0..2 {
+        let _ = dialog.route_mouse_event_to(
+            dialog.list_box.id(),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: item_point,
+            },
+            Point::new(0, 0),
+            clip,
+        );
+        let result = dialog.route_mouse_event_to(
+            dialog.list_box.id(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position: item_point,
+            },
+            Point::new(0, 0),
+            clip,
+        );
+        if result.command_id() == Some(CM_OK) {
+            assert_eq!(dialog.selected_text(), Some("Alpha"));
+            return;
+        }
+    }
+
+    panic!("second click should accept the selected item");
+}
+
+#[test]
+fn empty_list_dlg_disables_item_commands_and_focuses_first_button() {
+    let dialog = ListDlg::new(
+        WidgetId::new(1),
+        "List",
+        "~I~tems",
+        Vec::<String>::new(),
+        LD_ALL_BUTTONS,
+    );
+    let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
+    let edit_button = dialog
+        .buttons
+        .iter()
+        .find(|button| button.command() == CM_EDIT)
+        .map(Button::id)
+        .unwrap();
+    let delete_button = dialog
+        .buttons
+        .iter()
+        .find(|button| button.command() == CM_DELETE)
+        .map(Button::id)
+        .unwrap();
+
+    assert_eq!(
+        dialog.first_focusable(),
+        dialog.buttons.first().map(Button::id)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(ok_button, CM_OK, false),
+        Some(false)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(edit_button, CM_EDIT, false),
+        Some(false)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(delete_button, CM_DELETE, false),
+        Some(false)
+    );
+}
+
+#[test]
 fn dialog_button_mnemonic_reaches_button_while_edit_list_box_has_focus() {
     let list_id = WidgetId::new(2);
     let ok_command = CommandId::new(77);
@@ -2412,6 +4032,49 @@ fn input_long_accepts_hex_only_after_dollar_prefix() {
 }
 
 #[test]
+fn input_long_hex_values_and_range_feedback_cover_negative_forms() {
+    let mut input = InputLong::new(WidgetId::new(1), Rect::new(1, 2, 12, 1), 12, -255, 255)
+        .with_help_ctx(77)
+        .with_hex_input(true)
+        .with_text("-$1F");
+
+    assert_eq!(input.id(), WidgetId::new(1));
+    assert_eq!(input.bounds(), Rect::new(1, 2, 12, 1));
+    assert_eq!(input.help_ctx(), 77);
+    assert_eq!(input.text(), "-$1F");
+    assert_eq!(input.value(), Some(-31));
+    assert!(input.range_check());
+    assert_eq!(input.feedback_for(WidgetId::new(999)), None);
+
+    let feedback = input.set_text_content("$1FF");
+    assert!(feedback.is_none());
+    assert_eq!(input.value(), Some(0x1FF));
+    assert!(!input.range_check());
+    assert_eq!(input.first_invalid(), Some(WidgetId::new(1)));
+    let feedback = input
+        .feedback_for(WidgetId::new(1))
+        .expect("invalid range should provide feedback");
+    assert_eq!(feedback.source(), Some(WidgetId::new(1)));
+    assert_eq!(
+        input.input_line.validation_message.as_deref(),
+        Some("Value not within range -255($-FF) to 255($FF)")
+    );
+
+    let result = input.route_event_to(
+        WidgetId::new(1),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Backspace,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(result.is_handled());
+    assert_eq!(
+        result.feedback(),
+        Some(&FeedbackUpdate::ClearFrom(WidgetId::new(1)))
+    );
+}
+
+#[test]
 fn input_long_blocks_tab_when_value_is_out_of_range() {
     let mut input =
         InputLong::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99).with_text("123");
@@ -2454,6 +4117,72 @@ fn input_long_blank_eq_zero_normalizes_empty_field_on_tab() {
     assert_eq!(result, EventResult::ignored());
     assert_eq!(input.text(), "0");
     assert_eq!(input.value(), Some(0));
+}
+
+#[test]
+fn browse_input_line_preserves_history_metadata_and_delegates_input_contracts() {
+    let mut input = BrowseInputLine::new(WidgetId::new(1), Rect::new(2, 3, 8, 1), 8, 99)
+        .with_help_ctx(123)
+        .with_text("secret")
+        .with_password(true)
+        .with_validator(require_non_empty);
+    let clip = Rect::new(0, 0, 20, 10);
+
+    assert_eq!(input.id(), WidgetId::new(1));
+    assert_eq!(input.bounds(), Rect::new(2, 3, 8, 1));
+    assert_eq!(input.help_ctx(), 123);
+    assert_eq!(input.history_id(), 99);
+    assert_eq!(input.text(), "secret");
+    assert_eq!(
+        input.hit_test(Point::new(3, 3), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+    assert_eq!(
+        input.focus_target_at(Point::new(3, 3), Point::new(0, 0), clip),
+        Some(WidgetId::new(1))
+    );
+    assert_eq!(
+        input.text_cursor_position(Point::new(0, 0), clip, Some(WidgetId::new(1))),
+        Some(Point::new(3, 3))
+    );
+
+    let feedback = input.set_text_content("");
+    assert!(matches!(feedback, Some(FeedbackUpdate::Set(_))));
+    assert_eq!(input.first_invalid(), Some(WidgetId::new(1)));
+    assert_eq!(input.feedback_for(WidgetId::new(999)), None);
+    let feedback = input
+        .feedback_for(WidgetId::new(1))
+        .expect("invalid browse input should provide feedback");
+    assert_eq!(feedback.source(), Some(WidgetId::new(1)));
+
+    let result = input.route_event_to(
+        WidgetId::new(1),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Char('x'),
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(result.is_handled());
+    assert_eq!(input.text(), "x");
+    assert_eq!(
+        result.feedback(),
+        Some(&FeedbackUpdate::ClearFrom(WidgetId::new(1)))
+    );
+
+    assert_eq!(
+        input.route_mouse_event_to(
+            WidgetId::new(999),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(3, 3),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+    input.set_focus_state(true);
+    assert_eq!(input.input_line.selection_range(), Some((0, 1)));
 }
 
 #[test]
@@ -3416,6 +5145,60 @@ fn root_command_set_disables_status_line_command() {
         })),
         None
     );
+}
+
+#[test]
+fn command_set_helpers_cover_default_enabled_and_sparse_commands() {
+    let mut disabled_by_default = super::commands::default_command_set();
+    let sparse = CommandId::new(129);
+
+    assert!(!super::commands::command_set_contains(
+        &disabled_by_default,
+        false,
+        sparse
+    ));
+    assert!(super::commands::command_set_insert(
+        &mut disabled_by_default,
+        false,
+        sparse
+    ));
+    assert!(!super::commands::command_set_insert(
+        &mut disabled_by_default,
+        false,
+        sparse
+    ));
+    assert!(super::commands::command_set_contains(
+        &disabled_by_default,
+        false,
+        sparse
+    ));
+    assert!(super::commands::command_set_remove(
+        &mut disabled_by_default,
+        false,
+        sparse
+    ));
+    assert!(!super::commands::command_set_remove(
+        &mut disabled_by_default,
+        false,
+        sparse
+    ));
+
+    let mut enabled_by_default = Vec::new();
+    assert!(super::commands::command_set_contains(
+        &enabled_by_default,
+        true,
+        sparse
+    ));
+    assert!(super::commands::command_set_remove(
+        &mut enabled_by_default,
+        true,
+        sparse
+    ));
+    assert!(!super::commands::command_set_contains(
+        &enabled_by_default,
+        true,
+        sparse
+    ));
 }
 
 #[test]
@@ -5842,6 +7625,17 @@ fn keyboard_resize_escape_restores_zoom_state() {
 }
 
 #[test]
+fn recentering_dialog_keeps_it_fully_inside_desktop() {
+    let mut dialog = Dialog::new(WidgetId::new(1), "Centered", Rect::new(0, 0, 16, 6));
+
+    dialog.recenter_within(Rect::new(0, 0, 40, 20));
+    assert_eq!(dialog.bounds(), Rect::new(12, 7, 16, 6));
+
+    dialog.recenter_within(Rect::new(3, 2, 8, 4));
+    assert_eq!(dialog.bounds(), Rect::new(3, 2, 16, 6));
+}
+
+#[test]
 fn dragging_recentered_dialog_uses_updated_desktop_bounds() {
     let mut root = Root::new(Rect::new(0, 0, 60, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(2, 1, 34, 8))
@@ -6094,6 +7888,101 @@ fn mouse_clicking_standard_scrollbar_arrow_changes_value() {
         .find(|x| after.get(*x, 6).unwrap().symbol == "■")
         .unwrap();
     assert!(after_thumb >= before_thumb);
+}
+
+#[test]
+fn standard_scrollbar_direct_keyboard_drag_and_disabled_track_paths() {
+    let theme = Theme::default();
+    let mut passive = super::scrollbar::StandardScrollBar::new(
+        StandardScrollBarOptions::horizontal(),
+        &theme,
+        ControlThemeContext::Desktop,
+    );
+    passive.set_params(5, 0, 10, 3, 1);
+    assert!(!passive.handle_key(KeyEvent {
+        code: KeyCode::Right,
+        modifiers: Modifiers::default(),
+    }));
+    assert_eq!(passive.value, 5);
+
+    let mut vertical = super::scrollbar::StandardScrollBar::new(
+        StandardScrollBarOptions::vertical().with_keyboard(),
+        &theme,
+        ControlThemeContext::Desktop,
+    );
+    vertical.set_params(5, 0, 10, 4, 2);
+    assert!(vertical.handle_key(KeyEvent {
+        code: KeyCode::PageDown,
+        modifiers: Modifiers::default(),
+    }));
+    assert_eq!(vertical.value, 9);
+    assert!(vertical.handle_key(KeyEvent {
+        code: KeyCode::End,
+        modifiers: Modifiers::default(),
+    }));
+    assert_eq!(vertical.value, 10);
+    assert!(vertical.handle_key(KeyEvent {
+        code: KeyCode::PageUp,
+        modifiers: Modifiers::default(),
+    }));
+    assert_eq!(vertical.value, 6);
+    assert!(vertical.handle_key(KeyEvent {
+        code: KeyCode::Home,
+        modifiers: Modifiers::default(),
+    }));
+    assert_eq!(vertical.value, 0);
+    assert!(!vertical.handle_key(KeyEvent {
+        code: KeyCode::Left,
+        modifiers: Modifiers::default(),
+    }));
+
+    let mut surface = Surface::new(Size::new(1, 5));
+    vertical.set_params(0, 0, 0, 1, 1);
+    vertical.draw(
+        &mut surface,
+        Rect::new(0, 0, 1, 5),
+        Rect::new(0, 0, 1, 5),
+        Point::new(0, 0),
+    );
+    assert_eq!(surface.get(0, 1).unwrap().symbol, "▓");
+
+    vertical.set_params(2, 0, 10, 4, 1);
+    assert!(!vertical.handle_mouse(
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(4, 4),
+        },
+        Rect::new(0, 0, 1, 8),
+    ));
+    assert!(vertical.handle_mouse(
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(0, 2),
+        },
+        Rect::new(0, 0, 1, 8),
+    ));
+    assert_eq!(
+        vertical.drag,
+        Some(super::scrollbar::ScrollBarDrag::Indicator)
+    );
+    assert!(vertical.handle_mouse(
+        MouseEvent::Drag {
+            button: MouseButton::Left,
+            position: Point::new(0, 7),
+            modifiers: Modifiers::default(),
+        },
+        Rect::new(0, 0, 1, 8),
+    ));
+    assert_eq!(vertical.value, 10);
+    assert!(vertical.handle_mouse(
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(0, 0),
+        },
+        Rect::new(0, 0, 1, 8),
+    ));
+    assert_eq!(vertical.drag, None);
+    assert_eq!(vertical.value, 0);
 }
 
 #[test]
@@ -6669,6 +8558,119 @@ fn official_emoji_topics_keep_keycaps_and_flags() {
     assert!(symbols.contains(&"🏳️"));
     assert!(symbols.contains(&"😀"));
     assert!(symbols.contains(&"☠️"));
+}
+
+#[test]
+fn special_char_dialog_switches_pages_and_navigates_emoji_grid() {
+    let mut dialog = SpecialCharDialog::new(WidgetId::new(100)).with_help_ctx(5150);
+
+    assert_eq!(dialog.help_ctx(), 5150);
+    assert_eq!(dialog.first_focusable(), Some(WidgetId::new(101)));
+    assert!(dialog.selected_text().is_some());
+
+    let switch = dialog.route_event_to(
+        WidgetId::new(101),
+        &Event::Key(KeyEvent {
+            code: KeyCode::PageDown,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }),
+    );
+    assert_eq!(switch.focus(), Some(WidgetId::new(103)));
+
+    let mut focusable = Vec::new();
+    dialog.collect_focusable_ids(&mut focusable);
+    assert_eq!(focusable[0], WidgetId::new(103));
+    assert_eq!(focusable[1], WidgetId::new(104));
+    let first_emoji = dialog.selected_text();
+
+    let move_right = dialog.route_event_to(
+        WidgetId::new(104),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(move_right.is_handled());
+    assert_ne!(dialog.selected_text(), first_emoji);
+
+    let move_end = dialog.route_event_to(
+        WidgetId::new(104),
+        &Event::Key(KeyEvent {
+            code: KeyCode::End,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(move_end.is_handled());
+    assert!(dialog.selected_text().is_some());
+}
+
+#[test]
+fn special_char_dialog_syncs_lists_hit_testing_and_commands() {
+    let mut dialog = SpecialCharDialog::with_bounds(WidgetId::new(200), Rect::new(2, 2, 76, 22));
+    let original = dialog.selected_text();
+
+    let group_down = dialog.route_event_to(
+        WidgetId::new(201),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(group_down.is_handled());
+    assert!(dialog.selected_text().is_some());
+    assert_ne!(dialog.selected_text(), original);
+
+    let clip = Rect::new(0, 0, 90, 30);
+    assert_eq!(
+        dialog.hit_test(Point::new(5, 8), Point::new(0, 0), clip),
+        Some(WidgetId::new(201))
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(27, 8), Point::new(0, 0), clip),
+        Some(WidgetId::new(202))
+    );
+
+    let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
+    assert_eq!(dialog.command_for(ok_button), Some(CM_OK));
+    assert_eq!(
+        dialog.command_enabled_for(ok_button, CM_OK, false),
+        Some(true)
+    );
+    assert_eq!(
+        dialog.route_command_to(ok_button, CM_OK, &mut None),
+        EventResult::command(CM_OK)
+    );
+}
+
+#[test]
+fn special_char_dialog_wide_emoji_rendering_draws_focused_brackets() {
+    let mut dialog = SpecialCharDialog::with_bounds(WidgetId::new(300), Rect::new(0, 0, 76, 22))
+        .with_wide_emoji_rendering(true);
+    let _ = dialog.route_event_to(
+        WidgetId::new(301),
+        &Event::Key(KeyEvent {
+            code: KeyCode::PageDown,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }),
+    );
+
+    let mut surface = Surface::new(Size::new(90, 30));
+    dialog.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 90, 30),
+        Point::new(0, 0),
+        Some(WidgetId::new(304)),
+    );
+
+    assert_eq!(surface.get(24, 6).unwrap().symbol, "[");
+    assert_eq!(surface.get(27, 6).unwrap().symbol, "]");
 }
 
 #[test]
@@ -8289,6 +10291,104 @@ fn standard_dialog_captions_translate_built_in_text() {
 }
 
 #[test]
+fn status_dialog_builders_keep_ids_roles_and_empty_flag_contracts() {
+    fn button_by_command(children: &[WidgetNode], command: CommandId) -> &Button {
+        children
+            .iter()
+            .find_map(|child| match child {
+                WidgetNode::Button(button) if button.command() == command => Some(button),
+                _ => None,
+            })
+            .expect("button")
+    }
+
+    let captions = StatusDialogCaptions::default()
+        .with_cancel("Stop")
+        .with_pause("Wait")
+        .with_resume("Go");
+    assert_eq!(captions.cancel, "Stop");
+    assert_eq!(captions.pause, "Wait");
+    assert_eq!(captions.resume, "Go");
+
+    let empty = StatusDialog::with_widget_ids(
+        WidgetId::new(1),
+        "Empty",
+        Rect::new(0, 0, 36, 8),
+        WidgetId::new(100),
+        StatusDialogFlags::empty(),
+    );
+    assert!(empty.dialog.window.children.is_empty());
+
+    let dialog = StatusDialog::with_widget_ids(
+        WidgetId::new(10),
+        "Status",
+        Rect::new(0, 0, 36, 8),
+        WidgetId::new(200),
+        SD_CANCEL_BUTTON | SD_PAUSE_BUTTON,
+    )
+    .with_title("Renamed")
+    .with_help_ctx(123)
+    .with_captions(captions);
+
+    assert_eq!(dialog.title(), "Renamed");
+    assert_eq!(dialog.dialog.help_ctx(), 123);
+    let cancel = button_by_command(&dialog.dialog.window.children, CM_CANCEL);
+    let pause = button_by_command(&dialog.dialog.window.children, CM_STATUS_PAUSE);
+    assert_eq!(cancel.id(), WidgetId::new(200));
+    assert_eq!(cancel.label(), "Stop");
+    assert_eq!(cancel.role(), ButtonRole::Cancel);
+    assert_eq!(pause.id(), WidgetId::new(201));
+    assert_eq!(pause.label(), "Wait");
+    assert_eq!(pause.role(), ButtonRole::Normal);
+}
+
+#[test]
+fn status_message_dialog_converts_to_dialog_with_message_and_custom_button_ids() {
+    let node: WidgetNode = StatusMessageDialog::with_widget_ids(
+        WidgetId::new(20),
+        "Progress",
+        Rect::new(0, 0, 40, 10),
+        WidgetId::new(300),
+        SD_CANCEL_BUTTON | SD_RESUME_BUTTON,
+        WidgetId::new(250),
+        "Working",
+    )
+    .with_title("Translated Progress")
+    .with_help_ctx(44)
+    .with_captions(StatusDialogCaptions {
+        cancel: "~S~top".into(),
+        pause: "~P~ause".into(),
+        resume: "~G~o".into(),
+    })
+    .into();
+
+    let WidgetNode::Dialog(dialog) = node else {
+        panic!("expected status message dialog to lower to Dialog");
+    };
+
+    assert_eq!(dialog.title(), "Translated Progress");
+    assert_eq!(dialog.help_ctx(), 44);
+    assert!(matches!(
+        dialog.window.children.first(),
+        Some(WidgetNode::Button(button))
+            if button.id() == WidgetId::new(300)
+                && button.command() == CM_CANCEL
+                && button.label() == "~S~top"
+    ));
+    assert!(dialog.window.children.iter().any(|child| matches!(
+        child,
+        WidgetNode::Button(button)
+            if button.id() == WidgetId::new(301)
+                && button.command() == CM_STATUS_RESUME
+                && button.label() == "~G~o"
+    )));
+    assert!(dialog.window.children.iter().any(|child| matches!(
+        child,
+        WidgetNode::StaticText(text) if text.id() == WidgetId::new(250)
+    )));
+}
+
+#[test]
 fn custom_standard_dialogs_use_selected_dialog_palette_family() {
     let theme = Theme::default();
     let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
@@ -9127,6 +11227,181 @@ fn list_box_page_down_updates_focus_and_top_item() {
 }
 
 #[test]
+fn list_box_keyboard_edges_empty_state_and_horizontal_scroll_are_stable() {
+    let mut empty = ListBox::new(WidgetId::new(1), Rect::new(0, 0, 8, 3), Vec::<&str>::new());
+    assert!(!empty.is_focusable());
+    assert_eq!(empty.selected(), None);
+    assert_eq!(
+        empty.route_event_to(
+            empty.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+
+    let mut list_box = ListBox::new(
+        WidgetId::new(2),
+        Rect::new(0, 0, 6, 3),
+        ["Alphabet", "Beta", "Gamma", "Delta", "Epsilon"],
+    )
+    .with_help_ctx(55)
+    .with_horizontal_scrollbar()
+    .with_vertical_scrollbar();
+
+    assert_eq!(list_box.help_ctx(), 55);
+    assert_eq!(list_box.max_top_item(), 2);
+    assert!(list_box.has_active_horizontal_scrollbar());
+    assert_eq!(
+        list_box.horizontal_scrollbar_bounds(list_box.bounds()),
+        Rect::new(0, 3, 6, 1)
+    );
+    assert_eq!(
+        list_box.vertical_scrollbar_bounds(list_box.bounds()),
+        Rect::new(6, 0, 1, 3)
+    );
+
+    assert!(
+        list_box
+            .route_event_to(
+                list_box.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::End,
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(list_box.selected(), Some(4));
+    assert_eq!(list_box.top_item(), 2);
+
+    assert!(
+        list_box
+            .route_event_to(
+                list_box.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::PageUp,
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(list_box.selected(), Some(0));
+    assert_eq!(list_box.top_item(), 0);
+
+    assert!(
+        list_box
+            .route_event_to(
+                list_box.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Right,
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(list_box.horizontal_offset, 1);
+
+    let mut surface = Surface::new(Size::new(8, 4));
+    list_box.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 8, 4),
+        Point::new(0, 0),
+        Some(list_box.id()),
+    );
+    assert_eq!(surface.get(1, 0).unwrap().symbol, "l");
+}
+
+#[test]
+fn list_box_mouse_drag_cancel_and_wheel_paths_keep_selection_consistent() {
+    let mut list_box = ListBox::new(
+        WidgetId::new(1),
+        Rect::new(1, 1, 10, 3),
+        ["Alpha", "Beta", "Gamma", "Delta"],
+    )
+    .with_vertical_scrollbar();
+    let clip = Rect::new(0, 0, 20, 10);
+
+    assert!(
+        list_box
+            .route_mouse_event_to(
+                list_box.id(),
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    position: Point::new(2, 1),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert!(
+        list_box
+            .route_mouse_event_to(
+                list_box.id(),
+                MouseEvent::Drag {
+                    button: MouseButton::Left,
+                    position: Point::new(2, 3),
+                    modifiers: Modifiers::default(),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert_eq!(list_box.selected(), Some(2));
+    assert!(list_box.cancel_pointer_interaction(list_box.id()));
+    assert!(!list_box.cancel_pointer_interaction(WidgetId::new(99)));
+    assert_eq!(
+        list_box.route_mouse_event_to(
+            list_box.id(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(2, 3),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+
+    assert!(
+        list_box
+            .route_mouse_event_to(
+                list_box.id(),
+                MouseEvent::ScrollDown {
+                    position: Point::new(2, 2),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert_eq!(list_box.selected(), Some(3));
+
+    let scrollbar_point = Point::new(11, 2);
+    assert!(
+        list_box
+            .route_mouse_event_to(
+                list_box.id(),
+                MouseEvent::ScrollUp {
+                    position: scrollbar_point,
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert_eq!(list_box.selected(), Some(2));
+}
+
+#[test]
 fn list_box_draws_selected_style_when_unfocused_and_focused_style_when_active() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     root.push_child(
@@ -9423,6 +11698,52 @@ fn status_views_draw_update_and_clock_text() {
 }
 
 #[test]
+fn status_text_direct_update_accessors_and_clipped_multiline_draw() {
+    let mut status = StatusText::new(
+        WidgetId::new(11),
+        Rect::new(1, 1, 6, 2),
+        CommandId::new(88),
+        "one\ntwo\nthree",
+    )
+    .with_help_ctx(44);
+
+    assert_eq!(status.id(), WidgetId::new(11));
+    assert_eq!(status.bounds(), Rect::new(1, 1, 6, 2));
+    assert_eq!(status.help_ctx(), 44);
+    assert_eq!(status.update_command(), CommandId::new(88));
+    assert!(!status.set_text_content("one\ntwo\nthree"));
+    assert!(status.set_text_content("alpha\nbeta\ngamma"));
+
+    let mut surface = Surface::new(Size::new(12, 6));
+    status.draw(
+        &mut surface,
+        Point::new(2, 1),
+        Rect::new(0, 3, 12, 1),
+        Point::new(0, 0),
+    );
+    assert_eq!(surface.get(3, 2).unwrap().symbol, " ");
+    assert_eq!(surface.get(3, 3).unwrap().symbol, "b");
+    assert_eq!(surface.get(6, 3).unwrap().symbol, "a");
+
+    let app = AppStatusText::new(
+        WidgetId::new(12),
+        Rect::new(0, 0, 5, 1),
+        CommandId::new(89),
+        "app",
+    )
+    .with_help_ctx(45);
+    assert_eq!(app.id(), WidgetId::new(12));
+    assert_eq!(app.update_command(), CommandId::new(89));
+    let app_node: WidgetNode = app.into();
+    assert_eq!(app_node.help_ctx_for(WidgetId::new(12)), Some(45));
+
+    let clock = ClockView::new(WidgetId::new(13), Rect::new(4, 0, 8, 1)).with_help_ctx(46);
+    assert_eq!(clock.id(), WidgetId::new(13));
+    assert_eq!(clock.bounds(), Rect::new(4, 0, 8, 1));
+    assert_eq!(clock.help_ctx(), 46);
+}
+
+#[test]
 fn color_field_helpers_preserve_flags_and_round_trip_theme_slots() {
     assert_eq!(
         super::color_fields::rgb_components(Color::Rgb(1, 2, 3)),
@@ -9490,7 +11811,10 @@ fn option_flag_types_support_common_bit_operations() {
     assert!(status.contains(SD_CANCEL_BUTTON));
     assert!(status.contains(SD_PAUSE_BUTTON));
     assert!(status.intersects(SD_ALL_BUTTONS));
-    assert_eq!(status & SD_ALL_BUTTONS, SD_CANCEL_BUTTON.bits() | SD_PAUSE_BUTTON.bits());
+    assert_eq!(
+        status & SD_ALL_BUTTONS,
+        SD_CANCEL_BUTTON.bits() | SD_PAUSE_BUTTON.bits()
+    );
     assert_eq!(status & SD_RESUME_BUTTON.bits(), 0);
 
     let message = MF_ERROR | MF_OK_CANCEL;
@@ -9508,10 +11832,7 @@ fn option_flag_types_support_common_bit_operations() {
     assert!(file.contains(FD_OPEN_BUTTON));
     assert!(file.intersects(FD_OK_BUTTON | FD_OPEN_BUTTON));
     assert_eq!(file & FD_REPLACE_BUTTON, 0);
-    assert_eq!(
-        FileDialogOptions::from_bits_retain(0xFFFF).bits(),
-        0xFFFF
-    );
+    assert_eq!(FileDialogOptions::from_bits_retain(0xFFFF).bits(), 0xFFFF);
 }
 
 #[test]
@@ -9620,8 +11941,7 @@ fn progress_bar_clamps_ranges_hit_tests_and_handles_unlabelled_edges() {
     );
     assert_eq!(surface.get(2, 1).unwrap().symbol, " ");
 
-    let full =
-        ProgressBar::new(WidgetId::new(2), Rect::new(1, 2, 5, 1), 7, 7).with_label(true);
+    let full = ProgressBar::new(WidgetId::new(2), Rect::new(1, 2, 5, 1), 7, 7).with_label(true);
     full.draw(
         &mut surface,
         Point::new(0, 0),
@@ -9722,6 +12042,145 @@ fn history_button_click_opens_popup_for_linked_input() {
     assert_eq!(root.focused(), Some(WidgetId::new(2)));
     assert!(root.history_popup.is_some());
     assert_eq!(root.history_store.get(&1), Some(&vec!["alpha".to_string()]));
+}
+
+#[test]
+fn history_trigger_handles_keyboard_pointer_cancel_and_clipping() {
+    let mut history = History::new(
+        WidgetId::new(3),
+        Rect::new(10, 4, 3, 1),
+        WidgetId::new(2),
+        7,
+    );
+    let origin = Point::new(1, 1);
+    let clip = Rect::new(0, 0, 40, 12);
+    let hit = Point::new(12, 5);
+
+    assert_eq!(
+        history.focus_target_at(hit, origin, clip),
+        Some(WidgetId::new(2))
+    );
+    assert_eq!(history.hit_test(hit, origin, clip), Some(WidgetId::new(3)));
+
+    let down = history.route_mouse_event_to(
+        WidgetId::new(3),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: hit,
+        },
+        origin,
+        clip,
+    );
+    assert!(down.is_handled());
+    assert_eq!(down.focus(), Some(WidgetId::new(2)));
+
+    let drag_out = history.route_mouse_event_to(
+        WidgetId::new(3),
+        MouseEvent::Drag {
+            button: MouseButton::Left,
+            position: Point::new(30, 5),
+            modifiers: Modifiers::default(),
+        },
+        origin,
+        clip,
+    );
+    assert!(drag_out.is_handled());
+    assert_eq!(drag_out.focus(), Some(WidgetId::new(2)));
+
+    let up_out = history.route_mouse_event_to(
+        WidgetId::new(3),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(30, 5),
+        },
+        origin,
+        clip,
+    );
+    assert_eq!(up_out, EventResult::ignored());
+
+    let down_again = history.route_mouse_event_to(
+        WidgetId::new(3),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: hit,
+        },
+        origin,
+        clip,
+    );
+    assert!(down_again.is_handled());
+    assert!(history.cancel_pointer_interaction(WidgetId::new(3)));
+
+    let canceled_up = history.route_mouse_event_to(
+        WidgetId::new(3),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: hit,
+        },
+        origin,
+        clip,
+    );
+    assert_eq!(canceled_up, EventResult::ignored());
+
+    let command = history.route_mouse_event_to(
+        WidgetId::new(3),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: hit,
+        },
+        origin,
+        clip,
+    );
+    assert!(command.is_handled());
+    let command = history.route_mouse_event_to(
+        WidgetId::new(3),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: hit,
+        },
+        origin,
+        clip,
+    );
+    assert_eq!(command.command_id(), Some(CM_FILE_HISTORY));
+    assert_eq!(command.focus(), Some(WidgetId::new(2)));
+
+    assert_eq!(
+        history
+            .route_event_to(
+                WidgetId::new(3),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Down,
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .command_id(),
+        Some(CM_FILE_HISTORY)
+    );
+    assert_eq!(
+        history.route_event_to(
+            WidgetId::new(3),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('x'),
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        history.hit_test(Point::new(12, 5), origin, Rect::new(0, 0, 5, 5)),
+        None
+    );
+    assert_eq!(
+        history.route_mouse_event_to(
+            WidgetId::new(99),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: hit,
+            },
+            origin,
+            clip,
+        ),
+        EventResult::ignored()
+    );
 }
 
 #[test]
@@ -10403,6 +12862,82 @@ fn message_box_uses_standard_title_and_emits_ok_command() {
 }
 
 #[test]
+fn message_box_builders_keep_captions_order_roles_and_custom_ids() {
+    let captions = MessageBoxCaptions::default()
+        .with_warning_title("Warnung")
+        .with_error_title("Fehler")
+        .with_information_title("Info")
+        .with_confirmation_title("Frage")
+        .with_yes("~J~a")
+        .with_no("~N~ein")
+        .with_ok("~O~kay")
+        .with_cancel("~A~bbruch");
+    assert_eq!(captions.title_for(MF_WARNING), "Warnung");
+    assert_eq!(captions.title_for(MF_ERROR), "Fehler");
+    assert_eq!(captions.title_for(MF_INFORMATION), "Info");
+    assert_eq!(captions.title_for(MF_CONFIRMATION), "Frage");
+
+    let buttons = super::message_dialogs::message_box_buttons(MF_YES_NO_CANCEL, &captions);
+    assert_eq!(
+        buttons,
+        vec![
+            ("~J~a".to_string(), CM_YES, ButtonRole::Normal),
+            ("~N~ein".to_string(), CM_NO, ButtonRole::Normal),
+            ("~A~bbruch".to_string(), CM_CANCEL, ButtonRole::Cancel),
+        ]
+    );
+    assert_eq!(
+        super::message_dialogs::centered_button_row_start(40, &buttons),
+        3
+    );
+    assert_eq!(
+        super::message_dialogs::centered_button_row_start(8, &buttons),
+        0
+    );
+
+    let message_box = MessageBox::new_with_widget_ids(
+        WidgetId::new(10),
+        WidgetId::new(80),
+        WidgetId::new(90),
+        "Question",
+        MF_CONFIRMATION | MF_YES_NO_CANCEL,
+    )
+    .with_help_ctx(77)
+    .with_captions(captions);
+    assert_eq!(message_box.id(), WidgetId::new(10));
+    assert_eq!(message_box.title(), "Frage");
+
+    let WidgetNode::Dialog(dialog) = WidgetNode::from(message_box) else {
+        panic!("expected message box dialog");
+    };
+    assert_eq!(dialog.help_ctx(), 77);
+    assert!(matches!(
+        dialog.window.children.first(),
+        Some(WidgetNode::StaticText(text)) if text.id() == WidgetId::new(80)
+    ));
+
+    let buttons = dialog
+        .window
+        .children
+        .iter()
+        .filter_map(|child| match child {
+            WidgetNode::Button(button) => Some(button),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(buttons[0].id(), WidgetId::new(90));
+    assert_eq!(buttons[0].command(), CM_YES);
+    assert_eq!(buttons[0].label(), "~J~a");
+    assert_eq!(buttons[1].id(), WidgetId::new(91));
+    assert_eq!(buttons[1].command(), CM_NO);
+    assert_eq!(buttons[1].label(), "~N~ein");
+    assert_eq!(buttons[2].id(), WidgetId::new(92));
+    assert_eq!(buttons[2].command(), CM_CANCEL);
+    assert_eq!(buttons[2].role(), ButtonRole::Cancel);
+    assert_eq!(buttons[2].label(), "~A~bbruch");
+}
+
+#[test]
 fn input_box_keeps_typed_text_and_activates_default_ok_button() {
     let input_box = InputBox::new(WidgetId::new(30), "Prompt", "~N~ame", 16).with_text("ab");
     assert_eq!(input_box.bounds(), Rect::new(0, 0, 60, 8));
@@ -10430,6 +12965,76 @@ fn input_box_keeps_typed_text_and_activates_default_ok_button() {
         })),
         Some(CM_OK)
     );
+}
+
+#[test]
+fn input_box_builders_keep_custom_ids_captions_and_initial_text() {
+    let captions = InputBoxCaptions::default()
+        .with_ok("~S~peichern")
+        .with_cancel("~A~bbruch");
+    assert_eq!(captions.ok, "~S~peichern");
+    assert_eq!(captions.cancel, "~A~bbruch");
+
+    let input_box = InputBox::new_with_widget_ids(
+        WidgetId::new(30),
+        WidgetId::new(70),
+        WidgetId::new(71),
+        WidgetId::new(80),
+        "Prompt",
+        "~N~ame",
+        16,
+    )
+    .with_title("Renamed Prompt")
+    .with_help_ctx(88)
+    .with_text("Ada")
+    .with_captions(captions);
+    assert_eq!(input_box.id(), WidgetId::new(30));
+    assert_eq!(input_box.input_id(), WidgetId::new(71));
+    assert_eq!(input_box.title(), "Renamed Prompt");
+
+    let WidgetNode::Dialog(dialog) = WidgetNode::from(input_box) else {
+        panic!("expected input box dialog");
+    };
+    assert_eq!(dialog.help_ctx(), 88);
+    assert_eq!(
+        dialog.window.children.iter().find_map(|child| match child {
+            WidgetNode::InputLine(input) if input.id() == WidgetId::new(71) => {
+                Some(input.text().to_string())
+            }
+            _ => None,
+        }),
+        Some("Ada".to_string())
+    );
+    assert!(matches!(
+        dialog.window.children.iter().find(|child| child.id() == WidgetId::new(70)),
+        Some(WidgetNode::Label(label)) if label.text() == "~N~ame"
+    ));
+    assert_eq!(
+        dialog.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('n'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(WidgetId::new(71))
+    );
+    assert!(dialog.window.children.iter().any(|child| matches!(
+        child,
+        WidgetNode::Button(button)
+            if button.id() == WidgetId::new(80)
+                && button.command() == CM_OK
+                && button.label() == "~S~peichern"
+                && button.role() == ButtonRole::Default
+    )));
+    assert!(dialog.window.children.iter().any(|child| matches!(
+        child,
+        WidgetNode::Button(button)
+            if button.id() == WidgetId::new(81)
+                && button.command() == CM_CANCEL
+                && button.label() == "~A~bbruch"
+                && button.role() == ButtonRole::Cancel
+    )));
 }
 
 #[test]
@@ -10603,6 +13208,85 @@ fn file_info_pane_uses_fv_cyan_on_blue_palette_and_inset_path() {
     assert_ne!(path_cell.symbol, " ");
     assert_eq!(path_cell.style.background, Color::Rgb(0, 0, 170));
     assert_eq!(path_cell.style.foreground, Color::Rgb(0, 170, 170));
+}
+
+#[test]
+fn file_info_pane_updates_path_mask_summary_and_empty_selection() {
+    fn shrink_expected(text: &str, width: usize) -> String {
+        let chars: Vec<char> = text.chars().collect();
+        if chars.len() <= width {
+            return text.to_string();
+        }
+        if width <= 3 {
+            return chars.into_iter().take(width).collect();
+        }
+        let left = (width - 1) / 2;
+        let right = width - left - 1;
+        let mut output: String = chars.iter().take(left).collect();
+        output.push('~');
+        output.extend(chars.iter().rev().take(right).rev());
+        output
+    }
+
+    fn row_text(surface: &Surface, y: usize) -> String {
+        surface
+            .rows()
+            .nth(y)
+            .expect("row")
+            .iter()
+            .map(|cell| cell.symbol.as_str())
+            .collect::<String>()
+    }
+
+    let directory = PathBuf::from("alpha").join("beta").join("gamma");
+    let file = FileDialogEntry {
+        name: "report.txt".to_string(),
+        is_dir: false,
+        size: 1234,
+        modified: None,
+    };
+    let dir = FileDialogEntry {
+        name: "docs".to_string(),
+        is_dir: true,
+        size: 0,
+        modified: None,
+    };
+    assert_eq!(file.display_name(), "report.txt");
+    assert_eq!(dir.display_name(), "docs/");
+
+    let mut pane = FileInfoPane::new(WidgetId::new(7), Rect::new(0, 0, 40, 2))
+        .with_help_ctx(404)
+        .with_contents("old", "old summary");
+    assert_eq!(pane.id(), WidgetId::new(7));
+    assert_eq!(pane.bounds(), Rect::new(0, 0, 40, 2));
+    assert_eq!(pane.help_ctx(), 404);
+
+    pane.update(&directory, "*.rs", Some(&file));
+    let mut surface = Surface::new(Size::new(40, 2));
+    pane.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 40, 2),
+        Point::new(0, 0),
+    );
+    let expected_path = shrink_expected(
+        &format!("{}{}*.rs", directory.display(), std::path::MAIN_SEPARATOR),
+        39,
+    );
+    assert!(row_text(&surface, 0).starts_with(&format!(" {expected_path}")));
+    assert!(row_text(&surface, 1).contains("report.txt"));
+    assert!(row_text(&surface, 1).contains("1234"));
+
+    pane.update(&directory, "", None);
+    let mut empty = Surface::new(Size::new(40, 2));
+    pane.draw(
+        &mut empty,
+        Point::new(0, 0),
+        Rect::new(0, 0, 40, 2),
+        Point::new(0, 0),
+    );
+    assert!(row_text(&empty, 0).starts_with(&format!(" {}", directory.display())));
+    assert!(row_text(&empty, 1).trim().is_empty());
 }
 
 #[test]
@@ -10949,6 +13633,164 @@ fn ch_dir_dialog_tree_selection_updates_input_text() {
     assert_eq!(
         dialog.dir_input.text(),
         directory_string_without_trailing_separator(&beta)
+    );
+}
+
+#[test]
+fn ch_dir_dialog_invalid_input_vetoes_ok_and_reports_feedback() {
+    let root = test_temp_directory("chdir-dialog-invalid-input");
+    let current = root.join("current");
+    fs::create_dir_all(&current).expect("create current");
+
+    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
+    let missing = current.join("missing");
+    let _ = dialog
+        .dir_input
+        .set_text_content(missing.to_string_lossy().to_string());
+
+    assert_eq!(
+        dialog.command_enabled_for(ok_button, CM_OK, false),
+        Some(false)
+    );
+    let result = dialog.route_event_to(
+        dialog.dir_input.id(),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        }),
+    );
+
+    match result {
+        EventResult::Handled { focus, feedback } => {
+            assert_eq!(focus, Some(dialog.dir_input.id()));
+            let Some(FeedbackUpdate::Set(feedback)) = feedback else {
+                panic!("expected invalid-directory feedback");
+            };
+            assert_eq!(feedback.message(), "Invalid directory.");
+            assert_eq!(feedback.source(), Some(dialog.dir_input.id()));
+        }
+        other => panic!("expected handled validation error, got {other:?}"),
+    }
+}
+
+#[test]
+fn ch_dir_dialog_mnemonics_hit_testing_and_roles_track_focus() {
+    let root = test_temp_directory("chdir-dialog-focus-contracts");
+    let current = root.join("current");
+    fs::create_dir_all(&current).expect("create current");
+
+    let mut dialog = ChDirDialog::new(WidgetId::new(10), 9)
+        .with_directory(&current)
+        .with_help_ctx(404);
+    let clip = Rect::new(0, 0, 80, 30);
+
+    assert_eq!(dialog.id(), WidgetId::new(10));
+    assert_eq!(dialog.bounds(), Rect::new(0, 0, 48, 18));
+    assert_eq!(dialog.help_ctx(), 404);
+    assert!(dialog.contains_id(dialog.dir_history.id()));
+    assert_eq!(dialog.help_ctx_for(dialog.id()), Some(404));
+    assert_eq!(dialog.first_focusable(), Some(dialog.dir_input.id()));
+    assert_eq!(
+        dialog.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('n'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(dialog.dir_input.id())
+    );
+    assert_eq!(
+        dialog.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('t'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(dialog.dir_list.id())
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(2, 2), Point::new(0, 0), clip),
+        Some(dialog.dir_input.id())
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(2, 5), Point::new(0, 0), clip),
+        Some(dialog.dir_list.id())
+    );
+    assert_eq!(
+        dialog.hit_test(Point::new(0, 0), Point::new(0, 0), clip),
+        Some(dialog.id())
+    );
+
+    let mut focusable = Vec::new();
+    dialog.collect_focusable_ids(&mut focusable);
+    assert!(focusable.contains(&dialog.dir_input.id()));
+    assert!(focusable.contains(&dialog.dir_list.id()));
+
+    let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
+    assert_eq!(dialog.command_for(ok_button), Some(CM_OK));
+    assert_eq!(dialog.role_for(ok_button), Some(ButtonRole::Default));
+    assert_eq!(
+        dialog.command_enabled_for(ok_button, CM_OK, false),
+        Some(true)
+    );
+
+    dialog.apply_focus_change(Some(dialog.dir_input.id()), Some(dialog.dir_list.id()));
+    let chdir_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
+    assert_eq!(dialog.command_for(chdir_button), Some(CM_CHANGE_DIR));
+    assert_eq!(
+        dialog.command_enabled_for(chdir_button, CM_CHANGE_DIR, false),
+        Some(true)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(chdir_button, CM_REVERT, false),
+        Some(true)
+    );
+    assert!(dialog.contains_focus(Some(dialog.dir_list.id())));
+    assert!(!dialog.contains_focus(Some(WidgetId::new(999))));
+}
+
+#[test]
+fn edit_ch_dir_dialog_builder_lowers_to_configured_chdir_dialog() {
+    let root = test_temp_directory("edit-chdir-dialog-builder");
+    let current = root.join("current");
+    fs::create_dir_all(&current).expect("create current");
+
+    let node: WidgetNode = EditChDirDialog::new(WidgetId::new(30), 12)
+        .with_directory(&current)
+        .with_help_ctx(505)
+        .with_captions(
+            ChDirDialogCaptions::default()
+                .with_directory_name("~P~ath")
+                .with_directory_tree("~T~ree")
+                .with_ok("~U~se")
+                .with_chdir("~O~pen")
+                .with_revert("~R~eset"),
+        )
+        .with_title("Edit Directory")
+        .into();
+
+    let WidgetNode::ChDirDialog(dialog) = node else {
+        panic!("expected chdir dialog");
+    };
+
+    assert_eq!(dialog.title(), "Edit Directory");
+    assert_eq!(dialog.help_ctx(), 505);
+    assert_eq!(dialog.input_label.text(), "~P~ath");
+    assert_eq!(dialog.dir_list_label.text(), "~T~ree");
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_OK)
+            .map(Button::label),
+        Some("~U~se")
+    );
+    assert_eq!(
+        dialog.dir_input.text(),
+        directory_string_without_trailing_separator(&current)
     );
 }
 
@@ -11393,6 +14235,267 @@ fn outline_ctrl_page_down_moves_to_last_visible_item() {
     let entries = outline.visible_entries();
     assert_eq!(outline.focused_item, entries.len().saturating_sub(1));
     assert_eq!(entries[outline.focused_item].text, "tests");
+}
+
+#[test]
+fn outline_keyboard_edges_scrollbars_and_pointer_cancel_are_stable() {
+    let mut outline = TreeView::new(
+        WidgetId::new(1),
+        Rect::new(1, 1, 9, 2),
+        TreeViewNode::new("Root")
+            .with_child(
+                TreeViewNode::new("src").with_expanded(false).with_child(
+                    TreeViewNode::new("nested")
+                        .with_expanded(false)
+                        .with_child(TreeViewNode::new("very-long-file-name.rs")),
+                ),
+            )
+            .with_child(TreeViewNode::new("tests"))
+            .with_child(TreeViewNode::new("target")),
+    )
+    .with_help_ctx(88)
+    .with_vertical_scrollbar()
+    .with_horizontal_scrollbar();
+    let clip = Rect::new(0, 0, 30, 10);
+
+    assert!(outline.is_focusable());
+    assert_eq!(outline.help_ctx(), 88);
+    assert_eq!(outline.bounds(), Rect::new(1, 1, 9, 2));
+    assert_eq!(
+        outline.vertical_scrollbar_bounds(outline.bounds()),
+        Rect::new(10, 1, 1, 2)
+    );
+    assert_eq!(
+        outline.horizontal_scrollbar_bounds(outline.bounds()),
+        Rect::new(1, 3, 9, 1)
+    );
+
+    assert!(
+        outline
+            .route_event_to(
+                outline.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::PageDown,
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(outline.focused_item, 2);
+    assert_eq!(outline.top_item, 1);
+
+    assert!(
+        outline
+            .route_event_to(
+                outline.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Home,
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(outline.focused_item, 1);
+
+    assert!(
+        outline
+            .route_event_to(
+                outline.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::End,
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(outline.focused_item, 2);
+
+    assert!(
+        outline
+            .route_event_to(
+                outline.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::PageUp,
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(outline.focused_item, 0);
+
+    assert!(outline.focus_item(1));
+    assert!(
+        outline
+            .route_event_to(
+                outline.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Char('*'),
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .is_handled()
+    );
+    assert!(
+        outline
+            .visible_entries()
+            .iter()
+            .any(|entry| entry.text == "very-long-file-name.rs")
+    );
+    assert!(outline.has_active_horizontal_scrollbar());
+
+    assert!(
+        outline
+            .route_event_to(
+                outline.id(),
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Right,
+                    modifiers: Modifiers {
+                        control: true,
+                        ..Modifiers::default()
+                    },
+                }),
+            )
+            .is_handled()
+    );
+    assert_eq!(outline.horizontal_offset, 1);
+
+    assert_eq!(
+        outline.hit_test(Point::new(10, 1), Point::new(0, 0), clip),
+        Some(outline.id())
+    );
+    assert!(
+        outline
+            .route_mouse_event_to(
+                outline.id(),
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    position: Point::new(2, 2),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert!(
+        outline
+            .route_mouse_event_to(
+                outline.id(),
+                MouseEvent::Drag {
+                    button: MouseButton::Left,
+                    position: Point::new(2, 1),
+                    modifiers: Modifiers::default(),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert!(outline.cancel_pointer_interaction(outline.id()));
+    assert!(!outline.cancel_pointer_interaction(WidgetId::new(99)));
+    assert_eq!(
+        outline.route_mouse_event_to(
+            outline.id(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(2, 1),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+}
+
+#[test]
+fn outline_mouse_graph_click_toggles_expansion_and_clamps_focus() {
+    let mut outline = TreeView::new(
+        WidgetId::new(1),
+        Rect::new(2, 2, 20, 4),
+        TreeViewNode::new("Root").with_child(
+            TreeViewNode::new("Branch")
+                .with_expanded(true)
+                .with_child(TreeViewNode::new("Leaf A"))
+                .with_child(TreeViewNode::new("Leaf B")),
+        ),
+    );
+    outline.focus_item(3);
+    assert_eq!(outline.visible_entries().len(), 4);
+
+    let down = outline.route_mouse_event_to(
+        WidgetId::new(1),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(5, 3),
+        },
+        Point::new(0, 0),
+        Rect::new(0, 0, 40, 20),
+    );
+    assert_eq!(down.focus(), Some(WidgetId::new(1)));
+
+    let up = outline.route_mouse_event_to(
+        WidgetId::new(1),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(5, 3),
+        },
+        Point::new(0, 0),
+        Rect::new(0, 0, 40, 20),
+    );
+
+    assert!(up.is_handled());
+    assert_eq!(outline.visible_entries().len(), 2);
+    assert_eq!(outline.focused_item, 1);
+}
+
+#[test]
+fn outline_horizontal_scrolling_uses_control_arrows_and_scrollbar() {
+    let mut outline = TreeView::new(
+        WidgetId::new(1),
+        Rect::new(1, 1, 8, 3),
+        TreeViewNode::new("Root").with_child(TreeViewNode::new("very-long-file-name.rs")),
+    )
+    .with_horizontal_scrollbar();
+
+    assert!(outline.has_active_horizontal_scrollbar());
+    let right = outline.route_event_to(
+        WidgetId::new(1),
+        &Event::Key(KeyEvent {
+            code: KeyCode::Right,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }),
+    );
+    assert!(right.is_handled());
+    assert_eq!(outline.horizontal_offset, 1);
+
+    let scrollbar_bounds = outline.horizontal_scrollbar_bounds(Rect::new(1, 1, 8, 3));
+    let click = outline.route_mouse_event_to(
+        WidgetId::new(1),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(scrollbar_bounds.right() - 1, scrollbar_bounds.top()),
+        },
+        Point::new(0, 0),
+        Rect::new(0, 0, 30, 10),
+    );
+    assert!(click.is_handled());
+    assert!(outline.horizontal_offset >= 1);
+}
+
+#[test]
+fn outline_graph_strings_cover_leaf_branch_and_continuation_shapes() {
+    assert_eq!(TreeView::graph_string(0, 0, false, false, true), "└──");
+    assert_eq!(TreeView::graph_string(0, 0, true, true, false), "├─▾");
+    assert_eq!(TreeView::graph_string(1, 1, true, false, true), "│  └─▸");
+    assert_eq!(
+        TreeView::graph_string(2, 0, false, false, false),
+        "      ├──"
+    );
 }
 
 #[test]

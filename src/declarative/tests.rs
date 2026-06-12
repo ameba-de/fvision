@@ -274,6 +274,74 @@ fn ui_spec_reports_invalid_child_specs_with_node_index() {
 }
 
 #[test]
+fn ui_node_spec_accessors_cover_each_kind_and_unresolved_component_errors() {
+    let component = UiNodeSpec::component(component_instance("Card"));
+    let form =
+        UiNodeSpec::form(form_spec("Profile").field(FormFieldSpec::text("name", "~N~ame", "Ada")));
+    let section = UiNodeSpec::section(UiSectionSpec::new("Section").text(UiTextSpec::new("Body")));
+    let tabs = UiNodeSpec::tabs(UiTabsSpec::new().page(UiTabPageSpec::new("Main")));
+    let text = UiNodeSpec::text(UiTextSpec::new("Welcome"));
+    let window = UiNodeSpec::window(UiWindowSpec::new("Workspace").text(UiTextSpec::new("Body")));
+
+    assert_eq!(component.kind(), UiNodeKind::Component);
+    assert!(component.component_spec().is_some());
+    assert!(component.form_spec().is_none());
+    assert!(component.section_spec().is_none());
+    assert!(component.tabs_spec().is_none());
+    assert!(component.text_spec().is_none());
+    assert!(component.window_spec().is_none());
+
+    assert_eq!(form.kind(), UiNodeKind::Form);
+    assert_eq!(form.form_spec().map(FormSpec::title), Some("Profile"));
+    assert_eq!(section.kind(), UiNodeKind::Section);
+    assert_eq!(
+        section.section_spec().map(UiSectionSpec::title),
+        Some("Section")
+    );
+    assert_eq!(tabs.kind(), UiNodeKind::Tabs);
+    assert_eq!(
+        tabs.tabs_spec()
+            .and_then(|tabs| tabs.page_specs().first())
+            .map(UiTabPageSpec::title),
+        Some("Main")
+    );
+    assert_eq!(text.kind(), UiNodeKind::Text);
+    assert_eq!(text.text_spec().map(UiTextSpec::text), Some("Welcome"));
+    assert_eq!(window.kind(), UiNodeKind::Window);
+    assert_eq!(
+        window.window_spec().map(UiWindowSpec::title),
+        Some("Workspace")
+    );
+
+    let error = component.build().unwrap_err();
+    assert_eq!(
+        error,
+        UiSpecError::UnresolvedComponent {
+            index: 0,
+            name: "Card".to_string(),
+        }
+    );
+    assert_eq!(
+        error.to_string(),
+        "unresolved component node `Card` at index 0; expand with a component registry before building widgets"
+    );
+    assert!(error.source().is_none());
+}
+
+#[test]
+fn ui_text_spec_wraps_blank_lines_long_words_and_prefers_explicit_ids() {
+    let text = UiTextSpec::new("alpha\n\nabcdefghij").id(WidgetId::new(777));
+
+    assert_eq!(text.id_hint(), Some(WidgetId::new(777)));
+    assert_eq!(text.preferred_height(0), 0);
+    assert_eq!(text.preferred_height(5), 4);
+
+    let node = text.build_with_bounds(WidgetId::new(778), Rect::new(1, 2, 5, 4));
+    assert_eq!(node.id(), WidgetId::new(777));
+    assert_eq!(node.bounds(), Rect::new(1, 2, 5, 4));
+}
+
+#[test]
 fn ui_spec_builds_window_nodes_with_semantic_children() {
     let form = form_spec("Profile")
         .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
@@ -1893,6 +1961,101 @@ fn component_registry_rejects_invalid_assignments() {
             property: "missing".to_string(),
         })
     );
+}
+
+#[test]
+fn component_registry_rejects_bad_defaults_duplicate_names_and_bad_integer_values() {
+    assert_eq!(
+        UiComponentRegistry::from_components([component("Bad")
+            .property(UiPropertySpec::bool("enabled").default("maybe"))
+            .text(UiTextSpec::new("Body"))]),
+        Err(UiComponentRegistryError::InvalidComponentPropertyDefault {
+            component: "Bad".to_string(),
+            property: "enabled".to_string(),
+            expected: FormStateType::Bool,
+            value: "maybe".to_string(),
+        })
+    );
+
+    assert_eq!(
+        UiComponentRegistry::from_components([
+            component("Duplicate").text(UiTextSpec::new("One")),
+            component("Duplicate").text(UiTextSpec::new("Two")),
+        ]),
+        Err(UiComponentRegistryError::DuplicateComponent {
+            name: "Duplicate".to_string(),
+        })
+    );
+
+    let registry = UiComponentRegistry::new()
+        .with_component(
+            component("Pager")
+                .property(UiPropertySpec::usize("page").default_usize(0))
+                .text(UiTextSpec::new("Page ${page}")),
+        )
+        .expect("registry builds");
+    assert_eq!(registry.len(), 1);
+    assert!(!registry.is_empty());
+    assert_eq!(
+        registry.component_names().collect::<Vec<_>>(),
+        vec!["Pager"]
+    );
+
+    let spec = ui()
+        .component(component_instance("Pager").property(UiPropertyAssignmentSpec::i64("page", -1)));
+    assert_eq!(
+        spec.expand_components(&registry),
+        Err(UiComponentRegistryError::InvalidPropertyValue {
+            component: "Pager".to_string(),
+            property: "page".to_string(),
+            expected: FormStateType::Usize,
+            value: "-1".to_string(),
+        })
+    );
+}
+
+#[test]
+fn ui_document_spec_expands_builds_and_reports_component_registry_errors() {
+    let document = UiDocumentSpec::new(
+        ui().component(
+            component_instance("MessageView")
+                .property(UiPropertyAssignmentSpec::string("message", "Hello")),
+        ),
+    )
+    .component(
+        component("MessageView")
+            .property(UiPropertySpec::string("message").default_string("Default"))
+            .window(
+                UiWindowSpec::new("Message")
+                    .bounds(Rect::new(0, 0, 40, 8))
+                    .form(form_spec("Details").field(FormFieldSpec::text(
+                        "message",
+                        "~M~essage",
+                        "",
+                    ))),
+            ),
+    );
+
+    assert_eq!(document.len(), 1);
+    assert!(!document.is_empty());
+    assert!(document.component_spec("MessageView").is_some());
+    let expanded = document.expand_ui().expect("document expands");
+    assert_eq!(expanded.node_specs()[0].kind(), UiNodeKind::Window);
+
+    let mut root = Root::new(Rect::new(0, 0, 60, 12));
+    document
+        .build_into_root(&mut root)
+        .expect("document builds into root");
+    let text = rendered_text(&root);
+    assert!(text.contains("Message"));
+    assert!(text.contains("Hello"));
+
+    let missing = UiDocumentSpec::new(ui().component(component_instance("Missing")));
+    assert!(matches!(
+        missing.build().unwrap_err(),
+        UiDocumentError::ComponentRegistry(UiComponentRegistryError::MissingComponent { .. })
+    ));
+    assert_eq!(missing.into_ui_spec().len(), 1);
 }
 
 #[test]
