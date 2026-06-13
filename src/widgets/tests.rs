@@ -18,7 +18,7 @@ use std::{
 use super::chdir_dialogs::directory_string_without_trailing_separator;
 use super::color_dialogs::CM_COLOR_APPLY;
 use super::file_dialog_support::FileDialogEntry;
-use super::file_dialogs::normalize_file_dialog_path;
+use super::file_dialogs::{all_files_pattern, normalize_file_dialog_path};
 use super::history::PopupTarget;
 use super::root::RootRenderCacheMetrics;
 use super::special_chars::{official_emoji_topics, official_special_char_groups};
@@ -14233,7 +14233,7 @@ fn file_dialog_double_click_on_directory_activates_it_like_enter() {
         second_up,
         EventResult::handled().with_focus(file_dialog.file_list.id())
     );
-    assert_eq!(file_dialog.file_name.text(), "*");
+    assert_eq!(file_dialog.file_name.text(), all_files_pattern());
 }
 
 #[test]

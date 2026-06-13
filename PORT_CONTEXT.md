@@ -5422,3 +5422,14 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - easy rollback if Unix/Linux/FreeBSD or other terminal fonts look worse:
       change `FrameGlyphs::WINDOW_ACTIVE.close` in `src/core/theme.rs` back
       from `▪` to `■` and restore the matching close-gadget test expectations
+
+2026-06-13: Windows test status after wildcard normalization fix
+    - `file_dialog_double_click_on_directory_activates_it_like_enter` now uses
+      `all_files_pattern()` instead of hard-coding Unix `*`
+      - this makes the expectation `*` on Unix and `*.*` on Windows, matching
+        the production `FileDialog` behavior
+    - full `cargo test` on Windows now reports 759 passed / 4 failed
+      - remaining failures are all `DirListBox` / `ChDirDialog` tree tests
+      - root cause remains the non-Unix fallback in
+        `build_directory_tree_outline`, which only creates the current
+        directory root until real Windows directory-tree support is added
