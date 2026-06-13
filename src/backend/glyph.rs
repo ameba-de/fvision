@@ -86,7 +86,7 @@ fn terminal_acs_glyph(symbol: &str) -> Option<u8> {
         '┬' | '╦' => b'w',
         '┴' | '╩' => b'v',
         '┼' | '╬' => b'n',
-        '▒' | '░' => b'a',
+        '▒' | '░' | '▓' => b'a',
         '■' => b'a',
         _ => return None,
     })
@@ -103,7 +103,7 @@ fn terminal_ascii_glyph(symbol: &str) -> Option<char> {
         '◀' | '◄' | '←' => '<',
         '▲' | '↑' => '^',
         '▼' | '↓' => 'v',
-        '■' | '□' | '▒' | '░' => '#',
+        '■' | '□' | '▒' | '░' | '▓' => '#',
         '·' => '.',
         '…' => '.',
         '✓' => 'x',
@@ -117,7 +117,6 @@ fn freebsd_console_glyph(symbol: &str) -> Option<&'static str> {
     let ch = single_char(symbol)?;
     Some(match ch {
         '▪' | '■' | '□' => "◆",
-        '▒' | '░' | '▓' => "·",
         '◄' | '←' | '▌' => "<",
         '►' | '→' | '▐' => ">",
         '▲' | '↑' => "^",

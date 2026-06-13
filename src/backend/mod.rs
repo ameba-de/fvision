@@ -3330,6 +3330,7 @@ mod tests {
             ("┴", b'v'),
             ("╬", b'n'),
             ("░", b'a'),
+            ("▓", b'a'),
             ("■", b'a'),
         ] {
             assert_eq!(
@@ -3389,7 +3390,6 @@ mod tests {
             ("►", ">"),
             ("▲", "^"),
             ("▼", "v"),
-            ("▒", "·"),
             ("▌", "<"),
             ("▐", ">"),
         ] {
@@ -3403,6 +3403,16 @@ mod tests {
             .unwrap();
             assert_eq!(written, expected.as_bytes(), "{symbol}");
         }
+
+        let mut checkerboard = Vec::new();
+        write_glyph_with_profile(
+            &mut checkerboard,
+            TerminalControlProfile::BasicAnsiWithAcs,
+            capabilities,
+            "▒",
+        )
+        .unwrap();
+        assert_eq!(checkerboard, b"\x1b(0a\x1b(B");
     }
 
     #[test]
