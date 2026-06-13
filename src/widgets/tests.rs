@@ -373,6 +373,171 @@ fn scroll_area_routes_mouse_wheel_and_child_hit_testing_through_viewport() {
 }
 
 #[test]
+fn scroll_area_empty_and_clipped_paths_ignore_outside_targets() {
+    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(5, 5, 4, 3));
+    let clip = Rect::new(0, 0, 4, 3);
+
+    assert_eq!(
+        scroll_area.child_origin_and_clip(Point::new(0, 0), clip),
+        None
+    );
+    assert_eq!(
+        scroll_area.hit_test(Point::new(5, 5), Point::new(0, 0), clip),
+        None
+    );
+    assert_eq!(
+        scroll_area.focus_target_at(Point::new(5, 5), Point::new(0, 0), clip),
+        None
+    );
+    assert_eq!(
+        scroll_area.route_mouse_event_to(
+            WidgetId::new(1),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(5, 5),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        scroll_area.route_event_to(
+            WidgetId::new(99),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Down,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+
+    let mut focusable = Vec::new();
+    scroll_area.collect_focusable_ids(&mut focusable);
+    assert_eq!(focusable, vec![WidgetId::new(1)]);
+    assert_eq!(
+        scroll_area.help_ctx_for(WidgetId::new(1)),
+        Some(HC_NO_CONTEXT)
+    );
+    assert_eq!(scroll_area.help_ctx_for(WidgetId::new(99)), None);
+}
+
+#[test]
+fn scroll_area_delegates_button_metadata_and_keeps_self_commands_ignored() {
+    let ok_id = WidgetId::new(2);
+    let cancel_id = WidgetId::new(3);
+    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(0, 0, 16, 4))
+        .with_child(
+            Button::new(ok_id, Rect::new(0, 0, 6, 1), "~O~k", CM_OK)
+                .default()
+                .with_help_ctx(22)
+                .into(),
+        )
+        .with_child(
+            Button::new(cancel_id, Rect::new(0, 1, 8, 1), "~C~ancel", CM_CANCEL)
+                .cancel()
+                .into(),
+        );
+
+    assert!(scroll_area.contains_id(ok_id));
+    assert!(!scroll_area.contains_id(WidgetId::new(99)));
+    assert_eq!(
+        scroll_area.find_button_by_role(ButtonRole::Default),
+        Some(ok_id)
+    );
+    assert_eq!(scroll_area.role_for(cancel_id), Some(ButtonRole::Cancel));
+    assert_eq!(scroll_area.command_for(ok_id), Some(CM_OK));
+    assert_eq!(scroll_area.help_ctx_for(ok_id), Some(22));
+    let node: WidgetNode = scroll_area.clone().into();
+    assert_eq!(
+        node.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('o'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(ok_id)
+    );
+    assert_eq!(
+        node.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('o'),
+            modifiers: Modifiers {
+                alt: true,
+                shift: true,
+                ..Modifiers::default()
+            },
+        }),
+        None
+    );
+
+    let mut ids = Vec::new();
+    scroll_area.collect_focusable_ids(&mut ids);
+    assert_eq!(ids, vec![ok_id, cancel_id]);
+
+    let mut clipboard = Some("clip".to_string());
+    assert_eq!(
+        scroll_area.route_command_to(WidgetId::new(1), CM_OK, &mut clipboard),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        scroll_area.route_command_to(WidgetId::new(99), CM_OK, &mut clipboard),
+        EventResult::ignored()
+    );
+    assert_eq!(scroll_area.command_enabled_for(ok_id, CM_OK, true), None);
+    assert_eq!(clipboard.as_deref(), Some("clip"));
+}
+
+#[test]
+fn scroll_area_delegates_invalid_feedback_and_cursor_through_scrolled_viewport() {
+    let input_id = WidgetId::new(2);
+    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(2, 2, 8, 3)).with_child(
+        InputLine::new(input_id, Rect::new(0, 3, 6, 1), 8)
+            .with_text("")
+            .with_validator(require_non_empty)
+            .into(),
+    );
+    let clip = Rect::new(0, 0, 20, 10);
+
+    assert_eq!(scroll_area.first_focusable(), Some(input_id));
+    assert_eq!(scroll_area.first_invalid(), Some(input_id));
+    let feedback = scroll_area
+        .feedback_for(input_id)
+        .expect("invalid child should surface feedback through scroll area");
+    assert_eq!(feedback.source(), Some(input_id));
+    assert_eq!(scroll_area.feedback_for(WidgetId::new(99)), None);
+    assert_eq!(
+        scroll_area.text_cursor_position(Point::new(0, 0), clip, Some(WidgetId::new(1))),
+        None
+    );
+
+    assert!(scroll_area.scroll_to(0, 2));
+    assert_eq!(
+        scroll_area.text_cursor_position(Point::new(0, 0), clip, Some(input_id)),
+        Some(Point::new(3, 4))
+    );
+    assert_eq!(
+        scroll_area.hit_test(Point::new(3, 4), Point::new(0, 0), clip),
+        Some(input_id)
+    );
+    assert_eq!(
+        scroll_area.focus_target_at(Point::new(3, 4), Point::new(0, 0), clip),
+        Some(input_id)
+    );
+
+    scroll_area.apply_focus_change(None, Some(input_id));
+    let mut surface = Surface::new(Size::new(20, 10));
+    scroll_area.draw(
+        &mut surface,
+        Point::new(0, 0),
+        clip,
+        Point::new(0, 0),
+        Some(input_id),
+    );
+    assert_eq!(surface.get(3, 4).unwrap().symbol, " ");
+}
+
+#[test]
 fn mouse_dragging_window_stops_at_all_desktop_edges() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(10, 3, 16, 5));
