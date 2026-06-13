@@ -14,6 +14,9 @@ use super::control::{
     output_session_enter_controls, write_control_with_profile, write_controls_with_profile,
     write_full_terminal_reset_with_profile,
 };
+use super::freebsd_console::FreeBsdConsoleKeyMap;
+#[cfg(target_os = "freebsd")]
+use super::freebsd_console::ioctl::FreeBsdConsoleKeyboardGuard;
 #[cfg(target_os = "linux")]
 use super::gpm::GpmMouseSession;
 use super::input::{
@@ -32,6 +35,8 @@ use super::{
 #[derive(Debug, Default)]
 pub(super) struct AnsiInputSession {
     raw_mode: Option<RawModeGuard>,
+    #[cfg(target_os = "freebsd")]
+    freebsd_keyboard: Option<FreeBsdConsoleKeyboardGuard>,
     mouse_reporting: Option<MouseReportingGuard>,
     #[cfg(target_os = "linux")]
     gpm_mouse: Option<GpmMouseSession>,
@@ -632,6 +637,28 @@ impl AnsiInputSession {
         None
     }
 
+    #[cfg(target_os = "freebsd")]
+    pub(super) fn freebsd_console_keymap(&self) -> Option<&FreeBsdConsoleKeyMap> {
+        self.freebsd_keyboard
+            .as_ref()
+            .and_then(FreeBsdConsoleKeyboardGuard::keymap)
+    }
+
+    #[cfg(target_os = "freebsd")]
+    pub(super) fn freebsd_console_keyboard_active(&self) -> bool {
+        self.freebsd_keyboard.is_some()
+    }
+
+    #[cfg(not(target_os = "freebsd"))]
+    pub(super) const fn freebsd_console_keymap(&self) -> Option<&FreeBsdConsoleKeyMap> {
+        None
+    }
+
+    #[cfg(not(target_os = "freebsd"))]
+    pub(super) const fn freebsd_console_keyboard_active(&self) -> bool {
+        false
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn read_external_input_event(&mut self) -> io::Result<Option<TerminalEvent>> {
         let Some(gpm_mouse) = self.gpm_mouse.as_mut() else {
@@ -676,6 +703,13 @@ impl AnsiInputSession {
         );
         if options.raw_mode && self.raw_mode.is_none() {
             self.raw_mode = Some(RawModeGuard::new()?);
+        }
+        #[cfg(target_os = "freebsd")]
+        if capabilities.family == super::TerminalFamily::FreeBsdConsole
+            && options.raw_mode
+            && self.freebsd_keyboard.is_none()
+        {
+            self.freebsd_keyboard = FreeBsdConsoleKeyboardGuard::enter(libc::STDIN_FILENO).ok();
         }
         if enter_controls.iter().any(|control| {
             matches!(
@@ -725,6 +759,8 @@ impl AnsiInputSession {
         #[cfg(target_os = "linux")]
         self.gpm_mouse.take();
         self.mouse_reporting.take();
+        #[cfg(target_os = "freebsd")]
+        self.freebsd_keyboard.take();
         self.raw_mode.take();
     }
 }
@@ -804,6 +840,8 @@ impl AnsiBackend {
     pub(super) fn read_terminal_event_from_stdin(
         &mut self,
         external_input_fd: Option<i32>,
+        freebsd_console_keyboard_active: bool,
+        freebsd_keymap: Option<&FreeBsdConsoleKeyMap>,
     ) -> io::Result<TerminalInputRead> {
         if let Some(event) = self.pending_events.pop_front() {
             return Ok(TerminalInputRead::Event(event));
@@ -812,6 +850,12 @@ impl AnsiBackend {
             let size = self.refresh_terminal_size()?;
             trace_terminal_event(&TerminalEvent::Resize(size), "resize-signal");
             return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+        }
+
+        if freebsd_console_keyboard_active
+            && self.capabilities.family == TerminalFamily::FreeBsdConsole
+        {
+            return self.read_freebsd_console_event(external_input_fd, freebsd_keymap);
         }
 
         let first_byte = match self.read_byte_blocking(external_input_fd)? {
@@ -841,6 +885,8 @@ impl AnsiBackend {
         &mut self,
         timeout: Duration,
         external_input_fd: Option<i32>,
+        freebsd_console_keyboard_active: bool,
+        freebsd_keymap: Option<&FreeBsdConsoleKeyMap>,
     ) -> io::Result<TerminalInputRead> {
         if let Some(event) = self.pending_events.pop_front() {
             return Ok(TerminalInputRead::Event(event));
@@ -856,6 +902,15 @@ impl AnsiBackend {
             .clamp(0, i32::MAX as u128)
             .try_into()
             .expect("clamped timeout fits in i32");
+        if freebsd_console_keyboard_active
+            && self.capabilities.family == TerminalFamily::FreeBsdConsole
+        {
+            return self.read_freebsd_console_event_with_timeout(
+                timeout_ms,
+                external_input_fd,
+                freebsd_keymap,
+            );
+        }
         let first_byte = match self.read_byte_with_timeout(timeout_ms, external_input_fd)? {
             ByteRead::Byte(byte) => byte,
             ByteRead::Resize => {
@@ -1151,7 +1206,63 @@ impl AnsiBackend {
             return Ok(TerminalInputRead::Event(event));
         }
 
-        self.read_terminal_event_from_stdin(external_input_fd)
+        self.read_terminal_event_from_stdin(external_input_fd, false, None)
+    }
+
+    fn read_freebsd_console_event(
+        &mut self,
+        external_input_fd: Option<i32>,
+        keymap: Option<&FreeBsdConsoleKeyMap>,
+    ) -> io::Result<TerminalInputRead> {
+        loop {
+            let byte = match self.read_byte_blocking(external_input_fd)? {
+                ByteRead::Byte(byte) => byte,
+                ByteRead::Resize => {
+                    let size = self.refresh_terminal_size()?;
+                    trace_terminal_event(&TerminalEvent::Resize(size), "freebsd-console-resize");
+                    return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+                }
+                ByteRead::Timeout => unreachable!("blocking reads do not time out"),
+                ByteRead::ExternalInput => return Ok(TerminalInputRead::ExternalInput),
+            };
+
+            if let Some(event) = self.freebsd_console_input.decode_byte(byte, keymap) {
+                trace_bytes("freebsd-console-code", &[byte], &event);
+                return Ok(TerminalInputRead::Event(event));
+            }
+        }
+    }
+
+    fn read_freebsd_console_event_with_timeout(
+        &mut self,
+        mut timeout_ms: i32,
+        external_input_fd: Option<i32>,
+        keymap: Option<&FreeBsdConsoleKeyMap>,
+    ) -> io::Result<TerminalInputRead> {
+        loop {
+            let before = std::time::Instant::now();
+            let byte = match self.read_byte_with_timeout(timeout_ms, external_input_fd)? {
+                ByteRead::Byte(byte) => byte,
+                ByteRead::Resize => {
+                    let size = self.refresh_terminal_size()?;
+                    trace_terminal_event(&TerminalEvent::Resize(size), "freebsd-console-resize");
+                    return Ok(TerminalInputRead::Event(TerminalEvent::Resize(size)));
+                }
+                ByteRead::Timeout => return Ok(TerminalInputRead::Timeout),
+                ByteRead::ExternalInput => return Ok(TerminalInputRead::ExternalInput),
+            };
+
+            if let Some(event) = self.freebsd_console_input.decode_byte(byte, keymap) {
+                trace_bytes("freebsd-console-code", &[byte], &event);
+                return Ok(TerminalInputRead::Event(event));
+            }
+
+            let elapsed_ms = before.elapsed().as_millis().clamp(0, i32::MAX as u128) as i32;
+            timeout_ms = timeout_ms.saturating_sub(elapsed_ms);
+            if timeout_ms == 0 {
+                return Ok(TerminalInputRead::Timeout);
+            }
+        }
     }
 
     fn queue_bracketed_paste_bytes(&mut self, bytes: &[u8]) {
@@ -1281,7 +1392,11 @@ impl AnsiBackend {
 
 impl InputDriver for AnsiInputDriver {
     fn enter(&mut self) -> io::Result<()> {
-        self.platform.enter(self.capabilities, self.options)
+        self.platform.enter(self.capabilities, self.options)?;
+        if self.platform.freebsd_console_keyboard_active() {
+            self.backend.reset_freebsd_console_input();
+        }
+        Ok(())
     }
 
     fn exit(&mut self) -> io::Result<()> {
@@ -1292,10 +1407,13 @@ impl InputDriver for AnsiInputDriver {
     fn read_event(&mut self) -> io::Result<Event> {
         loop {
             let external_input_fd = self.platform.external_input_fd();
-            let event = match self
-                .backend
-                .read_terminal_event_from_stdin(external_input_fd)?
-            {
+            let freebsd_console_keyboard_active = self.platform.freebsd_console_keyboard_active();
+            let freebsd_keymap = self.platform.freebsd_console_keymap();
+            let event = match self.backend.read_terminal_event_from_stdin(
+                external_input_fd,
+                freebsd_console_keyboard_active,
+                freebsd_keymap,
+            )? {
                 TerminalInputRead::Event(event) => event,
                 TerminalInputRead::ExternalInput => {
                     if let Some(event) = self.platform.read_external_input_event()? {
@@ -1315,10 +1433,14 @@ impl InputDriver for AnsiInputDriver {
     fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
         loop {
             let external_input_fd = self.platform.external_input_fd();
-            let event = match self
-                .backend
-                .read_terminal_event_with_timeout(timeout, external_input_fd)?
-            {
+            let freebsd_console_keyboard_active = self.platform.freebsd_console_keyboard_active();
+            let freebsd_keymap = self.platform.freebsd_console_keymap();
+            let event = match self.backend.read_terminal_event_with_timeout(
+                timeout,
+                external_input_fd,
+                freebsd_console_keyboard_active,
+                freebsd_keymap,
+            )? {
                 TerminalInputRead::Event(event) => event,
                 TerminalInputRead::Timeout => return Ok(None),
                 TerminalInputRead::ExternalInput => {

@@ -363,6 +363,17 @@ Current practical status:
         backend that maintains Shift/Ctrl/Alt state itself and emits normalized
         `KeyEvent`s, while leaving terminal emulators on the existing ANSI
         decoder path
+        - implemented in `src/backend/freebsd_console.rs` plus the Unix
+          session hook: on a FreeBSD console, the ANSI input session attempts
+          `KDSKBMODE = K_CODE`; only if that succeeds does the backend switch
+          from ANSI byte decoding to the native keycode decoder
+        - the decoder tracks modifier press/release codes and normalizes
+          function/navigation keys, Ctrl+PgUp/PgDn, and Alt letter hotkeys;
+          `GIO_KEYMAP` is used when available, with a conservative ASCII
+          fallback for common letter hotkeys
+        - local macOS verification covers the shared decoder unit tests and
+          the unchanged ANSI path, but the FreeBSD-only ioctl guard still needs
+          a real FreeBSD compile/run pass
       - restore console state on normal exit and panic/unwind as far as Rust can
         reasonably guarantee; a broken keyboard mode after a crash is the main
         operational risk for this backend

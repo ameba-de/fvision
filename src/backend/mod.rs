@@ -23,6 +23,7 @@ mod capabilities;
 mod color;
 #[cfg_attr(windows, allow(dead_code))]
 mod control;
+mod freebsd_console;
 mod glyph;
 #[cfg(any(target_os = "linux", all(test, unix)))]
 #[cfg_attr(all(test, unix, not(target_os = "linux")), allow(dead_code))]
@@ -1237,6 +1238,7 @@ pub(crate) struct AnsiBackend {
     total_render_metrics: RenderMetrics,
     pending_input: VecDeque<u8>,
     pending_events: VecDeque<TerminalEvent>,
+    freebsd_console_input: freebsd_console::FreeBsdConsoleInputState,
     last_known_size: Option<Size>,
     capabilities: TerminalCapabilities,
 }
@@ -1282,6 +1284,7 @@ impl AnsiBackend {
             total_render_metrics: RenderMetrics::default(),
             pending_input: VecDeque::new(),
             pending_events: VecDeque::new(),
+            freebsd_console_input: freebsd_console::FreeBsdConsoleInputState::default(),
             last_known_size: None,
             capabilities,
         }
@@ -1307,6 +1310,10 @@ impl AnsiBackend {
 
     fn set_capabilities(&mut self, capabilities: TerminalCapabilities) {
         self.capabilities = capabilities;
+    }
+
+    fn reset_freebsd_console_input(&mut self) {
+        self.freebsd_console_input.reset();
     }
 }
 
@@ -1441,7 +1448,10 @@ mod tests {
 
     #[cfg(unix)]
     fn read_backend_event(backend: &mut AnsiBackend) -> TerminalEvent {
-        match backend.read_terminal_event_from_stdin(None).unwrap() {
+        match backend
+            .read_terminal_event_from_stdin(None, false, None)
+            .unwrap()
+        {
             unix::TerminalInputRead::Event(event) => event,
             unix::TerminalInputRead::Timeout => panic!("backend read should not time out"),
             unix::TerminalInputRead::ExternalInput => {
