@@ -331,9 +331,30 @@ Current practical status:
       - inspect `sys/sys/kbio.h`, `sys/dev/kbd/kbd.c`,
         `sys/dev/usb/input/ukbd.c`, `sys/dev/atkbdc/atkbd.c`, and
         `usr.sbin/kbdcontrol/kbdcontrol.c`
+        - stable/15 source inspection is complete locally in
+          `freebsd-src-stable15/` (scratch/reference, not intended for
+          commit)
+        - `sys/sys/ioccom.h` confirms the relevant ioctl encoding:
+          `KDGKBMODE = _IOR('K', 6, int)`, `KDSKBMODE = _IOWINT('K', 7)`,
+          and `GIO_KEYMAP = _IO('k', 6)`
+        - `usr.sbin/kbdcontrol/kbdcontrol.c` confirms keymap state indexes:
+          base, shift, control, shift-control, alt, alt-shift, alt-control,
+          alt-control-shift
+        - `sys/dev/vt/vt_core.c` and `sys/dev/syscons/syscons.c` both route
+          `KDGKBMODE`/`KDSKBMODE` through the active console tty, so user-space
+          code should use stdin/the controlling tty instead of opening random
+          `/dev/kbd*` devices
+        - `sys/dev/kbd/kbd.c`, `sys/dev/usb/input/ukbd.c`, and
+          `sys/dev/atkbdc/atkbd.c` confirm that `K_CODE` exposes byte-sized
+          keycodes with `0x80` marking key release; modifiers therefore need
+          to be tracked in the Rust decoder
       - confirm whether a user process attached to the active console can save
         the old keyboard mode, set `K_CODE` with `KDSKBMODE`, read key
         press/release codes, and restore the old mode reliably
+        - `examples/freebsd_console_probe.rs` is the first verification tool:
+          run it on the FreeBSD console and test F5/F6, Shift+F6,
+          Ctrl+F1..Ctrl+F12, Ctrl+PgUp/PgDn, Alt+q, and Alt+m; exit with Esc
+          twice
       - write a tiny FreeBSD-only probe before touching the main driver; it
         should log F5, F6, Shift+F6, Ctrl+F5, Ctrl+F1..Ctrl+F12,
         Ctrl+PgUp/PgDn, Alt+q, and Alt+m, including both press and release
