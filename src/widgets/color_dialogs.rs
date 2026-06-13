@@ -879,7 +879,8 @@ impl ColorDialog {
         match command {
             CM_COLOR_APPLY => {
                 let apply = self.apply_inputs_to_theme();
-                if apply.is_handled() && apply.command_id().is_none() {
+                if apply.is_handled() && apply.command_id().is_none() && apply.feedback().is_none()
+                {
                     EventResult::command(CM_COLOR_APPLY).with_focus(self.items.id())
                 } else {
                     apply
@@ -887,7 +888,8 @@ impl ColorDialog {
             }
             CM_OK => {
                 let apply = self.apply_inputs_to_theme();
-                if apply.is_handled() && apply.command_id().is_none() {
+                if apply.is_handled() && apply.command_id().is_none() && apply.feedback().is_none()
+                {
                     EventResult::command(CM_OK)
                 } else {
                     apply

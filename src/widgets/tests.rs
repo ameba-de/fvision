@@ -10678,6 +10678,196 @@ fn standard_dialog_captions_translate_built_in_text() {
 }
 
 #[test]
+fn color_dialog_applies_rgb_inputs_to_selected_theme_field() {
+    let mut dialog = ColorDialog::new(WidgetId::new(200), Theme::default()).with_help_ctx(77);
+    let groups_id = WidgetId::new(201);
+    let items_id = WidgetId::new(202);
+    let apply_button = dialog
+        .buttons
+        .iter()
+        .find(|button| button.command() == CM_COLOR_APPLY)
+        .map(Button::id)
+        .expect("apply button");
+    let ok_button = dialog
+        .find_button_by_role(ButtonRole::Default)
+        .expect("default button");
+
+    assert_eq!(dialog.help_ctx(), 77);
+    assert_eq!(dialog.first_focusable(), Some(groups_id));
+    assert_eq!(dialog.command_for(apply_button), Some(CM_COLOR_APPLY));
+    assert_eq!(dialog.role_for(ok_button), Some(ButtonRole::Default));
+    assert_eq!(dialog.help_ctx_for(dialog.fg_r.id()), Some(77));
+    assert_eq!(dialog.feedback_for(dialog.fg_r.id()), None);
+    assert_eq!(
+        dialog.command_enabled_for(apply_button, CM_COLOR_APPLY, false),
+        Some(true)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(WidgetId::new(999), CM_COLOR_APPLY, false),
+        None
+    );
+
+    dialog.fg_r.set_numeric_value(12);
+    dialog.fg_g.set_numeric_value(34);
+    dialog.fg_b.set_numeric_value(56);
+    dialog.bg_r.set_numeric_value(78);
+    dialog.bg_g.set_numeric_value(90);
+    dialog.bg_b.set_numeric_value(123);
+
+    let mut clipboard = Some("kept".to_string());
+    let result = dialog.route_command_to(apply_button, CM_COLOR_APPLY, &mut clipboard);
+    assert_eq!(result.command_id(), Some(CM_COLOR_APPLY));
+    assert_eq!(result.focus(), Some(items_id));
+    assert_eq!(clipboard.as_deref(), Some("kept"));
+
+    let edited = dialog.theme();
+    assert_eq!(edited.background_style.foreground, Color::Rgb(12, 34, 56));
+    assert_eq!(edited.background_style.background, Color::Rgb(78, 90, 123));
+
+    let ignored = dialog.route_command_to(items_id, CM_OK, &mut clipboard);
+    assert_eq!(ignored, EventResult::ignored());
+
+    let _ = dialog.fg_r.set_text_content("abc");
+    assert_eq!(dialog.fg_r.value(), None);
+    let invalid = dialog.route_command_to(ok_button, CM_OK, &mut clipboard);
+    assert!(invalid.is_handled());
+    assert_eq!(invalid.command_id(), None);
+    assert!(matches!(invalid.feedback(), Some(FeedbackUpdate::Set(_))));
+}
+
+#[test]
+fn color_dialog_navigation_hit_cursor_and_cancel_paths_are_stable() {
+    let mut dialog = ColorDialog::with_bounds(
+        WidgetId::new(300),
+        Rect::new(3, 2, 62, 20),
+        Theme::default(),
+    );
+    let groups_id = WidgetId::new(301);
+    let items_id = WidgetId::new(302);
+    let clip = Rect::new(0, 0, 90, 40);
+
+    let mut ids = Vec::new();
+    dialog.collect_focusable_ids(&mut ids);
+    assert_eq!(ids.first(), Some(&groups_id));
+    assert_eq!(ids.get(1), Some(&items_id));
+    assert!(ids.contains(&dialog.fg_r.id()));
+    assert!(ids.contains(&dialog.bg_b.id()));
+
+    assert_eq!(
+        dialog.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('a'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_COLOR_APPLY)
+            .map(Button::id)
+    );
+    assert_eq!(
+        dialog.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('a'),
+            modifiers: Modifiers {
+                alt: true,
+                control: true,
+                ..Modifiers::default()
+            },
+        }),
+        None
+    );
+
+    assert_eq!(
+        dialog.hit_test(Point::new(3, 2), Point::new(0, 0), clip),
+        Some(dialog.id())
+    );
+    assert_eq!(
+        dialog.hit_test(Point::new(5, 5), Point::new(0, 0), clip),
+        Some(groups_id)
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(5, 5), Point::new(0, 0), clip),
+        Some(groups_id)
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(64, 39), Point::new(0, 0), clip),
+        Some(groups_id)
+    );
+
+    let moved = dialog.route_event_to(
+        groups_id,
+        &Event::Key(KeyEvent {
+            code: KeyCode::Down,
+            modifiers: Modifiers::default(),
+        }),
+    );
+    assert!(moved.is_handled());
+    let style = Theme::default().window.active_frame_style;
+    let (fr, fg, fb) = super::color_fields::rgb_components(style.foreground);
+    let (br, bg, bb) = super::color_fields::rgb_components(style.background);
+    assert_eq!(dialog.fg_r.value(), Some(fr as i32));
+    assert_eq!(dialog.fg_g.value(), Some(fg as i32));
+    assert_eq!(dialog.fg_b.value(), Some(fb as i32));
+    assert_eq!(dialog.bg_r.value(), Some(br as i32));
+    assert_eq!(dialog.bg_g.value(), Some(bg as i32));
+    assert_eq!(dialog.bg_b.value(), Some(bb as i32));
+
+    dialog.apply_focus_change(None, Some(dialog.fg_r.id()));
+    assert_eq!(
+        dialog.text_cursor_position(Point::new(0, 0), clip, Some(dialog.fg_r.id())),
+        Some(Point::new(12, 18))
+    );
+
+    let mut surface = Surface::new(Size::new(90, 40));
+    dialog.draw(
+        &mut surface,
+        Point::new(0, 0),
+        clip,
+        Point::new(0, 0),
+        Some(dialog.fg_r.id()),
+    );
+    assert_eq!(surface.get(7, 15).unwrap().symbol, "S");
+    assert_eq!(surface.get(6, 16).unwrap().symbol, "F");
+
+    let absolute_bounds = dialog.bounds();
+    let close_point = dialog
+        .window
+        .close_button_bounds(absolute_bounds)
+        .expect("close button")
+        .origin;
+    let down = dialog.route_mouse_event_to(
+        dialog.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: close_point,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(down.is_handled());
+    let up = dialog.route_mouse_event_to(
+        dialog.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: close_point,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(up.command_id(), Some(CM_CANCEL));
+
+    dialog.window.close_pressed = true;
+    dialog.window.zoom_pressed = true;
+    assert!(dialog.cancel_pointer_interaction(dialog.id()));
+    assert!(!dialog.window.close_pressed);
+    assert!(!dialog.window.zoom_pressed);
+    assert!(dialog.cancel_pointer_interaction(dialog.fg_r.id()));
+    assert!(!dialog.cancel_pointer_interaction(WidgetId::new(999)));
+}
+
+#[test]
 fn status_dialog_builders_keep_ids_roles_and_empty_flag_contracts() {
     fn button_by_command(children: &[WidgetNode], command: CommandId) -> &Button {
         children
