@@ -17,6 +17,19 @@ fn rendered_text(root: &Root) -> String {
         .join("\n")
 }
 
+fn temp_declarative_path(label: &str) -> std::path::PathBuf {
+    let mut path = std::env::temp_dir();
+    path.push(format!(
+        "fvision-{label}-{}-{}.fvui",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock is after unix epoch")
+            .as_nanos()
+    ));
+    path
+}
+
 #[test]
 fn form_dialog_builder_creates_semantic_dialog() {
     let form = dialog("User")
@@ -3000,15 +3013,7 @@ fn form_spec_implements_from_str_for_text_dsl() {
 
 #[test]
 fn load_form_spec_reads_and_parses_text_dsl_files() {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "fvision-load-form-spec-{}-{}.fvui",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("system clock is after unix epoch")
-            .as_nanos()
-    ));
+    let path = temp_declarative_path("load-form-spec");
     std::fs::write(
         &path,
         r#"
@@ -3026,6 +3031,40 @@ fn load_form_spec_reads_and_parses_text_dsl_files() {
     assert_eq!(spec.title(), "Profile");
     assert_eq!(spec.field_specs()[0].key(), "name");
     assert_eq!(spec.action_specs()[0].action_key(), Some("save"));
+}
+
+#[test]
+fn load_spec_helpers_preserve_io_errors_and_wrap_parse_errors() {
+    fn assert_invalid_load<T>(
+        label: &str,
+        load: impl FnOnce(std::path::PathBuf) -> std::io::Result<T>,
+    ) {
+        let path = temp_declarative_path(label);
+        std::fs::write(&path, "this is not declarative UI").expect("invalid file is written");
+
+        let result = load(path.clone());
+        let _ = std::fs::remove_file(&path);
+        let error = match result {
+            Ok(_) => panic!("malformed file reports invalid input"),
+            Err(error) => error,
+        };
+
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(error.get_ref().is_some());
+    }
+
+    let missing = temp_declarative_path("missing-form-spec");
+    assert_eq!(
+        load_form_spec(&missing)
+            .expect_err("missing form file reports filesystem error")
+            .kind(),
+        std::io::ErrorKind::NotFound
+    );
+
+    assert_invalid_load("invalid-form-spec", load_form_spec);
+    assert_invalid_load("invalid-ui-spec", load_ui_spec);
+    assert_invalid_load("invalid-component-spec", load_component_spec);
+    assert_invalid_load("invalid-ui-document", load_ui_document);
 }
 
 #[test]
