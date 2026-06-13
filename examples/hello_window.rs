@@ -1186,9 +1186,9 @@ fn main() -> std::io::Result<()> {
     app.root_mut().disable_commands([CM_STATUS_RESUME]);
     app.root_mut().set_focus(WidgetId::new(52));
 
-    let mut input = AnsiInputDriver::new();
-    let mut output = AnsiOutputDriver::new();
-    app.run_command_loop_with_drivers(&mut input, &mut output, |app, command, input, output| {
+    let mut driver = AutoHostDriver::autodetect();
+    let (input, output) = driver.try_split()?;
+    app.run_command_loop_with_drivers(input, output, |app, command, input, output| {
         handle_demo_command(app, command, input, output, &sample_file_path)
     })?;
 

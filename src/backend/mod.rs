@@ -4540,6 +4540,27 @@ mod tests {
     }
 
     #[test]
+    fn ansi_renderer_emits_truecolor_for_windows_virtual_terminal() {
+        let mut surface = Surface::new(Size::new(1, 1));
+        let _ = surface.set(
+            0,
+            0,
+            Cell::new(
+                "C",
+                Style::new(Color::Rgb(0xAA, 0xAA, 0xAA), Color::Rgb(0x00, 0xAA, 0xAA)),
+            ),
+        );
+        let mut backend =
+            AnsiBackend::with_capabilities(TerminalCapabilities::windows_virtual_terminal());
+
+        let mut output = Vec::new();
+        backend.render_to(&mut output, &surface, None).unwrap();
+        let rendered = String::from_utf8(output).unwrap();
+        assert!(rendered.contains("\x1b[0;38;2;170;170;170;48;2;0;170;170m"));
+        assert!(!rendered.contains("\x1b[0;37;46m"));
+    }
+
+    #[test]
     fn ansi_renderer_suppresses_colors_for_monochrome_terminals() {
         let mut surface = Surface::new(Size::new(1, 1));
         let _ = surface.set(

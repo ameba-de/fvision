@@ -5383,3 +5383,30 @@ That will turn the current analysis into a concrete, reviewable code structure.
         build-lock access; remaining warnings are unrelated widget warnings
       - full `cargo test` still fails the same five Windows directory/file
         dialog tests that are out of scope for this backend handoff
+
+2026-06-13: `hello_window` now exercises Windows auto-host detection
+    - follow-up manual testing reported no visible palette change after the
+      Windows VT truecolor fix
+    - root cause: `examples/hello_window.rs` was manually constructing
+      `AnsiInputDriver::new()` / `AnsiOutputDriver::new()` instead of going
+      through the platform auto host
+      - on Windows Command Prompt / Windows Terminal this bypassed
+        `AutoHostDriver::autodetect()` and could leave the output driver on
+        generic environment detection, where an empty `TERM` means ANSI16
+      - the Windows backend palette work was therefore not exercised by the
+        main manual test app
+    - correction: the example now constructs `AutoHostDriver::autodetect()`,
+      splits it, and keeps using the existing command-loop-with-drivers API
+      so Unix remains on ANSI while Windows selects VT or native console as
+      appropriate
+    - added a renderer regression proving the Windows VT capability profile
+      emits truecolor SGR for the FV cyan style (`48;2;0;170;170`) rather than
+      ANSI16 cyan (`46`)
+    - validation:
+      - `cargo check --example hello_window` passes
+      - `cargo test ansi_renderer_emits_truecolor_for_windows_virtual_terminal --lib` passes
+      - `cargo test terminal_detection_keeps_windows_vt_truecolor_without_colorterm --lib` passes
+      - `cargo test driver::windows::tests --lib` passes
+      - `cargo test driver::tests::auto_host --lib` passes
+      - `cargo clippy --all-targets` passes after escalation for Cargo's
+        build-lock access; remaining warnings are unrelated widget warnings
