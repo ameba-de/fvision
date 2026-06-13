@@ -97,7 +97,7 @@ pub fn component_instance(name: impl Into<String>) -> UiComponentInstanceSpec {
 
 /// Parses a small text DSL into a data-shaped semantic form specification.
 ///
-/// The syntax intentionally mirrors [`form_spec!`] and stays form-only for now:
+/// The syntax intentionally mirrors [`crate::form_spec!`] and stays form-only for now:
 /// parse output is still just [`FormSpec`] data, so validation, binding, app
 /// data adapters, and widget construction all use the same path as builder and
 /// macro-authored forms.

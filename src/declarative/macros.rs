@@ -1,8 +1,8 @@
 /// Builds a semantic UI specification with a small Rust macro DSL.
 ///
-/// The macro emits [`UiSpec`] data, not retained widgets. Each nested `form`
-/// block reuses the [`form_spec!`] grammar so the Rust macro and text DSL stay
-/// aligned as the UI root grows.
+/// The macro emits [`crate::declarative::UiSpec`] data, not retained widgets.
+/// Each nested `form` block reuses the [`crate::form_spec!`] grammar so the
+/// Rust macro and text DSL stay aligned as the UI root grows.
 ///
 /// ```
 /// # use fvision::{ui_spec, widgets::WidgetId};
@@ -335,9 +335,10 @@ macro_rules! __fvision_ui_spec_window_node {
 
 /// Builds a validated-data form specification with a small Rust macro DSL.
 ///
-/// The macro emits [`FormSpec`] data, not widgets. That keeps this layer useful
-/// as a prototype for future proc macros or text parsers while all validation
-/// and widget construction still flow through the normal declarative pipeline.
+/// The macro emits [`crate::declarative::FormSpec`] data, not widgets. That
+/// keeps this layer useful as a prototype for future proc macros or text
+/// parsers while all validation and widget construction still flow through the
+/// normal declarative pipeline.
 ///
 /// ```
 /// # use fvision::{form_spec, widgets::WidgetId};

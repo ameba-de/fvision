@@ -19,30 +19,21 @@
 //! - bypass terminal detection entirely with custom [`InputDriver`] /
 //!   [`OutputDriver`] implementations
 //!
-//! The built-in drivers are:
+//! The built-in driver entry points are:
 //! - [`AutoHostDriver`] as the platform-neutral default selected by
 //!   [`AutoHostDriver::autodetect`]
-//! - [`AutoHostDetection`] / [`TerminalDetection`] for tests and diagnostics
-//!   that need to inspect what autodetection selected and why
-//! - [`TerminalProfile`] for named diagnostic terminal profiles such as VT100,
-//!   Linux console, FreeBSD console, xterm-like, or dumb/monochrome
-//! - [`TerminalProfileOverride`] to distinguish unset, recognized, and
-//!   unrecognized diagnostic profile overrides
-//! - [`TerminalCapabilitySourceKind`] to explain whether capabilities came
-//!   from an override, terminfo, or the built-in heuristic
-//! - [`TerminalSessionPlan`] to inspect which terminal controls the selected
-//!   profile can actually emit before entering an interactive session
 //! - [`TerminalSessionOptions`] to configure the built-in platform driver
 //!   session behavior used by [`Application::run`] and the standard helper
 //!   flows, without affecting custom host integrations
-//! - [`AnsiTerminalDriver`] as the combined default ANSI/VT terminal host
-//!   created through [`AnsiTerminalDriver::autodetect`]
-//! - [`AnsiInputDriver`] / [`AnsiOutputDriver`] for interactive terminals
 //! - [`driver::MemoryDriver`] as a combined scripted host for tests
 //! - [`driver::MemoryInputDriver`] / [`driver::MemoryOutputDriver`] for tests
 //!   and scripted non-terminal hosts
-//! - [`driver::WindowsNativeConsoleDriver`] as the current native Windows
-//!   console skeleton
+//!
+//! Lower-level built-in terminal drivers and diagnostic types such as
+//! [`driver::AnsiTerminalDriver`], [`driver::TerminalDetection`],
+//! [`driver::AutoHostDetection`], and [`driver::TerminalSessionPlan`] remain
+//! available from the [`driver`] module without crowding the crate root or
+//! prelude.
 //!
 //! [`Application::run_with_driver`] and
 //! [`Application::run_until_command_with_driver`] are the main integration
@@ -57,8 +48,8 @@
 //! [`Application`] with [`Application::set_terminal_session_options`].
 //! Standard helper flows like [`Application::message_box`],
 //! [`Application::input_box`], [`Application::timed_message_box`],
-//! [`Application::file_dialog`], [`Application::list_dialog`], and [`Application::save_as`], and
-//! [`Application::select_dir`] mirror the
+//! [`Application::file_dialog`], [`Application::list_dialog`],
+//! [`Application::save_as`], and [`Application::select_dir`] mirror the
 //! classic FV modal helpers on top of the retained tree.
 //!
 //! # Example
@@ -107,17 +98,12 @@ pub mod prelude {
         load_ui_document, load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_document,
         parse_ui_spec, select, ui,
     };
-    pub use crate::driver::{
-        AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
-        AutoHostKind, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,
-        MemoryOutputDriver, OutputDriver, TerminalCapabilities, TerminalCapabilitySourceKind,
-        TerminalColorMode, TerminalControlProfile, TerminalDetection, TerminalDetectionKind,
-        TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
-        TerminalProfileOverride, TerminalRuntimeProbe, TerminalSessionControl,
-        TerminalSessionOptions, TerminalSessionPlan,
-    };
     #[cfg(windows)]
-    pub use crate::driver::{WindowsInputDriver, WindowsNativeConsoleDriver, WindowsOutputDriver};
+    pub use crate::driver::WindowsNativeConsoleDriver;
+    pub use crate::driver::{
+        AutoHostDriver, DriverPair, HostDriver, InputDriver, MemoryDriver, MemoryInputDriver,
+        MemoryOutputDriver, OutputDriver, TerminalSessionOptions,
+    };
     pub use crate::widgets::{
         ActionRegistry, AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button,
         ButtonRole, ChDirDialog, ChDirDialogCaptions, CheckBoxes, ClockView, ColorDialog,
@@ -151,16 +137,11 @@ pub use core::{
     Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
     Point, Rect, Size, Style, Surface, Theme, ThemeMode,
 };
-pub use driver::{
-    AnsiInputDriver, AnsiOutputDriver, AnsiTerminalDriver, AutoHostDetection, AutoHostDriver,
-    AutoHostKind, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalCapabilities,
-    TerminalCapabilitySourceKind, TerminalColorMode, TerminalControlProfile, TerminalDetection,
-    TerminalDetectionKind, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
-    TerminalProfile, TerminalProfileOverride, TerminalRuntimeProbe, TerminalSessionControl,
-    TerminalSessionOptions, TerminalSessionPlan,
-};
 #[cfg(windows)]
-pub use driver::{WindowsInputDriver, WindowsNativeConsoleDriver, WindowsOutputDriver};
+pub use driver::WindowsNativeConsoleDriver;
+pub use driver::{
+    AutoHostDriver, DriverPair, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions,
+};
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,
     Root, StaticText, StatusDef, StatusItem, StatusLine, WidgetId, WidgetNode, Window,

@@ -1,6 +1,8 @@
 use std::env;
 
-use fvision::prelude::*;
+use fvision::driver::{
+    AutoHostDriver, TerminalDetection, TerminalProfileOverride, TerminalSessionOptions,
+};
 
 fn env_value(name: &str) -> String {
     env::var(name).unwrap_or_else(|_| "<unset>".to_string())
