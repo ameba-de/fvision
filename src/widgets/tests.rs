@@ -13884,6 +13884,233 @@ fn tab_alt_shortcut_switches_pages_but_skips_disabled_tab() {
 }
 
 #[test]
+fn tab_empty_disabled_and_passive_pages_keep_stable_fallbacks() {
+    let mut empty = Tab::new(WidgetId::new(1), Rect::new(0, 0, 20, 6), vec![]).with_help_ctx(10);
+    let clip = Rect::new(0, 0, 40, 10);
+
+    assert_eq!(empty.active_page(), 0);
+    assert!(empty.active_page_ref().is_none());
+    assert!(empty.active_page_mut().is_none());
+    assert_eq!(empty.first_focusable(), None);
+    assert_eq!(empty.help_ctx_for(WidgetId::new(1)), Some(10));
+    assert_eq!(empty.help_ctx_for(WidgetId::new(99)), None);
+    assert_eq!(
+        empty.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        empty.route_mouse_event_to(
+            WidgetId::new(1),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(0, 0),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+
+    let all_disabled = Tab::new(
+        WidgetId::new(2),
+        Rect::new(0, 0, 24, 6),
+        vec![
+            TabPage::new("~O~ne").with_disabled(true),
+            TabPage::new("~T~wo").with_disabled(true),
+        ],
+    );
+    assert_eq!(all_disabled.active_page(), 0);
+    assert_eq!(all_disabled.first_focusable(), Some(WidgetId::new(2)));
+
+    let first_enabled = Tab::new(
+        WidgetId::new(3),
+        Rect::new(0, 0, 24, 6),
+        vec![
+            TabPage::new("~O~ne").with_disabled(true),
+            TabPage::new("~T~wo")
+                .with_child(InputLine::new(WidgetId::new(31), Rect::new(1, 1, 8, 1), 8).into()),
+        ],
+    );
+    assert_eq!(first_enabled.active_page(), 1);
+    assert_eq!(first_enabled.first_focusable(), Some(WidgetId::new(31)));
+}
+
+#[test]
+fn tab_header_mouse_and_focus_target_track_selectable_pages() {
+    let mut tab = Tab::new(
+        WidgetId::new(1),
+        Rect::new(0, 0, 36, 8),
+        vec![
+            TabPage::new("~G~eneral")
+                .with_default_focus(WidgetId::new(11))
+                .with_child(InputLine::new(WidgetId::new(11), Rect::new(1, 1, 8, 1), 8).into()),
+            TabPage::new("~O~ptions")
+                .with_default_focus(WidgetId::new(21))
+                .with_child(InputLine::new(WidgetId::new(21), Rect::new(1, 1, 8, 1), 8).into()),
+            TabPage::new("~A~dvanced")
+                .with_disabled(true)
+                .with_child(InputLine::new(WidgetId::new(31), Rect::new(1, 1, 8, 1), 8).into()),
+        ],
+    );
+    let clip = Rect::new(0, 0, 60, 12);
+
+    assert_eq!(
+        tab.tab_index_at(Point::new(13, 0), Point::new(0, 0), clip),
+        Some(1)
+    );
+    assert_eq!(
+        tab.tab_index_at(Point::new(13, 2), Point::new(0, 0), clip),
+        None
+    );
+    assert_eq!(
+        tab.tab_index_at(Point::new(50, 0), Point::new(0, 0), clip),
+        None
+    );
+    assert_eq!(
+        tab.focus_target_at(Point::new(13, 0), Point::new(0, 0), clip),
+        Some(WidgetId::new(21))
+    );
+
+    let result = tab.route_mouse_event_to(
+        WidgetId::new(1),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(13, 0),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+
+    assert_eq!(result, EventResult::handled().with_focus(WidgetId::new(21)));
+    assert_eq!(tab.active_page(), 1);
+
+    let disabled = tab.route_mouse_event_to(
+        WidgetId::new(1),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(25, 0),
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(disabled, EventResult::ignored());
+    assert_eq!(tab.active_page(), 1);
+
+    assert_eq!(
+        tab.route_mouse_event_to(
+            WidgetId::new(999),
+            MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(13, 0),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+}
+
+#[test]
+fn tab_active_page_forwards_commands_hotkeys_feedback_and_cursor() {
+    let mut tab = Tab::new(
+        WidgetId::new(1),
+        Rect::new(0, 0, 36, 9),
+        vec![
+            TabPage::new("~G~eneral")
+                .with_default_focus(WidgetId::new(11))
+                .with_child(
+                    Label::new(WidgetId::new(10), Rect::new(1, 1, 8, 1), "~N~ame")
+                        .with_link(WidgetId::new(11))
+                        .into(),
+                )
+                .with_child(
+                    InputLine::new(WidgetId::new(11), Rect::new(1, 2, 8, 1), 8)
+                        .with_validator(require_non_empty)
+                        .with_text("abc")
+                        .into(),
+                )
+                .with_child(
+                    Button::new(WidgetId::new(12), Rect::new(1, 4, 8, 1), "~O~K", CM_OK)
+                        .with_role(ButtonRole::Default)
+                        .into(),
+                ),
+            TabPage::new("~O~ptions").with_child(
+                Button::new(WidgetId::new(22), Rect::new(1, 1, 8, 1), "~A~pply", CM_EDIT).into(),
+            ),
+        ],
+    )
+    .with_help_ctx(77);
+    let clip = Rect::new(0, 0, 60, 12);
+
+    assert_eq!(tab.command_for(WidgetId::new(12)), Some(CM_OK));
+    assert_eq!(tab.command_for(WidgetId::new(22)), None);
+    assert_eq!(
+        tab.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('o'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(WidgetId::new(12))
+    );
+    assert_eq!(
+        tab.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('n'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(WidgetId::new(11))
+    );
+    assert_eq!(
+        tab.text_cursor_position(Point::new(0, 0), clip, Some(WidgetId::new(11))),
+        Some(Point::new(3, 5))
+    );
+    assert_eq!(tab.help_ctx_for(WidgetId::new(999)), Some(77));
+
+    assert!(
+        tab.route_event_to(
+            WidgetId::new(11),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Backspace,
+                modifiers: Modifiers::default(),
+            }),
+        )
+        .is_handled()
+    );
+    assert_eq!(tab.first_invalid(), Some(WidgetId::new(11)));
+    assert!(tab.feedback_for(WidgetId::new(11)).is_some());
+
+    let switched = tab.route_event_to(
+        WidgetId::new(11),
+        &Event::Key(KeyEvent {
+            code: KeyCode::PageDown,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }),
+    );
+    assert_eq!(
+        switched,
+        EventResult::handled().with_focus(WidgetId::new(22))
+    );
+    assert_eq!(tab.command_for(WidgetId::new(22)), Some(CM_EDIT));
+    assert_eq!(tab.command_for(WidgetId::new(12)), None);
+}
+
+#[test]
 fn active_tab_label_uses_active_style_even_when_focus_is_outside_tab_group() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
