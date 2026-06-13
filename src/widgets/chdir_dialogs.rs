@@ -1,6 +1,7 @@
 //! Change-directory dialog and directory tree helpers.
 
 use std::{
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
 };
@@ -158,94 +159,105 @@ fn outline_node_at_path_mut<'a>(
     Some(current)
 }
 
+fn directory_tree_parts(directory: &Path) -> (PathBuf, String, Vec<OsString>) {
+    let mut root_path = PathBuf::new();
+    let mut normal_components = Vec::new();
+
+    for component in directory.components() {
+        match component {
+            std::path::Component::Prefix(prefix) => root_path.push(prefix.as_os_str()),
+            std::path::Component::RootDir => root_path.push(component.as_os_str()),
+            std::path::Component::Normal(name) => normal_components.push(name.to_os_string()),
+            std::path::Component::CurDir | std::path::Component::ParentDir => {}
+        }
+    }
+
+    if root_path.as_os_str().is_empty() {
+        root_path = PathBuf::from(std::path::MAIN_SEPARATOR.to_string());
+    }
+
+    let root_label = directory_string_with_trailing_separator(&root_path);
+    (root_path, root_label, normal_components)
+}
+
+fn child_directories(directory: &Path) -> Vec<(String, PathBuf)> {
+    let mut children = Vec::new();
+    if let Ok(read_dir) = fs::read_dir(directory) {
+        for item in read_dir.flatten() {
+            let Ok(file_type) = item.file_type() else {
+                continue;
+            };
+            if !file_type.is_dir() {
+                continue;
+            }
+            let name = item.file_name().to_string_lossy().to_string();
+            if name == "." || name == ".." {
+                continue;
+            }
+            children.push((name, item.path()));
+        }
+    }
+    children.sort_by(|left, right| compare_file_names(&left.0, &right.0));
+    children
+}
+
+fn directory_has_subdirectories(directory: &Path) -> bool {
+    fs::read_dir(directory)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|item| item.file_type().ok())
+        .any(|file_type| file_type.is_dir())
+}
+
 pub(super) fn build_directory_tree_outline(
     directory: &Path,
 ) -> (TreeViewNode, Vec<DirListEntry>, Vec<usize>) {
     let directory = normalize_directory_path(directory);
-    let mut root = TreeViewNode::new(directory_string_with_trailing_separator(Path::new("/")))
-        .with_expanded(true);
+    let (mut current, root_label, normal_components) = directory_tree_parts(&directory);
+    let mut root = TreeViewNode::new(root_label).with_expanded(true);
     let mut entries = Vec::new();
+    let mut current_path = Vec::new();
 
-    #[cfg(unix)]
-    {
-        let mut current = PathBuf::from(Path::new("/"));
-        let mut current_path = Vec::new();
+    entries.push(DirListEntry {
+        outline_path: current_path.clone(),
+        directory: current.clone(),
+    });
+
+    for component in normal_components {
+        let name = component.to_string_lossy().to_string();
+        current.push(&component);
+        let parent =
+            outline_node_at_path_mut(&mut root, &current_path).expect("parent outline path");
+        let child_index = parent.children.len();
+        parent.push_child(TreeViewNode::new(name).with_expanded(true));
+        current_path.push(child_index);
         entries.push(DirListEntry {
             outline_path: current_path.clone(),
             directory: current.clone(),
         });
-
-        for component in directory.components() {
-            if !matches!(component, std::path::Component::Normal(_)) {
-                continue;
-            }
-            let name = component.as_os_str().to_string_lossy().to_string();
-            current.push(&name);
-            let parent =
-                outline_node_at_path_mut(&mut root, &current_path).expect("parent outline path");
-            let child_index = parent.children.len();
-            parent.push_child(TreeViewNode::new(name).with_expanded(true));
-            current_path.push(child_index);
-            entries.push(DirListEntry {
-                outline_path: current_path.clone(),
-                directory: current.clone(),
-            });
-        }
-
-        let mut children = Vec::new();
-        if let Ok(read_dir) = fs::read_dir(&directory) {
-            for item in read_dir.flatten() {
-                let Ok(file_type) = item.file_type() else {
-                    continue;
-                };
-                if !file_type.is_dir() {
-                    continue;
-                }
-                let name = item.file_name().to_string_lossy().to_string();
-                if name == "." || name == ".." {
-                    continue;
-                }
-                children.push((name, item.path()));
-            }
-        }
-        children.sort_by(|left, right| compare_file_names(&left.0, &right.0));
-        for (name, path) in children {
-            let has_subdirs = fs::read_dir(&path)
-                .ok()
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter_map(|item| item.file_type().ok())
-                .any(|file_type| file_type.is_dir());
-            let parent =
-                outline_node_at_path_mut(&mut root, &current_path).expect("current outline path");
-            let child_index = parent.children.len();
-            parent.push_child(
-                TreeViewNode::new(name)
-                    .with_expanded(false)
-                    .with_has_children_hint(has_subdirs),
-            );
-            let mut child_path = current_path.clone();
-            child_path.push(child_index);
-            entries.push(DirListEntry {
-                outline_path: child_path,
-                directory: path,
-            });
-        }
-
-        return (root, entries, current_path);
     }
 
-    #[allow(unreachable_code)]
-    {
-        let label = directory_string_with_trailing_separator(&directory);
-        root = TreeViewNode::new(label).with_expanded(true);
+    for (name, path) in child_directories(&directory) {
+        let has_subdirs = directory_has_subdirectories(&path);
+        let parent =
+            outline_node_at_path_mut(&mut root, &current_path).expect("current outline path");
+        let child_index = parent.children.len();
+        parent.push_child(
+            TreeViewNode::new(name)
+                .with_expanded(false)
+                .with_has_children_hint(has_subdirs),
+        );
+        let mut child_path = current_path.clone();
+        child_path.push(child_index);
         entries.push(DirListEntry {
-            outline_path: Vec::new(),
-            directory: directory.clone(),
+            outline_path: child_path,
+            directory: path,
         });
-        (root, entries, Vec::new())
     }
+
+    (root, entries, current_path)
 }
 
 /// FV-style directory tree list used by `TChDirDialog`.

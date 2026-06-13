@@ -5433,3 +5433,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - root cause remains the non-Unix fallback in
         `build_directory_tree_outline`, which only creates the current
         directory root until real Windows directory-tree support is added
+
+2026-06-13: platform-neutral change-directory tree support
+    - `build_directory_tree_outline` now derives its root and parent path chain
+      from `Path::components()` instead of using a Unix-only implementation
+      plus a non-Unix current-directory fallback
+    - this keeps Unix rooted at `/` while allowing Windows drive/prefix roots
+      such as `C:\` to build the same expanded outline path to the selected
+      directory
+    - child directory discovery and `has_children_hint` are now shared helper
+      paths for all platforms and keep the existing FV-style filename ordering
+    - validation on Windows:
+      - the previously failing `DirListBox` / `ChDirDialog` tree tests now pass
+      - full `cargo test` passes with 763 library tests and 2 doctests
