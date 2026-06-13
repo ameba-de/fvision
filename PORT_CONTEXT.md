@@ -5446,3 +5446,24 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - validation on Windows:
       - the previously failing `DirListBox` / `ChDirDialog` tree tests now pass
       - full `cargo test` passes with 763 library tests and 2 doctests
+
+2026-06-13: stabilization pass before final library polish
+    - `cargo fmt --check` is now clean after normalizing the lingering GPM test
+      assertion wrapping
+    - the crate root and `fvision::prelude::*` were trimmed so ordinary app
+      code sees the main application, core, widget, declarative, and custom
+      host-driver entry points rather than every backend diagnostic enum
+    - low-level terminal diagnostics and explicit built-in terminal driver
+      types remain public under `fvision::driver`, e.g.
+      `TerminalDetection`, `AutoHostDetection`, `TerminalSessionPlan`,
+      `AnsiTerminalDriver`, and the detailed capability/source/profile types
+    - `examples/terminal_detection.rs` now imports those diagnostics directly
+      from `fvision::driver`, making it the explicit inspection tool rather
+      than relying on the application prelude
+    - rustdoc was tightened enough to catch broken declarative macro links;
+      those links now target the exported macro/data paths explicitly
+    - validation on macOS after this pass:
+      - `cargo fmt --check` passes
+      - `cargo test` passes with 790 library tests and 2 doctests
+      - `cargo clippy --all-targets -- -D warnings` passes
+      - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` passes
