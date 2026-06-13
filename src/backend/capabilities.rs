@@ -1261,22 +1261,25 @@ fn capabilities_for_detection(
         TerminalDetectionKind::LinuxConsole => TerminalCapabilities::linux_console(),
         TerminalDetectionKind::FreeBsdConsole => TerminalCapabilities::freebsd_console(),
         TerminalDetectionKind::BasicAnsi => TerminalCapabilities::vt100(),
-        TerminalDetectionKind::WindowsVirtualTerminal => TerminalCapabilities::xterm_like()
-            .with_family(family_for_detection_kind(kind, default_family)),
+        TerminalDetectionKind::WindowsVirtualTerminal => {
+            TerminalCapabilities::windows_virtual_terminal()
+        }
         TerminalDetectionKind::XtermLike => TerminalCapabilities::xterm_like()
             .with_family(family_for_detection_kind(kind, default_family)),
     };
 
     let color_term_lower = color_term.to_ascii_lowercase();
-    capabilities.color_mode = if kind == TerminalDetectionKind::Dumb {
-        TerminalColorMode::Monochrome
-    } else if color_term_lower.contains("truecolor") || color_term_lower.contains("24bit") {
-        TerminalColorMode::TrueColor
-    } else if term_lower.contains("256color") {
-        TerminalColorMode::Ansi256
-    } else {
-        TerminalColorMode::Ansi16
-    };
+    if kind != TerminalDetectionKind::WindowsVirtualTerminal {
+        capabilities.color_mode = if kind == TerminalDetectionKind::Dumb {
+            TerminalColorMode::Monochrome
+        } else if color_term_lower.contains("truecolor") || color_term_lower.contains("24bit") {
+            TerminalColorMode::TrueColor
+        } else if term_lower.contains("256color") {
+            TerminalColorMode::Ansi256
+        } else {
+            TerminalColorMode::Ansi16
+        };
+    }
 
     if !locale_uses_utf8(locale) {
         capabilities.glyph_mode = match capabilities.family {

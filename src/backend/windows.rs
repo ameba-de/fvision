@@ -4,20 +4,24 @@ use std::io::{self, Write};
 use std::mem::{self, MaybeUninit};
 use std::time::{Duration, Instant};
 
-use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{
+    COLORREF, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
+};
 use windows_sys::Win32::System::Console::{
     BACKGROUND_BLUE, BACKGROUND_GREEN, BACKGROUND_INTENSITY, BACKGROUND_RED, CHAR_INFO,
-    CHAR_INFO_0, COMMON_LVB_UNDERSCORE, CONSOLE_CURSOR_INFO, CONSOLE_SCREEN_BUFFER_INFO, COORD,
-    ENABLE_ECHO_INPUT, ENABLE_EXTENDED_FLAGS, ENABLE_LINE_INPUT, ENABLE_MOUSE_INPUT,
-    ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT, ENABLE_QUICK_EDIT_MODE,
-    ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT,
-    FOCUS_EVENT, FOREGROUND_BLUE, FOREGROUND_GREEN, FOREGROUND_INTENSITY, FOREGROUND_RED,
-    FROM_LEFT_1ST_BUTTON_PRESSED, FROM_LEFT_2ND_BUTTON_PRESSED, FROM_LEFT_3RD_BUTTON_PRESSED,
-    FROM_LEFT_4TH_BUTTON_PRESSED, GetConsoleCursorInfo, GetConsoleMode, GetConsoleScreenBufferInfo,
-    GetStdHandle, INPUT_RECORD, KEY_EVENT, KEY_EVENT_RECORD, MOUSE_EVENT, MOUSE_EVENT_RECORD,
-    MOUSE_MOVED, MOUSE_WHEELED, RIGHTMOST_BUTTON_PRESSED, ReadConsoleInputW, STD_INPUT_HANDLE,
+    CHAR_INFO_0, COMMON_LVB_UNDERSCORE, CONSOLE_CURSOR_INFO, CONSOLE_SCREEN_BUFFER_INFO,
+    CONSOLE_SCREEN_BUFFER_INFOEX, COORD, ENABLE_ECHO_INPUT, ENABLE_EXTENDED_FLAGS,
+    ENABLE_LINE_INPUT, ENABLE_MOUSE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT,
+    ENABLE_QUICK_EDIT_MODE, ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+    ENABLE_WINDOW_INPUT, FOCUS_EVENT, FOREGROUND_BLUE, FOREGROUND_GREEN, FOREGROUND_INTENSITY,
+    FOREGROUND_RED, FROM_LEFT_1ST_BUTTON_PRESSED, FROM_LEFT_2ND_BUTTON_PRESSED,
+    FROM_LEFT_3RD_BUTTON_PRESSED, FROM_LEFT_4TH_BUTTON_PRESSED, GetConsoleCursorInfo,
+    GetConsoleMode, GetConsoleScreenBufferInfo, GetConsoleScreenBufferInfoEx, GetStdHandle,
+    INPUT_RECORD, KEY_EVENT, KEY_EVENT_RECORD, MOUSE_EVENT, MOUSE_EVENT_RECORD, MOUSE_MOVED,
+    MOUSE_WHEELED, RIGHTMOST_BUTTON_PRESSED, ReadConsoleInputW, STD_INPUT_HANDLE,
     STD_OUTPUT_HANDLE, SetConsoleCursorInfo, SetConsoleCursorPosition, SetConsoleMode,
-    WINDOW_BUFFER_SIZE_EVENT, WINDOW_BUFFER_SIZE_RECORD, WriteConsoleOutputW,
+    SetConsoleScreenBufferInfoEx, WINDOW_BUFFER_SIZE_EVENT, WINDOW_BUFFER_SIZE_RECORD,
+    WriteConsoleOutputW,
 };
 use windows_sys::Win32::System::Threading::WaitForSingleObject;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
@@ -47,6 +51,28 @@ const VK_0: u16 = b'0' as u16;
 const VK_9: u16 = b'9' as u16;
 const VK_A: u16 = b'A' as u16;
 const VK_Z: u16 = b'Z' as u16;
+const FV_NATIVE_COLOR_TABLE: [COLORREF; 16] = [
+    colorref(0x00, 0x00, 0x00),
+    colorref(0x00, 0x00, 0xAA),
+    colorref(0x00, 0xAA, 0x00),
+    colorref(0x00, 0xAA, 0xAA),
+    colorref(0xAA, 0x00, 0x00),
+    colorref(0xAA, 0x00, 0xAA),
+    colorref(0xAA, 0x55, 0x00),
+    colorref(0xAA, 0xAA, 0xAA),
+    colorref(0x55, 0x55, 0x55),
+    colorref(0x55, 0x55, 0xFF),
+    colorref(0x55, 0xFF, 0x55),
+    colorref(0x55, 0xFF, 0xFF),
+    colorref(0xFF, 0x55, 0x55),
+    colorref(0xFF, 0x55, 0xFF),
+    colorref(0xFF, 0xFF, 0x55),
+    colorref(0xFF, 0xFF, 0xFF),
+];
+
+const fn colorref(red: u8, green: u8, blue: u8) -> COLORREF {
+    red as COLORREF | ((green as COLORREF) << 8) | ((blue as COLORREF) << 16)
+}
 
 #[derive(Debug, Default)]
 pub(super) struct AnsiInputSession {
@@ -69,6 +95,7 @@ pub(super) struct WindowsInputSession {
 pub(super) struct WindowsOutputSession {
     mode: Option<ConsoleModeGuard>,
     cursor: Option<ConsoleCursorGuard>,
+    palette: Option<ConsolePaletteGuard>,
     last_surface: Option<Surface>,
     options: TerminalSessionOptions,
     nesting: usize,
@@ -94,6 +121,11 @@ struct ConsoleCursorGuard {
     original_info: CONSOLE_CURSOR_INFO,
 }
 
+struct ConsolePaletteGuard {
+    handle: HANDLE,
+    original_table: [COLORREF; 16],
+}
+
 impl fmt::Debug for ConsoleCursorGuard {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -102,6 +134,15 @@ impl fmt::Debug for ConsoleCursorGuard {
             .field("original_size", &self.original_info.dwSize)
             .field("original_visible", &self.original_info.bVisible)
             .finish()
+    }
+}
+
+impl fmt::Debug for ConsolePaletteGuard {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConsolePaletteGuard")
+            .field("handle", &self.handle)
+            .finish_non_exhaustive()
     }
 }
 
@@ -274,6 +315,7 @@ impl WindowsOutputSession {
         Self {
             mode: None,
             cursor: None,
+            palette: None,
             last_surface: None,
             options,
             nesting: 0,
@@ -290,6 +332,7 @@ impl WindowsOutputSession {
             return Ok(());
         }
         self.mode = Some(ConsoleModeGuard::new_output_native()?);
+        self.palette = ConsolePaletteGuard::new().ok();
         self.cursor = Some(ConsoleCursorGuard::new()?);
         self.nesting = 1;
         Ok(())
@@ -302,6 +345,7 @@ impl WindowsOutputSession {
         }
         self.nesting = 0;
         self.cursor.take();
+        self.palette.take();
         self.mode.take();
     }
 
@@ -550,6 +594,30 @@ impl ConsoleCursorGuard {
 impl Drop for ConsoleCursorGuard {
     fn drop(&mut self) {
         let _ = unsafe { SetConsoleCursorInfo(self.handle, &self.original_info) };
+    }
+}
+
+impl ConsolePaletteGuard {
+    fn new() -> io::Result<Self> {
+        let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+        let mut info = console_screen_buffer_info_ex(handle)?;
+        let original_table = info.ColorTable;
+        info.ColorTable = FV_NATIVE_COLOR_TABLE;
+        set_console_screen_buffer_info_ex(handle, &info)?;
+        Ok(Self {
+            handle,
+            original_table,
+        })
+    }
+}
+
+impl Drop for ConsolePaletteGuard {
+    fn drop(&mut self) {
+        let Ok(mut info) = console_screen_buffer_info_ex(self.handle) else {
+            return;
+        };
+        info.ColorTable = self.original_table;
+        let _ = set_console_screen_buffer_info_ex(self.handle, &info);
     }
 }
 
@@ -862,6 +930,25 @@ fn console_screen_buffer_info() -> io::Result<CONSOLE_SCREEN_BUFFER_INFO> {
     Ok(unsafe { info.assume_init() })
 }
 
+fn console_screen_buffer_info_ex(handle: HANDLE) -> io::Result<CONSOLE_SCREEN_BUFFER_INFOEX> {
+    let mut info = unsafe { mem::zeroed::<CONSOLE_SCREEN_BUFFER_INFOEX>() };
+    info.cbSize = mem::size_of::<CONSOLE_SCREEN_BUFFER_INFOEX>() as u32;
+    if unsafe { GetConsoleScreenBufferInfoEx(handle, &mut info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info)
+}
+
+fn set_console_screen_buffer_info_ex(
+    handle: HANDLE,
+    info: &CONSOLE_SCREEN_BUFFER_INFOEX,
+) -> io::Result<()> {
+    if unsafe { SetConsoleScreenBufferInfoEx(handle, info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 fn std_handle(kind: u32, role: &str) -> io::Result<HANDLE> {
     let handle = unsafe { GetStdHandle(kind) };
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
@@ -1006,6 +1093,14 @@ mod tests {
 
         assert_eq!(mode & ENABLE_MOUSE_INPUT, 0);
         assert_eq!(mode & ENABLE_WINDOW_INPUT, 0);
+    }
+
+    #[test]
+    fn windows_native_console_palette_uses_vga_attribute_order() {
+        assert_eq!(FV_NATIVE_COLOR_TABLE[1], colorref(0x00, 0x00, 0xAA));
+        assert_eq!(FV_NATIVE_COLOR_TABLE[3], colorref(0x00, 0xAA, 0xAA));
+        assert_eq!(FV_NATIVE_COLOR_TABLE[4], colorref(0xAA, 0x00, 0x00));
+        assert_eq!(FV_NATIVE_COLOR_TABLE[14], colorref(0xFF, 0xFF, 0x55));
     }
 
     #[test]

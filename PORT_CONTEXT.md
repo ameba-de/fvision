@@ -5354,3 +5354,32 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `cargo check --example hello_window` passes
       - `cargo clippy --all-targets` passes after escalation for Cargo's
         build-lock access; remaining warnings are unrelated widget warnings
+
+2026-06-13: Windows terminal palette correction
+    - manual screenshot review showed the secondary FV cyan window rendering as
+      Windows Terminal's ANSI cyan/light blue rather than FV's VGA cyan
+    - root cause: the named `WindowsVirtualTerminal` capability profile is
+      truecolor, but the generic environment capability code later downgraded
+      it to ANSI16 when `COLORTERM=truecolor` / `TERM=*256color` were absent
+    - correction: Windows VT detection now keeps
+      `TerminalCapabilities::windows_virtual_terminal()` intact, so FV's
+      RGB-backed palette is emitted as truecolor on modern Windows consoles
+    - the native Windows console output session now sets the console's 16-entry
+      color table to the FV/VGA RGB palette on enter and restores the saved
+      table on exit
+      - restore only rewrites the saved color table into the current screen
+        buffer info, avoiding stale buffer/window dimensions after resize
+      - the table is in Win32 attribute order, where slot 1 is blue and slot 4
+        is red
+    - this keeps Windows Terminal/VT on explicit RGB while giving classic
+      conhost the closest possible FV palette through native console APIs
+    - validation:
+      - `cargo test driver::windows::tests --lib` passes
+      - `cargo test terminal_detection_keeps_windows_vt_truecolor_without_colorterm --lib` passes
+      - `cargo test driver::tests::auto_host --lib` passes
+      - `cargo test driver::tests::terminal_session --lib` passes
+      - `cargo check --example hello_window` passes
+      - `cargo clippy --all-targets` passes after escalation for Cargo's
+        build-lock access; remaining warnings are unrelated widget warnings
+      - full `cargo test` still fails the same five Windows directory/file
+        dialog tests that are out of scope for this backend handoff

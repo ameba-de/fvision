@@ -2449,6 +2449,29 @@ mod tests {
     }
 
     #[test]
+    fn terminal_detection_keeps_windows_vt_truecolor_without_colorterm() {
+        let detection = TerminalDetection::from_values_for_family(
+            "",
+            "",
+            "en_US.UTF-8",
+            TerminalFamily::WindowsVirtualTerminal,
+        );
+
+        assert_eq!(
+            detection.kind,
+            TerminalDetectionKind::WindowsVirtualTerminal
+        );
+        assert_eq!(
+            detection.capabilities.family,
+            TerminalFamily::WindowsVirtualTerminal
+        );
+        assert_eq!(
+            detection.capabilities.color_mode,
+            TerminalColorMode::TrueColor
+        );
+    }
+
+    #[test]
     fn terminal_detection_preserves_windows_vt_family_for_forced_xterm_profile() {
         let detection = TerminalDetection::from_values_with_profile_override_for_family(
             "vt100",
