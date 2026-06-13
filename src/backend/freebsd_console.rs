@@ -37,18 +37,19 @@ pub(super) struct FreeBsdConsoleInputState {
 impl FreeBsdConsoleKeyMap {
     pub(super) fn char_for(&self, code: u8, modifiers: Modifiers) -> Option<char> {
         let state = state_index(modifiers);
+        let base_state = usize::from(modifiers.shift);
         let mut fallback_state = state & !4;
         if modifiers.control {
             fallback_state &= !2;
         }
 
-        for candidate_state in [
-            state,
-            fallback_state,
-            state & !2,
-            usize::from(modifiers.shift),
-            0,
-        ] {
+        let candidate_states = if modifiers.alt {
+            [base_state, 0, fallback_state, state & !2, state]
+        } else {
+            [state, fallback_state, state & !2, base_state, 0]
+        };
+
+        for candidate_state in candidate_states {
             if let Some(ch) = self.char_for_state(code, candidate_state) {
                 return Some(ch);
             }
@@ -303,6 +304,15 @@ mod tests {
         event
     }
 
+    fn keymap_with_q_alt_layer() -> FreeBsdConsoleKeyMap {
+        let mut keymap = unsafe { std::mem::zeroed::<FreeBsdConsoleKeyMap>() };
+        keymap.n_keys = NUM_KEYS as libc::c_ushort;
+        keymap.key[0x10].map[0] = 'q' as libc::c_uint;
+        keymap.key[0x10].map[1] = 'Q' as libc::c_uint;
+        keymap.key[0x10].map[4] = '@' as libc::c_uint;
+        keymap
+    }
+
     #[test]
     fn decodes_plain_function_keys() {
         assert_eq!(key(0x3f).code, KeyCode::Function(5));
@@ -352,6 +362,19 @@ mod tests {
 
         assert!(state.decode_byte(LEFT_ALT, None).is_none());
         let Some(TerminalEvent::Key(event)) = state.decode_byte(0x10, None) else {
+            panic!("expected key event");
+        };
+        assert_eq!(event.code, KeyCode::Char('q'));
+        assert!(event.modifiers.alt);
+    }
+
+    #[test]
+    fn alt_letter_hotkeys_prefer_base_keymap_over_alt_layer() {
+        let keymap = keymap_with_q_alt_layer();
+        let mut state = FreeBsdConsoleInputState::default();
+
+        assert!(state.decode_byte(LEFT_ALT, Some(&keymap)).is_none());
+        let Some(TerminalEvent::Key(event)) = state.decode_byte(0x10, Some(&keymap)) else {
             panic!("expected key event");
         };
         assert_eq!(event.code, KeyCode::Char('q'));
