@@ -8995,6 +8995,93 @@ fn special_char_dialog_switches_pages_and_navigates_emoji_grid() {
 }
 
 #[test]
+fn special_char_dialog_emoji_grid_mouse_edges_and_cancellation_are_stable() {
+    let mut dialog = SpecialCharDialog::with_bounds(WidgetId::new(150), Rect::new(0, 0, 76, 22));
+    let clip = Rect::new(0, 0, 90, 30);
+    let grid_id = WidgetId::new(154);
+    let switch = dialog.route_event_to(
+        WidgetId::new(151),
+        &Event::Key(KeyEvent {
+            code: KeyCode::PageDown,
+            modifiers: Modifiers {
+                control: true,
+                ..Modifiers::default()
+            },
+        }),
+    );
+    assert_eq!(switch.focus(), Some(WidgetId::new(153)));
+    assert_eq!(
+        dialog.hit_test(Point::new(24, 6), Point::new(0, 0), clip),
+        Some(grid_id)
+    );
+
+    let first_emoji = dialog.selected_text();
+    assert_eq!(
+        dialog.emoji_grid.route_event_to(
+            WidgetId::new(999),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert!(
+        dialog
+            .route_event_to(
+                grid_id,
+                &Event::Key(KeyEvent {
+                    code: KeyCode::Right,
+                    modifiers: Modifiers::default(),
+                }),
+            )
+            .is_handled()
+    );
+    assert_ne!(dialog.selected_text(), first_emoji);
+
+    assert!(
+        dialog
+            .route_mouse_event_to(
+                grid_id,
+                MouseEvent::Down {
+                    button: MouseButton::Left,
+                    position: Point::new(24, 6),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert_eq!(dialog.selected_text(), first_emoji);
+    assert!(
+        dialog
+            .route_mouse_event_to(
+                grid_id,
+                MouseEvent::ScrollDown {
+                    position: Point::new(24, 6),
+                },
+                Point::new(0, 0),
+                clip,
+            )
+            .is_handled()
+    );
+    assert_eq!(
+        dialog.route_mouse_event_to(
+            grid_id,
+            MouseEvent::Down {
+                button: MouseButton::Right,
+                position: Point::new(24, 6),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+    assert!(dialog.cancel_pointer_interaction(grid_id));
+    assert!(!dialog.cancel_pointer_interaction(WidgetId::new(999)));
+}
+
+#[test]
 fn special_char_dialog_syncs_lists_hit_testing_and_commands() {
     let mut dialog = SpecialCharDialog::with_bounds(WidgetId::new(200), Rect::new(2, 2, 76, 22));
     let original = dialog.selected_text();
@@ -10414,6 +10501,47 @@ fn hard_coded_standard_dialogs_allow_title_override() {
 
     let chdir_dialog = ChDirDialog::new(WidgetId::new(60), 1).with_title("Select Directory");
     assert_eq!(chdir_dialog.title(), "Select Directory");
+}
+
+#[test]
+fn special_char_caption_builder_updates_all_visible_labels() {
+    let captions = SpecialCharDialogCaptions::default()
+        .with_title("Zeichen")
+        .with_special_tab(" ~S~onderzeichen ")
+        .with_emoji_tab(" ~B~ilder ")
+        .with_preview("Vorschau")
+        .with_groups("Gruppen")
+        .with_characters("Zeichen")
+        .with_topics("Themen")
+        .with_emoji("Symbole")
+        .with_insert("~E~infuegen")
+        .with_cancel("~A~bbruch");
+    let dialog = SpecialCharDialog::new(WidgetId::new(52)).with_captions(captions);
+
+    assert_eq!(dialog.title(), "Zeichen");
+    assert_eq!(dialog.tab.pages[0].title, " ~S~onderzeichen ");
+    assert_eq!(dialog.tab.pages[1].title, " ~B~ilder ");
+    assert_eq!(dialog.captions.preview, "Vorschau");
+    assert_eq!(dialog.captions.groups, "Gruppen");
+    assert_eq!(dialog.captions.characters, "Zeichen");
+    assert_eq!(dialog.captions.topics, "Themen");
+    assert_eq!(dialog.captions.emoji, "Symbole");
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_OK)
+            .map(Button::label),
+        Some("~E~infuegen")
+    );
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_CANCEL)
+            .map(Button::label),
+        Some("~A~bbruch")
+    );
 }
 
 #[test]
