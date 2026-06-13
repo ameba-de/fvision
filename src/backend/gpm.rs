@@ -253,18 +253,9 @@ mod tests {
             u16::from_ne_bytes(bytes[0..2].try_into().unwrap()),
             GPM_MOVE | GPM_DRAG | GPM_DOWN | GPM_UP
         );
-        assert_eq!(
-            u16::from_ne_bytes(bytes[2..4].try_into().unwrap()),
-            0x1234
-        );
-        assert_eq!(
-            u16::from_ne_bytes(bytes[4..6].try_into().unwrap()),
-            0x5678
-        );
-        assert_eq!(
-            u16::from_ne_bytes(bytes[6..8].try_into().unwrap()),
-            0x9abc
-        );
+        assert_eq!(u16::from_ne_bytes(bytes[2..4].try_into().unwrap()), 0x1234);
+        assert_eq!(u16::from_ne_bytes(bytes[4..6].try_into().unwrap()), 0x5678);
+        assert_eq!(u16::from_ne_bytes(bytes[6..8].try_into().unwrap()), 0x9abc);
         assert_eq!(
             i32::from_ne_bytes(bytes[8..12].try_into().unwrap()),
             0x0102_0304
