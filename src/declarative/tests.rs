@@ -729,6 +729,63 @@ fn ui_spec_window_nodes_bind_state_through_semantic_children() {
 }
 
 #[test]
+fn ui_spec_section_and_tab_nodes_bind_state_through_semantic_children() {
+    let profile = form_spec("Profile").field(FormFieldSpec::new(
+        "name",
+        "~N~ame",
+        FormControlSpec::text("Ada").required().max_len(5),
+    ));
+    let flags = form_spec("Flags").field(FormFieldSpec::checkbox("logs", "~L~ogs", false));
+    let spec = ui()
+        .section(UiSectionSpec::new("Account").form(profile.clone()))
+        .tabs(UiTabsSpec::new().page(UiTabPageSpec::new("~F~lags").form(flags)));
+    let mut valid = FormState::new();
+    valid.set("name", "Grace");
+    valid.set_bool("logs", true);
+
+    let bound = spec
+        .clone()
+        .bind_checked(&valid)
+        .expect("valid nested section and tab state binds");
+    assert!(bound.validate_state(&valid).is_ok());
+
+    let section_form = bound.node_specs()[0]
+        .section_spec()
+        .expect("first node is a section")
+        .node_specs()[0]
+        .form_spec()
+        .expect("section child is a form");
+    assert_eq!(
+        section_form
+            .initial_state()
+            .require_string("name")
+            .expect("name exists"),
+        "Grace"
+    );
+    let tab_form = bound.node_specs()[1]
+        .tabs_spec()
+        .expect("second node is tabs")
+        .page_specs()[0]
+        .node_specs()[0]
+        .form_spec()
+        .expect("tab child is a form");
+    assert!(
+        tab_form
+            .initial_state()
+            .require_bool("logs")
+            .expect("logs exists")
+    );
+
+    let invalid = FormState::from_pairs([("name", "Longer")]);
+    assert!(
+        spec.bind_checked(&invalid)
+            .unwrap_err()
+            .message()
+            .contains("exceeds maximum 5")
+    );
+}
+
+#[test]
 fn ui_spec_schema_flattens_state_and_action_metadata() {
     let spec = ui()
         .form(
