@@ -5329,3 +5329,28 @@ That will turn the current analysis into a concrete, reviewable code structure.
         directory/file-dialog widget tests fail on Windows path/wildcard
         behavior (`*.*` vs `*` and directory visibility); those were left alone
         because this handoff is scoped to backend work, not widget cleanup
+
+2026-06-13: Windows VT input-mode correction after manual hello_window test
+    - manual testing showed SGR mouse packets such as `ESC [ < ... M` being
+      inserted into the dialog edit widget and printed on exit
+    - root cause: the Windows VT host enabled `ENABLE_VIRTUAL_TERMINAL_INPUT`
+      while the input driver was still reading `ReadConsoleInputW` records; in
+      that mode Windows Terminal can deliver VT input bytes as ordinary key
+      records, so the ANSI mouse packets became literal text instead of
+      normalized mouse events
+    - correction: Windows VT currently means VT output rendering plus native
+      Windows console input records; `ENABLE_VIRTUAL_TERMINAL_INPUT` is kept
+      disabled unless/until a real Windows byte-stream VT input reader is added
+    - autodetect now only requires VT output support to select
+      `WindowsVirtualTerminal`; input remains the shared console-record path
+      for both Windows VT and native-console hosts
+    - added focused Windows tests for:
+      - keeping VT input disabled in the console-record reader
+      - preserving mouse/resize option flags in console input mode
+      - recovering Alt mnemonics from printable virtual keys when
+        `UnicodeChar` is empty
+    - validation:
+      - `cargo test driver::windows::tests --lib` passes
+      - `cargo check --example hello_window` passes
+      - `cargo clippy --all-targets` passes after escalation for Cargo's
+        build-lock access; remaining warnings are unrelated widget warnings

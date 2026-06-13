@@ -43,6 +43,10 @@ const CTRL_PRESSED: u32 = 0x0008 | 0x0004;
 const ALT_PRESSED: u32 = 0x0002 | 0x0001;
 const SHIFT_PRESSED: u32 = 0x0010;
 const DEFAULT_NATIVE_ATTRIBUTES: u16 = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+const VK_0: u16 = b'0' as u16;
+const VK_9: u16 = b'9' as u16;
+const VK_A: u16 = b'A' as u16;
+const VK_Z: u16 = b'Z' as u16;
 
 #[derive(Debug, Default)]
 pub(super) struct AnsiInputSession {
@@ -110,7 +114,7 @@ pub(super) fn autodetect_host() -> AutoHostDetection {
 }
 
 fn virtual_terminal_available() -> bool {
-    output_virtual_terminal_available() && input_virtual_terminal_available()
+    output_virtual_terminal_available()
 }
 
 fn output_virtual_terminal_available() -> bool {
@@ -128,21 +132,6 @@ fn output_virtual_terminal_available() -> bool {
     true
 }
 
-fn input_virtual_terminal_available() -> bool {
-    let Ok(handle) = std_handle(STD_INPUT_HANDLE, "stdin") else {
-        return false;
-    };
-    let Ok(original_mode) = console_mode(handle) else {
-        return false;
-    };
-    let requested = original_mode | ENABLE_VIRTUAL_TERMINAL_INPUT;
-    if set_console_mode(handle, requested).is_err() {
-        return false;
-    }
-    let _ = set_console_mode(handle, original_mode);
-    true
-}
-
 impl AnsiInputSession {
     pub(super) fn enter(
         &mut self,
@@ -150,7 +139,7 @@ impl AnsiInputSession {
         options: TerminalSessionOptions,
     ) -> io::Result<()> {
         self.console.set_options(options);
-        self.console.enter(true)
+        self.console.enter(false)
     }
 
     pub(super) fn exit(&mut self) {
@@ -475,25 +464,7 @@ impl ConsoleModeGuard {
     ) -> io::Result<Self> {
         let handle = std_handle(STD_INPUT_HANDLE, "stdin")?;
         let original_mode = console_mode(handle)?;
-        let mut mode = original_mode;
-        mode |= ENABLE_EXTENDED_FLAGS;
-        if options.resize_reporting {
-            mode |= ENABLE_WINDOW_INPUT;
-        } else {
-            mode &= !ENABLE_WINDOW_INPUT;
-        }
-        if options.mouse_reporting {
-            mode |= ENABLE_MOUSE_INPUT;
-        } else {
-            mode &= !ENABLE_MOUSE_INPUT;
-        }
-        if options.raw_mode {
-            mode &= !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_QUICK_EDIT_MODE);
-            mode |= ENABLE_PROCESSED_INPUT;
-        }
-        if virtual_terminal_input {
-            mode |= ENABLE_VIRTUAL_TERMINAL_INPUT;
-        }
+        let mode = input_mode_for_options(original_mode, virtual_terminal_input, options);
         set_console_mode(handle, mode)?;
         Ok(Self {
             handle,
@@ -523,6 +494,34 @@ impl ConsoleModeGuard {
             original_mode,
         })
     }
+}
+
+fn input_mode_for_options(
+    original_mode: u32,
+    virtual_terminal_input: bool,
+    options: TerminalSessionOptions,
+) -> u32 {
+    let mut mode = original_mode | ENABLE_EXTENDED_FLAGS;
+    if options.resize_reporting {
+        mode |= ENABLE_WINDOW_INPUT;
+    } else {
+        mode &= !ENABLE_WINDOW_INPUT;
+    }
+    if options.mouse_reporting {
+        mode |= ENABLE_MOUSE_INPUT;
+    } else {
+        mode &= !ENABLE_MOUSE_INPUT;
+    }
+    if options.raw_mode {
+        mode &= !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_QUICK_EDIT_MODE);
+        mode |= ENABLE_PROCESSED_INPUT;
+    }
+    if virtual_terminal_input {
+        mode |= ENABLE_VIRTUAL_TERMINAL_INPUT;
+    } else {
+        mode &= !ENABLE_VIRTUAL_TERMINAL_INPUT;
+    }
+    mode
 }
 
 impl Drop for ConsoleModeGuard {
@@ -569,10 +568,28 @@ fn key_event_from_record(key: KEY_EVENT_RECORD) -> Option<KeyEvent> {
     let modifiers = modifiers_from_control_state(key.dwControlKeyState);
     let code = key_code_from_virtual_key(key.wVirtualKeyCode).or_else(|| {
         let ch = unsafe { key.uChar.UnicodeChar };
-        char::from_u32(u32::from(ch)).and_then(char_key_code)
+        char::from_u32(u32::from(ch))
+            .and_then(char_key_code)
+            .or_else(|| printable_key_code_from_virtual_key(key.wVirtualKeyCode, modifiers))
     })?;
 
     Some(KeyEvent { code, modifiers })
+}
+
+fn printable_key_code_from_virtual_key(virtual_key: u16, modifiers: Modifiers) -> Option<KeyCode> {
+    let ch = match virtual_key {
+        VK_0..=VK_9 => char::from_u32(u32::from(virtual_key))?,
+        VK_A..=VK_Z => {
+            let ch = char::from_u32(u32::from(virtual_key))?;
+            if modifiers.shift {
+                ch
+            } else {
+                ch.to_ascii_lowercase()
+            }
+        }
+        _ => return None,
+    };
+    Some(KeyCode::Char(ch))
 }
 
 fn key_code_from_virtual_key(virtual_key: u16) -> Option<KeyCode> {
@@ -931,6 +948,64 @@ mod tests {
                 },
             }
         );
+    }
+
+    #[test]
+    fn windows_key_records_fall_back_to_printable_virtual_keys() {
+        assert_eq!(
+            key_event_from_record(key_record(b'Q' as u16, '\0', ALT_PRESSED)).unwrap(),
+            KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: false,
+                    alt: true,
+                },
+            }
+        );
+        assert_eq!(
+            key_event_from_record(key_record(b'Q' as u16, '\0', ALT_PRESSED | SHIFT_PRESSED))
+                .unwrap(),
+            KeyEvent {
+                code: KeyCode::Char('Q'),
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: true,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn windows_native_console_input_mode_keeps_vt_input_disabled() {
+        let mode = input_mode_for_options(
+            ENABLE_VIRTUAL_TERMINAL_INPUT | ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT,
+            false,
+            TerminalSessionOptions::default(),
+        );
+
+        assert_eq!(mode & ENABLE_VIRTUAL_TERMINAL_INPUT, 0);
+        assert_eq!(mode & ENABLE_LINE_INPUT, 0);
+        assert_eq!(mode & ENABLE_ECHO_INPUT, 0);
+        assert_ne!(mode & ENABLE_MOUSE_INPUT, 0);
+        assert_ne!(mode & ENABLE_WINDOW_INPUT, 0);
+    }
+
+    #[test]
+    fn windows_native_console_input_options_can_disable_mouse_and_resize() {
+        let mode = input_mode_for_options(
+            ENABLE_MOUSE_INPUT | ENABLE_WINDOW_INPUT,
+            false,
+            TerminalSessionOptions {
+                mouse_reporting: false,
+                resize_reporting: false,
+                ..TerminalSessionOptions::default()
+            },
+        );
+
+        assert_eq!(mode & ENABLE_MOUSE_INPUT, 0);
+        assert_eq!(mode & ENABLE_WINDOW_INPUT, 0);
     }
 
     #[test]
