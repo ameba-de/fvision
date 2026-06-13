@@ -3345,6 +3345,8 @@ mod tests {
             ("═", '-'),
             ("║", '|'),
             ("▶", '>'),
+            ("►", '>'),
+            ("◄", '<'),
             ("←", '<'),
             ("↑", '^'),
             ("▼", 'v'),
@@ -3374,6 +3376,33 @@ mod tests {
             terminal_output_glyph(TerminalGlyphMode::AlternateCharacterSet, "😀"),
             TerminalOutputGlyph::Text("😀")
         );
+    }
+
+    #[test]
+    fn freebsd_console_replaces_font_fragile_ui_glyphs() {
+        let capabilities = TerminalCapabilities::freebsd_console();
+
+        for (symbol, expected) in [
+            ("▪", "◆"),
+            ("■", "◆"),
+            ("◄", "<"),
+            ("►", ">"),
+            ("▲", "^"),
+            ("▼", "v"),
+            ("▒", "·"),
+            ("▌", "<"),
+            ("▐", ">"),
+        ] {
+            let mut written = Vec::new();
+            write_glyph_with_profile(
+                &mut written,
+                TerminalControlProfile::BasicAnsiWithAcs,
+                capabilities,
+                symbol,
+            )
+            .unwrap();
+            assert_eq!(written, expected.as_bytes(), "{symbol}");
+        }
     }
 
     #[test]

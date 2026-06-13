@@ -374,6 +374,11 @@ Current practical status:
         - local macOS verification covers the shared decoder unit tests and
           the unchanged ANSI path, but the FreeBSD-only ioctl guard still needs
           a real FreeBSD compile/run pass
+        - FreeBSD console glyph fallback is intentionally scoped to
+          `TerminalFamily::FreeBsdConsole`, so terminal emulators on FreeBSD
+          keep their normal Unicode/ACS rendering; Spleen console testing
+          showed the active close glyph and scrollbar thumb needed safer
+          substitutions (`◆`, ASCII arrows, and dotted track fallbacks)
       - restore console state on normal exit and panic/unwind as far as Rust can
         reasonably guarantee; a broken keyboard mode after a crash is the main
         operational risk for this backend

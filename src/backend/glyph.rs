@@ -1,7 +1,7 @@
 use std::io::{self, Write};
 
 use super::control::TerminalControlProfile;
-use super::{TerminalCapabilities, TerminalGlyphMode};
+use super::{TerminalCapabilities, TerminalFamily, TerminalGlyphMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TerminalOutputGlyph<'a> {
@@ -35,13 +35,26 @@ pub(super) fn terminal_output_glyph(
     }
 }
 
+pub(super) fn terminal_output_glyph_for_capabilities(
+    capabilities: TerminalCapabilities,
+    symbol: &str,
+) -> TerminalOutputGlyph<'_> {
+    if capabilities.family == TerminalFamily::FreeBsdConsole
+        && let Some(replacement) = freebsd_console_glyph(symbol)
+    {
+        return TerminalOutputGlyph::Text(replacement);
+    }
+
+    terminal_output_glyph(capabilities.glyph_mode, symbol)
+}
+
 pub(super) fn write_glyph_with_profile<W: Write>(
     writer: &mut W,
     profile: TerminalControlProfile,
     capabilities: TerminalCapabilities,
     symbol: &str,
 ) -> io::Result<()> {
-    match terminal_output_glyph(capabilities.glyph_mode, symbol) {
+    match terminal_output_glyph_for_capabilities(capabilities, symbol) {
         TerminalOutputGlyph::Text(text) => writer.write_all(text.as_bytes()),
         TerminalOutputGlyph::Ascii(ch) => write!(writer, "{ch}"),
         TerminalOutputGlyph::Acs(ch) if profile.supports_alternate_character_set() => {
@@ -86,8 +99,8 @@ fn terminal_ascii_glyph(symbol: &str) -> Option<char> {
         '├' | '┤' | '┬' | '┴' | '╠' | '╣' | '╦' | '╩' => '+',
         '─' | '═' => '-',
         '│' | '║' => '|',
-        '▶' | '→' => '>',
-        '◀' | '←' => '<',
+        '▶' | '►' | '→' => '>',
+        '◀' | '◄' | '←' => '<',
         '▲' | '↑' => '^',
         '▼' | '↓' => 'v',
         '■' | '□' | '▒' | '░' => '#',
@@ -96,6 +109,21 @@ fn terminal_ascii_glyph(symbol: &str) -> Option<char> {
         '✓' => 'x',
         '✗' => 'x',
         _ if ch.is_ascii() => ch,
+        _ => return None,
+    })
+}
+
+fn freebsd_console_glyph(symbol: &str) -> Option<&'static str> {
+    let ch = single_char(symbol)?;
+    Some(match ch {
+        '▪' | '■' | '□' => "◆",
+        '▒' | '░' | '▓' => "·",
+        '◄' | '←' | '▌' => "<",
+        '►' | '→' | '▐' => ">",
+        '▲' | '↑' => "^",
+        '▼' | '↓' | '▾' => "v",
+        '▶' | '▸' => ">",
+        '↕' => "◆",
         _ => return None,
     })
 }
