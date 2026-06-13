@@ -342,6 +342,109 @@ fn ui_text_spec_wraps_blank_lines_long_words_and_prefers_explicit_ids() {
 }
 
 #[test]
+fn ui_node_direct_builds_and_error_sources_cover_lowering_edges() {
+    let text_ui = UiSpec::new().nodes([
+        UiNodeSpec::from(UiTextSpec::new("First")),
+        UiNodeSpec::from(UiTextSpec::new("Second")),
+    ]);
+
+    assert_eq!(text_ui.len(), 2);
+    assert!(!text_ui.is_empty());
+    let text_widgets = text_ui.build().expect("text-only UI builds");
+    assert_eq!(
+        text_widgets
+            .iter()
+            .map(|widget| (widget.id(), widget.bounds()))
+            .collect::<Vec<_>>(),
+        vec![
+            (WidgetId::new(30_000), Rect::new(0, 0, 60, 1)),
+            (WidgetId::new(30_010), Rect::new(0, 1, 60, 1)),
+        ]
+    );
+
+    let form_node =
+        UiNodeSpec::from(form_spec("Profile").field(FormFieldSpec::text("name", "~N~ame", "Ada")))
+            .build()
+            .expect("form node builds");
+    assert!(matches!(
+        form_node,
+        WidgetNode::Dialog(ref dialog) if dialog.title() == "Profile"
+    ));
+
+    let section_node = UiNodeSpec::from(
+        UiSectionSpec::new("Section")
+            .id(WidgetId::new(700))
+            .text(UiTextSpec::new("Body")),
+    )
+    .build()
+    .expect("section node builds");
+    assert!(matches!(
+        section_node,
+        WidgetNode::Window(ref window)
+            if window.id() == WidgetId::new(700)
+                && window.title() == "Section"
+                && window.bounds() == Rect::new(0, 0, 60, 18)
+    ));
+
+    let tabs_node = UiNodeSpec::from(
+        UiTabsSpec::new()
+            .id(WidgetId::new(710))
+            .bounds(Rect::new(1, 2, 30, 9))
+            .help_ctx(44)
+            .render_mode(TabRenderMode::Compact)
+            .page(
+                UiTabPageSpec::new("~M~ain")
+                    .shortcut('m')
+                    .default_focus(WidgetId::new(711))
+                    .text(UiTextSpec::new("Body")),
+            ),
+    )
+    .build()
+    .expect("tabs node builds");
+    assert!(matches!(
+        tabs_node,
+        WidgetNode::Tab(ref tab)
+            if tab.id() == WidgetId::new(710)
+                && tab.bounds() == Rect::new(1, 2, 30, 9)
+                && tab.help_ctx() == 44
+                && tab.active_page() == 0
+    ));
+
+    let window_node = UiNodeSpec::from(
+        UiWindowSpec::new("Workspace")
+            .id(WidgetId::new(720))
+            .help_ctx(55)
+            .text(UiTextSpec::new("Body")),
+    )
+    .build()
+    .expect("window node builds");
+    assert!(matches!(
+        window_node,
+        WidgetNode::Window(ref window)
+            if window.id() == WidgetId::new(720)
+                && window.title() == "Workspace"
+                && window.help_ctx() == 55
+    ));
+
+    let invalid_tabs = UiNodeSpec::tabs(
+        UiTabsSpec::new().page(UiTabPageSpec::new("Broken").component(component_instance(""))),
+    )
+    .build()
+    .expect_err("invalid tab page reports nested source");
+    assert!(std::error::Error::source(&invalid_tabs).is_some());
+    assert_eq!(
+        invalid_tabs,
+        UiSpecError::InvalidTabPage {
+            index: 0,
+            source: Box::new(UiSpecError::InvalidComponent {
+                index: 0,
+                source: UiComponentInstanceError::EmptyComponentName,
+            }),
+        }
+    );
+}
+
+#[test]
 fn ui_spec_builds_window_nodes_with_semantic_children() {
     let form = form_spec("Profile")
         .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
