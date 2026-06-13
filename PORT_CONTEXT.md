@@ -5281,3 +5281,51 @@ That will turn the current analysis into a concrete, reviewable code structure.
       drawing helper argument counts, rather than boxing public enum variants
       or reshaping draw APIs during a cleanup pass
     - `cargo clippy --all-targets` now completes without warnings
+
+2026-06-13: Windows console backend first implementation
+    - added a Windows-only backend module using `windows-sys`
+    - `AutoHostDetection::autodetect()` remains platform-neutral, but the
+      Windows branch now probes whether both console output and input accept
+      virtual-terminal mode; when they do, autodetect selects
+      `WindowsVirtualTerminal`, otherwise it falls back to
+      `WindowsNativeConsole`
+    - the Windows VT host still uses the existing ANSI renderer/output profile,
+      but now has Windows console-mode setup/restore and a console-event input
+      reader so key modifiers, mouse events, focus, and resize records are not
+      lost behind a byte-only stdin path
+    - the native Windows console host is no longer an unsupported placeholder:
+      it saves/restores console input/output modes, reads `ReadConsoleInputW`
+      records, maps key/mouse/focus/resize records into normalized runtime
+      events, queries the visible console window size, and renders `Surface`
+      cells with `WriteConsoleOutputW`
+    - Windows key mapping now covers printable Alt mnemonics, Shift/Ctrl/Alt
+      modifiers exposed in console records, navigation keys, Insert/Delete,
+      PgUp/PgDn, Ctrl+PgUp/PgDn through the regular modifier model, and
+      F1..F12
+    - native mouse mapping covers button press/release, move, drag with
+      modifiers, and vertical wheel events when the console provides them
+    - `TerminalSessionOptions` are preserved through the native Windows auto
+      host: mouse and resize options control console input mode flags, and
+      `clear_on_finish` controls native screen clearing
+    - Windows test builds no longer compile the Linux GPM module, and the
+      Unix tty-path probe test is gated to Unix targets
+    - validation on Windows:
+      - `cargo check` succeeds; it still reports unrelated existing warnings in
+        `src/widgets/chdir_dialogs.rs`
+      - `cargo clippy --all-targets` succeeds after escalation for Cargo's
+        build-lock access; remaining warnings are unrelated existing widget
+        warnings in `chdir_dialogs.rs` and `tab.rs`
+      - focused backend tests pass:
+        - `cargo test driver::windows::tests --lib`
+        - `cargo test driver::tests::auto_host --lib`
+        - `cargo test driver::tests::terminal_session --lib`
+      - `cargo check --example hello_window` succeeds, but the interactive
+        Windows Terminal/classic conhost manual key/mouse pass was not possible
+        through the non-interactive tool session
+      - `cargo run --example terminal_detection` succeeds after escalation for
+        Cargo's build-lock access; in this tool session it reports
+        `WindowsNativeConsole`, which is expected for a non-VT-capable runner
+      - full `cargo test` now builds and runs on Windows, but five existing
+        directory/file-dialog widget tests fail on Windows path/wildcard
+        behavior (`*.*` vs `*` and directory visibility); those were left alone
+        because this handoff is scoped to backend work, not widget cleanup

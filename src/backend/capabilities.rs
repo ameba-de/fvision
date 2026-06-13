@@ -868,6 +868,7 @@ pub(super) struct TerminfoEvidence {
     autowrap_control: bool,
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 impl TerminfoEvidence {
     pub(super) const fn new() -> Self {
         Self {
@@ -1397,6 +1398,7 @@ impl Default for TerminalSessionOptions {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn runtime_probe_detects_platform_console_paths() {
         assert_eq!(

@@ -21,11 +21,13 @@ use crate::core::{KeyCode, Modifiers, MouseButton};
 
 mod capabilities;
 mod color;
+#[cfg_attr(windows, allow(dead_code))]
 mod control;
 mod glyph;
-#[cfg(any(target_os = "linux", test))]
-#[cfg_attr(all(test, not(target_os = "linux")), allow(dead_code))]
+#[cfg(any(target_os = "linux", all(test, unix)))]
+#[cfg_attr(all(test, unix, not(target_os = "linux")), allow(dead_code))]
 mod gpm;
+#[cfg_attr(windows, allow(dead_code))]
 mod input;
 mod renderer;
 mod terminfo;
@@ -66,14 +68,23 @@ use unix::{AnsiInputSession, AnsiOutputSession};
 #[cfg(all(test, unix))]
 use unix::{configure_raw_mode, poll_error_from_revents};
 
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::{AnsiInputSession, AnsiOutputSession, WindowsInputSession, WindowsOutputSession};
+
 #[cfg(unix)]
 type AnsiInputPlatformState = AnsiInputSession;
-#[cfg(not(unix))]
+#[cfg(windows)]
+type AnsiInputPlatformState = AnsiInputSession;
+#[cfg(not(any(unix, windows)))]
 type AnsiInputPlatformState = ();
 
 #[cfg(unix)]
 type AnsiOutputPlatformState = AnsiOutputSession;
-#[cfg(not(unix))]
+#[cfg(windows)]
+type AnsiOutputPlatformState = AnsiOutputSession;
+#[cfg(not(any(unix, windows)))]
 type AnsiOutputPlatformState = ();
 
 impl TerminalDetection {
@@ -107,6 +118,7 @@ pub(crate) enum TerminalEvent {
 
 impl TerminalEvent {
     #[must_use]
+    #[cfg_attr(windows, allow(dead_code))]
     pub const fn into_runtime_event(self) -> Option<Event> {
         match self {
             Self::Key(key) => Some(Event::Key(key)),
@@ -346,6 +358,18 @@ pub type MemoryDriver = DriverPair<MemoryInputDriver, MemoryOutputDriver>;
 /// Native Windows Console API host driver.
 pub type WindowsNativeConsoleDriver = DriverPair<WindowsInputDriver, WindowsOutputDriver>;
 
+#[cfg(windows)]
+impl DriverPair<WindowsInputDriver, WindowsOutputDriver> {
+    /// Builds a native Windows Console API host with explicit session options.
+    #[must_use]
+    pub fn with_options(options: TerminalSessionOptions) -> Self {
+        Self::new(
+            WindowsInputDriver::with_options(options),
+            WindowsOutputDriver::with_options(options),
+        )
+    }
+}
+
 /// Platform-level host selected by built-in autodetection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AutoHostKind {
@@ -486,7 +510,7 @@ impl AutoHostDetection {
 
         #[cfg(windows)]
         {
-            Self::windows_native_console()
+            windows::autodetect_host()
         }
 
         #[cfg(not(any(unix, windows)))]
@@ -593,7 +617,7 @@ impl AutoHostDriver {
             #[cfg(unix)]
             Self::AnsiTerminal(driver) => Some(driver.input().options()),
             #[cfg(windows)]
-            Self::WindowsNativeConsole(_) => Some(TerminalSessionOptions::default()),
+            Self::WindowsNativeConsole(driver) => Some(driver.input().options()),
             #[cfg(windows)]
             Self::WindowsVirtualTerminal(driver) => Some(driver.input().options()),
             Self::Unsupported => None,
@@ -683,10 +707,9 @@ fn try_auto_host_driver_from_detection_and_options(
     options: TerminalSessionOptions,
 ) -> io::Result<AutoHostDriver> {
     match detection.kind {
-        AutoHostKind::WindowsNativeConsole => {
-            let _ = options;
-            Ok(AutoHostDriver::WindowsNativeConsole(Box::default()))
-        }
+        AutoHostKind::WindowsNativeConsole => Ok(AutoHostDriver::WindowsNativeConsole(Box::new(
+            WindowsNativeConsoleDriver::with_options(options),
+        ))),
         AutoHostKind::WindowsVirtualTerminal => {
             let capabilities = detection.terminal.map_or_else(
                 || {
@@ -1097,77 +1120,99 @@ impl AnsiOutputDriver {
     }
 }
 
-/// Placeholder native Windows console input driver.
-///
-/// The public driver surface is ready for a native Console API implementation,
-/// but the real console integration still needs to be developed and tested on
-/// a Windows host. This is intentionally not the ANSI/VT fallback path.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct WindowsInputDriver;
+/// Native Windows console input driver.
+#[derive(Debug, Default)]
+pub struct WindowsInputDriver {
+    session: WindowsInputSession,
+}
 
 impl WindowsInputDriver {
     #[must_use]
-    pub const fn new() -> Self {
-        Self
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn with_options(options: TerminalSessionOptions) -> Self {
+        Self {
+            session: WindowsInputSession::with_options(options),
+        }
+    }
+
+    #[must_use]
+    pub const fn options(&self) -> TerminalSessionOptions {
+        self.session.options()
     }
 }
 
 impl InputDriver for WindowsInputDriver {
     fn enter(&mut self) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "native Windows console input is not implemented yet",
-        ))
+        self.session.enter()
+    }
+
+    fn exit(&mut self) -> io::Result<()> {
+        self.session.exit();
+        Ok(())
     }
 
     fn read_event(&mut self) -> io::Result<Event> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "native Windows console input is not implemented yet",
-        ))
+        self.session.read_event()
     }
 
-    fn read_event_timeout(&mut self, _timeout: Duration) -> io::Result<Option<Event>> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "native Windows console input is not implemented yet",
-        ))
+    fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        self.session.read_event_timeout(timeout)
     }
 }
 
-/// Placeholder native Windows console output driver.
-///
-/// This establishes the public type and trait shape for a future Console API
-/// renderer. The Windows VT path is represented separately by
-/// [`AutoHostKind::WindowsVirtualTerminal`].
-#[derive(Debug, Clone, Copy)]
+/// Native Windows console output driver.
+#[derive(Debug, Default)]
 pub struct WindowsOutputDriver {
-    size: Size,
+    session: WindowsOutputSession,
 }
 
 impl WindowsOutputDriver {
     #[must_use]
-    pub const fn new(size: Size) -> Self {
-        Self { size }
+    pub fn new() -> Self {
+        Self::default()
     }
-}
 
-impl Default for WindowsOutputDriver {
-    fn default() -> Self {
-        Self::new(Size::new(80, 25))
+    #[must_use]
+    pub fn with_options(options: TerminalSessionOptions) -> Self {
+        Self {
+            session: WindowsOutputSession::with_options(options),
+        }
+    }
+
+    #[must_use]
+    pub const fn options(&self) -> TerminalSessionOptions {
+        self.session.options()
     }
 }
 
 impl OutputDriver for WindowsOutputDriver {
-    fn size(&mut self) -> io::Result<Size> {
-        Ok(self.size)
+    fn enter(&mut self) -> io::Result<()> {
+        self.session.enter()
     }
 
-    fn render(&mut self, _surface: &Surface, _cursor_position: Option<Point>) -> io::Result<()> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "native Windows console output is not implemented yet",
-        ))
+    fn exit(&mut self) -> io::Result<()> {
+        self.session.exit();
+        Ok(())
+    }
+
+    fn finish_session(&mut self) -> io::Result<()> {
+        self.session.finish_session()
+    }
+
+    fn invalidate_render_cache(&mut self) {
+        self.session.invalidate_render_cache();
+    }
+
+    fn size(&mut self) -> io::Result<Size> {
+        self.session.size()
+    }
+
+    fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
+        self.session.render(surface, cursor_position)
     }
 }
 
@@ -1176,6 +1221,7 @@ impl OutputDriver for WindowsOutputDriver {
 /// Input and output are exposed publicly as separate drivers, but they still
 /// reuse the same low-level decoding and rendering helpers here.
 #[derive(Debug, Default)]
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
     last_surface: Option<Surface>,
@@ -1257,15 +1303,18 @@ impl AnsiBackend {
     }
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn trace_enabled() -> bool {
     env::var_os("FVISION_TRACE_INPUT").is_some()
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn trace_path() -> String {
     env::var("FVISION_TRACE_INPUT_FILE")
         .unwrap_or_else(|_| "/tmp/fvision_input_trace.log".to_string())
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn write_trace_line(line: &str) {
     if !trace_enabled() {
         return;
@@ -1281,21 +1330,24 @@ fn write_trace_line(line: &str) {
     }
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn trace_terminal_event(event: &TerminalEvent, source: &str) {
     write_trace_line(&format!("[fvision:{source}] {event:?}"));
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn trace_bytes(source: &str, bytes: &[u8], event: &TerminalEvent) {
     write_trace_line(&format!(
         "[fvision:{source}] bytes={bytes:?} event={event:?}"
     ));
 }
 
+#[cfg_attr(windows, allow(dead_code))]
 fn trace_raw_byte(source: &str, byte: u8) {
     write_trace_line(&format!("[fvision:{source}] raw-byte={byte}"));
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl InputDriver for AnsiInputDriver {
     fn enter(&mut self) -> io::Result<()> {
         let _ = &self.platform;
@@ -1313,7 +1365,7 @@ impl InputDriver for AnsiInputDriver {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 impl OutputDriver for AnsiOutputDriver {
     fn size(&mut self) -> io::Result<Size> {
         let _ = &self.platform;
@@ -2901,6 +2953,43 @@ mod tests {
 
         let AutoHostDriver::AnsiTerminal(driver) = driver else {
             panic!("unix ANSI detection should build an ANSI terminal host");
+        };
+        assert_eq!(driver.input().options(), options);
+        assert_eq!(driver.output().options(), options);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn auto_host_driver_windows_native_preserves_session_options() {
+        let options = TerminalSessionOptions {
+            mouse_reporting: false,
+            resize_reporting: false,
+            clear_on_finish: false,
+            ..TerminalSessionOptions::default()
+        };
+
+        let driver = AutoHostDriver::from_detection_and_options(
+            AutoHostDetection::windows_native_console(),
+            options,
+        );
+
+        assert_eq!(driver.kind(), AutoHostKind::WindowsNativeConsole);
+        assert!(driver.is_supported());
+        assert_eq!(
+            driver.capabilities(),
+            Some(TerminalCapabilities::windows_native_console())
+        );
+        assert_eq!(driver.options(), Some(options));
+        assert_eq!(
+            driver.session_plan(),
+            Some(TerminalSessionPlan::from_capabilities_and_options(
+                TerminalCapabilities::windows_native_console(),
+                options
+            ))
+        );
+
+        let AutoHostDriver::WindowsNativeConsole(driver) = driver else {
+            panic!("Windows native detection should build a native console host");
         };
         assert_eq!(driver.input().options(), options);
         assert_eq!(driver.output().options(), options);

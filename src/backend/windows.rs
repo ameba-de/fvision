@@ -1,0 +1,1014 @@
+use std::collections::VecDeque;
+use std::fmt;
+use std::io::{self, Write};
+use std::mem::{self, MaybeUninit};
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT};
+use windows_sys::Win32::System::Console::{
+    BACKGROUND_BLUE, BACKGROUND_GREEN, BACKGROUND_INTENSITY, BACKGROUND_RED, CHAR_INFO,
+    CHAR_INFO_0, COMMON_LVB_UNDERSCORE, CONSOLE_CURSOR_INFO, CONSOLE_SCREEN_BUFFER_INFO, COORD,
+    ENABLE_ECHO_INPUT, ENABLE_EXTENDED_FLAGS, ENABLE_LINE_INPUT, ENABLE_MOUSE_INPUT,
+    ENABLE_PROCESSED_INPUT, ENABLE_PROCESSED_OUTPUT, ENABLE_QUICK_EDIT_MODE,
+    ENABLE_VIRTUAL_TERMINAL_INPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_WINDOW_INPUT,
+    FOCUS_EVENT, FOREGROUND_BLUE, FOREGROUND_GREEN, FOREGROUND_INTENSITY, FOREGROUND_RED,
+    FROM_LEFT_1ST_BUTTON_PRESSED, FROM_LEFT_2ND_BUTTON_PRESSED, FROM_LEFT_3RD_BUTTON_PRESSED,
+    FROM_LEFT_4TH_BUTTON_PRESSED, GetConsoleCursorInfo, GetConsoleMode, GetConsoleScreenBufferInfo,
+    GetStdHandle, INPUT_RECORD, KEY_EVENT, KEY_EVENT_RECORD, MOUSE_EVENT, MOUSE_EVENT_RECORD,
+    MOUSE_MOVED, MOUSE_WHEELED, RIGHTMOST_BUTTON_PRESSED, ReadConsoleInputW, STD_INPUT_HANDLE,
+    STD_OUTPUT_HANDLE, SetConsoleCursorInfo, SetConsoleCursorPosition, SetConsoleMode,
+    WINDOW_BUFFER_SIZE_EVENT, WINDOW_BUFFER_SIZE_RECORD, WriteConsoleOutputW,
+};
+use windows_sys::Win32::System::Threading::WaitForSingleObject;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    VK_BACK, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F12, VK_HOME, VK_INSERT, VK_LEFT,
+    VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
+};
+
+use crate::core::{
+    Color, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Size, Style,
+    Surface,
+};
+use crate::driver::{InputDriver, OutputDriver};
+
+use super::color::{TerminalOutputColor, terminal_output_color};
+use super::control::write_full_terminal_reset_with_profile;
+use super::{
+    AnsiInputDriver, AnsiOutputDriver, AutoHostDetection, TerminalCapabilities, TerminalColorMode,
+    TerminalControlProfile, TerminalSessionOptions,
+};
+
+const STD_WAIT_FAILED: u32 = u32::MAX;
+const CTRL_PRESSED: u32 = 0x0008 | 0x0004;
+const ALT_PRESSED: u32 = 0x0002 | 0x0001;
+const SHIFT_PRESSED: u32 = 0x0010;
+const DEFAULT_NATIVE_ATTRIBUTES: u16 = FOREGROUND_RED | FOREGROUND_GREEN | FOREGROUND_BLUE;
+
+#[derive(Debug, Default)]
+pub(super) struct AnsiInputSession {
+    console: WindowsConsoleInput,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct AnsiOutputSession {
+    mode: Option<ConsoleModeGuard>,
+    nesting: usize,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct WindowsInputSession {
+    console: WindowsConsoleInput,
+    options: TerminalSessionOptions,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct WindowsOutputSession {
+    mode: Option<ConsoleModeGuard>,
+    cursor: Option<ConsoleCursorGuard>,
+    last_surface: Option<Surface>,
+    options: TerminalSessionOptions,
+    nesting: usize,
+}
+
+#[derive(Debug, Default)]
+struct WindowsConsoleInput {
+    mode: Option<ConsoleModeGuard>,
+    pending: VecDeque<Event>,
+    last_button_state: u32,
+    options: TerminalSessionOptions,
+    nesting: usize,
+}
+
+#[derive(Debug)]
+struct ConsoleModeGuard {
+    handle: HANDLE,
+    original_mode: u32,
+}
+
+struct ConsoleCursorGuard {
+    handle: HANDLE,
+    original_info: CONSOLE_CURSOR_INFO,
+}
+
+impl fmt::Debug for ConsoleCursorGuard {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ConsoleCursorGuard")
+            .field("handle", &self.handle)
+            .field("original_size", &self.original_info.dwSize)
+            .field("original_visible", &self.original_info.bVisible)
+            .finish()
+    }
+}
+
+pub(super) fn autodetect_host() -> AutoHostDetection {
+    if virtual_terminal_available() {
+        AutoHostDetection::windows_virtual_terminal_from_environment()
+    } else {
+        AutoHostDetection::windows_native_console()
+    }
+}
+
+fn virtual_terminal_available() -> bool {
+    output_virtual_terminal_available() && input_virtual_terminal_available()
+}
+
+fn output_virtual_terminal_available() -> bool {
+    let Ok(handle) = std_handle(STD_OUTPUT_HANDLE, "stdout") else {
+        return false;
+    };
+    let Ok(original_mode) = console_mode(handle) else {
+        return false;
+    };
+    let requested = original_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+    if set_console_mode(handle, requested).is_err() {
+        return false;
+    }
+    let _ = set_console_mode(handle, original_mode);
+    true
+}
+
+fn input_virtual_terminal_available() -> bool {
+    let Ok(handle) = std_handle(STD_INPUT_HANDLE, "stdin") else {
+        return false;
+    };
+    let Ok(original_mode) = console_mode(handle) else {
+        return false;
+    };
+    let requested = original_mode | ENABLE_VIRTUAL_TERMINAL_INPUT;
+    if set_console_mode(handle, requested).is_err() {
+        return false;
+    }
+    let _ = set_console_mode(handle, original_mode);
+    true
+}
+
+impl AnsiInputSession {
+    pub(super) fn enter(
+        &mut self,
+        _capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> io::Result<()> {
+        self.console.set_options(options);
+        self.console.enter(true)
+    }
+
+    pub(super) fn exit(&mut self) {
+        self.console.exit();
+    }
+}
+
+impl InputDriver for AnsiInputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        self.platform.enter(self.capabilities, self.options)
+    }
+
+    fn exit(&mut self) -> io::Result<()> {
+        self.platform.exit();
+        Ok(())
+    }
+
+    fn read_event(&mut self) -> io::Result<Event> {
+        self.platform.console.read_event()
+    }
+
+    fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        self.platform.console.read_event_timeout(timeout)
+    }
+}
+
+impl AnsiOutputSession {
+    pub(super) fn enter(
+        &mut self,
+        _capabilities: TerminalCapabilities,
+        _options: TerminalSessionOptions,
+    ) -> io::Result<()> {
+        if self.nesting > 0 {
+            self.nesting += 1;
+            return Ok(());
+        }
+        self.mode = Some(ConsoleModeGuard::new_output_vt()?);
+        self.nesting = 1;
+        Ok(())
+    }
+
+    pub(super) fn exit(&mut self) {
+        if self.nesting > 1 {
+            self.nesting -= 1;
+            return;
+        }
+        self.nesting = 0;
+        self.mode.take();
+    }
+
+    pub(super) fn finish_session(
+        &mut self,
+        capabilities: TerminalCapabilities,
+        options: TerminalSessionOptions,
+    ) -> io::Result<()> {
+        if options.clear_on_finish && self.nesting == 1 {
+            let stdout = io::stdout();
+            let mut handle = stdout.lock();
+            write_full_terminal_reset_with_profile(
+                &mut handle,
+                TerminalControlProfile::from_capabilities(capabilities),
+            )?;
+            handle.flush()?;
+        }
+        Ok(())
+    }
+}
+
+impl OutputDriver for AnsiOutputDriver {
+    fn enter(&mut self) -> io::Result<()> {
+        self.platform.enter(self.capabilities, self.options)
+    }
+
+    fn exit(&mut self) -> io::Result<()> {
+        self.platform.exit();
+        Ok(())
+    }
+
+    fn finish_session(&mut self) -> io::Result<()> {
+        self.platform
+            .finish_session(self.capabilities, self.options)
+    }
+
+    fn invalidate_render_cache(&mut self) {
+        self.backend.invalidate_render_cache();
+    }
+
+    fn size(&mut self) -> io::Result<Size> {
+        query_console_size()
+    }
+
+    fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
+        let stdout = io::stdout();
+        let handle = stdout.lock();
+        let mut handle = io::BufWriter::new(handle);
+        self.backend
+            .render_to(&mut handle, surface, cursor_position)
+    }
+}
+
+impl WindowsInputSession {
+    pub(super) fn with_options(options: TerminalSessionOptions) -> Self {
+        Self {
+            console: WindowsConsoleInput::with_options(options),
+            options,
+        }
+    }
+
+    pub(super) const fn options(&self) -> TerminalSessionOptions {
+        self.options
+    }
+
+    pub(super) fn enter(&mut self) -> io::Result<()> {
+        self.console.enter(false)
+    }
+
+    pub(super) fn exit(&mut self) {
+        self.console.exit();
+    }
+
+    pub(super) fn read_event(&mut self) -> io::Result<Event> {
+        self.console.read_event()
+    }
+
+    pub(super) fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        self.console.read_event_timeout(timeout)
+    }
+}
+
+impl WindowsOutputSession {
+    pub(super) const fn with_options(options: TerminalSessionOptions) -> Self {
+        Self {
+            mode: None,
+            cursor: None,
+            last_surface: None,
+            options,
+            nesting: 0,
+        }
+    }
+
+    pub(super) const fn options(&self) -> TerminalSessionOptions {
+        self.options
+    }
+
+    pub(super) fn enter(&mut self) -> io::Result<()> {
+        if self.nesting > 0 {
+            self.nesting += 1;
+            return Ok(());
+        }
+        self.mode = Some(ConsoleModeGuard::new_output_native()?);
+        self.cursor = Some(ConsoleCursorGuard::new()?);
+        self.nesting = 1;
+        Ok(())
+    }
+
+    pub(super) fn exit(&mut self) {
+        if self.nesting > 1 {
+            self.nesting -= 1;
+            return;
+        }
+        self.nesting = 0;
+        self.cursor.take();
+        self.mode.take();
+    }
+
+    pub(super) fn finish_session(&mut self) -> io::Result<()> {
+        if self.options.clear_on_finish && self.nesting == 1 {
+            clear_native_screen()?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn invalidate_render_cache(&mut self) {
+        self.last_surface = None;
+    }
+
+    pub(super) fn size(&mut self) -> io::Result<Size> {
+        query_console_size()
+    }
+
+    pub(super) fn render(
+        &mut self,
+        surface: &Surface,
+        cursor_position: Option<Point>,
+    ) -> io::Result<()> {
+        if self.last_surface.as_ref() == Some(surface) {
+            set_native_cursor(cursor_position)?;
+            return Ok(());
+        }
+
+        write_surface_native(surface)?;
+        set_native_cursor(cursor_position)?;
+        self.last_surface = Some(surface.clone());
+        Ok(())
+    }
+}
+
+impl WindowsConsoleInput {
+    fn with_options(options: TerminalSessionOptions) -> Self {
+        Self {
+            mode: None,
+            pending: VecDeque::new(),
+            last_button_state: 0,
+            options,
+            nesting: 0,
+        }
+    }
+
+    fn set_options(&mut self, options: TerminalSessionOptions) {
+        self.options = options;
+    }
+
+    fn enter(&mut self, virtual_terminal_input: bool) -> io::Result<()> {
+        if self.nesting > 0 {
+            self.nesting += 1;
+            return Ok(());
+        }
+        self.mode = Some(ConsoleModeGuard::new_input(
+            virtual_terminal_input,
+            self.options,
+        )?);
+        self.nesting = 1;
+        Ok(())
+    }
+
+    fn exit(&mut self) {
+        if self.nesting > 1 {
+            self.nesting -= 1;
+            return;
+        }
+        self.nesting = 0;
+        self.pending.clear();
+        self.mode.take();
+    }
+
+    fn read_event(&mut self) -> io::Result<Event> {
+        loop {
+            if let Some(event) = self.pending.pop_front() {
+                return Ok(event);
+            }
+            self.read_console_record()?;
+        }
+    }
+
+    fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        if let Some(event) = self.pending.pop_front() {
+            return Ok(Some(event));
+        }
+
+        let handle = std_handle(STD_INPUT_HANDLE, "stdin")?;
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            let timeout_ms = remaining
+                .as_millis()
+                .clamp(0, u32::MAX as u128)
+                .try_into()
+                .expect("clamped timeout fits in u32");
+            match unsafe { WaitForSingleObject(handle, timeout_ms) } {
+                WAIT_OBJECT_0 => {
+                    self.read_console_record()?;
+                    if let Some(event) = self.pending.pop_front() {
+                        return Ok(Some(event));
+                    }
+                    if Instant::now() >= deadline {
+                        return Ok(None);
+                    }
+                }
+                WAIT_TIMEOUT => return Ok(None),
+                STD_WAIT_FAILED => return Err(io::Error::last_os_error()),
+                _ => return Err(io::Error::other("unexpected console wait result")),
+            }
+        }
+    }
+
+    fn read_console_record(&mut self) -> io::Result<()> {
+        let handle = std_handle(STD_INPUT_HANDLE, "stdin")?;
+        let mut record = MaybeUninit::<INPUT_RECORD>::uninit();
+        let mut read = 0_u32;
+        let ok = unsafe { ReadConsoleInputW(handle, record.as_mut_ptr(), 1, &mut read) };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if read == 0 {
+            return Ok(());
+        }
+
+        let record = unsafe { record.assume_init() };
+        match u32::from(record.EventType) {
+            KEY_EVENT => {
+                let key = unsafe { record.Event.KeyEvent };
+                queue_key_events(&mut self.pending, key);
+            }
+            MOUSE_EVENT => {
+                let mouse = unsafe { record.Event.MouseEvent };
+                queue_mouse_event(&mut self.pending, mouse, &mut self.last_button_state);
+            }
+            WINDOW_BUFFER_SIZE_EVENT => {
+                let resize = unsafe { record.Event.WindowBufferSizeEvent };
+                self.pending.push_back(Event::Resize(
+                    query_console_size().unwrap_or_else(|_| size_from_resize(resize)),
+                ));
+            }
+            FOCUS_EVENT => {
+                let focus = unsafe { record.Event.FocusEvent };
+                self.pending.push_back(if focus.bSetFocus != 0 {
+                    Event::FocusGained
+                } else {
+                    Event::FocusLost
+                });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+impl ConsoleModeGuard {
+    fn new_input(
+        virtual_terminal_input: bool,
+        options: TerminalSessionOptions,
+    ) -> io::Result<Self> {
+        let handle = std_handle(STD_INPUT_HANDLE, "stdin")?;
+        let original_mode = console_mode(handle)?;
+        let mut mode = original_mode;
+        mode |= ENABLE_EXTENDED_FLAGS;
+        if options.resize_reporting {
+            mode |= ENABLE_WINDOW_INPUT;
+        } else {
+            mode &= !ENABLE_WINDOW_INPUT;
+        }
+        if options.mouse_reporting {
+            mode |= ENABLE_MOUSE_INPUT;
+        } else {
+            mode &= !ENABLE_MOUSE_INPUT;
+        }
+        if options.raw_mode {
+            mode &= !(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_QUICK_EDIT_MODE);
+            mode |= ENABLE_PROCESSED_INPUT;
+        }
+        if virtual_terminal_input {
+            mode |= ENABLE_VIRTUAL_TERMINAL_INPUT;
+        }
+        set_console_mode(handle, mode)?;
+        Ok(Self {
+            handle,
+            original_mode,
+        })
+    }
+
+    fn new_output_native() -> io::Result<Self> {
+        let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+        let original_mode = console_mode(handle)?;
+        set_console_mode(handle, original_mode | ENABLE_PROCESSED_OUTPUT)?;
+        Ok(Self {
+            handle,
+            original_mode,
+        })
+    }
+
+    fn new_output_vt() -> io::Result<Self> {
+        let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+        let original_mode = console_mode(handle)?;
+        set_console_mode(
+            handle,
+            original_mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+        )?;
+        Ok(Self {
+            handle,
+            original_mode,
+        })
+    }
+}
+
+impl Drop for ConsoleModeGuard {
+    fn drop(&mut self) {
+        let _ = set_console_mode(self.handle, self.original_mode);
+    }
+}
+
+impl ConsoleCursorGuard {
+    fn new() -> io::Result<Self> {
+        let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+        let mut original_info = CONSOLE_CURSOR_INFO {
+            dwSize: 0,
+            bVisible: 0,
+        };
+        if unsafe { GetConsoleCursorInfo(handle, &mut original_info) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Self {
+            handle,
+            original_info,
+        })
+    }
+}
+
+impl Drop for ConsoleCursorGuard {
+    fn drop(&mut self) {
+        let _ = unsafe { SetConsoleCursorInfo(self.handle, &self.original_info) };
+    }
+}
+
+fn queue_key_events(events: &mut VecDeque<Event>, key: KEY_EVENT_RECORD) {
+    if key.bKeyDown == 0 {
+        return;
+    }
+
+    if let Some(event) = key_event_from_record(key) {
+        let repeat = key.wRepeatCount.max(1);
+        events.extend(std::iter::repeat_n(Event::Key(event), repeat as usize));
+    }
+}
+
+fn key_event_from_record(key: KEY_EVENT_RECORD) -> Option<KeyEvent> {
+    let modifiers = modifiers_from_control_state(key.dwControlKeyState);
+    let code = key_code_from_virtual_key(key.wVirtualKeyCode).or_else(|| {
+        let ch = unsafe { key.uChar.UnicodeChar };
+        char::from_u32(u32::from(ch)).and_then(char_key_code)
+    })?;
+
+    Some(KeyEvent { code, modifiers })
+}
+
+fn key_code_from_virtual_key(virtual_key: u16) -> Option<KeyCode> {
+    Some(match virtual_key {
+        VK_BACK => KeyCode::Backspace,
+        VK_TAB => KeyCode::Tab,
+        VK_RETURN => KeyCode::Enter,
+        VK_ESCAPE => KeyCode::Escape,
+        VK_PRIOR => KeyCode::PageUp,
+        VK_NEXT => KeyCode::PageDown,
+        VK_END => KeyCode::End,
+        VK_HOME => KeyCode::Home,
+        VK_LEFT => KeyCode::Left,
+        VK_UP => KeyCode::Up,
+        VK_RIGHT => KeyCode::Right,
+        VK_DOWN => KeyCode::Down,
+        VK_INSERT => KeyCode::Insert,
+        VK_DELETE => KeyCode::Delete,
+        VK_F1..=VK_F12 => KeyCode::Function((virtual_key - VK_F1 + 1) as u8),
+        _ => return None,
+    })
+}
+
+fn char_key_code(ch: char) -> Option<KeyCode> {
+    match ch {
+        '\0' => None,
+        '\r' | '\n' => Some(KeyCode::Enter),
+        '\t' => Some(KeyCode::Tab),
+        '\u{8}' | '\u{7f}' => Some(KeyCode::Backspace),
+        ch => Some(KeyCode::Char(ch)),
+    }
+}
+
+fn modifiers_from_control_state(state: u32) -> Modifiers {
+    Modifiers {
+        shift: state & SHIFT_PRESSED != 0,
+        control: state & CTRL_PRESSED != 0,
+        alt: state & ALT_PRESSED != 0,
+    }
+}
+
+fn queue_mouse_event(
+    events: &mut VecDeque<Event>,
+    mouse: MOUSE_EVENT_RECORD,
+    last_state: &mut u32,
+) {
+    let position = Point::new(
+        i32::from(mouse.dwMousePosition.X),
+        i32::from(mouse.dwMousePosition.Y),
+    );
+    if mouse.dwEventFlags == MOUSE_WHEELED {
+        let delta = ((mouse.dwButtonState >> 16) & 0xffff) as u16 as i16;
+        events.push_back(Event::Mouse(if delta > 0 {
+            MouseEvent::ScrollUp { position }
+        } else {
+            MouseEvent::ScrollDown { position }
+        }));
+        return;
+    }
+
+    if mouse.dwEventFlags == MOUSE_MOVED {
+        events.push_back(Event::Mouse(
+            if let Some(button) = primary_pressed_button(*last_state) {
+                MouseEvent::Drag {
+                    button,
+                    position,
+                    modifiers: modifiers_from_control_state(mouse.dwControlKeyState),
+                }
+            } else {
+                MouseEvent::Move { position }
+            },
+        ));
+        return;
+    }
+
+    let previous = *last_state;
+    let current = mouse.dwButtonState;
+    *last_state = current;
+    let pressed = current & !previous;
+    let released = previous & !current;
+
+    if let Some(button) = primary_button_from_state(pressed) {
+        events.push_back(Event::Mouse(MouseEvent::Down { button, position }));
+    }
+    if let Some(button) = primary_button_from_state(released) {
+        events.push_back(Event::Mouse(MouseEvent::Up { button, position }));
+    }
+}
+
+fn primary_pressed_button(state: u32) -> Option<MouseButton> {
+    primary_button_from_state(state)
+}
+
+fn primary_button_from_state(state: u32) -> Option<MouseButton> {
+    if state & FROM_LEFT_1ST_BUTTON_PRESSED != 0 {
+        Some(MouseButton::Left)
+    } else if state & RIGHTMOST_BUTTON_PRESSED != 0 {
+        Some(MouseButton::Right)
+    } else if state & FROM_LEFT_2ND_BUTTON_PRESSED != 0 {
+        Some(MouseButton::Middle)
+    } else if state & FROM_LEFT_3RD_BUTTON_PRESSED != 0 {
+        Some(MouseButton::Other(4))
+    } else if state & FROM_LEFT_4TH_BUTTON_PRESSED != 0 {
+        Some(MouseButton::Other(5))
+    } else {
+        None
+    }
+}
+
+fn size_from_resize(resize: WINDOW_BUFFER_SIZE_RECORD) -> Size {
+    Size::new(resize.dwSize.X.max(0) as u16, resize.dwSize.Y.max(0) as u16)
+}
+
+fn query_console_size() -> io::Result<Size> {
+    let info = console_screen_buffer_info()?;
+    let window = info.srWindow;
+    Ok(Size::new(
+        (window.Right - window.Left + 1).max(1) as u16,
+        (window.Bottom - window.Top + 1).max(1) as u16,
+    ))
+}
+
+fn write_surface_native(surface: &Surface) -> io::Result<()> {
+    let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+    let info = console_screen_buffer_info()?;
+    let size = surface.size();
+    let mut cells = Vec::with_capacity(size.width as usize * size.height as usize);
+    for row in surface.rows() {
+        for cell in row {
+            cells.push(char_info_for_cell(cell_symbol(cell), cell.style));
+        }
+    }
+
+    let buffer_size = COORD {
+        X: size.width as i16,
+        Y: size.height as i16,
+    };
+    let buffer_coord = COORD { X: 0, Y: 0 };
+    let mut write_region = info.srWindow;
+    let ok = unsafe {
+        WriteConsoleOutputW(
+            handle,
+            cells.as_ptr(),
+            buffer_size,
+            buffer_coord,
+            &mut write_region,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+fn char_info_for_cell(ch: char, style: Style) -> CHAR_INFO {
+    CHAR_INFO {
+        Char: CHAR_INFO_0 {
+            UnicodeChar: ch as u16,
+        },
+        Attributes: attributes_for_style(style),
+    }
+}
+
+fn cell_symbol(cell: &crate::core::Cell) -> char {
+    cell.symbol.chars().next().unwrap_or(' ')
+}
+
+fn attributes_for_style(style: Style) -> u16 {
+    let mut foreground = style.foreground;
+    let mut background = style.background;
+    if style.reverse {
+        mem::swap(&mut foreground, &mut background);
+    }
+
+    let mut attributes = color_attribute(foreground, false) | color_attribute(background, true);
+    if style.bold {
+        attributes |= FOREGROUND_INTENSITY;
+    }
+    if style.underline {
+        attributes |= COMMON_LVB_UNDERSCORE;
+    }
+    if attributes == 0 {
+        DEFAULT_NATIVE_ATTRIBUTES
+    } else {
+        attributes
+    }
+}
+
+fn color_attribute(color: Color, background: bool) -> u16 {
+    let index = match terminal_output_color(TerminalColorMode::Ansi16, color) {
+        TerminalOutputColor::Default => {
+            return if background {
+                0
+            } else {
+                DEFAULT_NATIVE_ATTRIBUTES
+            };
+        }
+        TerminalOutputColor::Ansi16(index) => index,
+        TerminalOutputColor::Ansi256(_) | TerminalOutputColor::Rgb(_, _, _) => unreachable!(),
+    };
+    let mut attributes = 0;
+    let low = index & 0b0111;
+    if low & 0b0001 != 0 {
+        attributes |= if background {
+            BACKGROUND_RED
+        } else {
+            FOREGROUND_RED
+        };
+    }
+    if low & 0b0010 != 0 {
+        attributes |= if background {
+            BACKGROUND_GREEN
+        } else {
+            FOREGROUND_GREEN
+        };
+    }
+    if low & 0b0100 != 0 {
+        attributes |= if background {
+            BACKGROUND_BLUE
+        } else {
+            FOREGROUND_BLUE
+        };
+    }
+    if index & 0b1000 != 0 {
+        attributes |= if background {
+            BACKGROUND_INTENSITY
+        } else {
+            FOREGROUND_INTENSITY
+        };
+    }
+    attributes
+}
+
+fn set_native_cursor(cursor_position: Option<Point>) -> io::Result<()> {
+    let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+    let info = console_screen_buffer_info()?;
+    let visible = cursor_position.is_some();
+    let cursor_info = CONSOLE_CURSOR_INFO {
+        dwSize: 25,
+        bVisible: i32::from(visible),
+    };
+    if unsafe { SetConsoleCursorInfo(handle, &cursor_info) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if let Some(position) = cursor_position {
+        let coord = COORD {
+            X: info.srWindow.Left.saturating_add(position.x.max(0) as i16),
+            Y: info.srWindow.Top.saturating_add(position.y.max(0) as i16),
+        };
+        if unsafe { SetConsoleCursorPosition(handle, coord) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+fn clear_native_screen() -> io::Result<()> {
+    let size = query_console_size()?;
+    let blank = Surface::new(size);
+    write_surface_native(&blank)?;
+    set_native_cursor(None)
+}
+
+fn console_screen_buffer_info() -> io::Result<CONSOLE_SCREEN_BUFFER_INFO> {
+    let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+    let mut info = MaybeUninit::<CONSOLE_SCREEN_BUFFER_INFO>::uninit();
+    if unsafe { GetConsoleScreenBufferInfo(handle, info.as_mut_ptr()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { info.assume_init() })
+}
+
+fn std_handle(kind: u32, role: &str) -> io::Result<HANDLE> {
+    let handle = unsafe { GetStdHandle(kind) };
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::new(
+            io::ErrorKind::NotConnected,
+            format!("{role} is not connected to a Windows console"),
+        ));
+    }
+    Ok(handle)
+}
+
+fn console_mode(handle: HANDLE) -> io::Result<u32> {
+    let mut mode = 0_u32;
+    if unsafe { GetConsoleMode(handle, &mut mode) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(mode)
+}
+
+fn set_console_mode(handle: HANDLE, mode: u32) -> io::Result<()> {
+    if unsafe { SetConsoleMode(handle, mode) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::Console::{
+        KEY_EVENT_RECORD_0, MOUSE_EVENT_RECORD, SHIFT_PRESSED,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_F5;
+
+    fn key_record(virtual_key: u16, ch: char, state: u32) -> KEY_EVENT_RECORD {
+        KEY_EVENT_RECORD {
+            bKeyDown: 1,
+            wRepeatCount: 1,
+            wVirtualKeyCode: virtual_key,
+            wVirtualScanCode: 0,
+            uChar: KEY_EVENT_RECORD_0 {
+                UnicodeChar: ch as u16,
+            },
+            dwControlKeyState: state,
+        }
+    }
+
+    #[test]
+    fn windows_key_records_map_navigation_and_modifiers() {
+        assert_eq!(
+            key_event_from_record(key_record(VK_PRIOR, '\0', CTRL_PRESSED)).unwrap(),
+            KeyEvent {
+                code: KeyCode::PageUp,
+                modifiers: Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: false,
+                },
+            }
+        );
+        assert_eq!(
+            key_event_from_record(key_record(VK_F5, '\0', SHIFT_PRESSED | ALT_PRESSED)).unwrap(),
+            KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: true,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn windows_key_records_preserve_alt_character_mnemonics() {
+        assert_eq!(
+            key_event_from_record(key_record(0, 'q', ALT_PRESSED)).unwrap(),
+            KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: Modifiers {
+                    shift: false,
+                    control: false,
+                    alt: true,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn windows_mouse_records_map_press_release_drag_and_wheel() {
+        let mut events = VecDeque::new();
+        let mut last = 0;
+        queue_mouse_event(
+            &mut events,
+            MOUSE_EVENT_RECORD {
+                dwMousePosition: COORD { X: 3, Y: 4 },
+                dwButtonState: FROM_LEFT_1ST_BUTTON_PRESSED,
+                dwControlKeyState: 0,
+                dwEventFlags: 0,
+            },
+            &mut last,
+        );
+        queue_mouse_event(
+            &mut events,
+            MOUSE_EVENT_RECORD {
+                dwMousePosition: COORD { X: 5, Y: 6 },
+                dwButtonState: FROM_LEFT_1ST_BUTTON_PRESSED,
+                dwControlKeyState: SHIFT_PRESSED,
+                dwEventFlags: MOUSE_MOVED,
+            },
+            &mut last,
+        );
+        queue_mouse_event(
+            &mut events,
+            MOUSE_EVENT_RECORD {
+                dwMousePosition: COORD { X: 5, Y: 6 },
+                dwButtonState: 0,
+                dwControlKeyState: 0,
+                dwEventFlags: 0,
+            },
+            &mut last,
+        );
+        queue_mouse_event(
+            &mut events,
+            MOUSE_EVENT_RECORD {
+                dwMousePosition: COORD { X: 7, Y: 8 },
+                dwButtonState: (120_u32) << 16,
+                dwControlKeyState: 0,
+                dwEventFlags: MOUSE_WHEELED,
+            },
+            &mut last,
+        );
+
+        assert_eq!(
+            events.pop_front(),
+            Some(Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(3, 4),
+            }))
+        );
+        assert_eq!(
+            events.pop_front(),
+            Some(Event::Mouse(MouseEvent::Drag {
+                button: MouseButton::Left,
+                position: Point::new(5, 6),
+                modifiers: Modifiers {
+                    shift: true,
+                    control: false,
+                    alt: false,
+                },
+            }))
+        );
+        assert_eq!(
+            events.pop_front(),
+            Some(Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(5, 6),
+            }))
+        );
+        assert_eq!(
+            events.pop_front(),
+            Some(Event::Mouse(MouseEvent::ScrollUp {
+                position: Point::new(7, 8),
+            }))
+        );
+    }
+}
