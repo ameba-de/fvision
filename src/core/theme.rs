@@ -133,7 +133,7 @@ impl FrameGlyphs {
         bottom_right: '╝',
         horizontal: '═',
         vertical: '║',
-        close: '■',
+        close: '▪',
         zoom: '↑',
         restore: '↕',
         grow_left: '─',

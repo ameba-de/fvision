@@ -5410,3 +5410,15 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `cargo test driver::tests::auto_host --lib` passes
       - `cargo clippy --all-targets` passes after escalation for Cargo's
         build-lock access; remaining warnings are unrelated widget warnings
+
+2026-06-13: experimental smaller active close-gadget glyph
+    - Windows Terminal rendered the active window close glyph `■` as a large
+      square, while the original Turbo Vision/FV close gadget looks more like
+      a small centered block in the cell
+    - experiment: `FrameGlyphs::WINDOW_ACTIVE.close` now uses Unicode `▪`
+      (`U+25AA BLACK SMALL SQUARE`) instead of `■`
+      - this affects active color window/dialog close gadgets such as `[▪]`
+      - monochrome active glyphs and scrollbar thumbs still use `■`
+    - easy rollback if Unix/Linux/FreeBSD or other terminal fonts look worse:
+      change `FrameGlyphs::WINDOW_ACTIVE.close` in `src/core/theme.rs` back
+      from `▪` to `■` and restore the matching close-gadget test expectations

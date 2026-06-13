@@ -85,7 +85,7 @@ fn renders_window_frame_and_child_label() {
     assert_eq!(surface.get(1, 1).unwrap().symbol, "╔");
     assert_eq!(surface.get(12, 1).unwrap().symbol, "╗");
     assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
-    assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
+    assert_eq!(surface.get(4, 1).unwrap().symbol, "▪");
     assert_eq!(surface.get(3, 3).unwrap().symbol, "H");
     assert_eq!(surface.get(7, 3).unwrap().symbol, "o");
 }
@@ -7726,7 +7726,7 @@ fn dialog_frame_omits_zoom_and_grow_controls() {
     let surface = root.render();
 
     assert_eq!(surface.get(3, 1).unwrap().symbol, "[");
-    assert_eq!(surface.get(4, 1).unwrap().symbol, "■");
+    assert_eq!(surface.get(4, 1).unwrap().symbol, "▪");
     assert_eq!(
         surface.get(4, 1).unwrap().style.foreground,
         test_palette_color(2)
