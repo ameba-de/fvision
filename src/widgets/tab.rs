@@ -441,23 +441,23 @@ impl Tab {
                     });
             }
             match key.code {
-                KeyCode::PageUp if key.modifiers.control => {
-                    if self.pages.iter().any(|page| !page.disabled) {
-                        return self
-                            .switch_relative(-1)
-                            .map_or_else(EventResult::handled, |focus| {
-                                EventResult::handled().with_focus(focus)
-                            });
-                    }
+                KeyCode::PageUp
+                    if key.modifiers.control && self.pages.iter().any(|page| !page.disabled) =>
+                {
+                    return self
+                        .switch_relative(-1)
+                        .map_or_else(EventResult::handled, |focus| {
+                            EventResult::handled().with_focus(focus)
+                        });
                 }
-                KeyCode::PageDown if key.modifiers.control => {
-                    if self.pages.iter().any(|page| !page.disabled) {
-                        return self
-                            .switch_relative(1)
-                            .map_or_else(EventResult::handled, |focus| {
-                                EventResult::handled().with_focus(focus)
-                            });
-                    }
+                KeyCode::PageDown
+                    if key.modifiers.control && self.pages.iter().any(|page| !page.disabled) =>
+                {
+                    return self
+                        .switch_relative(1)
+                        .map_or_else(EventResult::handled, |focus| {
+                            EventResult::handled().with_focus(focus)
+                        });
                 }
                 _ => {}
             }

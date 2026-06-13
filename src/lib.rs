@@ -114,9 +114,10 @@ pub mod prelude {
         TerminalColorMode, TerminalControlProfile, TerminalDetection, TerminalDetectionKind,
         TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode, TerminalProfile,
         TerminalProfileOverride, TerminalRuntimeProbe, TerminalSessionControl,
-        TerminalSessionOptions, TerminalSessionPlan, WindowsInputDriver,
-        WindowsNativeConsoleDriver, WindowsOutputDriver,
+        TerminalSessionOptions, TerminalSessionPlan,
     };
+    #[cfg(windows)]
+    pub use crate::driver::{WindowsInputDriver, WindowsNativeConsoleDriver, WindowsOutputDriver};
     pub use crate::widgets::{
         ActionRegistry, AppStatusText, ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button,
         ButtonRole, ChDirDialog, ChDirDialogCaptions, CheckBoxes, ClockView, ColorDialog,
@@ -156,8 +157,10 @@ pub use driver::{
     TerminalCapabilitySourceKind, TerminalColorMode, TerminalControlProfile, TerminalDetection,
     TerminalDetectionKind, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
     TerminalProfile, TerminalProfileOverride, TerminalRuntimeProbe, TerminalSessionControl,
-    TerminalSessionOptions, TerminalSessionPlan, WindowsNativeConsoleDriver,
+    TerminalSessionOptions, TerminalSessionPlan,
 };
+#[cfg(windows)]
+pub use driver::{WindowsInputDriver, WindowsNativeConsoleDriver, WindowsOutputDriver};
 pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,
     Root, StaticText, StatusDef, StatusItem, StatusLine, WidgetId, WidgetNode, Window,

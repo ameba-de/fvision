@@ -356,6 +356,7 @@ pub type AnsiTerminalDriver = DriverPair<AnsiInputDriver, AnsiOutputDriver>;
 pub type MemoryDriver = DriverPair<MemoryInputDriver, MemoryOutputDriver>;
 
 /// Native Windows Console API host driver.
+#[cfg(windows)]
 pub type WindowsNativeConsoleDriver = DriverPair<WindowsInputDriver, WindowsOutputDriver>;
 
 #[cfg(windows)]
@@ -1121,11 +1122,13 @@ impl AnsiOutputDriver {
 }
 
 /// Native Windows console input driver.
+#[cfg(windows)]
 #[derive(Debug, Default)]
 pub struct WindowsInputDriver {
     session: WindowsInputSession,
 }
 
+#[cfg(windows)]
 impl WindowsInputDriver {
     #[must_use]
     pub fn new() -> Self {
@@ -1145,6 +1148,7 @@ impl WindowsInputDriver {
     }
 }
 
+#[cfg(windows)]
 impl InputDriver for WindowsInputDriver {
     fn enter(&mut self) -> io::Result<()> {
         self.session.enter()
@@ -1165,11 +1169,13 @@ impl InputDriver for WindowsInputDriver {
 }
 
 /// Native Windows console output driver.
+#[cfg(windows)]
 #[derive(Debug, Default)]
 pub struct WindowsOutputDriver {
     session: WindowsOutputSession,
 }
 
+#[cfg(windows)]
 impl WindowsOutputDriver {
     #[must_use]
     pub fn new() -> Self {
@@ -1189,6 +1195,7 @@ impl WindowsOutputDriver {
     }
 }
 
+#[cfg(windows)]
 impl OutputDriver for WindowsOutputDriver {
     fn enter(&mut self) -> io::Result<()> {
         self.session.enter()
