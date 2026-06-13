@@ -3850,6 +3850,228 @@ fn empty_list_dlg_disables_item_commands_and_focuses_first_button() {
 }
 
 #[test]
+fn list_dlg_options_captions_and_command_routing_stay_consistent() {
+    let list_box = EditListBox::new(WidgetId::new(80), Rect::new(0, 0, 16, 3), ["Alpha", "Beta"]);
+    let mut dialog = ListDlg::with_list_box(
+        WidgetId::new(10),
+        "Choose",
+        "",
+        LD_ALL_BUTTONS | LD_NO_SCROLLBAR,
+        list_box,
+    )
+    .with_title("Pick")
+    .with_help_ctx(444)
+    .with_palette_family(PaletteFamily::Secondary)
+    .with_captions(
+        ListDialogCaptions::default()
+            .with_new("~A~dd")
+            .with_edit("~C~hange")
+            .with_delete("~R~emove")
+            .with_ok("~U~se")
+            .with_cancel("~B~ack")
+            .with_help("~?~"),
+    );
+
+    assert_eq!(dialog.title(), "Pick");
+    assert_eq!(dialog.help_ctx(), 444);
+    assert_eq!(
+        dialog.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('i'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        None
+    );
+    assert!(dialog.list_box.list_box.vertical_scrollbar.is_none());
+    assert_eq!(dialog.list_box.id(), WidgetId::new(80));
+    assert_eq!(dialog.selected_text(), Some("Alpha"));
+
+    let add = dialog
+        .buttons
+        .iter()
+        .find(|button| button.command() == CM_NEW)
+        .unwrap();
+    let edit = dialog
+        .buttons
+        .iter()
+        .find(|button| button.command() == CM_EDIT)
+        .unwrap();
+    let delete = dialog
+        .buttons
+        .iter()
+        .find(|button| button.command() == CM_DELETE)
+        .unwrap();
+    let ok = dialog.find_button_by_role(ButtonRole::Default).unwrap();
+    let cancel = dialog.find_button_by_role(ButtonRole::Cancel).unwrap();
+
+    assert_eq!(add.label(), "~A~dd");
+    assert_eq!(edit.label(), "~C~hange");
+    assert_eq!(delete.label(), "~R~emove");
+    assert_eq!(dialog.command_for(ok), Some(CM_OK));
+    assert_eq!(dialog.role_for(cancel), Some(ButtonRole::Cancel));
+    assert_eq!(dialog.help_ctx_for(dialog.id()), Some(444));
+    assert_eq!(
+        dialog.help_ctx_for(dialog.list_box.id()),
+        Some(dialog.list_box.help_ctx())
+    );
+    assert!(dialog.contains_id(ok));
+    assert!(!dialog.contains_id(WidgetId::new(999)));
+
+    let mut focusable = Vec::new();
+    dialog.collect_focusable_ids(&mut focusable);
+    assert_eq!(focusable.first(), Some(&dialog.list_box.id()));
+    assert!(focusable.contains(&ok));
+    assert_eq!(
+        dialog.button_hotkey_target(KeyEvent {
+            code: KeyCode::Char('u'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(ok)
+    );
+    assert_eq!(dialog.command_enabled_for(ok, CM_OK, true), Some(true));
+    assert_eq!(
+        dialog.command_enabled_for(dialog.list_box.id(), CM_OK, true),
+        Some(true)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(WidgetId::new(999), CM_OK, true),
+        None
+    );
+
+    let mut clipboard = Some("clip".to_string());
+    assert_eq!(
+        dialog.route_command_to(ok, CM_CANCEL, &mut clipboard),
+        EventResult::command(CM_CANCEL)
+    );
+    assert_eq!(
+        dialog.route_command_to(WidgetId::new(999), CM_CANCEL, &mut clipboard),
+        EventResult::ignored()
+    );
+    assert_eq!(clipboard.as_deref(), Some("clip"));
+}
+
+#[test]
+fn list_dlg_frame_mouse_close_and_pointer_cancellation_are_stable() {
+    let mut dialog = ListDlg::new(
+        WidgetId::new(1),
+        "List",
+        "~I~tems",
+        ["Alpha", "Beta"],
+        LD_NEW_EDIT_DELETE,
+    );
+    let clip = Rect::new(0, 0, 80, 30);
+    let close_point = Point::new(3, 0);
+
+    let down = dialog.route_mouse_event_to(
+        dialog.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: close_point,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(down.is_handled());
+
+    let up = dialog.route_mouse_event_to(
+        dialog.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: close_point,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(up.command_id(), Some(CM_CANCEL));
+
+    let item_point = Point::new(2, 3);
+    let _ = dialog.route_mouse_event_to(
+        dialog.list_box.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: item_point,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    let _ = dialog.route_mouse_event_to(
+        dialog.list_box.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: item_point,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert!(dialog.cancel_pointer_interaction(dialog.list_box.id()));
+    let canceled_second_up = dialog.route_mouse_event_to(
+        dialog.list_box.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: item_point,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_ne!(canceled_second_up.command_id(), Some(CM_OK));
+
+    dialog.window.close_pressed = true;
+    dialog.window.zoom_pressed = true;
+    assert!(dialog.cancel_pointer_interaction(dialog.id()));
+    assert!(!dialog.window.close_pressed);
+    assert!(!dialog.window.zoom_pressed);
+    assert!(!dialog.cancel_pointer_interaction(WidgetId::new(999)));
+}
+
+#[test]
+fn list_dlg_draw_cursor_hit_and_focus_use_window_content_coordinates() {
+    let mut dialog = ListDlg::new(
+        WidgetId::new(1),
+        "List",
+        "~I~tems",
+        ["Alpha", "Beta"],
+        LD_NEW_EDIT_DELETE,
+    );
+    let clip = Rect::new(0, 0, 80, 30);
+    let mut surface = Surface::new(Size::new(80, 30));
+
+    dialog.apply_theme(&Theme::default());
+    dialog.draw(
+        &mut surface,
+        Point::new(0, 0),
+        clip,
+        Point::new(0, 0),
+        Some(dialog.list_box.id()),
+    );
+
+    assert_eq!(surface.get(2, 2).unwrap().symbol, "I");
+    assert_eq!(
+        dialog.hit_test(Point::new(0, 0), Point::new(0, 0), clip),
+        Some(dialog.id())
+    );
+    assert_eq!(
+        dialog.hit_test(Point::new(2, 3), Point::new(0, 0), clip),
+        Some(dialog.list_box.id())
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(2, 3), Point::new(0, 0), clip),
+        Some(dialog.list_box.id())
+    );
+
+    let _ = dialog.handle_button_command(CM_EDIT);
+    assert_eq!(
+        dialog.text_cursor_position(Point::new(0, 0), clip, Some(dialog.list_box.id())),
+        Some(Point::new(8, 3))
+    );
+    dialog.apply_focus_change(Some(dialog.list_box.id()), None);
+}
+
+#[test]
 fn dialog_button_mnemonic_reaches_button_while_edit_list_box_has_focus() {
     let list_id = WidgetId::new(2);
     let ok_command = CommandId::new(77);
