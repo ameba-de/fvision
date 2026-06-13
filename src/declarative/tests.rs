@@ -2059,6 +2059,118 @@ fn ui_document_spec_expands_builds_and_reports_component_registry_errors() {
 }
 
 #[test]
+fn component_accessors_checked_binding_and_errors_cover_edge_contracts() {
+    let banner = UiComponentSpec::with_ui(
+        "Banner",
+        ui().text(UiTextSpec::new("Banner settings")).form(
+            form_spec("Banner")
+                .field(FormFieldSpec::text("title", "~T~itle", ""))
+                .field(FormFieldSpec::integer("count", "~C~ount", 0)),
+        ),
+    )
+    .properties([
+        UiPropertySpec::string("title").default_string("Default"),
+        UiPropertySpec::i64("count").default_i64(1),
+    ]);
+    let schema = banner.ui_schema();
+
+    assert_eq!(banner.property_specs().len(), 2);
+    assert_eq!(
+        banner
+            .property_spec("count")
+            .map(UiPropertySpec::state_type),
+        Some(FormStateType::I64)
+    );
+    assert_eq!(
+        banner
+            .node_specs()
+            .iter()
+            .map(UiNodeSpec::kind)
+            .collect::<Vec<_>>(),
+        vec![UiNodeKind::Text, UiNodeKind::Form]
+    );
+    assert_eq!(schema.len(), 2);
+    assert_eq!(banner.clone().into_ui_spec().len(), 2);
+
+    let mut state = FormState::new();
+    state.set("title", "Grace");
+    state.set_i64("count", 7);
+    banner
+        .validate_state(&state)
+        .expect("component state validates");
+    let bound = banner
+        .clone()
+        .bind_checked(&state)
+        .expect("component binds checked state");
+    let mut root = Root::new(Rect::new(0, 0, 40, 8));
+    bound
+        .build_into_root(&mut root)
+        .expect("bound component builds into root");
+    let text = rendered_text(&root);
+    assert!(text.contains("Banner"));
+    assert!(text.contains("Grace"));
+    assert!(text.contains("7"));
+
+    let string_value = UiPropertyValueSpec::string("42");
+    assert_eq!(string_value.kind(), UiPropertyValueKind::String);
+    assert_eq!(string_value.value(), "42");
+    assert_eq!(string_value.as_i64(), Ok(None));
+    assert_eq!(string_value.as_usize(), Ok(None));
+    assert_eq!(string_value.as_bool(), None);
+    assert_eq!(UiPropertyValueSpec::bool(false).as_bool(), Some(false));
+    assert_eq!(UiPropertyValueSpec::i64(-5).as_i64(), Ok(Some(-5)));
+    assert_eq!(UiPropertyValueSpec::usize(5).as_usize(), Ok(Some(5)));
+
+    assert_eq!(
+        component_instance("").validate(),
+        Err(UiComponentInstanceError::EmptyComponentName)
+    );
+    assert_eq!(
+        component_instance("Broken")
+            .property(UiPropertyAssignmentSpec::string("", "value"))
+            .validate(),
+        Err(UiComponentInstanceError::EmptyPropertyName { index: 0 })
+    );
+
+    assert_eq!(
+        UiComponentRegistry::from_components([component("")
+            .property(UiPropertySpec::string("title"))
+            .text(UiTextSpec::new("Body"))]),
+        Err(UiComponentRegistryError::EmptyComponentName)
+    );
+    assert_eq!(
+        UiComponentRegistry::from_components([component("Broken")
+            .property(UiPropertySpec::string(""))
+            .text(UiTextSpec::new("Body"))]),
+        Err(UiComponentRegistryError::EmptyComponentProperty {
+            component: "Broken".to_string(),
+            index: 0,
+        })
+    );
+
+    let invalid = UiComponentRegistryError::InvalidInstance {
+        name: String::new(),
+        source: UiComponentInstanceError::EmptyComponentName,
+    };
+    assert!(std::error::Error::source(&invalid).is_some());
+    assert_eq!(
+        invalid.to_string(),
+        "invalid component instance ``: empty component name"
+    );
+
+    let document_error = UiDocumentError::Ui(UiSpecError::UnresolvedComponent {
+        index: 3,
+        name: "Missing".to_string(),
+    });
+    assert!(std::error::Error::source(&document_error).is_some());
+    assert!(
+        document_error
+            .to_string()
+            .contains("unresolved component node `Missing` at index 3")
+    );
+}
+
+#[test]
 fn component_registry_rejects_recursive_expansion() {
     let registry = UiComponentRegistry::from_components([
         component("Loop").component(component_instance("Loop"))
