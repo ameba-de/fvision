@@ -2,11 +2,11 @@ use super::*;
 use crate::Size;
 use crate::core::{
     CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_CLOSE_ALL, CM_CUT, CM_DELETE, CM_EDIT,
-    CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILTER_CHANGED, CM_HELP, CM_HIDE, CM_NEW, CM_NEXT, CM_NO,
-    CM_OK, CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_RESIZE, CM_REVERT, CM_SAVE, CM_STATUS_PAUSE,
-    CM_STATUS_RESUME, CM_TILE, CM_WINDOW_LIST, CM_YES, CM_ZOOM, Color, CommandId,
-    ControlThemeContext, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
-    PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
+    CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_FILTER_CHANGED, CM_HELP,
+    CM_HIDE, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_RESIZE,
+    CM_REVERT, CM_SAVE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE, CM_WINDOW_LIST, CM_YES,
+    CM_ZOOM, Color, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, Modifiers,
+    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
 };
 use std::borrow::Cow;
 use std::{
@@ -10581,6 +10581,86 @@ fn chdir_caption_builder_updates_all_visible_labels() {
             .find(|button| button.command() == CM_REVERT)
             .map(Button::label),
         Some("~R~uecksetzen")
+    );
+}
+
+#[test]
+fn file_dialog_caption_builder_updates_all_visible_labels() {
+    let captions = FileDialogCaptions::default()
+        .with_files("~D~ateien")
+        .with_open("~O~effnen")
+        .with_ok("~J~a")
+        .with_replace("~E~rsetzen")
+        .with_clear("~L~oeschen")
+        .with_cancel("~A~bbruch")
+        .with_help("~H~ilfe");
+    let dialog = FileDialog::new(
+        WidgetId::new(64),
+        "*",
+        "Open",
+        "~N~ame",
+        FD_OPEN_BUTTON | FD_REPLACE_BUTTON | FD_CLEAR_BUTTON | FD_HELP_BUTTON,
+        1,
+    )
+    .with_captions(captions.clone());
+    let ok_dialog = FileDialog::new(
+        WidgetId::new(65),
+        "*",
+        "Open",
+        "~N~ame",
+        FD_OK_BUTTON | FD_NO_LOAD_DIR,
+        1,
+    )
+    .with_captions(captions);
+
+    assert_eq!(dialog.files_label.text(), "~D~ateien");
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_FILE_OPEN)
+            .map(Button::label),
+        Some("~O~effnen")
+    );
+    assert_eq!(
+        ok_dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_FILE_OPEN)
+            .map(Button::label),
+        Some("~J~a")
+    );
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_FILE_REPLACE)
+            .map(Button::label),
+        Some("~E~rsetzen")
+    );
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_FILE_CLEAR)
+            .map(Button::label),
+        Some("~L~oeschen")
+    );
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_CANCEL)
+            .map(Button::label),
+        Some("~A~bbruch")
+    );
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_HELP)
+            .map(Button::label),
+        Some("~H~ilfe")
     );
 }
 
