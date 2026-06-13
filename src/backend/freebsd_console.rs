@@ -184,14 +184,14 @@ pub(super) mod ioctl {
     const GIO_KEYMAP: libc::c_ulong = io(b'k', 6);
 
     #[derive(Debug)]
-    pub(super) struct FreeBsdConsoleKeyboardGuard {
+    pub(in crate::backend) struct FreeBsdConsoleKeyboardGuard {
         fd: RawFd,
         original_mode: libc::c_int,
         keymap: Option<FreeBsdConsoleKeyMap>,
     }
 
     impl FreeBsdConsoleKeyboardGuard {
-        pub(super) fn enter(fd: RawFd) -> io::Result<Self> {
+        pub(in crate::backend) fn enter(fd: RawFd) -> io::Result<Self> {
             let mut original_mode = 0;
             ioctl_ptr(fd, KDGKBMODE, &mut original_mode)?;
             let keymap = load_keymap(fd).ok();
@@ -203,7 +203,7 @@ pub(super) mod ioctl {
             })
         }
 
-        pub(super) const fn keymap(&self) -> Option<&FreeBsdConsoleKeyMap> {
+        pub(in crate::backend) const fn keymap(&self) -> Option<&FreeBsdConsoleKeyMap> {
             self.keymap.as_ref()
         }
     }
