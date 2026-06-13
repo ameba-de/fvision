@@ -10545,6 +10545,46 @@ fn special_char_caption_builder_updates_all_visible_labels() {
 }
 
 #[test]
+fn chdir_caption_builder_updates_all_visible_labels() {
+    let captions = ChDirDialogCaptions::default()
+        .with_title("Ordner wechseln")
+        .with_directory_name("Ordner~n~ame")
+        .with_directory_tree("Ordner~b~aum")
+        .with_ok("~J~a")
+        .with_chdir("~W~echseln")
+        .with_revert("~R~uecksetzen");
+    let dialog = ChDirDialog::new(WidgetId::new(62), 1).with_captions(captions);
+
+    assert_eq!(dialog.title(), "Ordner wechseln");
+    assert_eq!(dialog.input_label.text(), "Ordner~n~ame");
+    assert_eq!(dialog.dir_list_label.text(), "Ordner~b~aum");
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_OK)
+            .map(Button::label),
+        Some("~J~a")
+    );
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_CHANGE_DIR)
+            .map(Button::label),
+        Some("~W~echseln")
+    );
+    assert_eq!(
+        dialog
+            .buttons
+            .iter()
+            .find(|button| button.command() == CM_REVERT)
+            .map(Button::label),
+        Some("~R~uecksetzen")
+    );
+}
+
+#[test]
 fn existing_title_dialogs_allow_title_override_with_same_builder() {
     let input_box = InputBox::new(WidgetId::new(1), "Original", "Name", 20).with_title("Renamed");
     assert_eq!(input_box.title(), "Renamed");
