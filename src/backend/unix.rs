@@ -886,6 +886,21 @@ impl AnsiOutputSession {
 }
 
 impl AnsiBackend {
+    fn normalize_linux_console_event(&self, event: TerminalEvent) -> TerminalEvent {
+        if self.capabilities.family != TerminalFamily::LinuxConsole {
+            return event;
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            if let Some(modifiers) = linux_console_shift_state_modifiers(libc::STDIN_FILENO) {
+                return apply_linux_console_shift_state(event, modifiers);
+            }
+        }
+
+        event
+    }
+
     pub(super) fn refresh_terminal_size(&mut self) -> io::Result<Size> {
         let size = query_terminal_size()?;
         self.last_known_size = Some(size);
@@ -1093,6 +1108,7 @@ impl AnsiBackend {
                     bytes.push(0x1b);
                     bytes.push(0x1b);
                     bytes.extend_from_slice(&suffix);
+                    let event = self.normalize_linux_console_event(event);
                     trace_bytes("alt-escape-sequence", &bytes, &event);
                     return Ok(TerminalInputRead::Event(event));
                 }
@@ -1179,6 +1195,7 @@ impl AnsiBackend {
                 let mut bytes = Vec::with_capacity(suffix.len() + 1);
                 bytes.push(0x1b);
                 bytes.extend_from_slice(&suffix);
+                let event = self.normalize_linux_console_event(event);
                 trace_bytes("escape-sequence", &bytes, &event);
                 return Ok(TerminalInputRead::Event(event));
             }
@@ -1456,6 +1473,77 @@ impl AnsiBackend {
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn apply_linux_console_shift_state(
+    event: TerminalEvent,
+    linux_modifiers: Modifiers,
+) -> TerminalEvent {
+    let TerminalEvent::Key(mut key) = event else {
+        return event;
+    };
+
+    if !key_accepts_linux_console_shift_state(key.code) {
+        return TerminalEvent::Key(key);
+    }
+
+    key.modifiers.shift |= linux_modifiers.shift;
+    key.modifiers.control |= linux_modifiers.control;
+    key.modifiers.alt |= linux_modifiers.alt;
+    TerminalEvent::Key(key)
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const fn key_accepts_linux_console_shift_state(code: KeyCode) -> bool {
+    matches!(
+        code,
+        KeyCode::BackTab
+            | KeyCode::Up
+            | KeyCode::Down
+            | KeyCode::Left
+            | KeyCode::Right
+            | KeyCode::Home
+            | KeyCode::End
+            | KeyCode::PageUp
+            | KeyCode::PageDown
+            | KeyCode::Insert
+            | KeyCode::Delete
+            | KeyCode::Function(_)
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn linux_console_shift_state_modifiers(fd: libc::c_int) -> Option<Modifiers> {
+    const TIOCL_GETSHIFTSTATE: u8 = 6;
+    const KG_SHIFT: u8 = 0;
+    const KG_CTRL: u8 = 2;
+    const KG_ALT: u8 = 3;
+    const KG_SHIFTL: u8 = 4;
+    const KG_SHIFTR: u8 = 5;
+    const KG_CTRLL: u8 = 6;
+    const KG_CTRLR: u8 = 7;
+
+    let mut state = TIOCL_GETSHIFTSTATE;
+    let result = unsafe { libc::ioctl(fd, libc::TIOCLINUX, &mut state) };
+    if result != 0 {
+        return None;
+    }
+
+    Some(Modifiers {
+        shift: linux_console_shift_bit(state, KG_SHIFT)
+            || linux_console_shift_bit(state, KG_SHIFTL)
+            || linux_console_shift_bit(state, KG_SHIFTR),
+        control: linux_console_shift_bit(state, KG_CTRL)
+            || linux_console_shift_bit(state, KG_CTRLL)
+            || linux_console_shift_bit(state, KG_CTRLR),
+        alt: linux_console_shift_bit(state, KG_ALT),
+    })
+}
+
+#[cfg(target_os = "linux")]
+const fn linux_console_shift_bit(state: u8, bit: u8) -> bool {
+    state & (1 << bit) != 0
+}
+
 impl InputDriver for AnsiInputDriver {
     fn enter(&mut self) -> io::Result<()> {
         self.platform.enter(self.capabilities, self.options)?;
@@ -1574,8 +1662,13 @@ impl OutputDriver for AnsiOutputDriver {
 
 #[cfg(test)]
 mod tests {
-    use super::{AnsiInputSession, AnsiOutputSession, ensure_tty_fd};
-    use crate::driver::{TerminalCapabilities, TerminalSessionOptions};
+    use super::{
+        AnsiInputSession, AnsiOutputSession, apply_linux_console_shift_state, ensure_tty_fd,
+    };
+    use crate::{
+        core::{KeyCode, KeyEvent, Modifiers},
+        driver::{TerminalCapabilities, TerminalEvent, TerminalSessionOptions},
+    };
 
     #[test]
     fn input_session_exit_unwinds_nesting_without_terminal_guards() {
@@ -1674,5 +1767,70 @@ mod tests {
             ..TerminalSessionOptions::default()
         };
         assert!(!session.should_clear_on_finish(options));
+    }
+
+    #[test]
+    fn linux_console_shift_state_merges_function_key_modifiers() {
+        let event = TerminalEvent::Key(KeyEvent {
+            code: KeyCode::Function(5),
+            modifiers: Modifiers::default(),
+        });
+        let modifiers = Modifiers {
+            shift: false,
+            control: true,
+            alt: false,
+        };
+
+        assert_eq!(
+            apply_linux_console_shift_state(event, modifiers),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(5),
+                modifiers,
+            })
+        );
+    }
+
+    #[test]
+    fn linux_console_shift_state_preserves_existing_escape_modifiers() {
+        let event = TerminalEvent::Key(KeyEvent {
+            code: KeyCode::Function(6),
+            modifiers: Modifiers {
+                shift: true,
+                control: false,
+                alt: false,
+            },
+        });
+        let modifiers = Modifiers {
+            shift: false,
+            control: true,
+            alt: false,
+        };
+
+        assert_eq!(
+            apply_linux_console_shift_state(event, modifiers),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(6),
+                modifiers: Modifiers {
+                    shift: true,
+                    control: true,
+                    alt: false,
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn linux_console_shift_state_ignores_printable_text() {
+        let event = TerminalEvent::Key(KeyEvent {
+            code: KeyCode::Char('A'),
+            modifiers: Modifiers::default(),
+        });
+        let modifiers = Modifiers {
+            shift: true,
+            control: false,
+            alt: false,
+        };
+
+        assert_eq!(apply_linux_console_shift_state(event, modifiers), event);
     }
 }
