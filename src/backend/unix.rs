@@ -886,19 +886,32 @@ impl AnsiOutputSession {
 }
 
 impl AnsiBackend {
-    fn normalize_linux_console_event(&self, event: TerminalEvent) -> TerminalEvent {
+    fn linux_console_modifiers_now(&self) -> Option<Modifiers> {
         if self.capabilities.family != TerminalFamily::LinuxConsole {
-            return event;
+            return None;
         }
 
         #[cfg(target_os = "linux")]
         {
-            if let Some(modifiers) = linux_console_shift_state_modifiers(libc::STDIN_FILENO) {
-                return apply_linux_console_shift_state(event, modifiers);
-            }
+            return linux_console_shift_state_modifiers(libc::STDIN_FILENO);
         }
 
-        event
+        #[cfg(not(target_os = "linux"))]
+        {
+            None
+        }
+    }
+
+    fn normalize_linux_console_event(
+        &self,
+        event: TerminalEvent,
+        linux_modifiers: Option<Modifiers>,
+    ) -> TerminalEvent {
+        let Some(modifiers) = linux_modifiers else {
+            return event;
+        };
+
+        apply_linux_console_shift_state(event, modifiers)
     }
 
     pub(super) fn refresh_terminal_size(&mut self) -> io::Result<Size> {
@@ -948,7 +961,8 @@ impl AnsiBackend {
             return Ok(TerminalInputRead::Event(event));
         }
 
-        self.read_escape_event(external_input_fd)
+        let linux_modifiers = self.linux_console_modifiers_now();
+        self.read_escape_event(external_input_fd, linux_modifiers)
     }
 
     pub(super) fn read_terminal_event_with_timeout(
@@ -1001,12 +1015,14 @@ impl AnsiBackend {
             return Ok(TerminalInputRead::Event(event));
         }
 
-        self.read_escape_event(external_input_fd)
+        let linux_modifiers = self.linux_console_modifiers_now();
+        self.read_escape_event(external_input_fd, linux_modifiers)
     }
 
     fn read_escape_event(
         &mut self,
         external_input_fd: Option<i32>,
+        linux_modifiers: Option<Modifiers>,
     ) -> io::Result<TerminalInputRead> {
         let next_byte = match self
             .read_byte_with_timeout(ESCAPE_SEQUENCE_INITIAL_TIMEOUT_MS, external_input_fd)?
@@ -1108,7 +1124,7 @@ impl AnsiBackend {
                     bytes.push(0x1b);
                     bytes.push(0x1b);
                     bytes.extend_from_slice(&suffix);
-                    let event = self.normalize_linux_console_event(event);
+                    let event = self.normalize_linux_console_event(event, linux_modifiers);
                     trace_bytes("alt-escape-sequence", &bytes, &event);
                     return Ok(TerminalInputRead::Event(event));
                 }
@@ -1195,7 +1211,7 @@ impl AnsiBackend {
                 let mut bytes = Vec::with_capacity(suffix.len() + 1);
                 bytes.push(0x1b);
                 bytes.extend_from_slice(&suffix);
-                let event = self.normalize_linux_console_event(event);
+                let event = self.normalize_linux_console_event(event, linux_modifiers);
                 trace_bytes("escape-sequence", &bytes, &event);
                 return Ok(TerminalInputRead::Event(event));
             }
@@ -1484,6 +1500,17 @@ fn apply_linux_console_shift_state(
 
     if !key_accepts_linux_console_shift_state(key.code) {
         return TerminalEvent::Key(key);
+    }
+
+    if linux_modifiers.shift && !key.modifiers.shift {
+        key.code = match key.code {
+            // The default Linux console keymap emits the same strings for
+            // Shift+F1/F2 as plain F11/F12; the sampled shift state is the
+            // only reliable way to separate those cases.
+            KeyCode::Function(11) => KeyCode::Function(1),
+            KeyCode::Function(12) => KeyCode::Function(2),
+            code => code,
+        };
     }
 
     key.modifiers.shift |= linux_modifiers.shift;
@@ -1815,6 +1842,27 @@ mod tests {
                     control: true,
                     alt: false,
                 },
+            })
+        );
+    }
+
+    #[test]
+    fn linux_console_shift_state_disambiguates_shift_f1_from_f11() {
+        let event = TerminalEvent::Key(KeyEvent {
+            code: KeyCode::Function(11),
+            modifiers: Modifiers::default(),
+        });
+        let modifiers = Modifiers {
+            shift: true,
+            control: false,
+            alt: false,
+        };
+
+        assert_eq!(
+            apply_linux_console_shift_state(event, modifiers),
+            TerminalEvent::Key(KeyEvent {
+                code: KeyCode::Function(1),
+                modifiers,
             })
         );
     }
