@@ -1245,6 +1245,8 @@ pub(crate) struct AnsiBackend {
     pending_events: VecDeque<TerminalEvent>,
     freebsd_console_input: freebsd_console::FreeBsdConsoleInputState,
     #[cfg(target_os = "linux")]
+    linux_console_input: linux_console::LinuxConsoleInputState,
+    #[cfg(target_os = "linux")]
     linux_console_function_keymap: Option<Option<linux_console::LinuxConsoleFunctionKeyMap>>,
     last_known_size: Option<Size>,
     capabilities: TerminalCapabilities,
@@ -1293,6 +1295,8 @@ impl AnsiBackend {
             pending_events: VecDeque::new(),
             freebsd_console_input: freebsd_console::FreeBsdConsoleInputState::default(),
             #[cfg(target_os = "linux")]
+            linux_console_input: linux_console::LinuxConsoleInputState::default(),
+            #[cfg(target_os = "linux")]
             linux_console_function_keymap: None,
             last_known_size: None,
             capabilities,
@@ -1327,6 +1331,11 @@ impl AnsiBackend {
 
     fn reset_freebsd_console_input(&mut self) {
         self.freebsd_console_input.reset();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn reset_linux_console_input(&mut self) {
+        self.linux_console_input.reset();
     }
 }
 
