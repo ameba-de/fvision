@@ -29,6 +29,8 @@ use super::input::{
 };
 #[cfg(target_os = "freebsd")]
 use super::sysmouse::FreeBsdSysMouseSession;
+#[cfg(target_os = "linux")]
+use super::trace_message;
 use super::{
     AnsiBackend, AnsiInputDriver, AnsiOutputDriver, TerminalCapabilities, TerminalEvent,
     TerminalFamily, TerminalSessionOptions, trace_bytes, trace_raw_byte, trace_terminal_event,
@@ -893,7 +895,12 @@ impl AnsiBackend {
 
         #[cfg(target_os = "linux")]
         {
-            return linux_console_shift_state_modifiers(libc::STDIN_FILENO);
+            let modifiers = linux_console_shift_state_modifiers(libc::STDIN_FILENO);
+            trace_message(
+                "linux-console-modifiers",
+                &format!("modifiers={modifiers:?}"),
+            );
+            return modifiers;
         }
 
         #[cfg(not(target_os = "linux"))]

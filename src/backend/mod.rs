@@ -1364,6 +1364,11 @@ fn trace_raw_byte(source: &str, byte: u8) {
     write_trace_line(&format!("[fvision:{source}] raw-byte={byte}"));
 }
 
+#[cfg_attr(any(windows, not(target_os = "linux")), allow(dead_code))]
+fn trace_message(source: &str, message: &str) {
+    write_trace_line(&format!("[fvision:{source}] {message}"));
+}
+
 #[cfg(not(any(unix, windows)))]
 impl InputDriver for AnsiInputDriver {
     fn enter(&mut self) -> io::Result<()> {
