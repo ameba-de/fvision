@@ -386,6 +386,11 @@ fn write_sgr_background<W: Write>(
     match terminal_output_color(capabilities.color_mode, color) {
         TerminalOutputColor::Default => write!(writer, ";49"),
         TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";4{index}"),
+        TerminalOutputColor::Ansi16(index)
+            if capabilities.family == TerminalFamily::LinuxConsole =>
+        {
+            write!(writer, ";5;4{}", index - 8)
+        }
         TerminalOutputColor::Ansi16(index) => write!(writer, ";10{}", index - 8),
         TerminalOutputColor::Ansi256(index) => write!(writer, ";48;5;{index}"),
         TerminalOutputColor::Rgb(r, g, b) => write!(writer, ";48;2;{r};{g};{b}"),

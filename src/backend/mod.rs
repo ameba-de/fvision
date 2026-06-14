@@ -3873,6 +3873,31 @@ mod tests {
     }
 
     #[test]
+    fn linux_console_writes_bright_backgrounds_through_blink_attribute_bit() {
+        let style = Style::new(Color::Rgb(0x00, 0x00, 0x00), Color::Rgb(0x55, 0x55, 0x55));
+
+        let mut linux = Vec::new();
+        write_style_with_profile(
+            &mut linux,
+            TerminalControlProfile::BasicAnsi,
+            TerminalCapabilities::linux_console(),
+            style,
+        )
+        .unwrap();
+        assert_eq!(linux, b"\x1b[0;30;5;40m");
+
+        let mut generic = Vec::new();
+        write_style_with_profile(
+            &mut generic,
+            TerminalControlProfile::BasicAnsi,
+            TerminalCapabilities::vt100(),
+            style,
+        )
+        .unwrap();
+        assert_eq!(generic, b"\x1b[0;30;100m");
+    }
+
+    #[test]
     fn terminal_control_profile_writes_glyphs() {
         let capabilities = TerminalCapabilities::xterm_like()
             .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet);

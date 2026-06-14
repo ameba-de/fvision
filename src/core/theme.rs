@@ -789,7 +789,7 @@ impl Theme {
                     normal_style: dos_style(0x20),
                     default_style: dos_style(0x2B),
                     focused_style: dos_style(0x2F),
-                    disabled_style: dos_style(0x78),
+                    disabled_style: Style::new(palette_color(0), palette_color(8)),
                     pressed_style: Style::new(palette_color(0), palette_color(7)).with_bold(true),
                     shadow_style: Style::new(palette_color(0), palette_color(7)),
                     // FV keeps the button hotkey itself yellow, even on the
@@ -1794,7 +1794,7 @@ impl Theme {
             Style::new(palette_color(0), palette_color(7)).with_bold(true);
         controls.button.focused_style =
             Style::new(palette_color(15), palette_color(7)).with_bold(true);
-        controls.button.disabled_style = dos_style(0x78);
+        controls.button.disabled_style = Style::new(palette_color(0), palette_color(8));
         controls.button.pressed_style =
             Style::new(palette_color(0), palette_color(7)).with_bold(true);
         controls.button.shadow_style = Style::new(palette_color(0), palette_color(1));
@@ -1861,7 +1861,7 @@ impl Theme {
         controls.cluster.normal_hotkey_style = dos_style(0x3E);
         controls.cluster.selected_style = dos_style(0x3F);
         controls.cluster.selected_hotkey_style = dos_style(0x3E);
-        controls.button.disabled_style = dos_style(0x78);
+        controls.button.disabled_style = Style::new(palette_color(0), palette_color(8));
         controls.button.normal_style = dos_style(0x20);
         controls.button.default_style = dos_style(0x2B);
         controls.button.focused_style = dos_style(0x2F);
@@ -2161,8 +2161,8 @@ mod tests {
     fn primary_dialog_buttons_use_dark_gray_disabled_face() {
         let controls = Theme::color().dialog_control_themes(PaletteFamily::Primary);
 
-        assert_eq!(controls.button.disabled_style.foreground, palette_color(8));
-        assert_eq!(controls.button.disabled_style.background, palette_color(7));
+        assert_eq!(controls.button.disabled_style.foreground, palette_color(0));
+        assert_eq!(controls.button.disabled_style.background, palette_color(8));
     }
 
     #[test]
@@ -2171,8 +2171,7 @@ mod tests {
 
         assert_eq!(controls.button.normal_style.background, palette_color(7));
         assert_eq!(controls.button.focused_style.foreground, palette_color(15));
-        assert_eq!(controls.button.disabled_style.foreground, palette_color(8));
-        assert_eq!(controls.button.disabled_style.background, palette_color(7));
+        assert_eq!(controls.button.disabled_style.background, palette_color(8));
         assert_eq!(controls.button.shadow_style.background, palette_color(1));
     }
 }
