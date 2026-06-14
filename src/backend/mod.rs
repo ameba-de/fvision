@@ -1548,7 +1548,7 @@ mod tests {
             assert!(!capabilities.bracketed_paste, "{term}");
             assert!(!capabilities.alternate_screen, "{term}");
             assert!(!capabilities.autowrap_control, "{term}");
-            assert!(!capabilities.cursor_visibility, "{term}");
+            assert!(capabilities.cursor_visibility, "{term}");
         }
     }
 
@@ -3239,7 +3239,7 @@ mod tests {
             alternate_screen: true,
             ..TerminalSessionOptions::default()
         };
-        let effective = options.effective_for_capabilities(TerminalCapabilities::linux_console());
+        let effective = options.effective_for_capabilities(TerminalCapabilities::vt100());
 
         assert!(effective.raw_mode);
         assert!(!effective.mouse_reporting);
@@ -3427,7 +3427,7 @@ mod tests {
         assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::Unicode);
         write_glyph_with_profile(
             &mut checkerboard,
-            TerminalControlProfile::BasicAnsi,
+            TerminalControlProfile::LinuxConsole,
             capabilities,
             "░",
         )
@@ -3580,7 +3580,7 @@ mod tests {
 
     #[test]
     fn terminal_session_plans_respect_disabled_capabilities() {
-        let capabilities = terminal_capabilities_from_values("linux", "", "C");
+        let capabilities = terminal_capabilities_from_values("vt100", "", "C");
         let options = TerminalSessionOptions::default();
 
         assert!(input_session_enter_controls(capabilities, options).is_empty());
@@ -3590,14 +3590,25 @@ mod tests {
     }
 
     #[test]
-    fn conservative_profiles_plan_no_private_session_controls() {
+    fn conservative_profiles_plan_only_supported_session_controls() {
         let options = TerminalSessionOptions {
             alternate_screen: true,
             ..TerminalSessionOptions::default()
         };
 
+        let linux = TerminalCapabilities::linux_console();
+        assert!(input_session_enter_controls(linux, options).is_empty());
+        assert!(input_session_exit_controls(linux, options).is_empty());
+        assert_eq!(
+            output_session_enter_controls(linux, options),
+            vec![TerminalControl::HideCursor]
+        );
+        assert_eq!(
+            output_session_exit_controls(linux, options),
+            vec![TerminalControl::ShowCursor]
+        );
+
         for capabilities in [
-            TerminalCapabilities::linux_console(),
             TerminalCapabilities::freebsd_console(),
             TerminalCapabilities::vt100(),
         ] {
@@ -3619,7 +3630,7 @@ mod tests {
         };
         let profile = TerminalControlProfile::from_capabilities(capabilities);
 
-        assert_eq!(profile, TerminalControlProfile::BasicAnsi);
+        assert_eq!(profile, TerminalControlProfile::LinuxConsole);
         assert_eq!(
             output_session_enter_controls(capabilities, options),
             vec![
@@ -3629,12 +3640,12 @@ mod tests {
                 TerminalControl::HideCursor,
             ]
         );
-        assert!(
+        assert_eq!(
             emitted_controls_for_profile(
                 profile,
                 &output_session_enter_controls(capabilities, options),
-            )
-            .is_empty()
+            ),
+            vec![TerminalControl::HideCursor]
         );
         assert!(
             emitted_controls_for_profile(
@@ -3693,7 +3704,7 @@ mod tests {
     }
 
     #[test]
-    fn terminal_control_transcript_filters_basic_ansi_private_controls() {
+    fn terminal_control_transcript_keeps_linux_console_cursor_visibility() {
         let capabilities = TerminalCapabilities::xterm_like()
             .with_family(TerminalFamily::LinuxConsole)
             .with_alternate_screen(true);
@@ -3703,6 +3714,34 @@ mod tests {
             ..TerminalSessionOptions::default()
         };
 
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &input_session_enter_controls(capabilities, options),
+            ),
+            Vec::<u8>::new()
+        );
+        assert_eq!(
+            control_transcript_for_profile(
+                profile,
+                &output_session_enter_controls(capabilities, options),
+            ),
+            b"\x1b[?25l".to_vec()
+        );
+    }
+
+    #[test]
+    fn terminal_control_transcript_filters_basic_ansi_private_controls() {
+        let capabilities = TerminalCapabilities::xterm_like()
+            .with_family(TerminalFamily::Unknown)
+            .with_alternate_screen(true);
+        let profile = TerminalControlProfile::from_capabilities(capabilities);
+        let options = TerminalSessionOptions {
+            alternate_screen: true,
+            ..TerminalSessionOptions::default()
+        };
+
+        assert_eq!(profile, TerminalControlProfile::BasicAnsi);
         assert_eq!(
             control_transcript_for_profile(
                 profile,
@@ -3755,10 +3794,11 @@ mod tests {
     }
 
     #[test]
-    fn terminal_control_profile_uses_basic_ansi_for_console_families() {
+    fn terminal_control_profile_uses_linux_console_cursor_controls() {
         let linux = TerminalControlProfile::from_capabilities(
             TerminalCapabilities::xterm_like().with_family(TerminalFamily::LinuxConsole),
         );
+        assert_eq!(linux, TerminalControlProfile::LinuxConsole);
         assert_eq!(
             linux.sequence(TerminalControl::ResetStyle),
             Some(b"\x1b[0m".as_slice())
@@ -3774,6 +3814,14 @@ mod tests {
         assert_eq!(
             linux.sequence(TerminalControl::EnableMouseAllMotionReporting),
             None
+        );
+        assert_eq!(
+            linux.sequence(TerminalControl::HideCursor),
+            Some(b"\x1b[?25l".as_slice())
+        );
+        assert_eq!(
+            linux.sequence(TerminalControl::ShowCursor),
+            Some(b"\x1b[?25h".as_slice())
         );
         assert_eq!(linux.sequence(TerminalControl::EnableFocusReporting), None);
         assert_eq!(linux.sequence(TerminalControl::EnableBracketedPaste), None);
@@ -3970,9 +4018,24 @@ mod tests {
     }
 
     #[test]
-    fn terminal_backend_conformance_basic_ansi_omits_private_cursor_controls() {
+    fn terminal_backend_conformance_linux_console_emits_cursor_visibility() {
         let rendered = render_fixture(
             TerminalCapabilities::xterm_like().with_family(TerminalFamily::LinuxConsole),
+            "X",
+            Style::default(),
+            Some(Point::new(0, 0)),
+        );
+
+        assert!(rendered.contains("\x1b[?25l"));
+        assert!(rendered.contains("\x1b[?25h"));
+        assert!(rendered.contains("\x1b[H\x1b[2J"));
+        assert!(rendered.contains('X'));
+    }
+
+    #[test]
+    fn terminal_backend_conformance_basic_ansi_omits_private_cursor_controls() {
+        let rendered = render_fixture(
+            TerminalCapabilities::xterm_like().with_family(TerminalFamily::Unknown),
             "X",
             Style::default(),
             Some(Point::new(0, 0)),

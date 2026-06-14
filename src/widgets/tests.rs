@@ -4830,8 +4830,10 @@ fn mouse_drag_selects_input_line_text() {
         button: MouseButton::Left,
         position: Point::new(4, 3),
     }));
-    let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Drag {
+        button: MouseButton::Left,
         position: Point::new(6, 3),
+        modifiers: Modifiers::default(),
     }));
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
         button: MouseButton::Left,
@@ -4851,6 +4853,30 @@ fn mouse_drag_selects_input_line_text() {
     );
     assert_eq!(surface.get(6, 3).unwrap().symbol, "c");
     assert_eq!(root.text_cursor_position(), Some(Point::new(6, 3)));
+}
+
+#[test]
+fn plain_mouse_move_does_not_move_input_line_cursor() {
+    let mut root = Root::new(Rect::new(0, 0, 30, 10));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+        InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            .with_text("abcd")
+            .into(),
+    );
+
+    root.push_child(window.into());
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+        button: MouseButton::Left,
+        position: Point::new(4, 3),
+    }));
+    assert_eq!(root.text_cursor_position(), Some(Point::new(4, 3)));
+
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+        position: Point::new(7, 3),
+    }));
+
+    let _surface = root.render();
+    assert_eq!(root.text_cursor_position(), Some(Point::new(4, 3)));
 }
 
 #[test]
@@ -8900,6 +8926,24 @@ fn editor_renders_composed_emoji_as_single_cell_symbol() {
     let surface = root.render();
     assert_eq!(surface.get(1, 1).unwrap().symbol, emoji);
     assert_eq!(root.text_cursor_position(), Some(Point::new(3, 1)));
+}
+
+#[test]
+fn plain_mouse_move_does_not_move_editor_cursor() {
+    let mut root = Root::new(Rect::new(0, 0, 30, 8));
+    root.push_child(Editor::new(WidgetId::new(1), Rect::new(1, 1, 12, 3), "abcd").into());
+
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+        button: MouseButton::Left,
+        position: Point::new(2, 1),
+    }));
+    assert_eq!(root.text_cursor_position(), Some(Point::new(2, 1)));
+
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Move {
+        position: Point::new(5, 1),
+    }));
+
+    assert_eq!(root.text_cursor_position(), Some(Point::new(2, 1)));
 }
 
 #[test]

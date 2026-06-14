@@ -194,6 +194,7 @@ impl TerminalControl {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TerminalControlProfile {
     Xterm,
+    LinuxConsole,
     BasicAnsi,
     BasicAnsiWithAcs,
 }
@@ -203,7 +204,8 @@ impl TerminalControlProfile {
     pub const fn from_capabilities(capabilities: TerminalCapabilities) -> Self {
         match capabilities.family {
             TerminalFamily::PosixTerminal | TerminalFamily::WindowsVirtualTerminal => Self::Xterm,
-            TerminalFamily::LinuxConsole | TerminalFamily::WindowsNativeConsole => Self::BasicAnsi,
+            TerminalFamily::LinuxConsole => Self::LinuxConsole,
+            TerminalFamily::WindowsNativeConsole => Self::BasicAnsi,
             TerminalFamily::FreeBsdConsole | TerminalFamily::Unknown => {
                 if matches!(
                     capabilities.glyph_mode,
@@ -220,6 +222,28 @@ impl TerminalControlProfile {
     pub(super) const fn sequence(self, control: TerminalControl) -> Option<&'static [u8]> {
         match self {
             Self::Xterm => Some(control.xterm_sequence()),
+            Self::LinuxConsole => match control {
+                TerminalControl::ResetStyle
+                | TerminalControl::ClearScreen
+                | TerminalControl::CursorHome
+                | TerminalControl::HideCursor
+                | TerminalControl::ShowCursor => Some(control.xterm_sequence()),
+                TerminalControl::EnableMouseButtonReporting
+                | TerminalControl::EnableMouseDragReporting
+                | TerminalControl::EnableMouseAllMotionReporting
+                | TerminalControl::EnableSgrMouse
+                | TerminalControl::DisableMouseReporting
+                | TerminalControl::EnableFocusReporting
+                | TerminalControl::DisableFocusReporting
+                | TerminalControl::EnableBracketedPaste
+                | TerminalControl::DisableBracketedPaste
+                | TerminalControl::SetCursorSteadyBlock
+                | TerminalControl::RestoreCursorShape
+                | TerminalControl::EnterAlternateScreen
+                | TerminalControl::ExitAlternateScreen
+                | TerminalControl::DisableAutowrap
+                | TerminalControl::EnableAutowrap => None,
+            },
             Self::BasicAnsi => match control {
                 TerminalControl::ResetStyle
                 | TerminalControl::ClearScreen
@@ -270,7 +294,7 @@ impl TerminalControlProfile {
     pub(super) const fn supports_alternate_character_set(self) -> bool {
         match self {
             Self::Xterm | Self::BasicAnsiWithAcs => true,
-            Self::BasicAnsi => false,
+            Self::LinuxConsole | Self::BasicAnsi => false,
         }
     }
 }
@@ -322,6 +346,7 @@ pub(super) fn write_cursor_position_with_profile<W: Write>(
 ) -> io::Result<()> {
     match profile {
         TerminalControlProfile::Xterm
+        | TerminalControlProfile::LinuxConsole
         | TerminalControlProfile::BasicAnsi
         | TerminalControlProfile::BasicAnsiWithAcs => {
             write!(writer, "\x1b[{};{}H", row + 1, column + 1)
@@ -337,6 +362,7 @@ pub(super) fn write_style_with_profile<W: Write>(
 ) -> io::Result<()> {
     match profile {
         TerminalControlProfile::Xterm
+        | TerminalControlProfile::LinuxConsole
         | TerminalControlProfile::BasicAnsi
         | TerminalControlProfile::BasicAnsiWithAcs => write_sgr_style(writer, capabilities, style),
     }

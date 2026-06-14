@@ -317,7 +317,7 @@ impl InputLine {
                 self.selection_anchor = Some(self.cursor);
                 EventResult::handled()
             }
-            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
+            MouseEvent::Drag { position, .. } => {
                 // Drag selection should continue to work even after the pointer
                 // leaves the field, so the position is clamped to the input's
                 // horizontal extent rather than rejected outside its bounds.
@@ -325,6 +325,7 @@ impl InputLine {
                 self.move_cursor_to(new_cursor, true);
                 EventResult::handled()
             }
+            MouseEvent::Move { .. } => EventResult::ignored(),
             MouseEvent::Up {
                 button: MouseButton::Left,
                 position,

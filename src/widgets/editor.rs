@@ -602,22 +602,14 @@ impl Editor {
                 self.selection_anchor = Some(self.cursor);
                 EventResult::handled().with_focus(self.id)
             }
-            MouseEvent::Move { position }
-                if content_hit_bounds.is_some_and(|bounds| bounds.contains(position)) =>
-            {
+            MouseEvent::Drag { position, .. } => {
                 if self.selection_anchor.is_some() {
                     self.set_cursor_from_screen(position, content_bounds);
                     return EventResult::handled().with_focus(self.id);
                 }
                 EventResult::ignored()
             }
-            MouseEvent::Move { position } | MouseEvent::Drag { position, .. } => {
-                if self.selection_anchor.is_some() {
-                    self.set_cursor_from_screen(position, content_bounds);
-                    return EventResult::handled().with_focus(self.id);
-                }
-                EventResult::ignored()
-            }
+            MouseEvent::Move { .. } => EventResult::ignored(),
             MouseEvent::Up {
                 button: MouseButton::Left,
                 position,

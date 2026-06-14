@@ -1090,6 +1090,7 @@ impl TerminalCapabilities {
         Self {
             family: TerminalFamily::LinuxConsole,
             glyph_mode: TerminalGlyphMode::Unicode,
+            cursor_visibility: true,
             ..Self::basic_ansi(TerminalFamily::LinuxConsole)
         }
     }
