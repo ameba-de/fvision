@@ -789,7 +789,7 @@ fn runtime_probe_from_environment() -> TerminalRuntimeProbe {
 
 #[cfg(unix)]
 fn tty_name(fd: RawFd) -> Option<String> {
-    let mut buffer = vec![0_i8; 256];
+    let mut buffer = vec![0 as libc::c_char; 256];
     if unsafe { libc::ttyname_r(fd, buffer.as_mut_ptr(), buffer.len()) } != 0 {
         return None;
     }
