@@ -31,6 +31,9 @@ mod gpm;
 #[cfg_attr(windows, allow(dead_code))]
 mod input;
 mod renderer;
+#[cfg(any(target_os = "freebsd", all(test, unix)))]
+#[cfg_attr(all(test, unix, not(target_os = "freebsd")), allow(dead_code))]
+mod sysmouse;
 mod terminfo;
 
 #[cfg(test)]

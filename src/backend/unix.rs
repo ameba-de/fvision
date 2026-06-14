@@ -27,6 +27,8 @@ use super::input::{
     is_known_escape_prefix_of_longer_with_capabilities, is_known_escape_prefix_with_capabilities,
     utf8_sequence_len,
 };
+#[cfg(target_os = "freebsd")]
+use super::sysmouse::FreeBsdSysMouseSession;
 use super::{
     AnsiBackend, AnsiInputDriver, AnsiOutputDriver, TerminalCapabilities, TerminalEvent,
     TerminalFamily, TerminalSessionOptions, trace_bytes, trace_raw_byte, trace_terminal_event,
@@ -40,6 +42,8 @@ pub(super) struct AnsiInputSession {
     mouse_reporting: Option<MouseReportingGuard>,
     #[cfg(target_os = "linux")]
     gpm_mouse: Option<GpmMouseSession>,
+    #[cfg(target_os = "freebsd")]
+    freebsd_mouse: Option<FreeBsdSysMouseSession>,
     focus_reporting: Option<FocusReportingGuard>,
     bracketed_paste: Option<BracketedPasteGuard>,
     resize_signal: Option<ResizeSignalGuard>,
@@ -632,9 +636,26 @@ impl AnsiInputSession {
         self.gpm_mouse.as_ref().map(GpmMouseSession::fd)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "freebsd")]
+    pub(super) fn external_input_fd(&self) -> Option<i32> {
+        self.freebsd_mouse.as_ref().map(FreeBsdSysMouseSession::fd)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     pub(super) const fn external_input_fd(&self) -> Option<i32> {
         None
+    }
+
+    #[cfg(target_os = "freebsd")]
+    pub(super) fn external_input_event_pending(&self) -> bool {
+        self.freebsd_mouse
+            .as_ref()
+            .is_some_and(FreeBsdSysMouseSession::has_pending_event)
+    }
+
+    #[cfg(not(target_os = "freebsd"))]
+    pub(super) const fn external_input_event_pending(&self) -> bool {
+        false
     }
 
     #[cfg(target_os = "freebsd")]
@@ -681,7 +702,32 @@ impl AnsiInputSession {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "freebsd")]
+    pub(super) fn read_external_input_event(&mut self) -> io::Result<Option<TerminalEvent>> {
+        let Some(freebsd_mouse) = self.freebsd_mouse.as_mut() else {
+            return Ok(None);
+        };
+        match freebsd_mouse.read_event(query_terminal_size().ok()) {
+            Ok(event) => Ok(event),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::UnexpectedEof
+                        | io::ErrorKind::ConnectionReset
+                        | io::ErrorKind::BrokenPipe
+                        | io::ErrorKind::NotFound
+                        | io::ErrorKind::NotConnected
+                        | io::ErrorKind::PermissionDenied
+                ) =>
+            {
+                self.freebsd_mouse = None;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     pub(super) fn read_external_input_event(&mut self) -> io::Result<Option<TerminalEvent>> {
         Ok(None)
     }
@@ -710,6 +756,13 @@ impl AnsiInputSession {
             && self.freebsd_keyboard.is_none()
         {
             self.freebsd_keyboard = FreeBsdConsoleKeyboardGuard::enter(libc::STDIN_FILENO).ok();
+        }
+        #[cfg(target_os = "freebsd")]
+        if capabilities.family == super::TerminalFamily::FreeBsdConsole
+            && options.mouse_reporting
+            && self.freebsd_mouse.is_none()
+        {
+            self.freebsd_mouse = FreeBsdSysMouseSession::open(query_terminal_size().ok())?;
         }
         if enter_controls.iter().any(|control| {
             matches!(
@@ -758,6 +811,8 @@ impl AnsiInputSession {
         self.focus_reporting.take();
         #[cfg(target_os = "linux")]
         self.gpm_mouse.take();
+        #[cfg(target_os = "freebsd")]
+        self.freebsd_mouse.take();
         self.mouse_reporting.take();
         #[cfg(target_os = "freebsd")]
         self.freebsd_keyboard.take();
@@ -1406,6 +1461,13 @@ impl InputDriver for AnsiInputDriver {
 
     fn read_event(&mut self) -> io::Result<Event> {
         loop {
+            if self.platform.external_input_event_pending()
+                && let Some(event) = self.platform.read_external_input_event()?
+            {
+                return event
+                    .into_runtime_event()
+                    .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"));
+            }
             let external_input_fd = self.platform.external_input_fd();
             let freebsd_console_keyboard_active = self.platform.freebsd_console_keyboard_active();
             let freebsd_keymap = self.platform.freebsd_console_keymap();
@@ -1432,6 +1494,14 @@ impl InputDriver for AnsiInputDriver {
 
     fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
         loop {
+            if self.platform.external_input_event_pending()
+                && let Some(event) = self.platform.read_external_input_event()?
+            {
+                return event
+                    .into_runtime_event()
+                    .ok_or_else(|| io::Error::other("ANSI input produced an unroutable event"))
+                    .map(Some);
+            }
             let external_input_fd = self.platform.external_input_fd();
             let freebsd_console_keyboard_active = self.platform.freebsd_console_keyboard_active();
             let freebsd_keymap = self.platform.freebsd_console_keymap();

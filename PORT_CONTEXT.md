@@ -379,6 +379,20 @@ Current practical status:
           keep their normal Unicode/ACS rendering; Spleen console testing
           showed the active close glyph and scrollbar thumb needed safer
           substitutions (`◆`, ASCII arrows, and dotted track fallbacks)
+        - FreeBSD console mouse support is wired as a native `/dev/sysmouse`
+          external input fd, analogous to Linux GPM. It only activates for
+          `TerminalFamily::FreeBsdConsole` when mouse reporting is requested,
+          sets sysmouse level 1 while the session is active, restores the
+          previous level on drop, and expects `moused(8)` plus the local host
+          mouse configuration to be working. Terminal emulators on FreeBSD
+          still use the existing ANSI/xterm mouse path.
+        - The sysmouse packet parser is based on the stable/15
+          `sys/sys/mouse.h`, `share/man/man4/sysmouse.4`, and
+          `sys/dev/syscons/sysmouse.c` sources: first five bytes are
+          MouseSystems-compatible, level-1 bytes 5/6 carry signed 7-bit wheel
+          deltas, and byte 7 carries extra buttons. The kernel negates Y while
+          composing the packet, so the Rust decoder inverts it back while
+          maintaining a clamped virtual pointer.
       - restore console state on normal exit and panic/unwind as far as Rust can
         reasonably guarantee; a broken keyboard mode after a crash is the main
         operational risk for this backend
