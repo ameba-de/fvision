@@ -2,8 +2,8 @@ use std::io;
 
 use crate::core::{KeyCode, KeyEvent, Modifiers};
 
-const KDGKBENT: libc::c_ulong = 0x4b46;
-const KDGKBSENT: libc::c_ulong = 0x4b48;
+const KDGKBENT: libc::Ioctl = 0x4b46;
+const KDGKBSENT: libc::Ioctl = 0x4b48;
 
 const KT_FN: libc::c_ushort = 1;
 
@@ -40,8 +40,8 @@ impl LinuxConsoleFunctionKeyMap {
     pub(super) fn load(fd: libc::c_int) -> io::Result<Self> {
         let mut entries = Vec::new();
 
-        for (key_index, function) in LINUX_CONSOLE_FUNCTION_KEYS {
-            for (table, modifiers) in LINUX_CONSOLE_MODIFIER_TABLES {
+        for (key_index, function) in LINUX_CONSOLE_FUNCTION_KEYS.iter().copied() {
+            for (table, modifiers) in LINUX_CONSOLE_MODIFIER_TABLES.iter().copied() {
                 let Some(function_index) = get_function_index(fd, table, key_index)? else {
                     continue;
                 };
@@ -200,7 +200,7 @@ fn get_function_string(fd: libc::c_int, function_index: libc::c_uchar) -> io::Re
         .collect())
 }
 
-fn ioctl_ptr<T>(fd: libc::c_int, request: libc::c_ulong, value: &mut T) -> io::Result<()> {
+fn ioctl_ptr<T>(fd: libc::c_int, request: libc::Ioctl, value: &mut T) -> io::Result<()> {
     if unsafe { libc::ioctl(fd, request, value as *mut T) } < 0 {
         return Err(io::Error::last_os_error());
     }
