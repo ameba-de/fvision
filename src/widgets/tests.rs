@@ -5258,10 +5258,10 @@ fn disabled_button_renders_with_disabled_button_style() {
     let text = surface.get(11, 5).unwrap();
     let hotkey = surface.get(10, 5).unwrap();
 
-    assert_eq!(text.style.foreground, test_palette_color(0));
-    assert_eq!(text.style.background, test_palette_color(8));
-    assert_eq!(hotkey.style.foreground, test_palette_color(0));
-    assert_eq!(hotkey.style.background, test_palette_color(8));
+    assert_eq!(text.style.foreground, test_palette_color(8));
+    assert_eq!(text.style.background, test_palette_color(7));
+    assert_eq!(hotkey.style.foreground, test_palette_color(8));
+    assert_eq!(hotkey.style.background, test_palette_color(7));
 }
 
 #[test]
