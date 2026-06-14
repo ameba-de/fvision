@@ -1846,6 +1846,11 @@ impl OutputDriver for AnsiOutputDriver {
         self.backend.refresh_terminal_size()
     }
 
+    fn uses_software_mouse_cursor(&self) -> bool {
+        self.capabilities.family == TerminalFamily::LinuxConsole
+            && self.capabilities.mouse_reporting
+    }
+
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
         let stdout = io::stdout();
         let handle = stdout.lock();

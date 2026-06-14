@@ -208,6 +208,12 @@ pub trait OutputDriver {
     /// Returns the current drawable size of the output target.
     fn size(&mut self) -> io::Result<Size>;
 
+    /// Whether the application should draw a cell-based mouse pointer into the
+    /// retained surface before handing it to this output driver.
+    fn uses_software_mouse_cursor(&self) -> bool {
+        false
+    }
+
     /// Renders one retained frame and optional text cursor position.
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()>;
 }
@@ -873,6 +879,7 @@ pub struct MemoryOutputDriver {
     size: Size,
     last_surface: Option<Surface>,
     last_cursor: Option<Point>,
+    software_mouse_cursor: bool,
     render_count: usize,
     finish_count: usize,
     enter_count: usize,
@@ -886,6 +893,7 @@ impl MemoryOutputDriver {
             size,
             last_surface: None,
             last_cursor: None,
+            software_mouse_cursor: false,
             render_count: 0,
             finish_count: 0,
             enter_count: 0,
@@ -895,6 +903,10 @@ impl MemoryOutputDriver {
 
     pub fn set_size(&mut self, size: Size) {
         self.size = size;
+    }
+
+    pub fn set_software_mouse_cursor(&mut self, enabled: bool) {
+        self.software_mouse_cursor = enabled;
     }
 
     #[must_use]
@@ -956,6 +968,10 @@ impl OutputDriver for MemoryOutputDriver {
 
     fn size(&mut self) -> io::Result<Size> {
         Ok(self.size)
+    }
+
+    fn uses_software_mouse_cursor(&self) -> bool {
+        self.software_mouse_cursor
     }
 
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {

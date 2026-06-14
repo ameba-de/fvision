@@ -7,7 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::{
     core::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
-        CommandId, Event, KeyCode, KeyEvent, Modifiers, Rect, Size, Theme, ThemeMode,
+        Cell, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseEvent, Point, Rect, Size, Theme,
+        ThemeMode,
     },
     declarative::{
         FormActionResult, FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues,
@@ -570,6 +571,7 @@ pub struct Application {
     bounds: Rect,
     root: Root,
     terminal_session_options: TerminalSessionOptions,
+    last_mouse_position: Option<Point>,
 }
 
 impl Application {
@@ -580,6 +582,7 @@ impl Application {
             bounds,
             root: Root::new(bounds),
             terminal_session_options: TerminalSessionOptions::default(),
+            last_mouse_position: None,
         }
     }
 
@@ -916,8 +919,17 @@ impl Application {
         if self.root.take_full_repaint_requested() {
             output.invalidate_render_cache();
         }
-        self.root
-            .render_cached_with(|surface| output.render(surface, self.root.text_cursor_position()))
+        self.root.render_cached_with(|surface| {
+            let cursor_position = self.root.text_cursor_position();
+            if output.uses_software_mouse_cursor()
+                && let Some(mouse_position) = self.last_mouse_position
+            {
+                let mut surface = surface.clone();
+                overlay_software_mouse_cursor(&mut surface, mouse_position);
+                return output.render(&surface, cursor_position);
+            }
+            output.render(surface, cursor_position)
+        })
     }
 
     /// Renders the current application state once through a combined host
@@ -2516,7 +2528,11 @@ impl Application {
             };
             if let Event::Resize(size) = event {
                 self.set_display_size(size);
+                self.last_mouse_position = None;
                 continue;
+            }
+            if let Event::Mouse(mouse) = event {
+                self.last_mouse_position = Some(mouse_event_position(mouse));
             }
 
             match self.root.dispatch_event(&event) {
@@ -2550,6 +2566,35 @@ fn should_exit(event: &Event) -> bool {
             modifiers,
         }) if *modifiers == Modifiers::default()
     )
+}
+
+fn mouse_event_position(mouse: MouseEvent) -> Point {
+    match mouse {
+        MouseEvent::Down { position, .. }
+        | MouseEvent::Up { position, .. }
+        | MouseEvent::Move { position }
+        | MouseEvent::Drag { position, .. }
+        | MouseEvent::ScrollUp { position }
+        | MouseEvent::ScrollDown { position } => position,
+    }
+}
+
+fn overlay_software_mouse_cursor(surface: &mut crate::core::Surface, position: Point) {
+    if position.x < 0 || position.y < 0 {
+        return;
+    }
+    let (x, y) = (position.x as u16, position.y as u16);
+    let Some(cell) = surface.get(x, y).cloned() else {
+        return;
+    };
+    let _ = surface.set(
+        x,
+        y,
+        Cell {
+            symbol: cell.symbol,
+            style: cell.style.with_reverse(!cell.style.reverse),
+        },
+    );
 }
 
 fn periodic_redraw_timeout(root: &Root) -> Option<Duration> {
@@ -3203,6 +3248,31 @@ mod tests {
         assert_eq!(result.action_key(), Some("ok"));
         assert_eq!(result.value("name"), Some("Ada"));
         assert_eq!(result.value("city"), Some("Berlin"));
+    }
+
+    #[test]
+    fn render_with_output_leaves_mouse_position_out_of_normal_outputs() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 12, 5));
+        app.last_mouse_position = Some(Point::new(2, 2));
+        let mut output = MemoryOutputDriver::new(Size::new(12, 5));
+
+        app.render_with_output(&mut output)
+            .expect("application renders");
+
+        assert!(!output.surface().unwrap().get(2, 2).unwrap().style.reverse);
+    }
+
+    #[test]
+    fn render_with_output_overlays_software_mouse_cursor_for_console_outputs() {
+        let mut app = Application::new("fvision", Rect::new(0, 0, 12, 5));
+        app.last_mouse_position = Some(Point::new(2, 2));
+        let mut output = MemoryOutputDriver::new(Size::new(12, 5));
+        output.set_software_mouse_cursor(true);
+
+        app.render_with_output(&mut output)
+            .expect("application renders");
+
+        assert!(output.surface().unwrap().get(2, 2).unwrap().style.reverse);
     }
 
     #[test]
