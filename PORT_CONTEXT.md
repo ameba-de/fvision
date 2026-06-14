@@ -3793,9 +3793,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `─` -> ACS `q`, `│` -> ACS `x`
     - `Ascii` maps common UI glyphs to plain fallbacks (`+`, `-`, `|`, `>`,
       `<`, `^`, `v`, `#`, `?`)
-    - `CodePage437` currently uses the same conservative fallback path as
-      ASCII for renderer safety; true direct CP437 byte output should be added
-      only in a console-specific output driver/profile that controls encoding
+    - Linux console defaults to UTF-8/Unicode glyphs; CP437 is not the modern
+      console default and should only be considered later as an explicit legacy
+      escape hatch with a driver/profile that controls encoding
     - this makes VT100-style terminals meaningfully closer: frame glyphs can
       use ACS and colors can downgrade, but full VT100 parity still needs
       terminfo/capability-driven cursor/control sequences rather than assuming

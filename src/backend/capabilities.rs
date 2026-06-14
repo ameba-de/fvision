@@ -935,7 +935,7 @@ impl TerminfoEvidence {
 
     fn glyph_mode(self, locale: &str, family: TerminalFamily) -> TerminalGlyphMode {
         match family {
-            TerminalFamily::LinuxConsole => TerminalGlyphMode::CodePage437,
+            TerminalFamily::LinuxConsole => TerminalGlyphMode::Unicode,
             TerminalFamily::FreeBsdConsole if self.acs => TerminalGlyphMode::AlternateCharacterSet,
             TerminalFamily::FreeBsdConsole => TerminalGlyphMode::Ascii,
             _ if locale_uses_utf8(locale) => TerminalGlyphMode::Unicode,
@@ -1089,7 +1089,7 @@ impl TerminalCapabilities {
     pub const fn linux_console() -> Self {
         Self {
             family: TerminalFamily::LinuxConsole,
-            glyph_mode: TerminalGlyphMode::CodePage437,
+            glyph_mode: TerminalGlyphMode::Unicode,
             ..Self::basic_ansi(TerminalFamily::LinuxConsole)
         }
     }
@@ -1283,7 +1283,7 @@ fn capabilities_for_detection(
 
     if !locale_uses_utf8(locale) {
         capabilities.glyph_mode = match capabilities.family {
-            TerminalFamily::LinuxConsole => TerminalGlyphMode::CodePage437,
+            TerminalFamily::LinuxConsole => TerminalGlyphMode::Unicode,
             _ => TerminalGlyphMode::AlternateCharacterSet,
         };
     }

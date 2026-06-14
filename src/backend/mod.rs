@@ -1496,7 +1496,7 @@ mod tests {
             assert_eq!(capabilities.color_mode, TerminalColorMode::Ansi16, "{term}");
             assert_eq!(
                 capabilities.glyph_mode,
-                TerminalGlyphMode::CodePage437,
+                TerminalGlyphMode::Unicode,
                 "{term}"
             );
             assert!(!capabilities.cursor_shape, "{term}");
@@ -1542,7 +1542,7 @@ mod tests {
         assert!(detection.uses_escape_sequences());
         assert_eq!(
             detection.capabilities.glyph_mode,
-            TerminalGlyphMode::CodePage437
+            TerminalGlyphMode::Unicode
         );
     }
 
@@ -2055,10 +2055,7 @@ mod tests {
         );
         assert!(linux.terminfo_available);
         assert_eq!(linux.capabilities.family, TerminalFamily::LinuxConsole);
-        assert_eq!(
-            linux.capabilities.glyph_mode,
-            TerminalGlyphMode::CodePage437
-        );
+        assert_eq!(linux.capabilities.glyph_mode, TerminalGlyphMode::Unicode);
         assert_eq!(linux.capabilities.color_mode, TerminalColorMode::Ansi16);
         assert!(linux.capabilities.cursor_visibility);
         assert!(!linux.capabilities.mouse_reporting);
@@ -3380,6 +3377,23 @@ mod tests {
             terminal_output_glyph(TerminalGlyphMode::AlternateCharacterSet, "😀"),
             TerminalOutputGlyph::Text("😀")
         );
+    }
+
+    #[test]
+    fn linux_console_keeps_utf8_ui_glyphs() {
+        let capabilities = TerminalCapabilities::linux_console();
+        let mut checkerboard = Vec::new();
+
+        assert_eq!(capabilities.glyph_mode, TerminalGlyphMode::Unicode);
+        write_glyph_with_profile(
+            &mut checkerboard,
+            TerminalControlProfile::BasicAnsi,
+            capabilities,
+            "░",
+        )
+        .unwrap();
+
+        assert_eq!(checkerboard, "░".as_bytes());
     }
 
     #[test]
