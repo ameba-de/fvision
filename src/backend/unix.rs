@@ -1103,12 +1103,18 @@ impl AnsiBackend {
                     || !is_known_escape_prefix_with_capabilities(self.capabilities, &suffix)
                     || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES
                 {
-                    self.unread_bytes(&suffix);
-                    self.unread_bytes(&[0x1b]);
-                    return Ok(TerminalInputRead::Event(TerminalEvent::Key(KeyEvent {
+                    let event = TerminalEvent::Key(KeyEvent {
                         code: KeyCode::Escape,
                         modifiers: Modifiers::default(),
-                    })));
+                    });
+                    let mut bytes = Vec::with_capacity(suffix.len() + 2);
+                    bytes.push(0x1b);
+                    bytes.push(0x1b);
+                    bytes.extend_from_slice(&suffix);
+                    trace_bytes("double-escape-rejected", &bytes, &event);
+                    self.unread_bytes(&suffix);
+                    self.unread_bytes(&[0x1b]);
+                    return Ok(TerminalInputRead::Event(event));
                 }
             }
         }
@@ -1184,11 +1190,16 @@ impl AnsiBackend {
             if !is_known_escape_prefix_with_capabilities(self.capabilities, &suffix)
                 || suffix.len() >= ESCAPE_SEQUENCE_MAX_BYTES
             {
-                self.unread_bytes(&suffix);
-                return Ok(TerminalInputRead::Event(TerminalEvent::Key(KeyEvent {
+                let event = TerminalEvent::Key(KeyEvent {
                     code: KeyCode::Escape,
                     modifiers: Modifiers::default(),
-                })));
+                });
+                let mut bytes = Vec::with_capacity(suffix.len() + 1);
+                bytes.push(0x1b);
+                bytes.extend_from_slice(&suffix);
+                trace_bytes("escape-rejected", &bytes, &event);
+                self.unread_bytes(&suffix);
+                return Ok(TerminalInputRead::Event(event));
             }
 
             let next_byte = match self.read_byte_with_timeout(
