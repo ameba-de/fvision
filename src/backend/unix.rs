@@ -1387,7 +1387,15 @@ impl AnsiBackend {
             return Ok(TerminalInputRead::Event(event));
         }
 
-        self.read_terminal_event_from_stdin(external_input_fd, false, None)
+        self.read_terminal_event_from_stdin(
+            external_input_fd,
+            false,
+            None,
+            #[cfg(target_os = "linux")]
+            false,
+            #[cfg(target_os = "linux")]
+            None,
+        )
     }
 
     fn read_freebsd_console_event(

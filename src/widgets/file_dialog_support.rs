@@ -209,7 +209,7 @@ fn format_file_timestamp_parts(modified: SystemTime) -> Option<(String, u32, i32
     use std::mem::MaybeUninit;
 
     let duration = modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-    let seconds = duration.as_secs() as libc::time_t;
+    let seconds: libc::time_t = duration.as_secs().try_into().ok()?;
     unsafe {
         let mut local = MaybeUninit::<libc::tm>::uninit();
         if libc::localtime_r(&seconds, local.as_mut_ptr()).is_null() {

@@ -250,7 +250,7 @@ impl ClockView {
 pub(super) fn current_local_time_string() -> String {
     use std::mem::MaybeUninit;
 
-    let mut now = 0 as libc::time_t;
+    let mut now: libc::time_t = 0;
     unsafe {
         libc::time(&mut now);
         let mut local = MaybeUninit::<libc::tm>::uninit();
