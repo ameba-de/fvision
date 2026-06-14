@@ -27,6 +27,8 @@ use super::input::{
     is_known_escape_prefix_of_longer_with_capabilities, is_known_escape_prefix_with_capabilities,
     utf8_sequence_len,
 };
+#[cfg(target_os = "linux")]
+use super::linux_console::LinuxConsoleFunctionKeyMap;
 #[cfg(target_os = "freebsd")]
 use super::sysmouse::FreeBsdSysMouseSession;
 #[cfg(target_os = "linux")]
@@ -910,15 +912,45 @@ impl AnsiBackend {
     }
 
     fn normalize_linux_console_event(
-        &self,
+        &mut self,
         event: TerminalEvent,
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))] bytes: &[u8],
         linux_modifiers: Option<Modifiers>,
     ) -> TerminalEvent {
         let Some(modifiers) = linux_modifiers else {
             return event;
         };
 
-        apply_linux_console_shift_state(event, modifiers)
+        let event = apply_linux_console_shift_state(event, modifiers);
+
+        #[cfg(target_os = "linux")]
+        {
+            if let TerminalEvent::Key(key) = event
+                && let Some(keymap) = self.linux_console_function_keymap()
+            {
+                return TerminalEvent::Key(keymap.resolve(bytes, modifiers, key));
+            }
+        }
+
+        event
+    }
+
+    #[cfg(target_os = "linux")]
+    fn linux_console_function_keymap(&mut self) -> Option<&LinuxConsoleFunctionKeyMap> {
+        if self.capabilities.family != TerminalFamily::LinuxConsole {
+            return None;
+        }
+
+        if self.linux_console_function_keymap.is_none() {
+            let keymap = LinuxConsoleFunctionKeyMap::load(libc::STDIN_FILENO).ok();
+            trace_message(
+                "linux-console-keymap",
+                &format!("loaded={}", keymap.is_some()),
+            );
+            self.linux_console_function_keymap = Some(keymap);
+        }
+
+        self.linux_console_function_keymap.as_ref()?.as_ref()
     }
 
     pub(super) fn refresh_terminal_size(&mut self) -> io::Result<Size> {
@@ -1131,7 +1163,7 @@ impl AnsiBackend {
                     bytes.push(0x1b);
                     bytes.push(0x1b);
                     bytes.extend_from_slice(&suffix);
-                    let event = self.normalize_linux_console_event(event, linux_modifiers);
+                    let event = self.normalize_linux_console_event(event, &bytes, linux_modifiers);
                     trace_bytes("alt-escape-sequence", &bytes, &event);
                     return Ok(TerminalInputRead::Event(event));
                 }
@@ -1218,7 +1250,7 @@ impl AnsiBackend {
                 let mut bytes = Vec::with_capacity(suffix.len() + 1);
                 bytes.push(0x1b);
                 bytes.extend_from_slice(&suffix);
-                let event = self.normalize_linux_console_event(event, linux_modifiers);
+                let event = self.normalize_linux_console_event(event, &bytes, linux_modifiers);
                 trace_bytes("escape-sequence", &bytes, &event);
                 return Ok(TerminalInputRead::Event(event));
             }

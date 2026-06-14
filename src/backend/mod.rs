@@ -30,6 +30,8 @@ mod glyph;
 mod gpm;
 #[cfg_attr(windows, allow(dead_code))]
 mod input;
+#[cfg(target_os = "linux")]
+mod linux_console;
 mod renderer;
 #[cfg(any(target_os = "freebsd", all(test, unix)))]
 #[cfg_attr(all(test, unix, not(target_os = "freebsd")), allow(dead_code))]
@@ -1242,6 +1244,8 @@ pub(crate) struct AnsiBackend {
     pending_input: VecDeque<u8>,
     pending_events: VecDeque<TerminalEvent>,
     freebsd_console_input: freebsd_console::FreeBsdConsoleInputState,
+    #[cfg(target_os = "linux")]
+    linux_console_function_keymap: Option<Option<linux_console::LinuxConsoleFunctionKeyMap>>,
     last_known_size: Option<Size>,
     capabilities: TerminalCapabilities,
 }
@@ -1288,6 +1292,8 @@ impl AnsiBackend {
             pending_input: VecDeque::new(),
             pending_events: VecDeque::new(),
             freebsd_console_input: freebsd_console::FreeBsdConsoleInputState::default(),
+            #[cfg(target_os = "linux")]
+            linux_console_function_keymap: None,
             last_known_size: None,
             capabilities,
         }
@@ -1313,6 +1319,10 @@ impl AnsiBackend {
 
     fn set_capabilities(&mut self, capabilities: TerminalCapabilities) {
         self.capabilities = capabilities;
+        #[cfg(target_os = "linux")]
+        {
+            self.linux_console_function_keymap = None;
+        }
     }
 
     fn reset_freebsd_console_input(&mut self) {
