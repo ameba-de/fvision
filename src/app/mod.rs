@@ -7,8 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::{
     core::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
-        Cell, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseEvent, Point, Rect, Size, Theme,
-        ThemeMode,
+        Cell, Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseEvent, Point, Rect, Size,
+        Style, Theme, ThemeMode,
     },
     declarative::{
         FormActionResult, FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues,
@@ -2592,9 +2592,13 @@ fn overlay_software_mouse_cursor(surface: &mut crate::core::Surface, position: P
         y,
         Cell {
             symbol: cell.symbol,
-            style: cell.style.with_reverse(!cell.style.reverse),
+            style: software_mouse_cursor_style(),
         },
     );
+}
+
+const fn software_mouse_cursor_style() -> Style {
+    Style::new(Color::Rgb(0x00, 0x00, 0x00), Color::Rgb(0xFF, 0xFF, 0xFF))
 }
 
 fn periodic_redraw_timeout(root: &Root) -> Option<Duration> {
@@ -3259,7 +3263,10 @@ mod tests {
         app.render_with_output(&mut output)
             .expect("application renders");
 
-        assert!(!output.surface().unwrap().get(2, 2).unwrap().style.reverse);
+        assert_ne!(
+            output.surface().unwrap().get(2, 2).unwrap().style,
+            software_mouse_cursor_style()
+        );
     }
 
     #[test]
@@ -3272,7 +3279,10 @@ mod tests {
         app.render_with_output(&mut output)
             .expect("application renders");
 
-        assert!(output.surface().unwrap().get(2, 2).unwrap().style.reverse);
+        assert_eq!(
+            output.surface().unwrap().get(2, 2).unwrap().style,
+            software_mouse_cursor_style()
+        );
     }
 
     #[test]
