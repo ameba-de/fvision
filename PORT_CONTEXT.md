@@ -5527,11 +5527,19 @@ That will turn the current analysis into a concrete, reviewable code structure.
         declarative model
       - removed the `Memo = Editor` public alias so future ports do not need to
         preserve a duplicate FV vocabulary name for the same control
+      - narrowed `fvision::prelude` so normal application code gets the
+        declarative builders/specs/runtime result types, while schema and
+        introspection view types remain public through `fvision::declarative`
+        instead of being imported by every prelude user
     - retained the current canonical declarative path:
       - semantic builders and DSL parse into `FormSpec`, `UiSpec`,
         `UiNodeSpec`, component specs, and schema/introspection views
       - exact `Rect` bounds remain an escape hatch, not the primary authoring
         model
+    - once API and structure are stable, run a dedicated comment pass:
+      add module/function/block comments where they explain architectural role,
+      constraints, or non-obvious behavior; do not scatter syntax-paraphrase
+      comments while the code is still moving
     - complexity/performance scan notes:
       - the largest production files are mostly dispatch/compatibility
         modules (`backend/mod.rs`, `app/mod.rs`, `widget_node.rs`, `root.rs`)
