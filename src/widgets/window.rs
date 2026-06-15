@@ -829,13 +829,16 @@ impl Window {
             content_style,
         );
 
+        let show_default_button_visuals =
+            focused.and_then(|target| self.role_for(target)).is_none();
         for child in &self.children {
-            child.draw(
+            child.draw_with_default_button_visuals(
                 surface,
                 content_origin,
                 content_clip,
                 surface_origin,
                 focused,
+                show_default_button_visuals,
             );
         }
     }

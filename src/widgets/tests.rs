@@ -5394,6 +5394,166 @@ fn pressed_color_button_shifts_and_hides_raised_shadow() {
 }
 
 #[test]
+fn pressed_monochrome_button_shifts_entire_chrome_right() {
+    let mut button = Button::new(
+        WidgetId::new(2),
+        Rect::new(2, 2, 8, 1),
+        "~O~K",
+        CommandId::new(1),
+    )
+    .default();
+    button.apply_control_theme(&Theme::monochrome().dialog_controls);
+    let clip = Rect::new(0, 0, 20, 8);
+
+    let mut unpressed = Surface::new(crate::core::Size::new(20, 8));
+    button.draw(
+        &mut unpressed,
+        Point::new(0, 0),
+        clip,
+        Point::new(0, 0),
+        None,
+    );
+    assert_eq!(unpressed.get(1, 2).unwrap().symbol, "→");
+    assert_eq!(unpressed.get(2, 2).unwrap().symbol, "[");
+    assert_eq!(unpressed.get(5, 2).unwrap().symbol, "O");
+    assert_eq!(unpressed.get(9, 2).unwrap().symbol, "]");
+    assert_eq!(unpressed.get(10, 2).unwrap().symbol, "←");
+    assert_eq!(
+        unpressed.get(5, 2).unwrap().style.foreground,
+        test_palette_color(15)
+    );
+    assert_eq!(
+        unpressed.get(6, 2).unwrap().style.foreground,
+        test_palette_color(7)
+    );
+    assert_eq!(
+        unpressed.get(1, 2).unwrap().style,
+        Style::new(test_palette_color(0), test_palette_color(7))
+    );
+
+    let mut focused = Surface::new(crate::core::Size::new(20, 8));
+    button.draw(
+        &mut focused,
+        Point::new(0, 0),
+        clip,
+        Point::new(0, 0),
+        Some(WidgetId::new(2)),
+    );
+    assert_eq!(focused.get(1, 2).unwrap().symbol, "»");
+    assert_eq!(focused.get(2, 2).unwrap().symbol, "[");
+    assert_eq!(focused.get(5, 2).unwrap().symbol, "O");
+    assert_eq!(focused.get(6, 2).unwrap().symbol, "K");
+    assert_eq!(focused.get(9, 2).unwrap().symbol, "]");
+    assert_eq!(focused.get(10, 2).unwrap().symbol, "«");
+    assert_eq!(
+        focused.get(5, 2).unwrap().style.foreground,
+        test_palette_color(15)
+    );
+    assert_eq!(
+        focused.get(6, 2).unwrap().style.foreground,
+        test_palette_color(15)
+    );
+    assert_eq!(
+        focused.get(1, 2).unwrap().style,
+        Style::new(test_palette_color(0), test_palette_color(7))
+    );
+
+    let _ = button.route_event_to(
+        WidgetId::new(2),
+        &Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(2, 2),
+        }),
+    );
+    let mut pressed = Surface::new(crate::core::Size::new(20, 8));
+    button.draw(
+        &mut pressed,
+        Point::new(0, 0),
+        clip,
+        Point::new(0, 0),
+        Some(WidgetId::new(2)),
+    );
+
+    assert_eq!(pressed.get(2, 2).unwrap().symbol, " ");
+    assert_eq!(pressed.get(3, 2).unwrap().symbol, "[");
+    assert_eq!(pressed.get(6, 2).unwrap().symbol, "O");
+    assert_eq!(pressed.get(10, 2).unwrap().symbol, "]");
+    assert_eq!(pressed.get(11, 2).unwrap().symbol, " ");
+}
+
+#[test]
+fn focused_button_suppresses_default_button_visual_marker() {
+    let theme = Theme::monochrome();
+    let mut default_button = Button::new(
+        WidgetId::new(2),
+        Rect::new(2, 2, 8, 1),
+        "~O~K",
+        CommandId::new(1),
+    )
+    .default();
+    default_button.apply_control_theme(&theme.dialog_controls);
+    let mut cancel_button = Button::new(
+        WidgetId::new(3),
+        Rect::new(12, 2, 8, 1),
+        "~C~ancel",
+        CommandId::new(2),
+    )
+    .cancel();
+    cancel_button.apply_control_theme(&theme.dialog_controls);
+    let buttons = vec![default_button, cancel_button];
+    let mut surface = Surface::new(crate::core::Size::new(24, 8));
+
+    super::buttons::draw_button_group(
+        &buttons,
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 24, 8),
+        Point::new(0, 0),
+        Some(WidgetId::new(3)),
+    );
+
+    assert_eq!(surface.get(1, 2).unwrap().symbol, " ");
+    assert_eq!(surface.get(2, 2).unwrap().symbol, "[");
+    assert_eq!(surface.get(9, 2).unwrap().symbol, "]");
+    assert_eq!(surface.get(11, 2).unwrap().symbol, "»");
+    assert_eq!(surface.get(12, 2).unwrap().symbol, "[");
+    assert_eq!(surface.get(19, 2).unwrap().symbol, "]");
+    assert_eq!(surface.get(20, 2).unwrap().symbol, "«");
+}
+
+#[test]
+fn disabled_monochrome_button_uses_gray_body_with_black_text() {
+    let mut button = Button::new(
+        WidgetId::new(2),
+        Rect::new(2, 2, 8, 1),
+        "~O~K",
+        CommandId::new(1),
+    )
+    .default();
+    button.apply_control_theme(&Theme::monochrome().dialog_controls);
+    button.set_disabled(true);
+
+    let mut surface = Surface::new(crate::core::Size::new(20, 8));
+    button.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 20, 8),
+        Point::new(0, 0),
+        None,
+    );
+
+    let disabled_style = Style::new(test_palette_color(0), test_palette_color(7));
+    assert_eq!(surface.get(2, 2).unwrap().symbol, "[");
+    assert_eq!(surface.get(2, 2).unwrap().style, disabled_style);
+    assert_eq!(surface.get(5, 2).unwrap().symbol, "O");
+    assert_eq!(surface.get(5, 2).unwrap().style, disabled_style);
+    assert_eq!(surface.get(6, 2).unwrap().symbol, "K");
+    assert_eq!(surface.get(6, 2).unwrap().style, disabled_style);
+    assert_eq!(surface.get(9, 2).unwrap().symbol, "]");
+    assert_eq!(surface.get(9, 2).unwrap().style, disabled_style);
+}
+
+#[test]
 fn mouse_hold_tracks_pressed_visual_inside_and_outside_button() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
@@ -10516,9 +10676,15 @@ fn monochrome_theme_changes_default_button_chrome_and_disables_shadows() {
     let surface = root.render();
 
     assert_eq!(root.theme().mode, ThemeMode::Monochrome);
-    assert_eq!(surface.get(7, 5).unwrap().symbol, "<");
-    assert_eq!(surface.get(10, 5).unwrap().symbol, ">");
+    assert_eq!(surface.get(6, 5).unwrap().symbol, "»");
+    assert_eq!(surface.get(7, 5).unwrap().symbol, "[");
+    assert_eq!(surface.get(10, 5).unwrap().symbol, "]");
+    assert_eq!(surface.get(11, 5).unwrap().symbol, "«");
     assert_eq!(surface.get(22, 3).unwrap().symbol, "░");
+    assert_eq!(
+        surface.get(22, 3).unwrap().style.foreground,
+        test_palette_color(0)
+    );
     assert_eq!(
         surface.get(22, 3).unwrap().style.background,
         test_palette_color(7)
@@ -14222,12 +14388,12 @@ fn input_box_matches_pascal_label_and_button_layout() {
             }
             WidgetNode::Button(button) if button.command() == CM_OK => {
                 ok_found = true;
-                assert_eq!(button.bounds(), Rect::new(36, 4, 10, 2));
+                assert_eq!(button.bounds(), Rect::new(35, 4, 10, 2));
                 assert_eq!(button.role(), ButtonRole::Default);
             }
             WidgetNode::Button(button) if button.command() == CM_CANCEL => {
                 cancel_found = true;
-                assert_eq!(button.bounds(), Rect::new(48, 4, 10, 2));
+                assert_eq!(button.bounds(), Rect::new(47, 4, 10, 2));
                 assert_eq!(button.role(), ButtonRole::Cancel);
             }
             _ => {}
@@ -14264,10 +14430,11 @@ fn dialog_default_button_hotkey_stays_yellow() {
 fn file_dialog_matches_current_fv_geometry_and_enter_from_input_hands_focus_to_list() {
     let file_dialog = FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
 
+    assert_eq!(file_dialog.bounds(), Rect::new(0, 0, 51, 19));
     assert_eq!(file_dialog.file_name.bounds(), Rect::new(1, 2, 29, 1));
     assert_eq!(file_dialog.file_history.bounds(), Rect::new(30, 2, 3, 1));
     assert_eq!(file_dialog.file_list.bounds(), Rect::new(1, 5, 31, 8));
-    assert_eq!(file_dialog.buttons[0].bounds(), Rect::new(34, 2, 11, 2));
+    assert_eq!(file_dialog.buttons[0].bounds(), Rect::new(35, 2, 11, 2));
 
     let mut root = Root::new(Rect::new(0, 0, 80, 24));
     let input_id = file_dialog.file_name.id();
@@ -15856,6 +16023,39 @@ fn disabled_tab_uses_disabled_foreground_on_dialog_background() {
         .expect("disabled tab text present");
     assert_eq!(disabled_hotkey.style, expected);
     assert_eq!(disabled_text.style, expected);
+}
+
+#[test]
+fn monochrome_tab_hotkeys_use_white_on_black() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 12));
+    root.set_theme(Theme::monochrome());
+    root.push_child(
+        Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9))
+            .with_child(
+                Tab::new(
+                    WidgetId::new(10),
+                    Rect::new(2, 3, 24, 5),
+                    vec![TabPage::new("~G~eneral"), TabPage::new("~O~ptions")],
+                )
+                .into(),
+            )
+            .into(),
+    );
+
+    let surface = root.render();
+    let hotkey_style = Style::new(test_palette_color(15), test_palette_color(0));
+    let header_row = surface.rows().nth(6).unwrap();
+    let active_hotkey = header_row
+        .iter()
+        .find(|cell| cell.symbol == "G")
+        .expect("active tab hotkey present");
+    let inactive_hotkey = header_row
+        .iter()
+        .find(|cell| cell.symbol == "O")
+        .expect("inactive tab hotkey present");
+
+    assert_eq!(active_hotkey.style, hotkey_style);
+    assert_eq!(inactive_hotkey.style, hotkey_style);
 }
 
 #[test]

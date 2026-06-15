@@ -8,7 +8,7 @@ use crate::core::{
 use super::{
     Button, ButtonRole, Feedback, HC_NO_CONTEXT, HelpContext, InputLong, ListBox, Themed, WidgetId,
     Window,
-    buttons::set_button_label,
+    buttons::{draw_button_group, set_button_label},
     color_fields::{COLOR_GROUPS, ThemeStyleField, rgb_components, style_with_colors},
     events::{EventResult, FeedbackUpdate},
 };
@@ -718,15 +718,14 @@ impl ColorDialog {
             focused,
         );
         self.draw_preview(surface, content_origin, content_clip, surface_origin);
-        for button in &self.buttons {
-            button.draw(
-                surface,
-                content_origin,
-                content_clip,
-                surface_origin,
-                focused,
-            );
-        }
+        draw_button_group(
+            &self.buttons,
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
     }
 
     pub(super) fn text_cursor_position(

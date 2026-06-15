@@ -15,7 +15,7 @@ use crate::core::{
 use super::{
     Button, ButtonRole, Feedback, HC_NO_CONTEXT, HelpContext, History, HistoryId, InputLine, Label,
     TreeView, TreeViewNode, WidgetId, WidgetNode, Window,
-    buttons::set_button_label,
+    buttons::{draw_button_group, set_button_label},
     events::{EventResult, FeedbackUpdate},
     file_dialogs::compare_file_names,
     text::marked_text_width,
@@ -901,15 +901,14 @@ impl ChDirDialog {
             surface_origin,
             focused,
         );
-        for button in &self.buttons {
-            button.draw(
-                surface,
-                content_origin,
-                content_clip,
-                surface_origin,
-                focused,
-            );
-        }
+        draw_button_group(
+            &self.buttons,
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
     }
 
     pub(super) fn text_cursor_position(

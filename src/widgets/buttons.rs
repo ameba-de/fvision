@@ -198,16 +198,31 @@ impl Button {
         surface_origin: Point,
         focused: Option<WidgetId>,
     ) {
-        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
-        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
-            return;
-        };
+        self.draw_with_default_visuals(surface, parent_origin, clip, surface_origin, focused, true);
+    }
 
+    pub(super) fn draw_with_default_visuals(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+        show_default_visuals: bool,
+    ) {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        if absolute_bounds.size.width == 0 || absolute_bounds.size.height == 0 {
+            return;
+        }
+
+        let focused = focused == Some(self.id) && !self.disabled;
+        let show_default_visuals =
+            show_default_visuals && self.role == ButtonRole::Default && !focused;
         let style = if self.disabled {
             self.disabled_style.resolve()
-        } else if focused == Some(self.id) {
+        } else if focused {
             self.focused_style.resolve()
-        } else if self.role == ButtonRole::Default {
+        } else if show_default_visuals {
             self.default_emphasis
                 .resolve()
                 .apply(self.default_style.resolve())
@@ -216,21 +231,25 @@ impl Button {
         };
 
         let chrome = self.chrome.resolve();
-        let (left_chrome, right_chrome) = if self.role == ButtonRole::Default {
+        let (marker_left, marker_right) = if self.pressed || self.disabled {
+            (' ', ' ')
+        } else if focused {
+            (chrome.focused_left, chrome.focused_right)
+        } else if show_default_visuals {
             (chrome.default_left, chrome.default_right)
         } else {
-            (chrome.normal_left, chrome.normal_right)
+            (' ', ' ')
         };
-
-        if absolute_bounds.size.width == 0 || absolute_bounds.size.height == 0 {
-            return;
-        }
+        let (left_chrome, right_chrome) = (chrome.normal_left, chrome.normal_right);
 
         let use_fv_shadow_body = self.shadows_enabled.resolve()
             && left_chrome == ' '
             && right_chrome == ' '
             && absolute_bounds.size.width >= 2;
         if use_fv_shadow_body {
+            let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+                return;
+            };
             self.draw_fv_shadow_button(
                 surface,
                 absolute_bounds,
@@ -241,20 +260,56 @@ impl Button {
             return;
         }
 
-        for x in absolute_bounds.left()..absolute_bounds.right() {
+        let pressed_mono_offset = self.pressed && !self.disabled && chrome == ButtonChrome::MONO;
+        let draw_bounds = if pressed_mono_offset {
+            absolute_bounds.translate(1, 0)
+        } else {
+            absolute_bounds
+        };
+        let Some(clipped_bounds) = draw_bounds.intersect(clip) else {
+            return;
+        };
+        let marker_clip = Rect::new(
+            draw_bounds.left() - 1,
+            draw_bounds.top(),
+            draw_bounds.size.width.saturating_add(2),
+            draw_bounds.size.height,
+        )
+        .intersect(clip);
+
+        for x in draw_bounds.left()..draw_bounds.right() {
             let _ = surface.write_cell(
-                Point::new(x, absolute_bounds.top()),
+                Point::new(x, draw_bounds.top()),
                 Cell::new(" ", style),
                 surface_origin,
                 clipped_bounds,
             );
         }
+        if let Some(marker_clip) = marker_clip {
+            let marker_style = self.pressed_style.resolve();
+            if marker_left != ' ' {
+                let _ = surface.write_cell(
+                    Point::new(draw_bounds.left() - 1, draw_bounds.top()),
+                    Cell::new(marker_left.to_string(), marker_style),
+                    surface_origin,
+                    marker_clip,
+                );
+            }
+            if marker_right != ' ' {
+                let _ = surface.write_cell(
+                    Point::new(draw_bounds.right(), draw_bounds.top()),
+                    Cell::new(marker_right.to_string(), marker_style),
+                    surface_origin,
+                    marker_clip,
+                );
+            }
+        }
 
-        let mut text_left = absolute_bounds.left();
-        let mut text_right = absolute_bounds.right();
-        if self.pressed && !self.disabled && text_left < text_right {
+        let mut text_left = draw_bounds.left();
+        let mut text_right = draw_bounds.right();
+        if self.pressed && !self.disabled && !pressed_mono_offset && text_left < text_right {
             let _ = surface.write_cell(
-                Point::new(text_left, absolute_bounds.top()),
+                Point::new(text_left, draw_bounds.top()),
                 Cell::new(" ", self.shadow_style.resolve()),
                 surface_origin,
                 clipped_bounds,
@@ -264,7 +319,7 @@ impl Button {
 
         if left_chrome != ' ' && text_left < text_right {
             let _ = surface.write_cell(
-                Point::new(text_left, absolute_bounds.top()),
+                Point::new(text_left, draw_bounds.top()),
                 Cell::new(left_chrome.to_string(), style),
                 surface_origin,
                 clipped_bounds,
@@ -274,7 +329,7 @@ impl Button {
         if right_chrome != ' ' && text_left < text_right {
             text_right -= 1;
             let _ = surface.write_cell(
-                Point::new(text_right, absolute_bounds.top()),
+                Point::new(text_right, draw_bounds.top()),
                 Cell::new(right_chrome.to_string(), style),
                 surface_origin,
                 clipped_bounds,
@@ -286,7 +341,7 @@ impl Button {
 
         draw_menu_text(
             surface,
-            Point::new(label_x, absolute_bounds.top()),
+            Point::new(label_x, draw_bounds.top()),
             &self.label,
             style,
             self.resolved_hotkey_style(style),
@@ -522,6 +577,31 @@ pub(super) fn set_button_label(buttons: &mut [Button], command: CommandId, label
         if button.command() == command {
             button.label = label.to_string();
         }
+    }
+}
+
+pub(super) fn draw_button_group(
+    buttons: &[Button],
+    surface: &mut Surface,
+    parent_origin: Point,
+    clip: Rect,
+    surface_origin: Point,
+    focused: Option<WidgetId>,
+) {
+    let button_has_focus = focused.is_some_and(|target| {
+        buttons
+            .iter()
+            .any(|button| button.id() == target && !button.disabled)
+    });
+    for button in buttons {
+        button.draw_with_default_visuals(
+            surface,
+            parent_origin,
+            clip,
+            surface_origin,
+            focused,
+            !button_has_focus,
+        );
     }
 }
 

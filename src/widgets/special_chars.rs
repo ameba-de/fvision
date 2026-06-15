@@ -11,7 +11,7 @@ use crate::core::{
 use super::{
     Button, ButtonRole, Feedback, HC_NO_CONTEXT, HelpContext, ListBox, Tab, TabPage, TabRenderMode,
     WidgetId, Window,
-    buttons::set_button_label,
+    buttons::{draw_button_group, set_button_label},
     events::EventResult,
     scrollbar::{StandardScrollBar, StandardScrollBarOptions},
     text::text_mnemonic,
@@ -1381,15 +1381,14 @@ impl SpecialCharDialog {
             surface_origin,
             focused,
         );
-        for button in &self.buttons {
-            button.draw(
-                surface,
-                content_origin,
-                content_clip,
-                surface_origin,
-                focused,
-            );
-        }
+        draw_button_group(
+            &self.buttons,
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
     }
 
     pub(super) fn text_cursor_position(

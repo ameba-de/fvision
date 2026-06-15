@@ -418,7 +418,7 @@ impl InputBox {
         dialog.push_child(
             Button::new(
                 button_id_base,
-                Rect::new(bounds.size.width as i32 - 24, button_y, 10, 2),
+                Rect::new(bounds.size.width as i32 - 25, button_y, 10, 2),
                 captions.ok.clone(),
                 CM_OK,
             )
@@ -428,7 +428,7 @@ impl InputBox {
         dialog.push_child(
             Button::new(
                 WidgetId::new(button_id_base.0 + 1),
-                Rect::new(bounds.size.width as i32 - 12, button_y, 10, 2),
+                Rect::new(bounds.size.width as i32 - 13, button_y, 10, 2),
                 captions.cancel.clone(),
                 CM_CANCEL,
             )

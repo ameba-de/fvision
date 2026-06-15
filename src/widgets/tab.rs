@@ -1,6 +1,6 @@
 use crate::core::{
     Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, MouseButton,
-    MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme,
+    MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
 };
 
 use super::{
@@ -291,11 +291,16 @@ impl Tab {
             ControlThemeContext::Window(_) => window_frame_style,
             ControlThemeContext::Dialog(_) => window_frame_style,
         });
-        self.active_hotkey_style.apply_theme(match context {
-            ControlThemeContext::Desktop => theme.window.active_frame_style,
-            ControlThemeContext::Window(_) => window_frame_style,
-            ControlThemeContext::Dialog(_) => window_frame_style,
-        });
+        self.active_hotkey_style
+            .apply_theme(if theme.mode == ThemeMode::Monochrome {
+                controls.label.hotkey_style
+            } else {
+                match context {
+                    ControlThemeContext::Desktop => theme.window.active_frame_style,
+                    ControlThemeContext::Window(_) => window_frame_style,
+                    ControlThemeContext::Dialog(_) => window_frame_style,
+                }
+            });
         self.disabled_tab_style
             .apply_theme(Self::disabled_label_style(controls));
 

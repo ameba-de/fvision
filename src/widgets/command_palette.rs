@@ -4,7 +4,7 @@ use crate::core::{
 };
 
 use super::Window;
-use super::buttons::{Button, set_button_label};
+use super::buttons::{Button, draw_button_group, set_button_label};
 use super::clusters::CheckBoxes;
 use super::events::{EventResult, Feedback};
 use super::identity::{ButtonRole, HC_NO_CONTEXT, HelpContext, WidgetId};
@@ -545,15 +545,14 @@ impl CommandPalette {
             surface_origin,
             focused,
         );
-        for button in &self.buttons {
-            button.draw(
-                surface,
-                content_origin,
-                content_clip,
-                surface_origin,
-                focused,
-            );
-        }
+        draw_button_group(
+            &self.buttons,
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
     }
 
     pub(super) fn text_cursor_position(

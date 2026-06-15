@@ -354,6 +354,8 @@ pub struct ButtonChrome {
     pub normal_right: char,
     pub default_left: char,
     pub default_right: char,
+    pub focused_left: char,
+    pub focused_right: char,
 }
 
 impl ButtonChrome {
@@ -362,13 +364,17 @@ impl ButtonChrome {
         normal_right: ' ',
         default_left: ' ',
         default_right: ' ',
+        focused_left: ' ',
+        focused_right: ' ',
     };
 
     pub const MONO: Self = Self {
         normal_left: '[',
         normal_right: ']',
-        default_left: '<',
-        default_right: '>',
+        default_left: '→',
+        default_right: '←',
+        focused_left: '»',
+        focused_right: '«',
     };
 }
 
@@ -1046,6 +1052,8 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.input_line.focused_style =
             Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.input_line.invalid_style = dos_style(0x0F).with_bold(true);
+        theme.desktop_controls.input_line.selection_style = dos_style(0x70);
         theme.desktop_controls.history.side_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.history.arrow_style = Style::new(palette_color(0), palette_color(7));
         theme.desktop_controls.drop_down.normal_style =
@@ -1056,6 +1064,14 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.drop_down.arrow_style =
             Style::new(palette_color(15), palette_color(0));
+        theme.desktop_controls.progress_bar.empty_style = dos_style(0x07);
+        theme.desktop_controls.progress_bar.filled_style = dos_style(0x70);
+        theme.desktop_controls.progress_bar.label_style = dos_style(0x0F);
+        theme.desktop_controls.gauge.normal_style = dos_style(0x07);
+        theme.desktop_controls.gauge.other_style = dos_style(0x07);
+        theme.desktop_controls.gauge.highlight_style = dos_style(0x0F);
+        theme.desktop_controls.gauge.empty_style = dos_style(0x07);
+        theme.desktop_controls.gauge.filled_style = dos_style(0x70);
         theme.desktop_controls.editor.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.focused_style =
@@ -1125,6 +1141,7 @@ impl Theme {
             Style::new(palette_color(15), palette_color(7)).with_bold(true);
         theme.dialog_controls.input_line.normal_style = dos_style(0x0F);
         theme.dialog_controls.input_line.focused_style = dos_style(0x0F);
+        theme.dialog_controls.input_line.invalid_style = dos_style(0x0F).with_bold(true);
         theme.dialog_controls.input_line.selection_style = dos_style(0x70);
         theme.dialog_controls.history.side_style = dos_style(0x07);
         theme.dialog_controls.history.arrow_style = dos_style(0x70);
@@ -1149,6 +1166,8 @@ impl Theme {
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
         theme.dialog_controls.list_viewer.divider_style = dos_style(0x07);
+        theme.desktop_controls.emoji_grid.focused_style = dos_style(0x0F);
+        theme.window_controls.emoji_grid.focused_style = dos_style(0x0F);
         theme.dialog_controls.emoji_grid.normal_style = dos_style(0x07);
         theme.dialog_controls.emoji_grid.focused_style = dos_style(0x0F);
         theme.dialog_controls.outline.expanded_style = dos_style(0x70);
@@ -1193,7 +1212,7 @@ impl Theme {
         theme.window.dragging_content_style = Style::new(palette_color(15), palette_color(0));
         theme.dialog.active_frame_style = Style::new(palette_color(15), palette_color(7));
         theme.dialog.active_icon_style = Style::new(palette_color(0), palette_color(7));
-        theme.dialog.timed_icon_style = Style::new(palette_color(1), palette_color(7));
+        theme.dialog.timed_icon_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog.active_title_style =
             Style::new(palette_color(15), palette_color(7)).with_bold(true);
         theme.dialog.active_content_style = Style::new(palette_color(0), palette_color(7));
@@ -1201,9 +1220,29 @@ impl Theme {
         theme.dialog.dragging_icon_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog.dragging_title_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog.dragging_content_style = Style::new(palette_color(0), palette_color(7));
+        theme.menu_bar.normal_style = dos_style(0x70);
+        theme.menu_bar.normal_hotkey_style = dos_style(0x0F).with_bold(true);
+        theme.menu_bar.selected_style = dos_style(0x0F);
+        theme.menu_bar.selected_hotkey_style = dos_style(0x0F).with_bold(true);
+        theme.menu_bar.disabled_style = dos_style(0x78);
+        theme.menu_bar.selected_disabled_style = dos_style(0x08);
+        theme.menu_popup.normal_style = dos_style(0x70);
+        theme.menu_popup.normal_hotkey_style = dos_style(0x0F).with_bold(true);
+        theme.menu_popup.selected_style = dos_style(0x0F);
+        theme.menu_popup.selected_hotkey_style = dos_style(0x0F).with_bold(true);
+        theme.menu_popup.disabled_style = dos_style(0x78);
+        theme.menu_popup.selected_disabled_style = dos_style(0x08);
+        theme.menu_popup.frame_style = dos_style(0x70);
+        theme.menu_popup.shadow_style = dos_style(0x08);
+        theme.status_line.normal_style = dos_style(0x70);
+        theme.status_line.normal_hotkey_style = dos_style(0x0F).with_bold(true);
+        theme.status_line.selected_style = dos_style(0x0F);
+        theme.status_line.selected_hotkey_style = dos_style(0x0F).with_bold(true);
         theme.status_line.disabled_style = Style::new(palette_color(8), palette_color(0));
         theme.status_line.selected_disabled_style =
             Style::new(palette_color(8), palette_color(7)).with_bold(true);
+        theme.status_line.feedback_error_style = dos_style(0x0F).with_bold(true);
+        theme.status_line.separator_style = dos_style(0x70);
         theme
     }
 
@@ -1245,6 +1284,16 @@ impl Theme {
         theme.dialog_controls.list_viewer.divider_style = dos_style(0x07);
         theme.dialog_controls.emoji_grid.normal_style = dos_style(0x07);
         theme.dialog_controls.emoji_grid.focused_style = dos_style(0x0F);
+        theme.dialog_controls.label.normal_style = dos_style(0x70);
+        theme.dialog_controls.label.light_style = dos_style(0x70);
+        theme.dialog_controls.label.hotkey_style = dos_style(0x0F);
+        theme.desktop_controls.label.light_style = theme.desktop_controls.label.normal_style;
+        theme.desktop_controls.label.hotkey_style = dos_style(0x0F);
+        theme.window_controls.label.light_style = theme.window_controls.label.normal_style;
+        theme.window_controls.label.hotkey_style = dos_style(0x0F);
+        theme.desktop_controls.input_line.invalid_style = dos_style(0x0F);
+        theme.window_controls.input_line.invalid_style = dos_style(0x0F);
+        theme.dialog_controls.input_line.invalid_style = dos_style(0x0F);
         theme.dialog_controls.cluster.normal_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
         theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
@@ -1256,27 +1305,38 @@ impl Theme {
         theme.desktop_controls.button.shadows_enabled = false;
         theme.window_controls.button.shadows_enabled = false;
         theme.dialog_controls.button.shadows_enabled = false;
+        theme.desktop_controls.button.default_style =
+            theme.desktop_controls.button.default_style.with_bold(false);
+        theme.desktop_controls.button.pressed_style =
+            theme.desktop_controls.button.pressed_style.with_bold(false);
+        theme.desktop_controls.button.hotkey_style =
+            theme.desktop_controls.button.hotkey_style.with_bold(false);
+        theme.window_controls.button.default_style =
+            theme.window_controls.button.default_style.with_bold(false);
+        theme.window_controls.button.pressed_style =
+            theme.window_controls.button.pressed_style.with_bold(false);
+        theme.window_controls.button.hotkey_style =
+            theme.window_controls.button.hotkey_style.with_bold(false);
         theme.desktop_controls.button.shadow_style = Style::new(palette_color(0), Color::Default);
         theme.window_controls.button.shadow_style = Style::new(palette_color(0), palette_color(0));
         theme.dialog_controls.button.shadow_style = Style::new(palette_color(0), palette_color(7));
-        theme.scrollbar.horizontal_left_arrow = '<';
-        theme.scrollbar.horizontal_right_arrow = '>';
-        theme.scrollbar.vertical_up_arrow = '^';
-        theme.scrollbar.vertical_down_arrow = 'v';
         theme.desktop_controls.button.focused_style =
-            theme.desktop_controls.button.focused_style.with_bold(true);
+            theme.desktop_controls.button.focused_style.with_bold(false);
         theme.desktop_controls.button.disabled_style =
-            Style::new(palette_color(7), palette_color(0));
+            Style::new(palette_color(0), palette_color(7));
         theme.window_controls.button.focused_style =
-            theme.window_controls.button.focused_style.with_bold(true);
+            theme.window_controls.button.focused_style.with_bold(false);
         theme.window_controls.button.disabled_style =
-            Style::new(palette_color(7), palette_color(0));
-        theme.dialog_controls.button.focused_style =
-            theme.dialog_controls.button.focused_style.with_bold(true);
+            Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.button.normal_style = dos_style(0x07);
+        theme.dialog_controls.button.default_style = dos_style(0x07);
+        theme.dialog_controls.button.focused_style = dos_style(0x0F);
+        theme.dialog_controls.button.pressed_style = dos_style(0x70);
         theme.dialog_controls.button.disabled_style =
-            Style::new(palette_color(7), palette_color(0));
+            Style::new(palette_color(0), palette_color(7));
+        theme.dialog_controls.button.hotkey_style = dos_style(0x0F);
         theme.desktop_controls.button.hotkey_emphasis = TextEmphasis {
-            bold: true,
+            bold: false,
             underline: false,
             reverse: false,
         };
@@ -1292,53 +1352,78 @@ impl Theme {
         theme.window.inactive_icon_style = theme.window.inactive_frame_style;
         theme.window.dragging_icon_style = theme.window.dragging_frame_style;
         theme.window.timed_icon_style = theme.window.active_icon_style;
+        theme.window.active_title_style = theme.window.active_title_style.with_bold(false);
+        theme.window.inactive_title_style = theme.window.inactive_title_style.with_bold(false);
+        theme.window.dragging_title_style = theme.window.dragging_title_style.with_bold(false);
         theme.dialog.active_icon_style = theme.dialog.active_frame_style;
         theme.dialog.inactive_icon_style = theme.dialog.inactive_frame_style;
         theme.dialog.dragging_icon_style = theme.dialog.dragging_frame_style;
         theme.dialog.timed_icon_style = theme.dialog.active_icon_style;
+        theme.dialog.active_frame_style = dos_style(0x70);
+        theme.dialog.inactive_frame_style = dos_style(0x70);
+        theme.dialog.dragging_frame_style = dos_style(0x70);
+        theme.dialog.active_icon_style = dos_style(0x70);
+        theme.dialog.inactive_icon_style = dos_style(0x70);
+        theme.dialog.dragging_icon_style = dos_style(0x70);
+        theme.dialog.timed_icon_style = dos_style(0x70);
+        theme.dialog.active_title_style = dos_style(0x70);
+        theme.dialog.inactive_title_style = dos_style(0x70);
+        theme.dialog.dragging_title_style = dos_style(0x70);
         theme.window.shadows_enabled = false;
         theme.dialog.shadows_enabled = false;
         theme.window.shadow_style = Style::new(Color::Default, Color::Default);
         theme.dialog.shadow_style = Style::new(Color::Default, Color::Default);
-        theme.status_line.selected_style = theme.status_line.selected_style.with_reverse(true);
-        theme.menu_bar.selected_style = theme.menu_bar.selected_style.with_reverse(true);
-        theme.menu_popup.selected_style = theme.menu_popup.selected_style.with_reverse(true);
-        theme.menu_bar.normal_hotkey_style = theme.menu_bar.normal_style.with_bold(true);
-        theme.menu_bar.selected_hotkey_style = theme.menu_bar.selected_style.with_bold(true);
-        theme.menu_popup.normal_hotkey_style = theme.menu_popup.normal_style.with_bold(true);
-        theme.menu_popup.selected_hotkey_style = theme.menu_popup.selected_style.with_bold(true);
-        theme.status_line.normal_hotkey_style = theme.status_line.normal_style.with_bold(true);
-        theme.status_line.selected_hotkey_style = theme.status_line.selected_style.with_bold(true);
+        theme.menu_bar.normal_style = dos_style(0x07);
+        theme.menu_bar.selected_style = dos_style(0x70);
+        theme.menu_bar.disabled_style = dos_style(0x08);
+        theme.menu_bar.selected_disabled_style = dos_style(0x78);
+        theme.menu_popup.normal_style = dos_style(0x07);
+        theme.menu_popup.selected_style = dos_style(0x70);
+        theme.menu_popup.disabled_style = dos_style(0x08);
+        theme.menu_popup.selected_disabled_style = dos_style(0x78);
+        theme.menu_popup.frame_style = dos_style(0x07);
+        theme.status_line.normal_style = dos_style(0x07);
+        theme.status_line.selected_style = dos_style(0x70);
+        theme.status_line.disabled_style = dos_style(0x08);
+        theme.status_line.selected_disabled_style = dos_style(0x78);
+        theme.menu_bar.normal_hotkey_style = dos_style(0x0F);
+        theme.menu_bar.selected_hotkey_style = theme.menu_bar.selected_style;
+        theme.menu_popup.normal_hotkey_style = dos_style(0x0F);
+        theme.menu_popup.selected_hotkey_style = theme.menu_popup.selected_style;
+        theme.status_line.normal_hotkey_style = dos_style(0x0F);
+        theme.status_line.selected_hotkey_style = theme.status_line.selected_style;
+        theme.status_line.separator_style = dos_style(0x07);
+        theme.status_line.feedback_error_style = dos_style(0x0F);
         theme.desktop_controls.cluster.normal_hotkey_style = theme
             .desktop_controls
             .cluster
             .normal_hotkey_style
-            .with_bold(true);
+            .with_bold(false);
         theme.desktop_controls.cluster.selected_hotkey_style = theme
             .desktop_controls
             .cluster
             .selected_hotkey_style
-            .with_bold(true);
+            .with_bold(false);
         theme.window_controls.cluster.normal_hotkey_style = theme
             .window_controls
             .cluster
             .normal_hotkey_style
-            .with_bold(true);
+            .with_bold(false);
         theme.window_controls.cluster.selected_hotkey_style = theme
             .window_controls
             .cluster
             .selected_hotkey_style
-            .with_bold(true);
+            .with_bold(false);
         theme.dialog_controls.cluster.normal_hotkey_style = theme
             .dialog_controls
             .cluster
             .normal_hotkey_style
-            .with_bold(true);
+            .with_bold(false);
         theme.dialog_controls.cluster.selected_hotkey_style = theme
             .dialog_controls
             .cluster
             .selected_hotkey_style
-            .with_bold(true);
+            .with_bold(false);
         theme.desktop_controls.label.marker_char = ' ';
         theme.window_controls.label.marker_char = ' ';
         theme.dialog_controls.label.marker_char = ' ';
@@ -1436,13 +1521,7 @@ impl Theme {
     pub fn control_themes(&self, context: ControlThemeContext) -> ControlThemeSet {
         match context {
             ControlThemeContext::Desktop => self.desktop_controls,
-            ControlThemeContext::Window(PaletteFamily::Primary) => self.window_controls,
-            ControlThemeContext::Window(PaletteFamily::Secondary) => {
-                Theme::fv_secondary_window_controls()
-            }
-            ControlThemeContext::Window(PaletteFamily::Tertiary) => {
-                Theme::fv_tertiary_window_controls()
-            }
+            ControlThemeContext::Window(family) => self.window_control_themes(family),
             ControlThemeContext::Dialog(PaletteFamily::Primary) => self.dialog_controls,
             ControlThemeContext::Dialog(PaletteFamily::Secondary) => {
                 self.dialog_control_themes(PaletteFamily::Secondary)
@@ -1525,10 +1604,10 @@ impl Theme {
                 ..self.scrollbar
             },
             (ThemeMode::Monochrome, ControlThemeContext::Window(_)) => ScrollBarTheme {
-                track_style: dos_style(0x70),
-                arrow_style: dos_style(0x70),
-                thumb_style: dos_style(0x70),
-                disabled_track_style: dos_style(0x70),
+                track_style: dos_style(0x07),
+                arrow_style: dos_style(0x0F),
+                thumb_style: dos_style(0x0F),
+                disabled_track_style: dos_style(0x08),
                 ..self.scrollbar
             },
             (ThemeMode::Monochrome, ControlThemeContext::Dialog(_)) => ScrollBarTheme {
@@ -1878,10 +1957,327 @@ impl Default for Theme {
 #[cfg(test)]
 mod tests {
     use super::{
-        ControlThemeContext, DARK_ACCENT, DARK_ACCENT_ACTIVE, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP,
-        DARK_FOREGROUND, DARK_MUTED, DARK_PANEL, DARK_SELECTION, PaletteFamily, Style, Theme,
-        ThemeMode, dos_style, palette_color,
+        Color, ControlThemeContext, ControlThemeSet, DARK_ACCENT, DARK_ACCENT_ACTIVE,
+        DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_FOREGROUND, DARK_MUTED, DARK_PANEL,
+        DARK_SELECTION, FrameTheme, MenuBarTheme, MenuPopupTheme, PaletteFamily, ScrollBarTheme,
+        StatusLineTheme, Style, Theme, ThemeMode, dos_style, palette_color,
     };
+
+    fn assert_achromatic_color(name: &str, color: Color) {
+        assert!(
+            matches!(color, Color::Default)
+                || color == palette_color(0)
+                || color == palette_color(7)
+                || color == palette_color(8)
+                || color == palette_color(15),
+            "{name} must be achromatic, got {color:?}",
+        );
+    }
+
+    fn assert_achromatic_style(name: &str, style: Style) {
+        assert_achromatic_color(&format!("{name}.foreground"), style.foreground);
+        assert_achromatic_color(&format!("{name}.background"), style.background);
+        assert!(!style.bold, "{name} must not use bold");
+    }
+
+    fn assert_control_theme_achromatic(prefix: &str, controls: ControlThemeSet) {
+        assert_achromatic_style(&format!("{prefix}.static_text"), controls.static_text_style);
+        assert_achromatic_style(
+            &format!("{prefix}.file_info"),
+            controls.file_info_pane_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.label.normal"),
+            controls.label.normal_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.label.light"), controls.label.light_style);
+        assert_achromatic_style(
+            &format!("{prefix}.label.hotkey"),
+            controls.label.hotkey_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.input.normal"),
+            controls.input_line.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.input.focused"),
+            controls.input_line.focused_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.input.invalid"),
+            controls.input_line.invalid_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.input.selection"),
+            controls.input_line.selection_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.input.cursor"),
+            controls.input_line.cursor_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.history.side"),
+            controls.history.side_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.history.arrow"),
+            controls.history.arrow_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.drop.normal"),
+            controls.drop_down.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.drop.focused"),
+            controls.drop_down.focused_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.drop.divider"),
+            controls.drop_down.divider_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.drop.arrow"),
+            controls.drop_down.arrow_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.progress.empty"),
+            controls.progress_bar.empty_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.progress.filled"),
+            controls.progress_bar.filled_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.progress.label"),
+            controls.progress_bar.label_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.gauge.normal"),
+            controls.gauge.normal_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.gauge.other"), controls.gauge.other_style);
+        assert_achromatic_style(
+            &format!("{prefix}.gauge.highlight"),
+            controls.gauge.highlight_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.gauge.empty"), controls.gauge.empty_style);
+        assert_achromatic_style(
+            &format!("{prefix}.gauge.filled"),
+            controls.gauge.filled_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.editor.normal"),
+            controls.editor.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.editor.focused"),
+            controls.editor.focused_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.editor.selection"),
+            controls.editor.selection_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.editor.indicator"),
+            controls.editor.indicator_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.editor.indicator_drag"),
+            controls.editor.indicator_drag_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.list.normal"),
+            controls.list_viewer.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.list.focused"),
+            controls.list_viewer.focused_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.list.selected"),
+            controls.list_viewer.selected_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.list.divider"),
+            controls.list_viewer.divider_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.emoji.normal"),
+            controls.emoji_grid.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.emoji.focused"),
+            controls.emoji_grid.focused_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.outline.normal"),
+            controls.outline.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.outline.expanded"),
+            controls.outline.expanded_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.outline.focused"),
+            controls.outline.focused_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.outline.selected"),
+            controls.outline.selected_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.cluster.normal"),
+            controls.cluster.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.cluster.normal_hotkey"),
+            controls.cluster.normal_hotkey_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.cluster.selected"),
+            controls.cluster.selected_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.cluster.selected_hotkey"),
+            controls.cluster.selected_hotkey_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.cluster.disabled"),
+            controls.cluster.disabled_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.button.normal"),
+            controls.button.normal_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.button.default"),
+            controls.button.default_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.button.focused"),
+            controls.button.focused_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.button.disabled"),
+            controls.button.disabled_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.button.pressed"),
+            controls.button.pressed_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.button.shadow"),
+            controls.button.shadow_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.button.hotkey"),
+            controls.button.hotkey_style,
+        );
+    }
+
+    fn assert_scrollbar_achromatic(prefix: &str, scrollbar: ScrollBarTheme) {
+        assert_achromatic_style(&format!("{prefix}.track"), scrollbar.track_style);
+        assert_achromatic_style(&format!("{prefix}.arrow"), scrollbar.arrow_style);
+        assert_achromatic_style(&format!("{prefix}.thumb"), scrollbar.thumb_style);
+        assert_achromatic_style(
+            &format!("{prefix}.disabled_track"),
+            scrollbar.disabled_track_style,
+        );
+    }
+
+    fn assert_frame_achromatic(prefix: &str, frame: FrameTheme) {
+        assert_achromatic_style(&format!("{prefix}.active_frame"), frame.active_frame_style);
+        assert_achromatic_style(
+            &format!("{prefix}.inactive_frame"),
+            frame.inactive_frame_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.dragging_frame"),
+            frame.dragging_frame_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.active_icon"), frame.active_icon_style);
+        assert_achromatic_style(
+            &format!("{prefix}.inactive_icon"),
+            frame.inactive_icon_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.dragging_icon"),
+            frame.dragging_icon_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.timed_icon"), frame.timed_icon_style);
+        assert_achromatic_style(&format!("{prefix}.active_title"), frame.active_title_style);
+        assert_achromatic_style(
+            &format!("{prefix}.inactive_title"),
+            frame.inactive_title_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.dragging_title"),
+            frame.dragging_title_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.active_content"),
+            frame.active_content_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.inactive_content"),
+            frame.inactive_content_style,
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.dragging_content"),
+            frame.dragging_content_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.shadow"), frame.shadow_style);
+    }
+
+    fn assert_menu_bar_achromatic(prefix: &str, menu: MenuBarTheme) {
+        assert_achromatic_style(&format!("{prefix}.normal"), menu.normal_style);
+        assert_achromatic_style(&format!("{prefix}.normal_hotkey"), menu.normal_hotkey_style);
+        assert_achromatic_style(&format!("{prefix}.selected"), menu.selected_style);
+        assert_achromatic_style(
+            &format!("{prefix}.selected_hotkey"),
+            menu.selected_hotkey_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.disabled"), menu.disabled_style);
+        assert_achromatic_style(
+            &format!("{prefix}.selected_disabled"),
+            menu.selected_disabled_style,
+        );
+    }
+
+    fn assert_menu_popup_achromatic(prefix: &str, menu: MenuPopupTheme) {
+        assert_menu_bar_achromatic(
+            prefix,
+            MenuBarTheme {
+                normal_style: menu.normal_style,
+                normal_hotkey_style: menu.normal_hotkey_style,
+                selected_style: menu.selected_style,
+                selected_hotkey_style: menu.selected_hotkey_style,
+                disabled_style: menu.disabled_style,
+                selected_disabled_style: menu.selected_disabled_style,
+            },
+        );
+        assert_achromatic_style(&format!("{prefix}.frame"), menu.frame_style);
+        assert_achromatic_style(&format!("{prefix}.shadow"), menu.shadow_style);
+    }
+
+    fn assert_status_line_achromatic(prefix: &str, status: StatusLineTheme) {
+        assert_menu_bar_achromatic(
+            prefix,
+            MenuBarTheme {
+                normal_style: status.normal_style,
+                normal_hotkey_style: status.normal_hotkey_style,
+                selected_style: status.selected_style,
+                selected_hotkey_style: status.selected_hotkey_style,
+                disabled_style: status.disabled_style,
+                selected_disabled_style: status.selected_disabled_style,
+            },
+        );
+        assert_achromatic_style(
+            &format!("{prefix}.feedback_error"),
+            status.feedback_error_style,
+        );
+        assert_achromatic_style(&format!("{prefix}.separator"), status.separator_style);
+    }
 
     #[test]
     fn color_dialog_input_line_and_cluster_match_fv_palette_chain() {
@@ -2057,7 +2453,7 @@ mod tests {
         assert_eq!(theme.dialog_controls.cluster.normal_style, dos_style(0x07));
         assert_eq!(
             theme.dialog_controls.cluster.normal_hotkey_style,
-            dos_style(0x0F).with_bold(true)
+            dos_style(0x0F)
         );
         assert_eq!(
             theme.dialog_controls.cluster.selected_style,
@@ -2065,7 +2461,7 @@ mod tests {
         );
         assert_eq!(
             theme.dialog_controls.cluster.selected_hotkey_style,
-            dos_style(0x0F).with_bold(true)
+            dos_style(0x0F)
         );
         assert_eq!(
             theme.dialog_controls.cluster.disabled_style,
@@ -2109,6 +2505,101 @@ mod tests {
             theme.dialog_controls.editor.selection_style,
             dos_style(0x70)
         );
+    }
+
+    #[test]
+    fn monochrome_dialog_controls_match_turbo_pascal_6_file_dialog_palette() {
+        let theme = Theme::monochrome();
+        let controls = theme.dialog_controls;
+
+        assert_eq!(theme.dialog.active_frame_style, dos_style(0x70));
+        assert_eq!(theme.dialog.active_icon_style, dos_style(0x70));
+        assert_eq!(theme.dialog.active_title_style, dos_style(0x70));
+        assert_eq!(theme.dialog.active_content_style, dos_style(0x70));
+        assert_eq!(controls.label.normal_style, dos_style(0x70));
+        assert_eq!(controls.label.light_style, dos_style(0x70));
+        assert_eq!(controls.label.hotkey_style, dos_style(0x0F));
+
+        assert_eq!(controls.input_line.normal_style, dos_style(0x07));
+        assert_eq!(controls.input_line.focused_style, dos_style(0x07));
+        assert_eq!(controls.file_info_pane_style, dos_style(0x07));
+        assert_eq!(controls.list_viewer.normal_style, dos_style(0x07));
+        assert_eq!(controls.list_viewer.focused_style, dos_style(0x70));
+
+        assert_eq!(controls.button.normal_style, dos_style(0x07));
+        assert_eq!(controls.button.default_style, dos_style(0x07));
+        assert_eq!(controls.button.focused_style, dos_style(0x0F));
+        assert_eq!(
+            controls.button.disabled_style,
+            Style::new(palette_color(0), palette_color(7))
+        );
+        assert_eq!(controls.button.hotkey_style, dos_style(0x0F));
+    }
+
+    #[test]
+    fn monochrome_theme_roles_are_achromatic() {
+        let theme = Theme::monochrome();
+
+        assert_achromatic_style("background", theme.background_style);
+        assert_control_theme_achromatic("desktop_controls", theme.desktop_controls);
+        assert_control_theme_achromatic("window_controls", theme.window_controls);
+        assert_control_theme_achromatic("dialog_controls", theme.dialog_controls);
+        assert_scrollbar_achromatic("scrollbar", theme.scrollbar);
+        assert_scrollbar_achromatic(
+            "window_secondary_scrollbar",
+            theme.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Secondary)),
+        );
+        assert_scrollbar_achromatic(
+            "dialog_tertiary_scrollbar",
+            theme.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Tertiary)),
+        );
+        assert_frame_achromatic("window", theme.window);
+        assert_frame_achromatic("dialog", theme.dialog);
+        assert_frame_achromatic(
+            "secondary_window",
+            theme.window_frame_theme(PaletteFamily::Secondary),
+        );
+        assert_frame_achromatic(
+            "secondary_dialog",
+            theme.dialog_frame_theme(PaletteFamily::Secondary),
+        );
+        assert_control_theme_achromatic(
+            "secondary_window_controls",
+            theme.window_control_themes(PaletteFamily::Secondary),
+        );
+        assert_control_theme_achromatic(
+            "tertiary_dialog_controls",
+            theme.dialog_control_themes(PaletteFamily::Tertiary),
+        );
+        assert_control_theme_achromatic(
+            "context_secondary_window_controls",
+            theme.control_themes(ControlThemeContext::Window(PaletteFamily::Secondary)),
+        );
+        assert_menu_bar_achromatic("menu_bar", theme.menu_bar);
+        assert_menu_popup_achromatic("menu_popup", theme.menu_popup);
+        assert_status_line_achromatic("status_line", theme.status_line);
+    }
+
+    #[test]
+    fn monochrome_menu_matches_turbo_pascal_6_hercules_menu_palette() {
+        let theme = Theme::monochrome();
+
+        assert_eq!(
+            theme.background_style,
+            Style::new(palette_color(0), palette_color(7))
+        );
+        assert_eq!(theme.background_pattern, '░');
+        assert_eq!(theme.menu_bar.normal_style, dos_style(0x07));
+        assert_eq!(theme.menu_bar.selected_style, dos_style(0x70));
+        assert_eq!(theme.menu_bar.normal_hotkey_style, dos_style(0x0F));
+        assert_eq!(theme.menu_bar.selected_hotkey_style, dos_style(0x70));
+        assert_eq!(theme.menu_popup.normal_style, dos_style(0x07));
+        assert_eq!(theme.menu_popup.selected_style, dos_style(0x70));
+        assert_eq!(theme.menu_popup.frame_style, dos_style(0x07));
+        assert_eq!(theme.menu_popup.normal_hotkey_style, dos_style(0x0F));
+        assert_eq!(theme.menu_popup.selected_hotkey_style, dos_style(0x70));
+        assert_eq!(theme.status_line.normal_style, dos_style(0x07));
+        assert_eq!(theme.status_line.normal_hotkey_style, dos_style(0x0F));
     }
 
     #[test]
@@ -2168,12 +2659,22 @@ mod tests {
         let mono = Theme::monochrome();
         let mono_window_scrollbar =
             mono.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Primary));
-        assert_eq!(mono_window_scrollbar.track_style, dos_style(0x70));
-        assert_eq!(mono_window_scrollbar.arrow_style, dos_style(0x70));
+        assert_eq!(mono_window_scrollbar.track_style, dos_style(0x07));
+        assert_eq!(mono_window_scrollbar.arrow_style, dos_style(0x0F));
+        assert_eq!(mono_window_scrollbar.thumb_style, dos_style(0x0F));
+        assert_eq!(mono_window_scrollbar.disabled_track_style, dos_style(0x08));
+        assert_eq!(mono_window_scrollbar.horizontal_left_arrow, '◄');
+        assert_eq!(mono_window_scrollbar.horizontal_right_arrow, '►');
+        assert_eq!(mono_window_scrollbar.vertical_up_arrow, '▲');
+        assert_eq!(mono_window_scrollbar.vertical_down_arrow, '▼');
         let mono_dialog_scrollbar =
             mono.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));
         assert_eq!(mono_dialog_scrollbar.track_style, dos_style(0x07));
         assert_eq!(mono_dialog_scrollbar.arrow_style, dos_style(0x07));
+        assert_eq!(mono_dialog_scrollbar.horizontal_left_arrow, '◄');
+        assert_eq!(mono_dialog_scrollbar.horizontal_right_arrow, '►');
+        assert_eq!(mono_dialog_scrollbar.vertical_up_arrow, '▲');
+        assert_eq!(mono_dialog_scrollbar.vertical_down_arrow, '▼');
     }
 
     #[test]

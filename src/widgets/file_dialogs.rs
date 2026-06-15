@@ -16,7 +16,7 @@ use super::{
     Button, ButtonRole, FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON,
     FD_OPEN_BUTTON, FD_REPLACE_BUTTON, Feedback, FileDialogOptions, HC_NO_CONTEXT, HelpContext,
     History, HistoryId, InputLine, Label, ListBox, WidgetId, Window,
-    buttons::set_button_label,
+    buttons::{draw_button_group, set_button_label},
     events::{EventResult, FeedbackUpdate},
     file_dialog_support::{FileDialogEntry, FileInfoPane},
     text::marked_text_width,
@@ -134,7 +134,7 @@ impl FileDialog {
     ) -> Self {
         Self::with_bounds(
             id,
-            Rect::new(0, 0, 49, 19),
+            Rect::new(0, 0, 51, 19),
             wildcard,
             title,
             input_name,
@@ -600,15 +600,14 @@ impl FileDialog {
             surface_origin,
             focused,
         );
-        for button in &self.buttons {
-            button.draw(
-                surface,
-                content_origin,
-                content_clip,
-                surface_origin,
-                focused,
-            );
-        }
+        draw_button_group(
+            &self.buttons,
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
         self.info_pane
             .draw(surface, content_origin, content_clip, surface_origin);
     }
@@ -1105,7 +1104,7 @@ fn build_file_dialog_buttons(
         }
         let mut button = Button::new(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
-            Rect::new(34, y, 11, 2),
+            Rect::new(35, y, 11, 2),
             label,
             command,
         )
@@ -1120,7 +1119,7 @@ fn build_file_dialog_buttons(
     buttons.push(
         Button::new(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
-            Rect::new(34, y, 11, 2),
+            Rect::new(35, y, 11, 2),
             captions.cancel.as_str(),
             CM_CANCEL,
         )
@@ -1130,7 +1129,7 @@ fn build_file_dialog_buttons(
     if (options & FD_HELP_BUTTON) != 0 {
         buttons.push(Button::new(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
-            Rect::new(34, y, 11, 2),
+            Rect::new(35, y, 11, 2),
             captions.help.as_str(),
             CM_HELP,
         ));

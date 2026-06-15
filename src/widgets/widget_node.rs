@@ -498,6 +498,25 @@ impl WidgetNode {
         surface_origin: Point,
         focused: Option<WidgetId>,
     ) {
+        self.draw_with_default_button_visuals(
+            surface,
+            parent_origin,
+            clip,
+            surface_origin,
+            focused,
+            true,
+        );
+    }
+
+    pub(super) fn draw_with_default_button_visuals(
+        &self,
+        surface: &mut Surface,
+        parent_origin: Point,
+        clip: Rect,
+        surface_origin: Point,
+        focused: Option<WidgetId>,
+        show_default_button_visuals: bool,
+    ) {
         match self {
             Self::Window(window) => {
                 window.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -626,7 +645,14 @@ impl WidgetNode {
                 multi_check_boxes.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::Button(button) => {
-                button.draw(surface, parent_origin, clip, surface_origin, focused);
+                button.draw_with_default_visuals(
+                    surface,
+                    parent_origin,
+                    clip,
+                    surface_origin,
+                    focused,
+                    show_default_button_visuals,
+                );
             }
         }
     }

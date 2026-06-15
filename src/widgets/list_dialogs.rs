@@ -7,8 +7,10 @@ use crate::core::{
 
 use super::{
     Button, ButtonRole, EditListBox, HelpContext, LD_ALL_BUTTONS, LD_DELETE, LD_EDIT, LD_HELP,
-    LD_NEW, LD_NO_SCROLLBAR, Label, ListDialogOptions, WidgetId, Window, buttons::set_button_label,
-    events::EventResult, text::marked_text_width,
+    LD_NEW, LD_NO_SCROLLBAR, Label, ListDialogOptions, WidgetId, Window,
+    buttons::{draw_button_group, set_button_label},
+    events::EventResult,
+    text::marked_text_width,
 };
 
 const HC_LIST_DLG: HelpContext = 0xFF0A;
@@ -472,15 +474,14 @@ impl ListDlg {
             surface_origin,
             focused,
         );
-        for button in &self.buttons {
-            button.draw(
-                surface,
-                content_origin,
-                content_clip,
-                surface_origin,
-                focused,
-            );
-        }
+        draw_button_group(
+            &self.buttons,
+            surface,
+            content_origin,
+            content_clip,
+            surface_origin,
+            focused,
+        );
     }
 
     pub(super) fn text_cursor_position(
