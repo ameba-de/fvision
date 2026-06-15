@@ -14201,6 +14201,212 @@ fn file_dialog_exposes_helper_widget_ids() {
 }
 
 #[test]
+fn file_dialog_metadata_focus_help_and_command_state_stay_consistent() {
+    let root = test_temp_directory("file-dialog-contracts");
+    let current = root.join("current");
+    fs::create_dir_all(&current).expect("create current");
+    fs::write(current.join("main.rs"), b"fn main() {}\n").expect("create file");
+
+    let mut file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*.rs",
+        "Open",
+        "~N~ame",
+        FD_OPEN_BUTTON,
+        7,
+    )
+    .with_help_ctx(321)
+    .with_title("Translated Open")
+    .with_palette_family(PaletteFamily::Secondary)
+    .with_file_name_text("main.rs");
+    file_dialog.directory = current.clone();
+
+    assert_eq!(file_dialog.title(), "Translated Open");
+    assert_eq!(file_dialog.help_ctx(), 321);
+    assert_eq!(
+        file_dialog.first_focusable(),
+        Some(file_dialog.file_name.id())
+    );
+    assert!(file_dialog.contains_focus(Some(file_dialog.file_list.id())));
+    assert!(!file_dialog.contains_focus(None));
+    assert_eq!(file_dialog.help_ctx_for(file_dialog.id()), Some(321));
+    assert_eq!(
+        file_dialog.help_ctx_for(file_dialog.file_name.id()),
+        Some(file_dialog.file_name.help_ctx())
+    );
+    assert_eq!(
+        file_dialog.help_ctx_for(file_dialog.info_pane.id()),
+        Some(file_dialog.info_pane.help_ctx())
+    );
+    assert_eq!(file_dialog.help_ctx_for(WidgetId::new(999)), None);
+    assert_eq!(
+        file_dialog.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('n'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(file_dialog.file_name.id())
+    );
+    assert_eq!(
+        file_dialog.label_hotkey_target(KeyEvent {
+            code: KeyCode::Char('f'),
+            modifiers: Modifiers {
+                alt: true,
+                ..Modifiers::default()
+            },
+        }),
+        Some(file_dialog.file_list.id())
+    );
+
+    let mut focusable = Vec::new();
+    file_dialog.collect_focusable_ids(&mut focusable);
+    assert_eq!(focusable[0], file_dialog.file_name.id());
+    assert!(focusable.contains(&file_dialog.file_list.id()));
+    assert!(
+        focusable
+            .iter()
+            .any(|id| file_dialog.command_for(*id).is_some())
+    );
+
+    let open_button = file_dialog
+        .find_button_by_role(ButtonRole::Default)
+        .unwrap();
+    let cancel_button = file_dialog.find_button_by_role(ButtonRole::Cancel).unwrap();
+    assert_eq!(file_dialog.command_for(open_button), Some(CM_FILE_OPEN));
+    assert_eq!(
+        file_dialog.role_for(cancel_button),
+        Some(ButtonRole::Cancel)
+    );
+    assert_eq!(file_dialog.feedback_for(open_button), None);
+    assert_eq!(
+        file_dialog.command_enabled_for(open_button, CM_FILE_OPEN, false),
+        Some(true)
+    );
+    assert_eq!(
+        file_dialog.command_enabled_for(open_button, CM_FILE_CLEAR, false),
+        None
+    );
+    assert_eq!(
+        file_dialog.command_enabled_for(WidgetId::new(999), CM_FILE_OPEN, false),
+        None
+    );
+    assert_eq!(
+        file_dialog.selected_path(),
+        normalized_expected_path(&current.join("main.rs"))
+    );
+
+    let _ = file_dialog.file_name.set_text_content("");
+    assert_eq!(
+        file_dialog.command_enabled_for(open_button, CM_FILE_OPEN, false),
+        Some(false)
+    );
+    assert_eq!(
+        file_dialog.command_enabled_for(open_button, CM_FILE_CLEAR, false),
+        None
+    );
+}
+
+#[test]
+fn file_dialog_submit_paths_validate_clear_filter_and_enter_directories() {
+    let root = test_temp_directory("file-dialog-submit");
+    let current = root.join("current");
+    let child = current.join("child");
+    fs::create_dir_all(&child).expect("create child");
+    fs::write(current.join("main.rs"), b"fn main() {}\n").expect("create file");
+
+    let mut file_dialog =
+        FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+    file_dialog.directory = current.clone();
+    file_dialog.read_directory();
+
+    let _ = file_dialog.file_name.set_text_content("   ");
+    let empty = file_dialog.handle_submit(CM_FILE_OPEN);
+    match empty {
+        EventResult::Handled { focus, feedback } => {
+            assert_eq!(focus, None);
+            let Some(FeedbackUpdate::Set(feedback)) = feedback else {
+                panic!("expected missing-file-name feedback");
+            };
+            assert_eq!(feedback.message(), "Please enter or select a file name.");
+            assert_eq!(feedback.source(), Some(file_dialog.file_name.id()));
+        }
+        other => panic!("expected validation feedback, got {other:?}"),
+    }
+
+    let _ = file_dialog.file_name.set_text_content("main.rs");
+    assert_eq!(
+        file_dialog.handle_submit(CM_FILE_CLEAR),
+        EventResult::command(CM_FILE_CLEAR).with_focus(file_dialog.file_name.id())
+    );
+    assert_eq!(file_dialog.file_name.text(), "");
+
+    let _ = file_dialog.file_name.set_text_content("*.rs");
+    assert_eq!(
+        file_dialog.handle_submit(CM_FILE_OPEN),
+        EventResult::handled().with_focus(file_dialog.file_list.id())
+    );
+    assert_eq!(file_dialog.directory, current);
+    assert_eq!(file_dialog.wildcard, "*.rs");
+    assert_eq!(file_dialog.file_name.text(), "*.rs");
+
+    let _ = file_dialog.file_name.set_text_content("child");
+    assert_eq!(
+        file_dialog.handle_submit(CM_FILE_OPEN),
+        EventResult::handled().with_focus(file_dialog.file_list.id())
+    );
+    assert_eq!(file_dialog.directory, child);
+    assert_eq!(file_dialog.file_name.text(), all_files_pattern());
+}
+
+#[test]
+fn file_dialog_list_activation_handles_empty_parent_and_file_entries() {
+    let root = test_temp_directory("file-dialog-activate");
+    let current = root.join("current");
+    fs::create_dir_all(&current).expect("create current");
+
+    let mut file_dialog =
+        FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+    file_dialog.file_entries.clear();
+    file_dialog.file_list.items.clear();
+    assert_eq!(
+        file_dialog.activate_focused_entry(CM_FILE_OPEN),
+        EventResult::ignored()
+    );
+
+    file_dialog.directory = current.clone();
+    file_dialog.file_entries = vec![FileDialogEntry {
+        name: "..".to_string(),
+        is_dir: true,
+        size: 0,
+        modified: None,
+    }];
+    file_dialog.file_list.items = vec!["../".to_string()];
+    assert_eq!(
+        file_dialog.activate_focused_entry(CM_FILE_OPEN),
+        EventResult::handled().with_focus(file_dialog.file_list.id())
+    );
+    assert_eq!(file_dialog.directory, root);
+
+    file_dialog.directory = current.clone();
+    file_dialog.file_entries = vec![FileDialogEntry {
+        name: "notes.txt".to_string(),
+        is_dir: false,
+        size: 5,
+        modified: None,
+    }];
+    file_dialog.file_list.items = vec!["notes.txt".to_string()];
+    assert_eq!(
+        file_dialog.activate_focused_entry(CM_FILE_OPEN),
+        EventResult::command(CM_FILE_OPEN)
+            .with_focus(file_dialog.file_name.id())
+            .with_record_history()
+    );
+    assert_eq!(file_dialog.file_name.text(), "notes.txt");
+}
+
+#[test]
 fn file_dialog_keeps_list_focus_after_opening_directory_from_list() {
     let mut file_dialog =
         FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
