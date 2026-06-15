@@ -10606,11 +10606,11 @@ fn dark_theme_updates_existing_status_line_and_menu_bar_styles() {
     assert_eq!(root.theme().mode, ThemeMode::Dark);
     assert_eq!(
         surface.get(0, 0).unwrap().style.background,
-        test_palette_color(0)
+        Color::Rgb(0x25, 0x25, 0x26)
     );
     assert_eq!(
         surface.get(0, 7).unwrap().style.foreground,
-        test_palette_color(15)
+        Color::Rgb(0xD4, 0xD4, 0xD4)
     );
 }
 

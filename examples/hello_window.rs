@@ -24,6 +24,9 @@ const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
 const CM_DEMO_COLORS: CommandId = CommandId::new(58);
 const CM_DEMO_SPECIAL_CHARS: CommandId = CommandId::new(59);
 const CM_DEMO_COMMAND_PALETTE: CommandId = CommandId::new(63);
+const CM_THEME_TURBO_VISION: CommandId = CommandId::new(64);
+const CM_THEME_MONOCHROME: CommandId = CommandId::new(65);
+const CM_THEME_DARK_MODE: CommandId = CommandId::new(66);
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
@@ -83,6 +86,10 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         356 => Some("ColoredText demo: the top rows use explicit DOS attributes, while the bottom row uses explicit RGB colors.".into()),
         357 => Some("Search/FilterInput prototype: every text change emits a live filter command, and Esc clears the field while it is non-empty.".into()),
         358 => Some("Command palette: type to filter demo commands, then press Enter to execute the selected one.".into()),
+        360 => Some("Switch back to the classic Turbo Vision color palette.".into()),
+        361 => Some("Switch to the monochrome palette with its reduced chrome and ASCII scrollbar arrows.".into()),
+        362 => Some("Switch to the modern RGB dark palette.".into()),
+        363 => Some("Open the palette editor for custom color experiments.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -226,6 +233,16 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
     ));
     items.push(MenuItem::new("Plai~n~ Item", CommandId::new(33), 223));
     items
+}
+
+fn palette_menu_items() -> Vec<MenuItem> {
+    vec![
+        MenuItem::new("~T~urbo Vision", CM_THEME_TURBO_VISION, 360),
+        MenuItem::new("~M~onochrome", CM_THEME_MONOCHROME, 361),
+        MenuItem::new("~D~ark Mode", CM_THEME_DARK_MODE, 362),
+        MenuItem::separator(),
+        MenuItem::new("Edit ~C~olors...", CM_DEMO_COLORS, 363),
+    ]
 }
 
 fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
@@ -461,8 +478,9 @@ mod tests {
         let actions = demo_actions();
         let items = sample_menu_items(&actions);
 
-        assert_unique_mnemonics("menu bar", ["~F~ile", "~W~indow"]);
+        assert_unique_mnemonics("menu bar", ["~F~ile", "Displa~y~", "~W~indow"]);
         assert_unique_mnemonics("File", ["~S~amples", "~Q~uit"]);
+        assert_unique_menu_scope("Palette", &palette_menu_items());
         assert_unique_mnemonics(
             "Window",
             [
@@ -490,10 +508,23 @@ mod tests {
     }
 
     #[test]
+    fn menu_bar_and_status_mnemonics_do_not_collide() {
+        let actions = demo_actions();
+        let status_items = demo_status_items(&actions);
+
+        assert_disjoint_mnemonics(
+            "menu bar",
+            ["~F~ile", "Displa~y~", "~W~indow"],
+            "status line",
+            status_items.iter().map(StatusItem::text),
+        );
+    }
+
+    #[test]
     fn editor_tab_mnemonics_do_not_collide_with_global_hotkeys() {
         let actions = demo_actions();
         let status_items = demo_status_items(&actions);
-        let global_labels = ["~F~ile", "~W~indow"]
+        let global_labels = ["~F~ile", "Displa~y~", "~W~indow"]
             .into_iter()
             .chain(status_items.iter().map(StatusItem::text))
             .collect::<Vec<_>>();
@@ -536,6 +567,44 @@ mod tests {
             Some("Palette inspection mode: compare windows, dialog controls, and cascading menus.")
         );
     }
+
+    #[test]
+    fn palette_switch_commands_update_application_theme() {
+        let sample_file_path = Path::new("/tmp/fvision-demo-test.txt");
+        let mut app = Application::new("test", Rect::new(0, 0, 40, 12));
+        let mut input = MemoryInputDriver::default();
+        let mut output = MemoryOutputDriver::new(Size::new(40, 12));
+
+        handle_demo_command(
+            &mut app,
+            CM_THEME_MONOCHROME,
+            &mut input,
+            &mut output,
+            sample_file_path,
+        )
+        .expect("monochrome switch succeeds");
+        assert_eq!(app.root().theme().mode, ThemeMode::Monochrome);
+
+        handle_demo_command(
+            &mut app,
+            CM_THEME_DARK_MODE,
+            &mut input,
+            &mut output,
+            sample_file_path,
+        )
+        .expect("dark switch succeeds");
+        assert_eq!(app.root().theme().mode, ThemeMode::Dark);
+
+        handle_demo_command(
+            &mut app,
+            CM_THEME_TURBO_VISION,
+            &mut input,
+            &mut output,
+            sample_file_path,
+        )
+        .expect("classic switch succeeds");
+        assert_eq!(app.root().theme().mode, ThemeMode::Color);
+    }
 }
 
 fn is_root_window_command(command: CommandId) -> bool {
@@ -543,6 +612,15 @@ fn is_root_window_command(command: CommandId) -> bool {
         command,
         CM_TILE | CM_CASCADE | CM_CLOSE_ALL | CM_HIDE | CM_CLOSE | CM_ZOOM | CM_RESIZE
     )
+}
+
+fn demo_theme_for_command(command: CommandId) -> Option<(&'static str, Theme)> {
+    match command {
+        CM_THEME_TURBO_VISION => Some(("Turbo Vision", Theme::color())),
+        CM_THEME_MONOCHROME => Some(("Monochrome", Theme::monochrome())),
+        CM_THEME_DARK_MODE => Some(("Dark Mode", Theme::dark())),
+        _ => None,
+    }
 }
 
 fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDriver + ?Sized>(
@@ -564,6 +642,13 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             WidgetId::new(35),
             format!("File editor path: {}", sample_file_path.display()),
         );
+        return Ok(true);
+    }
+    if let Some((label, theme)) = demo_theme_for_command(command) {
+        app.set_theme(theme);
+        let _ = app
+            .root_mut()
+            .set_status_text(WidgetId::new(35), format!("Palette switched to {label}"));
         return Ok(true);
     }
     if command == CM_DEMO_COMMAND_PALETTE {
@@ -909,6 +994,7 @@ fn main() -> std::io::Result<()> {
                     ),
                 ],
             ),
+            MenuItem::submenu("Displa~y~", 360, palette_menu_items()),
             MenuItem::submenu(
                 "~W~indow",
                 240,

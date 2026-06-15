@@ -67,6 +67,127 @@ const fn dos_style(attribute: u8) -> Style {
     )
 }
 
+const DARK_DESKTOP: Color = Color::Rgb(0x1E, 0x1E, 0x1E);
+const DARK_PANEL: Color = Color::Rgb(0x25, 0x25, 0x26);
+const DARK_DIALOG: Color = Color::Rgb(0x2D, 0x2D, 0x30);
+const DARK_FIELD: Color = Color::Rgb(0x1B, 0x1B, 0x1B);
+const DARK_BORDER: Color = Color::Rgb(0x3C, 0x3C, 0x3C);
+const DARK_FOREGROUND: Color = Color::Rgb(0xD4, 0xD4, 0xD4);
+const DARK_BRIGHT_FOREGROUND: Color = Color::Rgb(0xFF, 0xFF, 0xFF);
+const DARK_MUTED: Color = Color::Rgb(0x85, 0x85, 0x85);
+const DARK_DISABLED: Color = Color::Rgb(0x6A, 0x6A, 0x6A);
+const DARK_ACCENT: Color = Color::Rgb(0x00, 0x7A, 0xCC);
+const DARK_ACCENT_ACTIVE: Color = Color::Rgb(0x0E, 0x63, 0x9C);
+const DARK_SELECTION: Color = Color::Rgb(0x26, 0x4F, 0x78);
+const DARK_HOTKEY: Color = Color::Rgb(0xD7, 0xBA, 0x7D);
+const DARK_GREEN: Color = Color::Rgb(0x89, 0xD1, 0x85);
+const DARK_CYAN: Color = Color::Rgb(0x4E, 0xC9, 0xB0);
+const DARK_RED: Color = Color::Rgb(0xF4, 0x87, 0x71);
+const DARK_SHADOW: Color = Color::Rgb(0x00, 0x00, 0x00);
+
+const fn dark_style(foreground: Color, background: Color) -> Style {
+    Style::new(foreground, background)
+}
+
+fn dark_control_theme(background: Color, field_background: Color) -> ControlThemeSet {
+    let normal = dark_style(DARK_FOREGROUND, background);
+    let hotkey = dark_style(DARK_HOTKEY, background).with_bold(true);
+    let selected = dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION);
+    let selected_hotkey = dark_style(DARK_HOTKEY, DARK_SELECTION).with_bold(true);
+    let field = dark_style(DARK_FOREGROUND, field_background);
+
+    ControlThemeSet {
+        static_text_style: normal,
+        file_info_pane_style: dark_style(DARK_FOREGROUND, background),
+        label: LabelTheme {
+            normal_style: normal,
+            light_style: dark_style(DARK_BRIGHT_FOREGROUND, background).with_bold(true),
+            hotkey_style: hotkey,
+            marker_char: '»',
+        },
+        input_line: InputLineTheme {
+            normal_style: field,
+            focused_style: field,
+            invalid_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_RED).with_bold(true),
+            selection_style: selected,
+            cursor_style: field.with_reverse(true),
+        },
+        history: HistoryTheme {
+            arrow_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE),
+            side_style: dark_style(DARK_MUTED, field_background),
+        },
+        drop_down: DropDownTheme {
+            normal_style: field,
+            focused_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION).with_bold(true),
+            divider_style: dark_style(DARK_MUTED, field_background),
+            arrow_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE),
+        },
+        progress_bar: ProgressBarTheme {
+            empty_style: dark_style(DARK_FOREGROUND, field_background),
+            filled_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE),
+            label_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true),
+        },
+        gauge: GaugeTheme {
+            normal_style: normal,
+            other_style: dark_style(DARK_MUTED, background),
+            highlight_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION).with_bold(true),
+            empty_style: dark_style(DARK_FOREGROUND, field_background),
+            filled_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE),
+        },
+        editor: EditorTheme {
+            normal_style: field,
+            focused_style: field,
+            selection_style: selected,
+            indicator_style: dark_style(DARK_FOREGROUND, DARK_ACCENT_ACTIVE),
+            indicator_drag_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION),
+        },
+        list_viewer: ListViewerTheme {
+            normal_style: field,
+            focused_style: selected,
+            selected_style: dark_style(DARK_CYAN, field_background),
+            divider_style: dark_style(DARK_MUTED, field_background),
+        },
+        emoji_grid: EmojiGridTheme {
+            normal_style: field,
+            focused_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION).with_bold(true),
+        },
+        outline: OutlineTheme {
+            expanded_style: dark_style(DARK_CYAN, field_background),
+            focused_style: selected,
+            selected_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION),
+            normal_style: field,
+        },
+        cluster: ClusterTheme {
+            normal_style: normal,
+            normal_hotkey_style: hotkey,
+            selected_style: selected,
+            selected_hotkey_style: selected_hotkey,
+            disabled_style: dark_style(DARK_DISABLED, background),
+        },
+        button: ButtonTheme {
+            normal_style: dark_style(DARK_FOREGROUND, DARK_BORDER),
+            default_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true),
+            focused_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT),
+            disabled_style: dark_style(DARK_DISABLED, background),
+            pressed_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION).with_bold(true),
+            shadow_style: dark_style(DARK_SHADOW, DARK_SHADOW),
+            hotkey_style: dark_style(DARK_HOTKEY, DARK_BORDER).with_bold(true),
+            chrome: ButtonChrome::BRACKETS,
+            default_emphasis: TextEmphasis {
+                bold: true,
+                underline: false,
+                reverse: false,
+            },
+            hotkey_emphasis: TextEmphasis {
+                bold: true,
+                underline: true,
+                reverse: false,
+            },
+            shadows_enabled: true,
+        },
+    }
+}
+
 /// High-level visual mode for the built-in theme families.
 ///
 /// The mode is carried alongside resolved styles because some themes differ in
@@ -1228,219 +1349,86 @@ impl Theme {
     pub fn dark() -> Self {
         let mut theme = Self::color();
         theme.mode = ThemeMode::Dark;
-        theme.background_style = Style::new(palette_color(8), palette_color(0));
-        theme.desktop_controls.file_info_pane_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.label.light_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.desktop_controls.label.hotkey_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.desktop_controls.input_line.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.input_line.focused_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.history.side_style = Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.history.arrow_style = Style::new(palette_color(0), palette_color(6));
-        theme.desktop_controls.drop_down.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.drop_down.focused_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.desktop_controls.drop_down.divider_style =
-            Style::new(palette_color(8), palette_color(0));
-        theme.desktop_controls.drop_down.arrow_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.editor.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.editor.focused_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.editor.selection_style =
-            Style::new(palette_color(0), palette_color(7));
-        theme.desktop_controls.list_viewer.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.list_viewer.focused_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.desktop_controls.list_viewer.selected_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.list_viewer.divider_style =
-            Style::new(palette_color(8), palette_color(0));
-        theme.desktop_controls.emoji_grid.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.emoji_grid.focused_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.desktop_controls.outline.expanded_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.outline.focused_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.desktop_controls.outline.selected_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.outline.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.cluster.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.cluster.normal_hotkey_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.desktop_controls.cluster.selected_style =
-            Style::new(palette_color(0), palette_color(6));
-        theme.desktop_controls.cluster.selected_hotkey_style =
-            Style::new(palette_color(0), palette_color(6)).with_bold(true);
-        theme.desktop_controls.cluster.disabled_style =
-            Style::new(palette_color(8), palette_color(0));
-        theme.desktop_controls.input_line.cursor_style =
-            Style::new(palette_color(0), palette_color(15));
-        theme.desktop_controls.button.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.desktop_controls.button.default_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.desktop_controls.button.focused_style =
-            Style::new(palette_color(0), palette_color(6));
-        theme.desktop_controls.button.pressed_style =
-            Style::new(palette_color(15), palette_color(4)).with_bold(true);
-        theme.desktop_controls.button.shadow_style = Style::new(palette_color(8), palette_color(0));
-        theme.desktop_controls.button.hotkey_style = dos_style(0x71);
-        theme.desktop_controls.button.shadows_enabled = true;
-        theme.scrollbar.track_style = Style::new(palette_color(14), palette_color(0));
-        theme.scrollbar.arrow_style = Style::new(palette_color(14), palette_color(0));
-        theme.scrollbar.thumb_style = Style::new(palette_color(15), palette_color(0));
-        theme.scrollbar.disabled_track_style = Style::new(palette_color(8), palette_color(0));
-        theme.window_controls = theme.desktop_controls;
-        theme.window_controls.file_info_pane_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.label.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.file_info_pane_style =
-            Style::new(palette_color(15), palette_color(4));
-        theme.dialog_controls.label.light_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.dialog_controls.label.hotkey_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.dialog_controls.input_line.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.input_line.focused_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.input_line.selection_style =
-            Style::new(palette_color(15), palette_color(6));
-        theme.dialog_controls.history.side_style = Style::new(palette_color(8), palette_color(2));
-        theme.dialog_controls.history.arrow_style = Style::new(palette_color(0), palette_color(2));
-        theme.dialog_controls.drop_down.normal_style =
-            Style::new(palette_color(15), palette_color(4));
-        theme.dialog_controls.drop_down.focused_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.drop_down.divider_style =
-            Style::new(palette_color(15), palette_color(4));
-        theme.dialog_controls.drop_down.arrow_style =
-            Style::new(palette_color(4), palette_color(6));
-        theme.dialog_controls.progress_bar.empty_style =
-            Style::new(palette_color(15), palette_color(4));
-        theme.dialog_controls.progress_bar.filled_style =
-            Style::new(palette_color(15), palette_color(2));
-        theme.dialog_controls.progress_bar.label_style =
-            Style::new(palette_color(15), Color::Default).with_bold(true);
-        theme.dialog_controls.gauge.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.gauge.other_style = Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.gauge.highlight_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.gauge.empty_style = Style::new(palette_color(15), palette_color(4));
-        theme.dialog_controls.gauge.filled_style = Style::new(palette_color(15), palette_color(2));
-        theme.dialog_controls.editor.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.editor.focused_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.editor.selection_style =
-            Style::new(palette_color(0), palette_color(6));
-        theme.dialog_controls.list_viewer.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.list_viewer.focused_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.list_viewer.selected_style =
-            Style::new(palette_color(15), palette_color(6));
-        theme.dialog_controls.list_viewer.divider_style =
-            Style::new(palette_color(8), palette_color(0));
-        theme.dialog_controls.emoji_grid.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.emoji_grid.focused_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.dialog_controls.outline.expanded_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.outline.focused_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.outline.selected_style =
-            Style::new(palette_color(15), palette_color(6));
-        theme.dialog_controls.outline.normal_style =
-            Style::new(palette_color(15), palette_color(6));
-        theme.dialog_controls.cluster.normal_style =
-            Style::new(palette_color(15), palette_color(0));
-        theme.dialog_controls.cluster.normal_hotkey_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
-        theme.dialog_controls.cluster.selected_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.cluster.selected_hotkey_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.cluster.disabled_style =
-            Style::new(palette_color(8), palette_color(0));
-        theme.dialog_controls.input_line.cursor_style =
-            Style::new(palette_color(0), palette_color(15));
-        theme.dialog_controls.button.normal_style = Style::new(palette_color(15), palette_color(4));
+        theme.background_style = dark_style(DARK_MUTED, DARK_DESKTOP);
+        theme.background_pattern = ' ';
+        theme.desktop_controls = dark_control_theme(DARK_DESKTOP, DARK_FIELD);
+        theme.window_controls = dark_control_theme(DARK_PANEL, DARK_FIELD);
+        theme.dialog_controls = dark_control_theme(DARK_DIALOG, DARK_FIELD);
+        theme.dialog_controls.file_info_pane_style = dark_style(DARK_CYAN, DARK_DIALOG);
+        theme.dialog_controls.button.normal_style = dark_style(DARK_FOREGROUND, DARK_BORDER);
         theme.dialog_controls.button.default_style =
-            Style::new(palette_color(15), palette_color(4)).with_bold(true);
-        theme.dialog_controls.button.focused_style = Style::new(palette_color(0), palette_color(6));
-        theme.dialog_controls.button.pressed_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.dialog_controls.button.shadow_style = Style::new(palette_color(8), palette_color(0));
-        theme.dialog_controls.button.hotkey_style = dos_style(0x71);
-        theme.dialog_controls.button.shadows_enabled = true;
-        theme.window.active_frame_style = Style::new(palette_color(15), palette_color(6));
-        theme.window.active_icon_style = Style::new(palette_color(15), palette_color(6));
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.dialog_controls.button.focused_style =
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT);
+        theme.scrollbar.track_style = dark_style(DARK_BORDER, DARK_PANEL);
+        theme.scrollbar.arrow_style = dark_style(DARK_FOREGROUND, DARK_PANEL);
+        theme.scrollbar.thumb_style = dark_style(DARK_ACCENT, DARK_PANEL);
+        theme.scrollbar.disabled_track_style = dark_style(DARK_DISABLED, DARK_PANEL);
+        theme.window.active_frame_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE);
+        theme.window.active_icon_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE);
         theme.window.timed_icon_style = theme.window.active_icon_style;
         theme.window.active_title_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.window.active_content_style = Style::new(palette_color(15), palette_color(0));
-        theme.window.inactive_frame_style = Style::new(palette_color(8), palette_color(0));
-        theme.window.inactive_icon_style = Style::new(palette_color(8), palette_color(0));
-        theme.window.inactive_title_style = Style::new(palette_color(8), palette_color(0));
-        theme.window.inactive_content_style = Style::new(palette_color(15), palette_color(0));
-        theme.dialog.active_frame_style = Style::new(palette_color(15), palette_color(4));
-        theme.dialog.active_icon_style = Style::new(palette_color(2), palette_color(4));
-        theme.dialog.timed_icon_style = Style::new(palette_color(1), palette_color(4));
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.window.active_content_style = dark_style(DARK_FOREGROUND, DARK_PANEL);
+        theme.window.inactive_frame_style = dark_style(DARK_MUTED, DARK_PANEL);
+        theme.window.inactive_icon_style = dark_style(DARK_MUTED, DARK_PANEL);
+        theme.window.inactive_title_style = dark_style(DARK_MUTED, DARK_PANEL);
+        theme.window.inactive_content_style = dark_style(DARK_FOREGROUND, DARK_PANEL);
+        theme.window.dragging_frame_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION);
+        theme.window.dragging_icon_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION);
+        theme.window.dragging_title_style =
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION).with_bold(true);
+        theme.window.dragging_content_style = dark_style(DARK_FOREGROUND, DARK_PANEL);
+        theme.window.shadow_style = dark_style(DARK_SHADOW, DARK_SHADOW);
+        theme.dialog.active_frame_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_DIALOG);
+        theme.dialog.active_icon_style = dark_style(DARK_GREEN, DARK_DIALOG);
+        theme.dialog.timed_icon_style = dark_style(DARK_RED, DARK_DIALOG);
         theme.dialog.active_title_style =
-            Style::new(palette_color(15), palette_color(4)).with_bold(true);
-        theme.dialog.active_content_style = Style::new(palette_color(15), palette_color(0));
-        theme.dialog.inactive_frame_style = Style::new(palette_color(8), palette_color(0));
-        theme.dialog.inactive_icon_style = Style::new(palette_color(8), palette_color(0));
-        theme.dialog.inactive_title_style = Style::new(palette_color(8), palette_color(0));
-        theme.dialog.inactive_content_style = Style::new(palette_color(15), palette_color(0));
-        theme.menu_bar.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.menu_bar.normal_hotkey_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_DIALOG).with_bold(true);
+        theme.dialog.active_content_style = dark_style(DARK_FOREGROUND, DARK_DIALOG);
+        theme.dialog.inactive_frame_style = dark_style(DARK_MUTED, DARK_DIALOG);
+        theme.dialog.inactive_icon_style = dark_style(DARK_MUTED, DARK_DIALOG);
+        theme.dialog.inactive_title_style = dark_style(DARK_MUTED, DARK_DIALOG);
+        theme.dialog.inactive_content_style = dark_style(DARK_FOREGROUND, DARK_DIALOG);
+        theme.dialog.dragging_frame_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION);
+        theme.dialog.dragging_icon_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION);
+        theme.dialog.dragging_title_style =
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION).with_bold(true);
+        theme.dialog.dragging_content_style = dark_style(DARK_FOREGROUND, DARK_DIALOG);
+        theme.dialog.shadow_style = dark_style(DARK_SHADOW, DARK_SHADOW);
+        theme.menu_bar.normal_style = dark_style(DARK_FOREGROUND, DARK_PANEL);
+        theme.menu_bar.normal_hotkey_style = dark_style(DARK_HOTKEY, DARK_PANEL).with_bold(true);
         theme.menu_bar.selected_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true);
         theme.menu_bar.selected_hotkey_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.menu_bar.disabled_style = Style::new(palette_color(8), palette_color(0));
+            dark_style(DARK_HOTKEY, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.menu_bar.disabled_style = dark_style(DARK_DISABLED, DARK_PANEL);
         theme.menu_bar.selected_disabled_style =
-            Style::new(palette_color(8), palette_color(6)).with_bold(true);
-        theme.menu_popup.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.menu_popup.normal_hotkey_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
+            dark_style(DARK_DISABLED, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.menu_popup.normal_style = dark_style(DARK_FOREGROUND, DARK_DIALOG);
+        theme.menu_popup.normal_hotkey_style = dark_style(DARK_HOTKEY, DARK_DIALOG).with_bold(true);
         theme.menu_popup.selected_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true);
         theme.menu_popup.selected_hotkey_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.menu_popup.disabled_style = Style::new(palette_color(8), palette_color(0));
+            dark_style(DARK_HOTKEY, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.menu_popup.disabled_style = dark_style(DARK_DISABLED, DARK_DIALOG);
         theme.menu_popup.selected_disabled_style =
-            Style::new(palette_color(8), palette_color(6)).with_bold(true);
-        theme.menu_popup.frame_style = Style::new(palette_color(15), palette_color(0));
-        theme.menu_popup.shadow_style = dos_style(0x08);
+            dark_style(DARK_DISABLED, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.menu_popup.frame_style = dark_style(DARK_FOREGROUND, DARK_DIALOG);
+        theme.menu_popup.shadow_style = dark_style(DARK_SHADOW, DARK_SHADOW);
         theme.menu_popup.shadows_enabled = true;
-        theme.status_line.normal_style = Style::new(palette_color(15), palette_color(0));
-        theme.status_line.normal_hotkey_style =
-            Style::new(palette_color(15), palette_color(0)).with_bold(true);
+        theme.status_line.normal_style = dark_style(DARK_FOREGROUND, DARK_PANEL);
+        theme.status_line.normal_hotkey_style = dark_style(DARK_HOTKEY, DARK_PANEL).with_bold(true);
         theme.status_line.selected_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true);
         theme.status_line.selected_hotkey_style =
-            Style::new(palette_color(15), palette_color(6)).with_bold(true);
-        theme.status_line.disabled_style = Style::new(palette_color(8), palette_color(0));
+            dark_style(DARK_HOTKEY, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.status_line.disabled_style = dark_style(DARK_DISABLED, DARK_PANEL);
         theme.status_line.selected_disabled_style =
-            Style::new(palette_color(8), palette_color(6)).with_bold(true);
-        theme.status_line.separator_style = Style::new(palette_color(8), palette_color(0));
+            dark_style(DARK_DISABLED, DARK_ACCENT_ACTIVE).with_bold(true);
+        theme.status_line.feedback_error_style =
+            dark_style(DARK_BRIGHT_FOREGROUND, DARK_RED).with_bold(true);
+        theme.status_line.separator_style = dark_style(DARK_MUTED, DARK_PANEL);
         theme
     }
 
@@ -1556,19 +1544,21 @@ impl Theme {
 
     #[must_use]
     pub fn window_frame_theme(&self, family: PaletteFamily) -> FrameTheme {
-        match family {
-            PaletteFamily::Primary => self.window,
-            PaletteFamily::Secondary => Theme::fv_secondary_window_frame(),
-            PaletteFamily::Tertiary => Theme::fv_tertiary_window_frame(),
+        match (self.mode, family) {
+            (_, PaletteFamily::Primary) => self.window,
+            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_window_frame(),
+            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_window_frame(),
+            _ => self.window,
         }
     }
 
     #[must_use]
     pub fn window_control_themes(&self, family: PaletteFamily) -> ControlThemeSet {
-        match family {
-            PaletteFamily::Primary => self.window_controls,
-            PaletteFamily::Secondary => Theme::fv_secondary_window_controls(),
-            PaletteFamily::Tertiary => Theme::fv_tertiary_window_controls(),
+        match (self.mode, family) {
+            (_, PaletteFamily::Primary) => self.window_controls,
+            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_window_controls(),
+            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_window_controls(),
+            _ => self.window_controls,
         }
     }
 
@@ -1887,7 +1877,11 @@ impl Default for Theme {
 
 #[cfg(test)]
 mod tests {
-    use super::{ControlThemeContext, PaletteFamily, Theme, dos_style, palette_color};
+    use super::{
+        ControlThemeContext, DARK_ACCENT, DARK_ACCENT_ACTIVE, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP,
+        DARK_FOREGROUND, DARK_MUTED, DARK_PANEL, DARK_SELECTION, PaletteFamily, Style, Theme,
+        ThemeMode, dos_style, palette_color,
+    };
 
     #[test]
     fn color_dialog_input_line_and_cluster_match_fv_palette_chain() {
@@ -2118,6 +2112,31 @@ mod tests {
     }
 
     #[test]
+    fn dark_theme_uses_modern_rgb_roles() {
+        let theme = Theme::dark();
+
+        assert_eq!(theme.mode, ThemeMode::Dark);
+        assert_eq!(theme.background_style, Style::new(DARK_MUTED, DARK_DESKTOP));
+        assert_eq!(theme.background_pattern, ' ');
+        assert_eq!(
+            theme.menu_bar.normal_style,
+            Style::new(DARK_FOREGROUND, DARK_PANEL)
+        );
+        assert_eq!(
+            theme.window.active_frame_style,
+            Style::new(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE)
+        );
+        assert_eq!(
+            theme.dialog_controls.button.focused_style,
+            Style::new(DARK_BRIGHT_FOREGROUND, DARK_ACCENT)
+        );
+        assert_eq!(
+            theme.dialog_controls.input_line.selection_style,
+            Style::new(DARK_BRIGHT_FOREGROUND, DARK_SELECTION)
+        );
+    }
+
+    #[test]
     fn color_scrollbars_follow_owner_palette_family() {
         let theme = Theme::color();
 
@@ -2155,6 +2174,29 @@ mod tests {
             mono.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));
         assert_eq!(mono_dialog_scrollbar.track_style, dos_style(0x07));
         assert_eq!(mono_dialog_scrollbar.arrow_style, dos_style(0x07));
+    }
+
+    #[test]
+    fn non_color_modes_keep_window_palette_families_in_current_theme() {
+        let dark = Theme::dark();
+        assert_eq!(
+            dark.window_frame_theme(PaletteFamily::Secondary),
+            dark.window
+        );
+        assert_eq!(
+            dark.window_control_themes(PaletteFamily::Tertiary),
+            dark.window_controls
+        );
+
+        let monochrome = Theme::monochrome();
+        assert_eq!(
+            monochrome.window_frame_theme(PaletteFamily::Secondary),
+            monochrome.window
+        );
+        assert_eq!(
+            monochrome.window_control_themes(PaletteFamily::Tertiary),
+            monochrome.window_controls
+        );
     }
 
     #[test]
