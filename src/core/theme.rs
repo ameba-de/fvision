@@ -1173,12 +1173,10 @@ impl Theme {
         theme.window_controls.emoji_grid.focused_style = dos_style(0x0F);
         theme.dialog_controls.emoji_grid.normal_style = dos_style(0x07);
         theme.dialog_controls.emoji_grid.focused_style = dos_style(0x0F);
-        theme.dialog_controls.outline.expanded_style = dos_style(0x70);
-        theme.dialog_controls.outline.focused_style = dos_style(0x70);
-        theme.dialog_controls.outline.selected_style =
-            Style::new(palette_color(15), palette_color(7));
-        theme.dialog_controls.outline.normal_style =
-            Style::new(palette_color(15), palette_color(7));
+        theme.dialog_controls.outline.expanded_style = dos_style(0x07);
+        theme.dialog_controls.outline.focused_style = dos_style(0x0F);
+        theme.dialog_controls.outline.selected_style = dos_style(0x0F);
+        theme.dialog_controls.outline.normal_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_style = dos_style(0x07);
         theme.dialog_controls.cluster.normal_hotkey_style = dos_style(0x0F);
         theme.dialog_controls.cluster.selected_style = dos_style(0x0F);
@@ -2480,6 +2478,16 @@ mod tests {
         assert_eq!(
             theme.dialog_controls.list_viewer.divider_style,
             dos_style(0x07)
+        );
+        assert_eq!(theme.dialog_controls.outline.normal_style, dos_style(0x07));
+        assert_eq!(
+            theme.dialog_controls.outline.expanded_style,
+            dos_style(0x07)
+        );
+        assert_eq!(theme.dialog_controls.outline.focused_style, dos_style(0x0F));
+        assert_eq!(
+            theme.dialog_controls.outline.selected_style,
+            dos_style(0x0F)
         );
         assert_eq!(
             theme.dialog_controls.emoji_grid.normal_style,

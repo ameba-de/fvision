@@ -10694,6 +10694,32 @@ fn monochrome_theme_changes_default_button_chrome_and_disables_shadows() {
 }
 
 #[test]
+fn monochrome_chdir_dialog_uses_black_directory_tree_well() {
+    let theme = Theme::monochrome();
+    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9);
+
+    dialog.apply_theme(&theme);
+
+    let black = test_palette_color(0);
+    assert_eq!(
+        dialog.dir_list.outline.normal_style.resolve(),
+        Style::new(test_palette_color(7), black)
+    );
+    assert_eq!(
+        dialog.dir_list.outline.expanded_style.resolve(),
+        Style::new(test_palette_color(7), black)
+    );
+    assert_eq!(
+        dialog.dir_list.outline.focused_style.resolve(),
+        Style::new(test_palette_color(15), black)
+    );
+    assert_eq!(
+        dialog.dir_list.outline.selected_style.resolve(),
+        Style::new(test_palette_color(15), black)
+    );
+}
+
+#[test]
 fn monochrome_theme_keeps_popup_box_glyphs() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
