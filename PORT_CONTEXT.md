@@ -5557,5 +5557,10 @@ That will turn the current analysis into a concrete, reviewable code structure.
         console software mouse cursor currently clones the surface before
         overlaying the pointer cell, which is simple and correct but worth
         profiling if very large console mouse-motion workloads ever matter
-      - `cargo clippy --all-targets --all-features -- -W clippy::perf` reports
-        no performance-lint findings
+      - `cargo clippy --all-targets --all-features -- -W clippy::perf -D warnings`
+        reports no performance-lint findings, and `cargo test --release --quiet`
+        passes
+      - render-cache coverage remains explicit: backend tests assert initial
+        full repaint, sparse changed-cell updates, cursor-only frames, batched
+        sparse runs, and full repaint after surface-size changes; root tests
+        cover cached render reuse/invalidation
