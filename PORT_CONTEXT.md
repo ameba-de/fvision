@@ -5548,6 +5548,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
         test suites; those moved to sibling `tests.rs` modules so the runtime
         facade files are easier to read while tests still have child-module
         access to private internals
+      - Linux GPM packet field decoding now uses small native-endian helpers
+        instead of slice conversions with `expect`, keeping the live mouse path
+        simpler to audit and easier to port
       - root rendering is cached and damage-based; ANSI output also caches the
         previous `Surface` and emits sparse diffs
       - output drivers intentionally clone surfaces for cache snapshots; Linux

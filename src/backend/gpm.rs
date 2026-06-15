@@ -127,16 +127,16 @@ impl GpmEvent {
         Ok(Self {
             buttons: bytes[0],
             modifiers: bytes[1],
-            vc: u16::from_ne_bytes(bytes[2..4].try_into().expect("vc bytes")),
-            dx: i16::from_ne_bytes(bytes[4..6].try_into().expect("dx bytes")),
-            dy: i16::from_ne_bytes(bytes[6..8].try_into().expect("dy bytes")),
-            x: i16::from_ne_bytes(bytes[8..10].try_into().expect("x bytes")),
-            y: i16::from_ne_bytes(bytes[10..12].try_into().expect("y bytes")),
-            event_type: i32::from_ne_bytes(bytes[12..16].try_into().expect("type bytes")),
-            clicks: i32::from_ne_bytes(bytes[16..20].try_into().expect("click bytes")),
-            margin: i32::from_ne_bytes(bytes[20..24].try_into().expect("margin bytes")),
-            wdx: i16::from_ne_bytes(bytes[24..26].try_into().expect("wdx bytes")),
-            wdy: i16::from_ne_bytes(bytes[26..28].try_into().expect("wdy bytes")),
+            vc: gpm_u16(&bytes, 2),
+            dx: gpm_i16(&bytes, 4),
+            dy: gpm_i16(&bytes, 6),
+            x: gpm_i16(&bytes, 8),
+            y: gpm_i16(&bytes, 10),
+            event_type: gpm_i32(&bytes, 12),
+            clicks: gpm_i32(&bytes, 16),
+            margin: gpm_i32(&bytes, 20),
+            wdx: gpm_i16(&bytes, 24),
+            wdy: gpm_i16(&bytes, 26),
         })
     }
 
@@ -168,6 +168,23 @@ impl GpmEvent {
             _ => None,
         }
     }
+}
+
+fn gpm_u16(bytes: &[u8; GPM_EVENT_LEN], offset: usize) -> u16 {
+    u16::from_ne_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+fn gpm_i16(bytes: &[u8; GPM_EVENT_LEN], offset: usize) -> i16 {
+    i16::from_ne_bytes([bytes[offset], bytes[offset + 1]])
+}
+
+fn gpm_i32(bytes: &[u8; GPM_EVENT_LEN], offset: usize) -> i32 {
+    i32::from_ne_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
 }
 
 fn current_virtual_console() -> Option<i32> {
