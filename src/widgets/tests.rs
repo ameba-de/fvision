@@ -15,7 +15,10 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use super::chdir_dialogs::directory_string_without_trailing_separator;
+use super::chdir_dialogs::{
+    directory_string_with_trailing_separator, directory_string_without_trailing_separator,
+    normalize_directory_path,
+};
 use super::color_dialogs::CM_COLOR_APPLY;
 use super::file_dialog_support::FileDialogEntry;
 use super::file_dialogs::{all_files_pattern, normalize_file_dialog_path};
@@ -14613,6 +14616,175 @@ fn dir_list_box_loads_current_directory_and_visible_children() {
 }
 
 #[test]
+fn directory_path_helpers_normalize_relative_and_display_forms() {
+    let cwd = std::env::current_dir().expect("current dir");
+
+    assert_eq!(normalize_directory_path(Path::new("")), cwd);
+    assert_eq!(
+        normalize_directory_path(Path::new("relative-child")),
+        cwd.join("relative-child")
+    );
+    assert_eq!(
+        directory_string_without_trailing_separator(Path::new("/")),
+        std::path::MAIN_SEPARATOR.to_string()
+    );
+    assert_eq!(
+        directory_string_with_trailing_separator(Path::new("/tmp")),
+        format!("/tmp{}", std::path::MAIN_SEPARATOR)
+    );
+}
+
+#[test]
+fn dir_list_box_navigation_subdirectory_hints_and_mouse_activation_are_stable() {
+    let root = test_temp_directory("dir-list-navigation");
+    let current = root.join("current");
+    let child = current.join("child");
+    let grandchild = child.join("grandchild");
+    fs::create_dir_all(&grandchild).expect("create grandchild");
+
+    let mut dir_list =
+        DirListBox::new(WidgetId::new(1), Rect::new(0, 0, 29, 10)).with_help_ctx(404);
+    dir_list.set_directory(&current);
+
+    assert_eq!(dir_list.bounds(), Rect::new(0, 0, 29, 10));
+    assert_eq!(dir_list.help_ctx(), 404);
+    assert!(dir_list.selected_directory_has_subdirectories());
+    assert_eq!(
+        dir_list.route_event_to(
+            dir_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::handled().with_focus(dir_list.id())
+    );
+    assert_eq!(dir_list.current_directory, current);
+
+    assert!(dir_list.focus_directory(&child));
+    assert_eq!(
+        dir_list.route_event_to(
+            dir_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Right,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::handled().with_focus(dir_list.id())
+    );
+    assert_eq!(dir_list.current_directory, child);
+
+    assert_eq!(
+        dir_list.route_event_to(
+            dir_list.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Left,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::handled().with_focus(dir_list.id())
+    );
+    assert_eq!(dir_list.current_directory, current);
+
+    let click = Point::new(1, 0);
+    let clip = Rect::new(0, 0, 40, 12);
+    let _ = dir_list.route_mouse_event_to(
+        dir_list.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: click,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    let _ = dir_list.route_mouse_event_to(
+        dir_list.id(),
+        MouseEvent::Up {
+            button: MouseButton::Left,
+            position: click,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    let _ = dir_list.route_mouse_event_to(
+        dir_list.id(),
+        MouseEvent::Down {
+            button: MouseButton::Left,
+            position: click,
+        },
+        Point::new(0, 0),
+        clip,
+    );
+    assert_eq!(
+        dir_list.route_mouse_event_to(
+            dir_list.id(),
+            MouseEvent::Up {
+                button: MouseButton::Left,
+                position: click,
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::command(CM_CHANGE_DIR).with_focus(dir_list.id())
+    );
+    assert!(dir_list.cancel_pointer_interaction(dir_list.id()));
+}
+
+#[test]
+fn ch_dir_dialog_internal_commands_and_input_resolution_are_stable() {
+    let root = test_temp_directory("chdir-dialog-command-contracts");
+    let current = root.join("current");
+    let child = current.join("child");
+    fs::create_dir_all(&child).expect("create child");
+
+    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let _ = dialog.dir_input.set_text_content("");
+    assert_eq!(dialog.resolve_input_directory(), current);
+
+    let _ = dialog.dir_input.set_text_content("child");
+    assert_eq!(dialog.resolve_input_directory(), child);
+    assert!(
+        dialog
+            .selected_directory()
+            .ends_with(std::path::MAIN_SEPARATOR)
+    );
+
+    dialog.dir_list.entries.clear();
+    assert_eq!(
+        dialog.handle_internal_command(CM_CHANGE_DIR),
+        EventResult::ignored()
+    );
+
+    dialog.set_directory(&current);
+    assert!(dialog.dir_list.focus_directory(&child));
+    assert_eq!(
+        dialog.handle_internal_command(CM_CHANGE_DIR),
+        EventResult::handled().with_focus(dialog.dir_list.id())
+    );
+    assert_eq!(dialog.dir_list.current_directory, child);
+
+    assert_eq!(
+        dialog.handle_internal_command(CM_OK),
+        EventResult::command(CM_OK).with_focus(dialog.dir_input.id())
+    );
+    assert_eq!(
+        dialog.handle_internal_command(CM_CANCEL),
+        EventResult::command(CM_CANCEL).with_focus(dialog.dir_list.id())
+    );
+    assert_eq!(
+        dialog.handle_internal_command(CommandId::new(0xDEAD)),
+        EventResult::ignored()
+    );
+
+    let cwd = std::env::current_dir().expect("current dir");
+    assert_eq!(
+        dialog.handle_internal_command(CM_REVERT),
+        EventResult::handled().with_focus(dialog.dir_list.id())
+    );
+    assert_eq!(dialog.dir_list.current_directory, cwd);
+}
+
+#[test]
 fn ch_dir_dialog_enter_on_tree_moves_into_selected_directory_and_keeps_list_focus() {
     let root = test_temp_directory("chdir-dialog");
     let current = root.join("current");
@@ -14857,6 +15029,100 @@ fn ch_dir_dialog_mnemonics_hit_testing_and_roles_track_focus() {
     );
     assert!(dialog.contains_focus(Some(dialog.dir_list.id())));
     assert!(!dialog.contains_focus(Some(WidgetId::new(999))));
+}
+
+#[test]
+fn ch_dir_dialog_command_cursor_and_pointer_contracts_are_stable() {
+    let root = test_temp_directory("chdir-dialog-routing-contracts");
+    let current = root.join("current");
+    fs::create_dir_all(&current).expect("create current");
+
+    let mut dialog = ChDirDialog::new(WidgetId::new(10), 9)
+        .with_directory(&current)
+        .with_palette_family(PaletteFamily::Secondary);
+    let clip = Rect::new(0, 0, 80, 30);
+    let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
+
+    assert!(dialog.first_invalid().is_none());
+    assert!(
+        dialog
+            .text_cursor_position(Point::new(0, 0), clip, Some(dialog.dir_input.id()))
+            .is_some()
+    );
+    assert_eq!(
+        dialog.text_cursor_position(Point::new(0, 0), clip, Some(dialog.dir_list.id())),
+        None
+    );
+    assert_eq!(
+        dialog.command_enabled_for(WidgetId::new(999), CM_OK, false),
+        None
+    );
+
+    let missing = current.join("missing");
+    let _ = dialog
+        .dir_input
+        .set_text_content(missing.to_string_lossy().to_string());
+    assert_eq!(
+        dialog.command_enabled_for(ok_button, CM_OK, false),
+        Some(false)
+    );
+
+    let _ = dialog
+        .dir_input
+        .set_text_content(current.to_string_lossy().to_string());
+    let mut clipboard = Some("ignored".to_string());
+    assert_eq!(
+        dialog.route_command_to(ok_button, CM_FILE_OPEN, &mut clipboard),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        dialog.route_command_to(ok_button, CM_OK, &mut clipboard),
+        EventResult::command(CM_OK).with_focus(dialog.dir_input.id())
+    );
+    assert_eq!(clipboard, Some("ignored".to_string()));
+
+    assert_eq!(
+        dialog.route_event_to(
+            WidgetId::new(999),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Enter,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        dialog.route_event_to(
+            dialog.id(),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Escape,
+                modifiers: Modifiers::default(),
+            }),
+        ),
+        EventResult::command(CM_CANCEL)
+    );
+
+    dialog.dir_list.last_clicked_item = Some(0);
+    assert!(dialog.cancel_pointer_interaction(dialog.dir_list.id()));
+    assert_eq!(dialog.dir_list.last_clicked_item, None);
+    assert!(dialog.cancel_pointer_interaction(dialog.id()));
+    assert!(!dialog.cancel_pointer_interaction(WidgetId::new(999)));
+
+    assert_eq!(
+        dialog.route_mouse_event_to(
+            WidgetId::new(999),
+            MouseEvent::Move {
+                position: Point::new(1, 1),
+            },
+            Point::new(0, 0),
+            clip,
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(
+        dialog.focus_target_at(Point::new(36, 6), Point::new(0, 0), clip),
+        Some(ok_button)
+    );
 }
 
 #[test]
