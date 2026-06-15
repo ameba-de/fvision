@@ -2104,6 +2104,104 @@ fn component_registry_expands_nested_instances() {
 }
 
 #[test]
+fn semantic_window_children_lower_sections_tabs_text_and_nested_windows() {
+    let spec = ui().window(
+        UiWindowSpec::new("Workspace")
+            .id(WidgetId::new(9_000))
+            .bounds(Rect::new(0, 0, 64, 22))
+            .text(UiTextSpec::new("Intro paragraph"))
+            .section(
+                UiSectionSpec::new("Details")
+                    .id(WidgetId::new(9_100))
+                    .text(UiTextSpec::new("Section body"))
+                    .form(
+                        form_spec("Profile")
+                            .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                            .action(FormActionSpec::action("save", "~S~ave").default()),
+                    ),
+            )
+            .tabs(
+                UiTabsSpec::new()
+                    .id(WidgetId::new(9_200))
+                    .page(
+                        UiTabPageSpec::new("First")
+                            .shortcut('f')
+                            .text(UiTextSpec::new("First tab")),
+                    )
+                    .page(
+                        UiTabPageSpec::new("Second")
+                            .disabled(true)
+                            .text(UiTextSpec::new("Second tab")),
+                    ),
+            )
+            .window(
+                UiWindowSpec::new("Nested")
+                    .bounds(Rect::new(36, 15, 24, 6))
+                    .text(UiTextSpec::new("Nested body")),
+            ),
+    );
+
+    let widgets = spec.clone().build().expect("mixed semantic UI builds");
+    assert_eq!(widgets.len(), 1);
+    let WidgetNode::Window(window) = &widgets[0] else {
+        panic!("root node should be a window");
+    };
+    assert_eq!(window.id(), WidgetId::new(9_000));
+
+    let mut root = Root::new(Rect::new(0, 0, 80, 28));
+    spec.build_into_root(&mut root)
+        .expect("mixed semantic UI builds into root");
+    let text = rendered_text(&root);
+    assert!(text.contains("Workspace"));
+    assert!(text.contains("Intro paragraph"));
+    assert!(text.contains("Details"));
+    assert!(text.contains("Section body"));
+    assert!(text.contains("Name"));
+    assert!(text.contains("Ada"));
+    assert!(text.contains("First"));
+    assert!(text.contains("First tab"));
+    assert!(text.contains("Nested"));
+    assert!(text.contains("Nested body"));
+}
+
+#[test]
+fn semantic_lowering_reports_unresolved_components_inside_composed_children() {
+    let tabbed = ui().tabs(
+        UiTabsSpec::new()
+            .page(UiTabPageSpec::new("Broken").component(component_instance("MissingInTab"))),
+    );
+    assert_eq!(
+        tabbed.build().unwrap_err(),
+        UiSpecError::InvalidTabs {
+            index: 0,
+            source: Box::new(UiSpecError::UnresolvedComponent {
+                index: 0,
+                name: "MissingInTab".to_string(),
+            }),
+        }
+    );
+
+    let windowed = ui().window(
+        UiWindowSpec::new("Broken")
+            .bounds(Rect::new(0, 0, 40, 10))
+            .section(UiSectionSpec::new("Inner").component(component_instance("MissingInSection"))),
+    );
+    assert_eq!(
+        windowed.build().unwrap_err(),
+        UiSpecError::InvalidWindow {
+            index: 0,
+            source: Box::new(UiSpecError::InvalidSection {
+                index: 0,
+                source: Box::new(UiSpecError::UnresolvedComponent {
+                    index: 0,
+                    name: "MissingInSection".to_string(),
+                }),
+            }),
+        }
+    );
+}
+
+#[test]
 fn component_registry_rejects_invalid_assignments() {
     let registry = UiComponentRegistry::from_components([component("ProfileView")
         .property(UiPropertySpec::bool("logs"))

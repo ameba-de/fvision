@@ -2353,6 +2353,20 @@ fn widget_node_window_shell_helpers_delegate_without_affecting_non_shells() {
     window.locate_tileable_window(Rect::new(3, 4, 18, 6));
     assert_eq!(window.bounds(), Rect::new(3, 4, 18, 6));
 
+    let mut edit_window: WidgetNode =
+        EditWindow::new(WidgetId::new(11), "Edit", Rect::new(4, 5, 30, 10), "alpha")
+            .with_number(8)
+            .into();
+    assert!(edit_window.is_tileable_window_shell());
+    assert!(edit_window.is_visible_window_shell());
+    assert_eq!(edit_window.window_list_title(), Some("Edit"));
+    assert_eq!(edit_window.window_number(), 8);
+    assert!(edit_window.hide_window_shell());
+    assert!(edit_window.is_hidden_window_shell());
+    assert!(edit_window.show_window_shell());
+    edit_window.locate_tileable_window(Rect::new(6, 7, 24, 8));
+    assert_eq!(edit_window.bounds(), Rect::new(6, 7, 24, 8));
+
     let mut text: WidgetNode =
         StaticText::new(WidgetId::new(20), Rect::new(0, 0, 4, 1), "Info").into();
     assert!(!text.is_dialog_shell());
@@ -2366,6 +2380,24 @@ fn widget_node_window_shell_helpers_delegate_without_affecting_non_shells() {
     let original_bounds = text.bounds();
     text.locate_tileable_window(Rect::new(9, 9, 9, 9));
     assert_eq!(text.bounds(), original_bounds);
+
+    let mut tab: WidgetNode = Tab::new(
+        WidgetId::new(21),
+        Rect::new(2, 3, 16, 6),
+        vec![TabPage::new("One")],
+    )
+    .into();
+    assert_eq!(tab.bounds(), Rect::new(2, 3, 16, 6));
+    tab.apply_root_resize(Rect::new(0, 0, 80, 25));
+    tab.update_desktop_bounds(Rect::new(0, 0, 80, 25));
+    assert_eq!(tab.bounds(), Rect::new(2, 3, 16, 6));
+
+    let mut scroller: WidgetNode =
+        Scroller::new(WidgetId::new(22), Rect::new(3, 4, 12, 3), "scroll").into();
+    assert_eq!(scroller.bounds(), Rect::new(3, 4, 12, 3));
+    scroller.apply_root_resize(Rect::new(0, 0, 80, 25));
+    scroller.update_desktop_bounds(Rect::new(0, 0, 80, 25));
+    assert_eq!(scroller.bounds(), Rect::new(3, 4, 12, 3));
 }
 
 #[test]

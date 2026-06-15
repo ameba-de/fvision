@@ -6,7 +6,10 @@ use std::{
 };
 
 use crate::{
-    core::{CM_HIDE, CM_TILE, CM_WINDOW_LIST, Point},
+    core::{
+        CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_HIDE, CM_NO, CM_OK,
+        CM_TILE, CM_WINDOW_LIST, CM_YES, Point,
+    },
     declarative::{
         FormData, FormDataError, FormState, button, checkbox, choice, dialog, input, select,
     },
@@ -75,6 +78,224 @@ const USER_TEXT_DOCUMENT: &str = r#"
         }
     }
 "#;
+
+#[test]
+fn standard_result_types_preserve_commands_and_payloads() {
+    let custom = CommandId::new(0x55AA);
+
+    assert_eq!(
+        MessageBoxResult::from_command(Some(CM_YES)),
+        MessageBoxResult::Yes
+    );
+    assert_eq!(
+        MessageBoxResult::from_command(Some(CM_NO)),
+        MessageBoxResult::No
+    );
+    assert_eq!(
+        MessageBoxResult::from_command(Some(CM_OK)),
+        MessageBoxResult::Ok
+    );
+    assert_eq!(
+        MessageBoxResult::from_command(Some(CM_CANCEL)),
+        MessageBoxResult::Cancel
+    );
+    assert_eq!(
+        MessageBoxResult::from_command(Some(custom)),
+        MessageBoxResult::Command(custom)
+    );
+    assert_eq!(
+        MessageBoxResult::from_command(None),
+        MessageBoxResult::Dismissed
+    );
+    assert_eq!(MessageBoxResult::Yes.command(), Some(CM_YES));
+    assert_eq!(MessageBoxResult::No.command(), Some(CM_NO));
+    assert_eq!(MessageBoxResult::Ok.command(), Some(CM_OK));
+    assert_eq!(MessageBoxResult::Cancel.command(), Some(CM_CANCEL));
+    assert_eq!(MessageBoxResult::Command(custom).command(), Some(custom));
+    assert_eq!(MessageBoxResult::Dismissed.command(), None);
+    assert!(MessageBoxResult::Yes.accepted());
+    assert!(MessageBoxResult::Ok.accepted());
+    assert!(!MessageBoxResult::No.accepted());
+    assert!(!MessageBoxResult::Cancel.accepted());
+
+    let input = InputBoxResult::from_command(Some(CM_OK), "Ada".into());
+    assert_eq!(input, InputBoxResult::Ok("Ada".into()));
+    assert_eq!(input.text(), "Ada");
+    assert_eq!(input.command(), Some(CM_OK));
+    assert_eq!(
+        InputBoxResult::from_command(Some(CM_CANCEL), "Grace".into()),
+        InputBoxResult::Cancel("Grace".into())
+    );
+    assert_eq!(
+        InputBoxResult::from_command(Some(custom), "Linus".into()),
+        InputBoxResult::Command {
+            command: custom,
+            text: "Linus".into(),
+        }
+    );
+    let dismissed = InputBoxResult::from_command(None, "Ken".into());
+    assert_eq!(dismissed.text(), "Ken");
+    assert_eq!(dismissed.command(), None);
+
+    for (command, expected) in [
+        (
+            Some(CM_FILE_OPEN),
+            FileDialogResult::Open("file.txt".into()),
+        ),
+        (
+            Some(CM_FILE_REPLACE),
+            FileDialogResult::Replace("file.txt".into()),
+        ),
+        (
+            Some(CM_FILE_CLEAR),
+            FileDialogResult::Clear("file.txt".into()),
+        ),
+        (Some(CM_CANCEL), FileDialogResult::Cancel("file.txt".into())),
+        (Some(CM_HELP), FileDialogResult::Help("file.txt".into())),
+        (None, FileDialogResult::Dismissed("file.txt".into())),
+    ] {
+        let result = FileDialogResult::from_command(command, "file.txt".into());
+        assert_eq!(result, expected);
+        assert_eq!(result.path(), "file.txt");
+        assert_eq!(result.command(), command);
+    }
+    let command_file = FileDialogResult::from_command(Some(custom), "custom.txt".into());
+    assert_eq!(command_file.path(), "custom.txt");
+    assert_eq!(command_file.command(), Some(custom));
+
+    for (command, expected_command) in [
+        (Some(CM_OK), Some(CM_OK)),
+        (Some(CM_CANCEL), Some(CM_CANCEL)),
+        (Some(CM_HELP), Some(CM_HELP)),
+        (Some(custom), Some(custom)),
+        (None, None),
+    ] {
+        let result =
+            ListDialogResult::from_command(command, vec!["one".into(), "two".into()], Some(1));
+        assert_eq!(result.command(), expected_command);
+        assert_eq!(result.state().items, ["one", "two"]);
+        assert_eq!(result.state().selected, Some(1));
+    }
+}
+
+#[test]
+fn application_caption_and_result_helpers_are_chainable() {
+    let file_captions = FileDialogCaptions::default().with_open("~L~oad");
+    let message_captions = MessageBoxCaptions::default().with_ok("~J~a");
+    let save_captions = SaveAsCaptions::default()
+        .with_dialog_title("Speichern")
+        .with_file_name_label("Datei")
+        .with_file_dialog(file_captions.clone())
+        .with_replace_prompt("Ersetzen?")
+        .with_replace_message_box(message_captions.clone());
+
+    assert_eq!(save_captions.dialog_title, "Speichern");
+    assert_eq!(save_captions.file_name_label, "Datei");
+    assert_eq!(save_captions.file_dialog, file_captions);
+    assert_eq!(save_captions.replace_prompt, "Ersetzen?");
+    assert_eq!(save_captions.replace_message_box, message_captions);
+
+    let chdir_captions = ChDirDialogCaptions::default().with_title("Ordner");
+    let invalid_box = MessageBoxCaptions::default().with_cancel("~A~bbruch");
+    let select_captions = SelectDirCaptions::default()
+        .with_dialog(chdir_captions.clone())
+        .with_invalid_directory_message("Kein Ordner")
+        .with_invalid_directory_message_box(invalid_box.clone());
+    assert_eq!(select_captions.dialog, chdir_captions);
+    assert_eq!(select_captions.invalid_directory_message, "Kein Ordner");
+    assert_eq!(select_captions.invalid_directory_message_box, invalid_box);
+
+    let window_captions = WindowListCaptions::default()
+        .with_title("Fenster")
+        .with_list_label("~F~enster")
+        .with_hidden_marker(" [versteckt]");
+    assert_eq!(window_captions.title, "Fenster");
+    assert_eq!(window_captions.list_label, "~F~enster");
+    assert_eq!(window_captions.hidden_marker, " [versteckt]");
+
+    let entry = WindowListEntry {
+        id: WidgetId::new(7),
+        title: "Editor".into(),
+        hidden: false,
+    };
+    let selected = WindowListResult::Selected(entry.clone());
+    assert_eq!(selected.selected(), Some(&entry));
+    assert_eq!(WindowListResult::Cancel.selected(), None);
+    assert_eq!(WindowListResult::Dismissed.selected(), None);
+    assert_eq!(WindowListResult::NoWindows.selected(), None);
+
+    assert_eq!(SaveAsResult::Saved("a.txt".into()).path(), "a.txt");
+    assert!(SaveAsResult::Saved("a.txt".into()).saved());
+    assert_eq!(SaveAsResult::Cancel("b.txt".into()).path(), "b.txt");
+    assert!(!SaveAsResult::Cancel("b.txt".into()).saved());
+
+    assert_eq!(SelectDirResult::Selected("/tmp".into()).directory(), "/tmp");
+    assert!(SelectDirResult::Selected("/tmp".into()).selected());
+    assert_eq!(SelectDirResult::Cancel("/".into()).directory(), "/");
+    assert!(!SelectDirResult::Cancel("/".into()).selected());
+}
+
+#[test]
+fn dialog_result_wrappers_expose_their_selected_values() {
+    let custom = CommandId::new(0x77AA);
+    let theme = Theme::dark();
+
+    for (command, expected) in [
+        (Some(CM_OK), ColorDialogResult::Ok(theme)),
+        (Some(CM_CANCEL), ColorDialogResult::Cancel(theme)),
+        (None, ColorDialogResult::Dismissed(theme)),
+        (
+            Some(custom),
+            ColorDialogResult::Command {
+                command: custom,
+                theme,
+            },
+        ),
+    ] {
+        let result = ColorDialogResult::from_command(command, theme);
+        assert_eq!(result, expected);
+        assert_eq!(result.theme(), &theme);
+    }
+
+    for (command, expected_command) in [
+        (Some(CM_OK), Some(CM_OK)),
+        (Some(CM_CANCEL), Some(CM_CANCEL)),
+        (Some(custom), Some(custom)),
+        (None, None),
+    ] {
+        let result = SpecialCharDialogResult::from_command(command, Some("◆".into()));
+        assert_eq!(result.command(), expected_command);
+        assert_eq!(result.selected(), Some("◆"));
+    }
+    assert_eq!(
+        SpecialCharDialogResult::from_command(Some(CM_OK), None).selected(),
+        None
+    );
+
+    let chdir = ChDirDialogResult::from_command(Some(CM_OK), "/tmp".into());
+    assert_eq!(chdir, ChDirDialogResult::Ok("/tmp".into()));
+    assert_eq!(chdir.directory(), "/tmp");
+    assert_eq!(
+        ChDirDialogResult::from_command(Some(CM_CANCEL), "/".into()),
+        ChDirDialogResult::Cancel("/".into())
+    );
+    assert_eq!(
+        ChDirDialogResult::from_command(Some(custom), "/var".into()),
+        ChDirDialogResult::Command {
+            command: custom,
+            directory: "/var".into(),
+        }
+    );
+    assert_eq!(
+        ChDirDialogResult::from_command(None, ".".into()),
+        ChDirDialogResult::Dismissed(".".into())
+    );
+
+    assert_eq!(EditColorsResult::Accepted(theme).theme(), &theme);
+    assert!(EditColorsResult::Accepted(theme).accepted());
+    assert_eq!(EditColorsResult::Cancel(theme).theme(), &theme);
+    assert!(!EditColorsResult::Cancel(theme).accepted());
+}
 
 fn write_user_text_form_file(name: &str) -> PathBuf {
     let mut path = std::env::temp_dir();

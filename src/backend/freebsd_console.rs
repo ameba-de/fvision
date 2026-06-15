@@ -382,6 +382,94 @@ mod tests {
     }
 
     #[test]
+    fn reset_clears_sticky_modifier_state() {
+        let mut state = FreeBsdConsoleInputState::default();
+
+        assert!(state.decode_byte(LEFT_ALT, None).is_none());
+        state.reset();
+        let Some(TerminalEvent::Key(event)) = state.decode_byte(0x10, None) else {
+            panic!("expected key event");
+        };
+
+        assert_eq!(event.code, KeyCode::Char('q'));
+        assert_eq!(event.modifiers, Modifiers::default());
+    }
+
+    #[test]
+    fn keymap_uses_plain_fallbacks_for_control_and_alt_layers() {
+        let mut keymap = unsafe { std::mem::zeroed::<FreeBsdConsoleKeyMap>() };
+        keymap.n_keys = NUM_KEYS as libc::c_ushort;
+        keymap.key[0x21].map[0] = 'f' as libc::c_uint;
+        keymap.key[0x21].map[1] = 'F' as libc::c_uint;
+        keymap.key[0x21].map[2] = 0x06;
+        keymap.key[0x21].map[4] = '@' as libc::c_uint;
+        keymap.key[0x21].spcl = 0x80 >> 2;
+
+        assert_eq!(keymap.char_for(0x21, Modifiers::default()), Some('f'));
+        assert_eq!(
+            keymap.char_for(
+                0x21,
+                Modifiers {
+                    shift: false,
+                    control: true,
+                    alt: false,
+                },
+            ),
+            Some('f')
+        );
+        assert_eq!(
+            keymap.char_for(
+                0x21,
+                Modifiers {
+                    shift: false,
+                    control: false,
+                    alt: true,
+                },
+            ),
+            Some('f')
+        );
+    }
+
+    #[test]
+    fn fallback_ascii_covers_number_letters_space_and_shifted_letters() {
+        assert_eq!(key(0x02).code, KeyCode::Char('1'));
+        assert_eq!(key(0x0b).code, KeyCode::Char('0'));
+        assert_eq!(key(0x11).code, KeyCode::Char('w'));
+        assert_eq!(key(0x32).code, KeyCode::Char('m'));
+        assert_eq!(key(0x39).code, KeyCode::Char(' '));
+
+        let mut state = FreeBsdConsoleInputState::default();
+        assert!(state.decode_byte(LEFT_SHIFT, None).is_none());
+        let Some(TerminalEvent::Key(event)) = state.decode_byte(0x2e, None) else {
+            panic!("expected key event");
+        };
+        assert_eq!(event.code, KeyCode::Char('C'));
+        assert!(event.modifiers.shift);
+    }
+
+    #[test]
+    fn decodes_escape_navigation_insert_delete_and_remaining_function_keys() {
+        for (scan_code, expected) in [
+            (0x01, KeyCode::Escape),
+            (0x41, KeyCode::Function(7)),
+            (0x42, KeyCode::Function(8)),
+            (0x43, KeyCode::Function(9)),
+            (0x44, KeyCode::Function(10)),
+            (0x5e, KeyCode::Home),
+            (0x5f, KeyCode::Up),
+            (0x60, KeyCode::PageUp),
+            (0x61, KeyCode::Left),
+            (0x62, KeyCode::Right),
+            (0x63, KeyCode::End),
+            (0x64, KeyCode::Down),
+            (0x66, KeyCode::Insert),
+            (0x67, KeyCode::Delete),
+        ] {
+            assert_eq!(key(scan_code).code, expected);
+        }
+    }
+
+    #[test]
     fn ignores_non_modifier_release_events() {
         let mut state = FreeBsdConsoleInputState::default();
 
