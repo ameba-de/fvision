@@ -5544,6 +5544,10 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - the largest production files are mostly dispatch/compatibility
         modules (`backend/mod.rs`, `app/mod.rs`, `widget_node.rs`, `root.rs`)
         rather than obvious accidental algorithmic hotspots
+      - `backend/mod.rs` and `app/mod.rs` no longer carry their large inline
+        test suites; those moved to sibling `tests.rs` modules so the runtime
+        facade files are easier to read while tests still have child-module
+        access to private internals
       - root rendering is cached and damage-based; ANSI output also caches the
         previous `Surface` and emits sparse diffs
       - output drivers intentionally clone surfaces for cache snapshots; Linux
