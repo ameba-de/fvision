@@ -1169,8 +1169,6 @@ impl Editor {
     }
 }
 
-pub type Memo = Editor;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileEditor {
     editor: Editor,

@@ -5518,3 +5518,29 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `cargo test` passes with 790 library tests and 2 doctests
       - `cargo clippy --all-targets -- -D warnings` passes
       - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` passes
+
+2026-06-15: pre-port API and complexity stabilization pass
+    - public API cleanup before treating Rust as the reference for other
+      language ports:
+      - removed the early `declarative::Node` enum from the public surface; it
+        was an unused scaffold from before the current `UiSpec` / `UiNodeSpec`
+        declarative model
+      - removed the `Memo = Editor` public alias so future ports do not need to
+        preserve a duplicate FV vocabulary name for the same control
+    - retained the current canonical declarative path:
+      - semantic builders and DSL parse into `FormSpec`, `UiSpec`,
+        `UiNodeSpec`, component specs, and schema/introspection views
+      - exact `Rect` bounds remain an escape hatch, not the primary authoring
+        model
+    - complexity/performance scan notes:
+      - the largest production files are mostly dispatch/compatibility
+        modules (`backend/mod.rs`, `app/mod.rs`, `widget_node.rs`, `root.rs`)
+        rather than obvious accidental algorithmic hotspots
+      - root rendering is cached and damage-based; ANSI output also caches the
+        previous `Surface` and emits sparse diffs
+      - output drivers intentionally clone surfaces for cache snapshots; Linux
+        console software mouse cursor currently clones the surface before
+        overlaying the pointer cell, which is simple and correct but worth
+        profiling if very large console mouse-motion workloads ever matter
+      - `cargo clippy --all-targets --all-features -- -W clippy::perf` reports
+        no performance-lint findings

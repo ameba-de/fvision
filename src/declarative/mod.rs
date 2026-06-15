@@ -207,50 +207,6 @@ pub fn button(label: impl Into<String>) -> ButtonBuilder {
     ButtonBuilder::new(label)
 }
 
-/// A first minimal declarative node enum.
-///
-/// This remains intentionally small; richer declarative UI should prefer the
-/// semantic builders in this module and compile down to ordinary widgets.
-#[allow(clippy::large_enum_variant)]
-#[derive(Debug, Clone)]
-pub enum Node {
-    Label(Label),
-    Button(Button),
-    InputLine(InputLine),
-    Dialog(Dialog),
-    Window(Window),
-}
-
-impl From<Label> for Node {
-    fn from(value: Label) -> Self {
-        Self::Label(value)
-    }
-}
-
-impl From<Button> for Node {
-    fn from(value: Button) -> Self {
-        Self::Button(value)
-    }
-}
-
-impl From<InputLine> for Node {
-    fn from(value: InputLine) -> Self {
-        Self::InputLine(value)
-    }
-}
-
-impl From<Dialog> for Node {
-    fn from(value: Dialog) -> Self {
-        Self::Dialog(value)
-    }
-}
-
-impl From<Window> for Node {
-    fn from(value: Window) -> Self {
-        Self::Window(value)
-    }
-}
-
 /// Starts a semantic declarative UI specification.
 ///
 /// This is the first data-shaped root above individual forms. It deliberately

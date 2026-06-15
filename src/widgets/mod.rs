@@ -54,7 +54,7 @@ pub use command_palette::{CommandPalette, CommandPaletteCaptions, CommandPalette
 pub use dialogs::{Dialog, TimedDialog, TimedDialogText, TimedMessageBox};
 pub use display_text::{ColoredText, ParamText, ParamTextArg, StaticText};
 pub use drop_down::DropDown;
-pub use editor::{EditWindow, Editor, EditorTabInput, FileEditor, Memo};
+pub use editor::{EditWindow, Editor, EditorTabInput, FileEditor};
 pub use events::{Feedback, FeedbackLevel};
 pub use file_dialog_support::FileInfoPane;
 pub use file_dialogs::{FileDialog, FileDialogCaptions};
