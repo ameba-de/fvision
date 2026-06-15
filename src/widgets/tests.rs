@@ -10772,7 +10772,7 @@ fn dark_theme_updates_existing_status_line_and_menu_bar_styles() {
     assert_eq!(root.theme().mode, ThemeMode::Dark);
     assert_eq!(
         surface.get(0, 0).unwrap().style.background,
-        Color::Rgb(0x25, 0x25, 0x26)
+        Color::Rgb(0x29, 0x29, 0x2A)
     );
     assert_eq!(
         surface.get(0, 7).unwrap().style.foreground,
