@@ -22,7 +22,7 @@ use super::chdir_dialogs::{
 use super::color_dialogs::CM_COLOR_APPLY;
 use super::file_dialog_support::FileDialogEntry;
 use super::file_dialogs::{all_files_pattern, normalize_file_dialog_path};
-use super::history::PopupTarget;
+use super::history::{DropDownPopupData, HistorySpec, PopupTarget};
 use super::root::RootRenderCacheMetrics;
 use super::special_chars::{official_emoji_topics, official_special_char_groups};
 
@@ -2563,6 +2563,185 @@ fn widget_node_scroll_area_delegates_nested_focus_hotkeys_and_text_lookup() {
 }
 
 #[test]
+fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
+    let clip = Rect::new(0, 0, 90, 40);
+    let history_spec = HistorySpec {
+        widget_id: WidgetId::new(12),
+        linked_input: WidgetId::new(13),
+        history_id: 77,
+        help_ctx: 177,
+    };
+    let window_node: WidgetNode = Window::new(WidgetId::new(10), "Host", Rect::new(2, 1, 50, 10))
+        .with_child(
+            History::new(
+                history_spec.widget_id,
+                Rect::new(2, 2, 3, 1),
+                history_spec.linked_input,
+                history_spec.history_id,
+            )
+            .with_help_ctx(history_spec.help_ctx)
+            .into(),
+        )
+        .with_child(
+            InputLine::new(history_spec.linked_input, Rect::new(6, 2, 12, 1), 20)
+                .with_text("Ada")
+                .into(),
+        )
+        .into();
+    assert_eq!(
+        window_node.history_spec_for_linked_input(
+            history_spec.linked_input,
+            Point::new(0, 0),
+            clip
+        ),
+        Some(history_spec)
+    );
+    assert_eq!(
+        window_node.input_line_bounds_for(history_spec.linked_input, Point::new(0, 0), clip),
+        Some(Rect::new(8, 3, 12, 1))
+    );
+    assert_eq!(
+        window_node.input_line_text_owned(history_spec.linked_input),
+        Some("Ada".to_string())
+    );
+
+    let mut history_specs = Vec::new();
+    window_node.collect_history_specs(&mut history_specs, Point::new(0, 0), clip);
+    assert_eq!(history_specs, vec![history_spec]);
+
+    let timed_node: WidgetNode =
+        TimedDialog::new(WidgetId::new(20), "Timed", Rect::new(3, 2, 42, 9), 5)
+            .with_child(
+                DropDown::new(WidgetId::new(21), Rect::new(2, 2, 12, 1), ["red", "blue"])
+                    .with_selected(1)
+                    .with_help_ctx(211)
+                    .into(),
+            )
+            .into();
+    assert_eq!(
+        timed_node.drop_down_popup_data(WidgetId::new(21), Point::new(0, 0), clip),
+        Some(DropDownPopupData {
+            widget_id: WidgetId::new(21),
+            bounds: Rect::new(5, 4, 12, 1),
+            help_ctx: 211,
+            items: vec!["red".to_string(), "blue".to_string()],
+            selected: 1,
+        })
+    );
+
+    let tab_node: WidgetNode = Tab::new(
+        WidgetId::new(30),
+        Rect::new(4, 3, 40, 10),
+        vec![
+            TabPage::new("~O~ne")
+                .with_child(
+                    BrowseInputLine::new(WidgetId::new(31), Rect::new(2, 2, 12, 1), 20, 88)
+                        .with_text("docs")
+                        .with_help_ctx(311)
+                        .into(),
+                )
+                .with_child(
+                    DropDown::new(
+                        WidgetId::new(32),
+                        Rect::new(2, 4, 10, 1),
+                        ["small", "large"],
+                    )
+                    .into(),
+                ),
+        ],
+    )
+    .into();
+    assert_eq!(
+        tab_node.input_line_bounds_for(WidgetId::new(31), Point::new(0, 0), clip),
+        Some(Rect::new(7, 8, 12, 1))
+    );
+    assert_eq!(
+        tab_node.input_line_text_owned(WidgetId::new(31)),
+        Some("docs".to_string())
+    );
+    assert_eq!(
+        tab_node.drop_down_popup_data(WidgetId::new(32), Point::new(0, 0), clip),
+        Some(DropDownPopupData {
+            widget_id: WidgetId::new(32),
+            bounds: Rect::new(7, 10, 10, 1),
+            help_ctx: HC_NO_CONTEXT,
+            items: vec!["small".to_string(), "large".to_string()],
+            selected: 0,
+        })
+    );
+    history_specs.clear();
+    tab_node.collect_history_specs(&mut history_specs, Point::new(0, 0), clip);
+    assert_eq!(
+        history_specs,
+        vec![HistorySpec {
+            widget_id: WidgetId::new(31),
+            linked_input: WidgetId::new(31),
+            history_id: 88,
+            help_ctx: 311,
+        }]
+    );
+
+    let root = test_temp_directory("widget-node-recursive-lookups");
+    let selected_file = root.join("notes.txt");
+    fs::write(&selected_file, "hello").expect("write selected file");
+    let file_node: WidgetNode = FileDialog::new(
+        WidgetId::new(40),
+        root.join("*").display().to_string(),
+        "Open",
+        "~N~ame",
+        FD_OPEN_BUTTON,
+        9,
+    )
+    .with_file_name_text("notes.txt")
+    .into();
+    assert_eq!(
+        file_node.input_line_text_owned(WidgetId::new(41)),
+        Some("notes.txt".to_string())
+    );
+    assert_eq!(
+        file_node.history_spec_for_linked_input(WidgetId::new(41), Point::new(0, 0), clip),
+        Some(HistorySpec {
+            widget_id: WidgetId::new(43),
+            linked_input: WidgetId::new(41),
+            history_id: 9,
+            help_ctx: HC_NO_CONTEXT,
+        })
+    );
+    assert_eq!(
+        file_node.file_dialog_selected_path_owned(WidgetId::new(40)),
+        Some(normalized_expected_path(&selected_file))
+    );
+
+    let current = root.join("current");
+    fs::create_dir_all(&current).expect("create selected directory");
+    let canonical_current = current.canonicalize().unwrap_or_else(|_| current.clone());
+    let chdir_node: WidgetNode = ChDirDialog::new(WidgetId::new(50), 19)
+        .with_directory(&current)
+        .into();
+    assert_eq!(
+        chdir_node.input_line_text_owned(WidgetId::new(51)),
+        Some(directory_string_without_trailing_separator(&current))
+    );
+    assert_eq!(
+        chdir_node.history_spec_for_linked_input(WidgetId::new(51), Point::new(0, 0), clip),
+        Some(HistorySpec {
+            widget_id: WidgetId::new(53),
+            linked_input: WidgetId::new(51),
+            history_id: 19,
+            help_ctx: HC_NO_CONTEXT,
+        })
+    );
+    assert_eq!(
+        chdir_node.file_dialog_selected_path_owned(WidgetId::new(50)),
+        Some(directory_string_with_trailing_separator(&canonical_current))
+    );
+    assert_eq!(
+        chdir_node.ch_dir_dialog_selected_directory_owned(WidgetId::new(50)),
+        Some(directory_string_with_trailing_separator(&canonical_current))
+    );
+}
+
+#[test]
 fn colored_text_uses_explicit_attribute_in_color_mode() {
     let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Color", 0x1E);
     text.apply_theme(
@@ -3579,6 +3758,13 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         case.node.apply_theme(&theme);
         case.node
             .apply_theme_in_context(&theme, ControlThemeContext::Dialog(PaletteFamily::Primary));
+        let dialog_controls =
+            theme.control_themes(ControlThemeContext::Dialog(PaletteFamily::Secondary));
+        case.node.apply_theme_with_controls(
+            &theme,
+            ControlThemeContext::Dialog(PaletteFamily::Secondary),
+            &dialog_controls,
+        );
         assert_eq!(
             case.node.route_event_to(WidgetId::new(9999), &key),
             EventResult::ignored(),
