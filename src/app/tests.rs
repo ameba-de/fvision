@@ -1516,6 +1516,87 @@ fn run_with_driver_enters_and_exits_combined_host() {
 }
 
 #[test]
+fn run_until_command_with_drivers_returns_bubbled_command_and_cleans_up() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let command = CommandId::new(0x6001);
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Command(
+        command,
+    )]));
+    let mut output = MemoryOutputDriver::new(Size::new(82, 26));
+
+    let result = app
+        .run_until_command_with_drivers(&mut input, &mut output)
+        .expect("command loop returns bubbled command");
+
+    assert_eq!(result, Some(command));
+    assert_eq!(app.bounds(), Rect::new(0, 0, 82, 26));
+    assert_eq!(input.enter_count(), 1);
+    assert_eq!(input.exit_count(), 1);
+    assert_eq!(output.enter_count(), 1);
+    assert_eq!(output.finish_count(), 1);
+    assert_eq!(output.exit_count(), 1);
+    assert!(output.render_count() >= 1);
+}
+
+#[test]
+fn run_command_loop_reuses_session_across_commands_until_callback_stops() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let first = CommandId::new(0x6002);
+    let second = CommandId::new(0x6003);
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Command(first),
+        Event::Command(second),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(84, 27));
+    let mut seen = Vec::new();
+
+    app.run_command_loop_with_drivers(&mut input, &mut output, |app, command, input, output| {
+        seen.push(command);
+        assert_eq!(app.bounds(), Rect::new(0, 0, 84, 27));
+        assert_eq!(input.enter_count(), 1);
+        assert_eq!(output.enter_count(), 1);
+        Ok(command != second)
+    })
+    .expect("persistent command loop exits when callback stops it");
+
+    assert_eq!(seen, vec![first, second]);
+    assert_eq!(input.enter_count(), 1);
+    assert_eq!(input.exit_count(), 1);
+    assert_eq!(output.enter_count(), 1);
+    assert_eq!(output.finish_count(), 1);
+    assert_eq!(output.exit_count(), 1);
+    assert!(output.render_count() >= 2);
+}
+
+#[test]
+fn run_command_loop_with_driver_uses_combined_host_and_callback_result() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let command = CommandId::new(0x6004);
+    let mut driver = MemoryDriver::new(
+        MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Command(
+            command,
+        )])),
+        MemoryOutputDriver::new(Size::new(86, 28)),
+    );
+    let mut seen = None;
+
+    app.run_command_loop_with_driver(&mut driver, |_app, command, input, output| {
+        seen = Some(command);
+        assert!(input.read_event_timeout(Duration::ZERO)?.is_none());
+        assert_eq!(output.size()?, Size::new(86, 28));
+        Ok(false)
+    })
+    .expect("combined host command loop exits when callback stops it");
+
+    assert_eq!(seen, Some(command));
+    assert_eq!(driver.input().enter_count(), 1);
+    assert_eq!(driver.input().exit_count(), 1);
+    assert_eq!(driver.output().enter_count(), 1);
+    assert_eq!(driver.output().finish_count(), 1);
+    assert_eq!(driver.output().exit_count(), 1);
+}
+
+#[test]
 fn clock_views_enable_periodic_redraws() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     assert_eq!(periodic_redraw_timeout(app.root()), None);
@@ -1577,6 +1658,54 @@ fn execute_modal_with_drivers_restores_non_modal_tree_after_completion() {
 
     assert_eq!(result, Some(CM_OK));
     assert_eq!(app.root().modal_child(), None);
+}
+
+#[test]
+fn execute_modal_rejects_nested_modal_without_entering_drivers() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    assert!(
+        app.root_mut()
+            .begin_modal(MessageBox::new(WidgetId::new(1), "Busy", MF_OK_BUTTON).into())
+    );
+    let mut input =
+        MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Enter)]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let error = app
+        .execute_modal_with_drivers(
+            MessageBox::new(WidgetId::new(2), "Nested", MF_OK_BUTTON),
+            &mut input,
+            &mut output,
+        )
+        .expect_err("second modal should be rejected before driver entry");
+
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert_eq!(app.root().modal_child(), Some(WidgetId::new(1)));
+    assert_eq!(input.enter_count(), 0);
+    assert_eq!(output.enter_count(), 0);
+    assert_eq!(output.finish_count(), 0);
+}
+
+#[test]
+fn input_box_cancel_returns_current_text_and_cleans_up_modal() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input =
+        MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Escape)]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .input_box_with_drivers(
+            InputBox::new(WidgetId::new(20), "Name", "~N~ame", 32).with_text("Ada"),
+            &mut input,
+            &mut output,
+        )
+        .expect("input box cancel returns typed result");
+
+    assert_eq!(result, InputBoxResult::Cancel("Ada".to_string()));
+    assert_eq!(app.root().modal_child(), None);
+    assert_eq!(input.enter_count(), 1);
+    assert_eq!(input.exit_count(), 1);
+    assert_eq!(output.finish_count(), 1);
 }
 
 #[test]
