@@ -117,7 +117,7 @@ fn dark_control_theme(background: Color, field_background: Color) -> ControlThem
         },
         history: HistoryTheme {
             arrow_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE),
-            side_style: dark_style(DARK_MUTED, DARK_BORDER),
+            side_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE),
         },
         drop_down: DropDownTheme {
             normal_style: field,
@@ -2041,10 +2041,10 @@ impl Default for Theme {
 mod tests {
     use super::{
         Color, ControlThemeContext, ControlThemeSet, DARK_ACCENT, DARK_ACCENT_ACTIVE,
-        DARK_ALERT_DIALOG, DARK_BORDER, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG,
-        DARK_FOREGROUND, DARK_GREEN, DARK_MUTED, DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION,
-        DARK_SHADOW, DARK_WINDOW, FrameTheme, MenuBarTheme, MenuPopupTheme, PaletteFamily,
-        ScrollBarTheme, StatusLineTheme, Style, Theme, ThemeMode, dos_style, palette_color,
+        DARK_ALERT_DIALOG, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG, DARK_FOREGROUND,
+        DARK_GREEN, DARK_MUTED, DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW,
+        DARK_WINDOW, FrameTheme, MenuBarTheme, MenuPopupTheme, PaletteFamily, ScrollBarTheme,
+        StatusLineTheme, Style, Theme, ThemeMode, dos_style, palette_color,
     };
 
     fn assert_achromatic_color(name: &str, color: Color) {
@@ -2763,7 +2763,7 @@ mod tests {
         );
         assert_eq!(
             theme.dialog_controls.history.side_style,
-            Style::new(DARK_MUTED, DARK_BORDER)
+            Style::new(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE)
         );
         assert_eq!(
             theme.dialog_controls.history.arrow_style,
