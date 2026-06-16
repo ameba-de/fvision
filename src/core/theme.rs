@@ -1594,6 +1594,19 @@ impl Theme {
                     ..self.scrollbar
                 }
             }
+            (ThemeMode::Dark, ControlThemeContext::Dialog(family)) => {
+                let background = match family {
+                    PaletteFamily::Secondary => DARK_ALERT_DIALOG,
+                    PaletteFamily::Primary | PaletteFamily::Tertiary => DARK_DIALOG,
+                };
+                ScrollBarTheme {
+                    track_style: dark_style(DARK_MUTED, background),
+                    arrow_style: dark_style(DARK_BRIGHT_FOREGROUND, background),
+                    thumb_style: dark_style(DARK_ACCENT, background),
+                    disabled_track_style: dark_style(DARK_BORDER, background),
+                    ..self.scrollbar
+                }
+            }
             (ThemeMode::BlackWhite, ControlThemeContext::Window(_)) => ScrollBarTheme {
                 track_style: dos_style(0x70),
                 arrow_style: dos_style(0x70),
@@ -2745,6 +2758,26 @@ mod tests {
         assert_eq!(
             theme.dialog_controls.input_line.selection_style,
             Style::new(DARK_BRIGHT_FOREGROUND, DARK_SELECTION)
+        );
+        let dialog_scrollbar =
+            theme.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));
+        assert_eq!(
+            dialog_scrollbar.track_style,
+            Style::new(DARK_MUTED, DARK_DIALOG)
+        );
+        assert_eq!(
+            dialog_scrollbar.thumb_style,
+            Style::new(DARK_ACCENT, DARK_DIALOG)
+        );
+        let alert_scrollbar =
+            theme.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Secondary));
+        assert_eq!(
+            alert_scrollbar.track_style,
+            Style::new(DARK_MUTED, DARK_ALERT_DIALOG)
+        );
+        assert_eq!(
+            alert_scrollbar.thumb_style,
+            Style::new(DARK_ACCENT, DARK_ALERT_DIALOG)
         );
         assert_eq!(
             theme
