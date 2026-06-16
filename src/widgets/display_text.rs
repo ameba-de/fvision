@@ -2,23 +2,29 @@ use crate::core::{Cell, Color, ControlThemeSet, Point, Rect, Style, Surface, The
 
 use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId, colored_text_dos_style};
 
-fn wrapped_static_text_lines(text: &str, width: usize) -> Vec<String> {
+fn wrapped_static_text_lines(text: &str, width: usize) -> Vec<(String, bool)> {
     if width == 0 {
         return Vec::new();
     }
 
     let mut lines = Vec::new();
     for raw_line in text.split('\n') {
-        if raw_line.is_empty() {
-            lines.push(String::new());
+        let raw_line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let (centered, mut remaining) = if let Some(stripped) = raw_line.strip_prefix('\u{3}') {
+            (true, stripped.trim_end())
+        } else {
+            (false, raw_line.trim_end())
+        };
+
+        if remaining.is_empty() {
+            lines.push((String::new(), centered));
             continue;
         }
 
-        let mut remaining = raw_line.trim_end();
         while !remaining.is_empty() {
             let char_count = remaining.chars().count();
             if char_count <= width {
-                lines.push(remaining.to_string());
+                lines.push((remaining.to_string(), centered));
                 break;
             }
 
@@ -35,12 +41,22 @@ fn wrapped_static_text_lines(text: &str, width: usize) -> Vec<String> {
                 .filter(|index| *index > 0)
                 .unwrap_or(split_byte);
 
-            lines.push(remaining[..break_at].trim_end().to_string());
+            lines.push((remaining[..break_at].trim_end().to_string(), centered));
             remaining = remaining[break_at..].trim_start();
         }
     }
 
     lines
+}
+
+fn centered_text_x(bounds: Rect, text: &str, centered: bool) -> i32 {
+    let width = bounds.size.width as usize;
+    let line_width = text.chars().count();
+    if centered && line_width < width {
+        bounds.left() + ((width - line_width) / 2) as i32
+    } else {
+        bounds.left()
+    }
 }
 
 fn clear_bounds(
@@ -114,7 +130,7 @@ impl StaticText {
         self.style.apply_theme(controls.static_text_style);
     }
 
-    fn wrapped_lines(&self, width: usize) -> Vec<String> {
+    fn wrapped_lines(&self, width: usize) -> Vec<(String, bool)> {
         wrapped_static_text_lines(&self.text, width)
     }
 
@@ -139,7 +155,7 @@ impl StaticText {
             clipped_bounds,
         );
 
-        for (line_index, line) in self
+        for (line_index, (line, centered)) in self
             .wrapped_lines(absolute_bounds.size.width as usize)
             .into_iter()
             .enumerate()
@@ -150,7 +166,7 @@ impl StaticText {
             }
 
             surface.write_text(
-                Point::new(absolute_bounds.left(), y),
+                Point::new(centered_text_x(absolute_bounds, &line, centered), y),
                 &line,
                 style,
                 surface_origin,
@@ -380,7 +396,7 @@ impl ParamText {
             clipped_bounds,
         );
 
-        for (line_index, line) in
+        for (line_index, (line, centered)) in
             wrapped_static_text_lines(&self.formatted_text(), absolute_bounds.size.width as usize)
                 .into_iter()
                 .enumerate()
@@ -391,7 +407,7 @@ impl ParamText {
             }
 
             surface.write_text(
-                Point::new(absolute_bounds.left(), y),
+                Point::new(centered_text_x(absolute_bounds, &line, centered), y),
                 &line,
                 style,
                 surface_origin,
@@ -526,50 +542,7 @@ impl ColoredText {
     }
 
     fn wrapped_lines(&self, width: usize) -> Vec<(String, bool)> {
-        if width == 0 {
-            return Vec::new();
-        }
-
-        let mut lines = Vec::new();
-        for raw_line in self.text.split('\n') {
-            let raw_line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-            let (centered, mut remaining) = if let Some(stripped) = raw_line.strip_prefix('\u{3}') {
-                (true, stripped.trim_end())
-            } else {
-                (false, raw_line.trim_end())
-            };
-
-            if remaining.is_empty() {
-                lines.push((String::new(), centered));
-                continue;
-            }
-
-            while !remaining.is_empty() {
-                let char_count = remaining.chars().count();
-                if char_count <= width {
-                    lines.push((remaining.to_string(), centered));
-                    break;
-                }
-
-                let split_byte = remaining
-                    .char_indices()
-                    .nth(width)
-                    .map_or(remaining.len(), |(index, _)| index);
-                let candidate = &remaining[..split_byte];
-                let break_at = candidate
-                    .char_indices()
-                    .rev()
-                    .find(|(_, ch)| ch.is_whitespace())
-                    .map(|(index, _)| index)
-                    .filter(|index| *index > 0)
-                    .unwrap_or(split_byte);
-
-                lines.push((remaining[..break_at].trim_end().to_string(), centered));
-                remaining = remaining[break_at..].trim_start();
-            }
-        }
-
-        lines
+        wrapped_static_text_lines(&self.text, width)
     }
 
     pub(super) fn draw(
@@ -599,14 +572,8 @@ impl ColoredText {
             if y >= absolute_bounds.bottom() {
                 break;
             }
-            let line_width = line.chars().count();
-            let x = if centered && line_width < width {
-                absolute_bounds.left() + ((width - line_width) / 2) as i32
-            } else {
-                absolute_bounds.left()
-            };
             surface.write_text(
-                Point::new(x, y),
+                Point::new(centered_text_x(absolute_bounds, &line, centered), y),
                 &line,
                 style,
                 surface_origin,

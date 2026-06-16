@@ -2801,6 +2801,34 @@ fn colored_text_supports_center_marker() {
 }
 
 #[test]
+fn static_and_param_text_support_center_marker_without_rendering_it() {
+    let mut surface = Surface::new(Size::new(12, 2));
+
+    StaticText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "\u{3}Hi").draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 12, 2),
+        Point::new(0, 0),
+    );
+    ParamText::new(WidgetId::new(2), Rect::new(0, 1, 12, 1), "\u{3}%s")
+        .with_params(vec![ParamTextArg::from("Yo")])
+        .draw(
+            &mut surface,
+            Point::new(0, 0),
+            Rect::new(0, 0, 12, 2),
+            Point::new(0, 0),
+        );
+
+    assert_eq!(surface.get(5, 0).unwrap().symbol, "H");
+    assert_eq!(surface.get(6, 0).unwrap().symbol, "i");
+    assert_eq!(surface.get(5, 1).unwrap().symbol, "Y");
+    assert_eq!(surface.get(6, 1).unwrap().symbol, "o");
+    for row in surface.rows() {
+        assert!(row.iter().all(|cell| cell.symbol != "\u{3}"));
+    }
+}
+
+#[test]
 fn colored_text_clears_bounds_wraps_lines_and_strips_dos_line_endings() {
     let style = Style::new(Color::Rgb(1, 2, 3), Color::Rgb(4, 5, 6));
     let text = ColoredText::new_with_style(
