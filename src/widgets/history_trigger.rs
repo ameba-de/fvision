@@ -87,11 +87,7 @@ impl History {
             return;
         };
 
-        let symbols = if self.pressed {
-            ["▐", "▼", "▌"]
-        } else {
-            ["▌", "▼", "▐"]
-        };
+        let symbols = [" ", "▼", " "];
 
         for offset in 0..self.bounds.size.width as i32 {
             let position = absolute_bounds.origin.offset(offset, 0);

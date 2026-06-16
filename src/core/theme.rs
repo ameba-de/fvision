@@ -117,7 +117,7 @@ fn dark_control_theme(background: Color, field_background: Color) -> ControlThem
         },
         history: HistoryTheme {
             arrow_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE),
-            side_style: dark_style(DARK_MUTED, field_background),
+            side_style: dark_style(DARK_MUTED, DARK_BORDER),
         },
         drop_down: DropDownTheme {
             normal_style: field,
@@ -1147,11 +1147,11 @@ impl Theme {
         theme.dialog_controls.input_line.invalid_style = dos_style(0x0F).with_bold(true);
         theme.dialog_controls.input_line.selection_style = dos_style(0x70);
         theme.dialog_controls.history.side_style = dos_style(0x07);
-        theme.dialog_controls.history.arrow_style = dos_style(0x70);
+        theme.dialog_controls.history.arrow_style = dos_style(0x0F);
         theme.dialog_controls.drop_down.normal_style = dos_style(0x07);
         theme.dialog_controls.drop_down.focused_style = dos_style(0x70);
         theme.dialog_controls.drop_down.divider_style = dos_style(0x07);
-        theme.dialog_controls.drop_down.arrow_style = dos_style(0x70);
+        theme.dialog_controls.drop_down.arrow_style = dos_style(0x0F);
         theme.dialog_controls.progress_bar.empty_style = dos_style(0x07);
         theme.dialog_controls.progress_bar.filled_style = dos_style(0x70);
         theme.dialog_controls.progress_bar.label_style = dos_style(0x0F);
@@ -1256,11 +1256,11 @@ impl Theme {
         theme.dialog_controls.input_line.focused_style = dos_style(0x07);
         theme.dialog_controls.input_line.cursor_style = dos_style(0x07).with_reverse(true);
         theme.dialog_controls.history.side_style = dos_style(0x07);
-        theme.dialog_controls.history.arrow_style = dos_style(0x70);
+        theme.dialog_controls.history.arrow_style = dos_style(0x0F);
         theme.dialog_controls.drop_down.normal_style = dos_style(0x07);
         theme.dialog_controls.drop_down.focused_style = dos_style(0x70);
         theme.dialog_controls.drop_down.divider_style = dos_style(0x07);
-        theme.dialog_controls.drop_down.arrow_style = dos_style(0x70);
+        theme.dialog_controls.drop_down.arrow_style = dos_style(0x0F);
         theme.dialog_controls.progress_bar.empty_style = dos_style(0x07);
         theme.dialog_controls.progress_bar.filled_style = dos_style(0x70);
         theme.dialog_controls.progress_bar.label_style = dos_style(0x0F);
@@ -2040,11 +2040,11 @@ impl Default for Theme {
 #[cfg(test)]
 mod tests {
     use super::{
-        Color, ControlThemeContext, ControlThemeSet, DARK_ACCENT, DARK_ALERT_DIALOG,
-        DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG, DARK_FOREGROUND, DARK_GREEN, DARK_MUTED,
-        DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW, DARK_WINDOW, FrameTheme,
-        MenuBarTheme, MenuPopupTheme, PaletteFamily, ScrollBarTheme, StatusLineTheme, Style, Theme,
-        ThemeMode, dos_style, palette_color,
+        Color, ControlThemeContext, ControlThemeSet, DARK_ACCENT, DARK_ACCENT_ACTIVE,
+        DARK_ALERT_DIALOG, DARK_BORDER, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG,
+        DARK_FOREGROUND, DARK_GREEN, DARK_MUTED, DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION,
+        DARK_SHADOW, DARK_WINDOW, FrameTheme, MenuBarTheme, MenuPopupTheme, PaletteFamily,
+        ScrollBarTheme, StatusLineTheme, Style, Theme, ThemeMode, dos_style, palette_color,
     };
 
     fn assert_achromatic_color(name: &str, color: Color) {
@@ -2455,8 +2455,9 @@ mod tests {
             theme.dialog_controls.input_line.selection_style,
             dos_style(0x70)
         );
-        assert_eq!(theme.dialog_controls.history.arrow_style, dos_style(0x70));
+        assert_eq!(theme.dialog_controls.history.arrow_style, dos_style(0x0F));
         assert_eq!(theme.dialog_controls.history.side_style, dos_style(0x07));
+        assert_eq!(theme.dialog_controls.drop_down.arrow_style, dos_style(0x0F));
 
         assert_eq!(theme.dialog_controls.cluster.normal_style, dos_style(0x07));
         assert_eq!(
@@ -2541,8 +2542,9 @@ mod tests {
             theme.dialog_controls.input_line.selection_style,
             dos_style(0x70)
         );
-        assert_eq!(theme.dialog_controls.history.arrow_style, dos_style(0x70));
+        assert_eq!(theme.dialog_controls.history.arrow_style, dos_style(0x0F));
         assert_eq!(theme.dialog_controls.history.side_style, dos_style(0x07));
+        assert_eq!(theme.dialog_controls.drop_down.arrow_style, dos_style(0x0F));
 
         assert_eq!(theme.dialog_controls.cluster.normal_style, dos_style(0x07));
         assert_eq!(
@@ -2758,6 +2760,18 @@ mod tests {
         assert_eq!(
             theme.dialog_controls.input_line.selection_style,
             Style::new(DARK_BRIGHT_FOREGROUND, DARK_SELECTION)
+        );
+        assert_eq!(
+            theme.dialog_controls.history.side_style,
+            Style::new(DARK_MUTED, DARK_BORDER)
+        );
+        assert_eq!(
+            theme.dialog_controls.history.arrow_style,
+            Style::new(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE)
+        );
+        assert_eq!(
+            theme.dialog_controls.drop_down.arrow_style,
+            Style::new(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE)
         );
         let dialog_scrollbar =
             theme.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));

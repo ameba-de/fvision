@@ -1,4 +1,4 @@
-use crate::core::{Color, ControlThemeSet, Point, Rect, Style, Surface, Theme, ThemeMode};
+use crate::core::{Cell, Color, ControlThemeSet, Point, Rect, Style, Surface, Theme, ThemeMode};
 
 use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId, colored_text_dos_style};
 
@@ -41,6 +41,25 @@ fn wrapped_static_text_lines(text: &str, width: usize) -> Vec<String> {
     }
 
     lines
+}
+
+fn clear_bounds(
+    surface: &mut Surface,
+    bounds: Rect,
+    style: Style,
+    surface_origin: Point,
+    clip: Rect,
+) {
+    for y in bounds.top()..bounds.bottom() {
+        for x in bounds.left()..bounds.right() {
+            let _ = surface.write_cell(
+                Point::new(x, y),
+                Cell::new(" ", style),
+                surface_origin,
+                clip,
+            );
+        }
+    }
 }
 
 /// A simple passive text widget.
@@ -110,6 +129,15 @@ impl StaticText {
         let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
             return;
         };
+        let style = self.style.resolve();
+
+        clear_bounds(
+            surface,
+            absolute_bounds,
+            style,
+            surface_origin,
+            clipped_bounds,
+        );
 
         for (line_index, line) in self
             .wrapped_lines(absolute_bounds.size.width as usize)
@@ -124,7 +152,7 @@ impl StaticText {
             surface.write_text(
                 Point::new(absolute_bounds.left(), y),
                 &line,
-                self.style.resolve(),
+                style,
                 surface_origin,
                 clipped_bounds,
             );
@@ -342,6 +370,15 @@ impl ParamText {
         let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
             return;
         };
+        let style = self.style.resolve();
+
+        clear_bounds(
+            surface,
+            absolute_bounds,
+            style,
+            surface_origin,
+            clipped_bounds,
+        );
 
         for (line_index, line) in
             wrapped_static_text_lines(&self.formatted_text(), absolute_bounds.size.width as usize)
@@ -356,7 +393,7 @@ impl ParamText {
             surface.write_text(
                 Point::new(absolute_bounds.left(), y),
                 &line,
-                self.style.resolve(),
+                style,
                 surface_origin,
                 clipped_bounds,
             );
@@ -549,16 +586,13 @@ impl ColoredText {
         let style = self.style();
         let width = absolute_bounds.size.width as usize;
 
-        for row in 0..absolute_bounds.size.height as i32 {
-            let y = absolute_bounds.top() + row;
-            surface.write_text(
-                Point::new(absolute_bounds.left(), y),
-                &" ".repeat(width),
-                style,
-                surface_origin,
-                clipped_bounds,
-            );
-        }
+        clear_bounds(
+            surface,
+            absolute_bounds,
+            style,
+            surface_origin,
+            clipped_bounds,
+        );
 
         for (line_index, (line, centered)) in self.wrapped_lines(width).into_iter().enumerate() {
             let y = absolute_bounds.top() + line_index as i32;

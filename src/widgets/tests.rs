@@ -3332,6 +3332,11 @@ fn static_and_param_text_metadata_wrapping_and_clipping_are_stable() {
     assert_eq!(surface.get(1, 1).unwrap().symbol, "a");
     assert_eq!(surface.get(1, 2).unwrap().symbol, "c");
     assert_eq!(surface.get(1, 3).unwrap().symbol, " ");
+    assert_eq!(surface.get(4, 1).unwrap().symbol, " ");
+    assert_eq!(
+        surface.get(4, 1).unwrap().style,
+        theme.desktop_controls.static_text_style
+    );
 
     let before = surface.clone();
     StaticText::new(WidgetId::new(2), Rect::new(0, 0, 0, 2), "hidden").draw(
@@ -3358,6 +3363,40 @@ fn static_and_param_text_metadata_wrapping_and_clipping_are_stable() {
     );
     assert_eq!(surface.get(1, 1).unwrap().symbol, "w");
     assert_eq!(surface.get(1, 2).unwrap().symbol, "9");
+    assert_eq!(surface.get(2, 2).unwrap().symbol, " ");
+    assert_eq!(
+        surface.get(2, 2).unwrap().style,
+        Theme::default().desktop_controls.label.normal_style
+    );
+}
+
+#[test]
+fn static_and_param_text_erase_stale_glyphs_on_partial_redraws() {
+    let theme = Theme::default();
+    let style = theme.desktop_controls.static_text_style;
+    let clip = Rect::new(0, 0, 20, 2);
+    let mut surface = Surface::new(Size::new(20, 2));
+
+    let long_static = StaticText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "samples");
+    long_static.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
+    let short_static = StaticText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "s");
+    short_static.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
+    assert_eq!(surface.get(0, 0).unwrap().symbol, "s");
+    assert_eq!(surface.get(1, 0).unwrap().symbol, " ");
+    assert_eq!(surface.get(1, 0).unwrap().style, style);
+
+    let long_param = ParamText::new(WidgetId::new(2), Rect::new(0, 1, 18, 1), "%s")
+        .with_params(vec![ParamTextArg::from("formatted live")]);
+    long_param.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
+    let short_param = ParamText::new(WidgetId::new(2), Rect::new(0, 1, 18, 1), "%s")
+        .with_params(vec![ParamTextArg::from("f")]);
+    short_param.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
+    assert_eq!(surface.get(0, 1).unwrap().symbol, "f");
+    assert_eq!(surface.get(1, 1).unwrap().symbol, " ");
+    assert_eq!(
+        surface.get(1, 1).unwrap().style,
+        Theme::default().desktop_controls.label.normal_style
+    );
 }
 
 #[test]
@@ -13343,6 +13382,18 @@ fn history_trigger_handles_keyboard_pointer_cancel_and_clipping() {
         Some(WidgetId::new(2))
     );
     assert_eq!(history.hit_test(hit, origin, clip), Some(WidgetId::new(3)));
+
+    let theme = Theme::dark();
+    history.apply_control_theme(&theme.dialog_controls);
+    let mut surface = Surface::new(Size::new(40, 12));
+    history.draw(&mut surface, origin, clip, Point::new(0, 0), None);
+    assert_eq!(surface.get(11, 5).unwrap().symbol, " ");
+    assert_eq!(surface.get(12, 5).unwrap().symbol, "▼");
+    assert_eq!(surface.get(13, 5).unwrap().symbol, " ");
+    assert_eq!(
+        surface.get(12, 5).unwrap().style,
+        theme.dialog_controls.history.arrow_style
+    );
 
     let down = history.route_mouse_event_to(
         WidgetId::new(3),
