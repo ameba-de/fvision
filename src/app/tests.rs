@@ -1878,6 +1878,28 @@ fn edit_colors_ok_keeps_modal_result_theme_and_clears_modal() {
 }
 
 #[test]
+fn edit_colors_allows_dark_theme_mode() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let original = Theme::dark();
+    app.set_theme(original);
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+        KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        },
+    )]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .edit_colors_with_drivers(&mut input, &mut output)
+        .expect("edit_colors should allow dark mode");
+
+    assert_eq!(result, EditColorsResult::Cancel(original));
+    assert_eq!(app.root().theme(), &original);
+    assert_eq!(app.root().modal_child(), None);
+}
+
+#[test]
 fn edit_colors_rejects_non_color_theme_modes() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     app.set_theme(Theme::monochrome());
@@ -1891,6 +1913,30 @@ fn edit_colors_rejects_non_color_theme_modes() {
     assert_eq!(error.kind(), io::ErrorKind::Unsupported);
     assert_eq!(app.root().modal_child(), None);
     assert_eq!(app.root().theme().mode, ThemeMode::Monochrome);
+}
+
+#[test]
+fn color_dialog_allows_dark_theme_mode() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let theme = Theme::dark();
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+        KeyEvent {
+            code: KeyCode::Escape,
+            modifiers: Modifiers::default(),
+        },
+    )]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .color_dialog_with_drivers(
+            ColorDialog::new(WidgetId::new(999), theme),
+            &mut input,
+            &mut output,
+        )
+        .expect("color_dialog should allow dark mode");
+
+    assert_eq!(result, ColorDialogResult::Cancel(theme));
+    assert_eq!(app.root().modal_child(), None);
 }
 
 #[test]

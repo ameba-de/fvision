@@ -37,6 +37,10 @@ const COLOR_DIALOG_ID: u64 = u64::MAX - 500;
 const WINDOW_LIST_DIALOG_ID: u64 = u64::MAX - 600;
 const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
 
+fn supports_color_dialog(mode: ThemeMode) -> bool {
+    matches!(mode, ThemeMode::Color | ThemeMode::Dark)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveAsCaptions {
     pub dialog_title: String,
@@ -2076,10 +2080,10 @@ impl Application {
         input: &mut I,
         output: &mut O,
     ) -> io::Result<ColorDialogResult> {
-        if color_dialog.theme().mode != ThemeMode::Color {
+        if !supports_color_dialog(color_dialog.theme().mode) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "color dialog is only available when the dialog theme uses ThemeMode::Color",
+                "color dialog is only available for editable color themes",
             ));
         }
         let dialog_id = color_dialog.id();
@@ -2431,10 +2435,10 @@ impl Application {
         output: &mut O,
     ) -> io::Result<EditColorsResult> {
         let original_theme = *self.root.theme();
-        if original_theme.mode != ThemeMode::Color {
+        if !supports_color_dialog(original_theme.mode) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "color dialog is only available when the application uses ThemeMode::Color",
+                "color dialog is only available for editable color themes",
             ));
         }
         let dialog = ColorDialog::new(WidgetId::new(COLOR_DIALOG_ID), original_theme);
