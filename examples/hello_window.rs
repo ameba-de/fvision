@@ -23,10 +23,13 @@ const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
 const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
 const CM_DEMO_COLORS: CommandId = CommandId::new(58);
 const CM_DEMO_SPECIAL_CHARS: CommandId = CommandId::new(59);
+const CM_DEMO_CONTROL_GALLERY: CommandId = CommandId::new(60);
 const CM_DEMO_COMMAND_PALETTE: CommandId = CommandId::new(63);
 const CM_THEME_TURBO_VISION: CommandId = CommandId::new(64);
 const CM_THEME_MONOCHROME: CommandId = CommandId::new(65);
 const CM_THEME_DARK_MODE: CommandId = CommandId::new(66);
+const CM_DEMO_GALLERY_BUTTON: CommandId = CommandId::new(67);
+const CM_DEMO_GALLERY_DISABLED_BUTTON: CommandId = CommandId::new(68);
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
@@ -90,6 +93,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         361 => Some("Switch to the monochrome palette with its reduced chrome and ASCII scrollbar arrows.".into()),
         362 => Some("Switch to the modern RGB dark palette.".into()),
         363 => Some("Open the palette editor for custom color experiments.".into()),
+        364 => Some("Open a dense gallery of common controls for palette inspection.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -161,6 +165,12 @@ fn demo_actions() -> ActionRegistry {
                 .with_status_hint("Open the FV-style editable list dialog helper"),
         )
         .with_action(
+            sample_action("Control ~G~allery", CM_DEMO_CONTROL_GALLERY, 364)
+                .with_status_hint("Open a dense dialog of common controls for palette inspection")
+                .with_keyword("controls")
+                .with_keyword("palette"),
+        )
+        .with_action(
             sample_action("C~o~lors", CM_DEMO_COLORS, 235)
                 .with_status_hint("Open the FV-style color dialog and apply a custom palette/theme"),
         )
@@ -211,6 +221,7 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
         CM_DEMO_CHANGE_DIR,
         CM_DEMO_TIMED_BOX,
         CM_DEMO_LIST_DLG,
+        CM_DEMO_CONTROL_GALLERY,
         CM_DEMO_COLORS,
         CM_DEMO_SPECIAL_CHARS,
         CM_DEMO_COMMAND_PALETTE,
@@ -441,7 +452,7 @@ mod tests {
         let items = sample_menu_items(&actions);
         let commands = items
             .iter()
-            .take(12)
+            .take(13)
             .map(MenuItem::command_id)
             .collect::<Vec<_>>();
 
@@ -455,6 +466,7 @@ mod tests {
                 Some(CM_DEMO_CHANGE_DIR),
                 Some(CM_DEMO_TIMED_BOX),
                 Some(CM_DEMO_LIST_DLG),
+                Some(CM_DEMO_CONTROL_GALLERY),
                 Some(CM_DEMO_COLORS),
                 Some(CM_DEMO_SPECIAL_CHARS),
                 Some(CM_DEMO_COMMAND_PALETTE),
@@ -465,12 +477,12 @@ mod tests {
         assert!(
             items
                 .iter()
-                .take(12)
+                .take(13)
                 .all(|item| item.submenu_items().is_none())
         );
-        assert_eq!(items[12].command_id(), None);
-        assert_eq!(items[13].text(), "Cascad~e~");
-        assert!(items[13].submenu_items().is_some());
+        assert_eq!(items[13].command_id(), None);
+        assert_eq!(items[14].text(), "Cascad~e~");
+        assert!(items[14].submenu_items().is_some());
     }
 
     #[test]
@@ -563,6 +575,10 @@ mod tests {
             Some("Open the live-filtered command palette and execute one of the demo commands")
         );
         assert_eq!(
+            actions.hint_for_context(364).as_deref(),
+            Some("Open a dense dialog of common controls for palette inspection")
+        );
+        assert_eq!(
             hint_for_context(227).as_deref(),
             Some("Palette inspection mode: compare windows, dialog controls, and cascading menus.")
         );
@@ -623,6 +639,206 @@ fn demo_theme_for_command(command: CommandId) -> Option<(&'static str, Theme)> {
     }
 }
 
+fn control_gallery_dialog() -> Dialog {
+    let tree = TreeViewNode::new("Project")
+        .with_child(
+            TreeViewNode::new("src")
+                .with_child(TreeViewNode::new("app"))
+                .with_child(TreeViewNode::new("widgets"))
+                .with_child(TreeViewNode::new("backend")),
+        )
+        .with_child(
+            TreeViewNode::new("examples")
+                .with_child(TreeViewNode::new("hello_window"))
+                .with_child(TreeViewNode::new("palette_probe")),
+        )
+        .with_child(TreeViewNode::new("target").with_expanded(false));
+
+    Dialog::new(
+        WidgetId::new(700),
+        "Control Gallery",
+        Rect::new(3, 1, 74, 21),
+    )
+    .with_palette_family(fvision::PaletteFamily::Primary)
+    .with_help_ctx(364)
+    .with_child(
+        StaticText::new(
+            WidgetId::new(701),
+            Rect::new(3, 1, 58, 2),
+            "Palette inspection gallery.\nSwitch palettes while this window remains open.",
+        )
+        .with_help_ctx(364)
+        .into(),
+    )
+    .with_child(
+        Label::new(WidgetId::new(702), Rect::new(3, 3, 12, 1), "~N~ame")
+            .with_link(WidgetId::new(703))
+            .with_markers(true)
+            .with_help_ctx(364)
+            .into(),
+    )
+    .with_child(
+        InputLine::new(WidgetId::new(703), Rect::new(3, 4, 17, 1), 32)
+            .with_text("sample")
+            .with_help_ctx(364)
+            .into(),
+    )
+    .with_child(
+        Label::new(WidgetId::new(704), Rect::new(24, 3, 12, 1), "~M~ode")
+            .with_link(WidgetId::new(705))
+            .with_markers(true)
+            .with_help_ctx(364)
+            .into(),
+    )
+    .with_child(
+        DropDown::new(
+            WidgetId::new(705),
+            Rect::new(24, 4, 18, 1),
+            ["Classic", "Monochrome", "Dark Mode"],
+        )
+        .with_selected(2)
+        .with_help_ctx(364)
+        .into(),
+    )
+    .with_child(StaticText::new(WidgetId::new(706), Rect::new(3, 6, 10, 1), "Progress").into())
+    .with_child(
+        ProgressBar::new(WidgetId::new(707), Rect::new(14, 6, 28, 1), 0, 100)
+            .with_position(63)
+            .with_label(true)
+            .with_help_ctx(335)
+            .into(),
+    )
+    .with_child(StaticText::new(WidgetId::new(708), Rect::new(3, 8, 8, 1), "Gauges").into())
+    .with_child(
+        Gauge::new(WidgetId::new(709), Rect::new(11, 8, 5, 1), 0, 100)
+            .with_current(63)
+            .with_help_ctx(336)
+            .into(),
+    )
+    .with_child(
+        PercentGauge::new(WidgetId::new(710), Rect::new(18, 8, 7, 1), 0, 100)
+            .with_current(63)
+            .with_help_ctx(337)
+            .into(),
+    )
+    .with_child(
+        BarGauge::new(WidgetId::new(711), Rect::new(27, 8, 15, 1), 0, 100)
+            .with_current(63)
+            .with_help_ctx(338)
+            .into(),
+    )
+    .with_child(
+        ArrowGauge::new(WidgetId::new(712), Rect::new(44, 8, 8, 1), 0, 100, true)
+            .with_current(63)
+            .with_help_ctx(339)
+            .into(),
+    )
+    .with_child(
+        SpinnerGauge::new(WidgetId::new(713), Rect::new(54, 8, 1, 1))
+            .with_current(3)
+            .with_help_ctx(340)
+            .into(),
+    )
+    .with_child(StaticText::new(WidgetId::new(714), Rect::new(3, 10, 8, 1), "List").into())
+    .with_child(
+        ListBox::new(
+            WidgetId::new(715),
+            Rect::new(3, 11, 18, 5),
+            [
+                "Alpha row",
+                "Beta row",
+                "Gamma row",
+                "Delta row",
+                "Epsilon row",
+                "Zeta row",
+            ],
+        )
+        .with_selected(2)
+        .with_vertical_scrollbar()
+        .with_horizontal_scrollbar()
+        .with_help_ctx(343)
+        .into(),
+    )
+    .with_child(StaticText::new(WidgetId::new(716), Rect::new(24, 10, 8, 1), "Tree").into())
+    .with_child(
+        TreeView::new(WidgetId::new(717), Rect::new(24, 11, 20, 5), tree)
+            .with_vertical_scrollbar()
+            .with_horizontal_scrollbar()
+            .with_help_ctx(364)
+            .into(),
+    )
+    .with_child(StaticText::new(WidgetId::new(718), Rect::new(49, 3, 10, 1), "Radio").into())
+    .with_child(
+        RadioButtons::new(
+            WidgetId::new(719),
+            Rect::new(49, 4, 18, 3),
+            ["~A~lpha", "~B~eta", "~G~amma"],
+        )
+        .with_selected(1)
+        .with_disabled_item(2)
+        .with_help_ctx(364)
+        .into(),
+    )
+    .with_child(StaticText::new(WidgetId::new(720), Rect::new(49, 8, 10, 1), "Checks").into())
+    .with_child(
+        CheckBoxes::new(
+            WidgetId::new(721),
+            Rect::new(49, 9, 18, 3),
+            ["~L~og", "~S~ync", "~T~race"],
+        )
+        .with_checked_item(0)
+        .with_checked_item(2)
+        .with_disabled_item(1)
+        .with_help_ctx(364)
+        .into(),
+    )
+    .with_child(StaticText::new(WidgetId::new(722), Rect::new(49, 13, 10, 1), "Multi").into())
+    .with_child(
+        MultiCheckBoxes::new(
+            WidgetId::new(723),
+            Rect::new(49, 14, 18, 3),
+            ["Off", "Warn", "Full"],
+            2,
+            " -+",
+        )
+        .with_value(0b10_01_00)
+        .with_selected(1)
+        .with_help_ctx(364)
+        .into(),
+    )
+    .with_child(
+        Button::new(
+            WidgetId::new(724),
+            Rect::new(13, 17, 11, 2),
+            "~D~efault",
+            CM_DEMO_GALLERY_BUTTON,
+        )
+        .default()
+        .with_help_ctx(364)
+        .into(),
+    )
+    .with_child(
+        Button::new(
+            WidgetId::new(725),
+            Rect::new(30, 17, 11, 2),
+            "~N~ormal",
+            CM_DEMO_GALLERY_BUTTON,
+        )
+        .with_help_ctx(364)
+        .into(),
+    )
+    .with_child(
+        Button::new(
+            WidgetId::new(726),
+            Rect::new(47, 17, 12, 2),
+            "~D~isabled",
+            CM_DEMO_GALLERY_DISABLED_BUTTON,
+        )
+        .with_help_ctx(364)
+        .into(),
+    )
+}
+
 fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDriver + ?Sized>(
     app: &mut Application,
     command: CommandId,
@@ -664,6 +880,17 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
                 .root_mut()
                 .set_status_text(WidgetId::new(35), "Command palette canceled");
         }
+        return Ok(true);
+    }
+    if command == CM_DEMO_CONTROL_GALLERY {
+        app.root_mut().push_child(control_gallery_dialog().into());
+        app.root_mut()
+            .disable_commands([CM_DEMO_GALLERY_DISABLED_BUTTON]);
+        app.root_mut().set_focus(WidgetId::new(703));
+        let _ = app.root_mut().set_status_text(
+            WidgetId::new(35),
+            "Control gallery opened for palette inspection",
+        );
         return Ok(true);
     }
     if command == CM_WINDOW_LIST {
@@ -957,6 +1184,12 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             WidgetId::new(35),
             format!("CommandIcon fired. InputLongs: dec={decimal}, hex={hex}"),
         );
+        return Ok(true);
+    }
+    if command == CM_DEMO_GALLERY_BUTTON {
+        let _ = app
+            .root_mut()
+            .set_status_text(WidgetId::new(35), "Control gallery button command fired");
         return Ok(true);
     }
     if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {
