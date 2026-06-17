@@ -11989,6 +11989,38 @@ fn radio_buttons_hotkey_selects_matching_item() {
 }
 
 #[test]
+fn dark_dialog_clusters_use_field_background() {
+    let mut root = Root::new(Rect::new(0, 0, 30, 10));
+    root.set_theme(Theme::dark());
+    root.push_child(
+        Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 22, 7))
+            .with_child(
+                RadioButtons::new(
+                    WidgetId::new(2),
+                    Rect::new(1, 1, 16, 3),
+                    ["~O~ne", "~T~wo", "~T~hree"],
+                )
+                .with_selected(1)
+                .with_disabled_item(2)
+                .into(),
+            )
+            .into(),
+    );
+
+    let surface = root.render();
+    let field_background = Color::Rgb(0x1B, 0x1B, 0x1B);
+
+    assert_eq!(
+        surface.get(18, 3).unwrap().style.background,
+        field_background
+    );
+    assert_eq!(
+        surface.get(4, 5).unwrap().style.background,
+        field_background
+    );
+}
+
+#[test]
 fn check_boxes_space_toggles_selected_item() {
     let mut checks = CheckBoxes::new(
         WidgetId::new(1),

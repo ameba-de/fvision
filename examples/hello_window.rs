@@ -668,7 +668,7 @@ fn control_gallery_dialog() -> Dialog {
     Dialog::new(
         WidgetId::new(700),
         "Control Gallery",
-        Rect::new(3, 1, 74, 21),
+        Rect::new(3, 0, 74, 22),
     )
     .with_palette_family(fvision::PaletteFamily::Primary)
     .with_help_ctx(364)
@@ -684,7 +684,6 @@ fn control_gallery_dialog() -> Dialog {
     .with_child(
         Label::new(WidgetId::new(702), Rect::new(3, 3, 12, 1), "~N~ame")
             .with_link(WidgetId::new(703))
-            .with_markers(true)
             .with_help_ctx(364)
             .into(),
     )
@@ -697,7 +696,6 @@ fn control_gallery_dialog() -> Dialog {
     .with_child(
         Label::new(WidgetId::new(704), Rect::new(24, 3, 12, 1), "~M~ode")
             .with_link(WidgetId::new(705))
-            .with_markers(true)
             .with_help_ctx(364)
             .into(),
     )
@@ -739,7 +737,7 @@ fn control_gallery_dialog() -> Dialog {
             .into(),
     )
     .with_child(
-        ArrowGauge::new(WidgetId::new(712), Rect::new(44, 8, 8, 1), 0, 100, true)
+        ArrowGauge::new(WidgetId::new(712), Rect::new(44, 8, 4, 1), 0, 100, true)
             .with_current(63)
             .with_help_ctx(339)
             .into(),
@@ -820,7 +818,7 @@ fn control_gallery_dialog() -> Dialog {
     .with_child(
         Button::new(
             WidgetId::new(724),
-            Rect::new(13, 17, 11, 2),
+            Rect::new(13, 18, 11, 2),
             "~D~efault",
             CM_DEMO_GALLERY_BUTTON,
         )
@@ -831,7 +829,7 @@ fn control_gallery_dialog() -> Dialog {
     .with_child(
         Button::new(
             WidgetId::new(725),
-            Rect::new(30, 17, 11, 2),
+            Rect::new(30, 18, 11, 2),
             "~N~ormal",
             CM_DEMO_GALLERY_BUTTON,
         )
@@ -841,7 +839,7 @@ fn control_gallery_dialog() -> Dialog {
     .with_child(
         Button::new(
             WidgetId::new(726),
-            Rect::new(47, 17, 12, 2),
+            Rect::new(47, 18, 12, 2),
             "~D~isabled",
             CM_DEMO_GALLERY_DISABLED_BUTTON,
         )

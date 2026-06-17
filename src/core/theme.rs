@@ -161,11 +161,11 @@ fn dark_control_theme(background: Color, field_background: Color) -> ControlThem
             normal_style: field,
         },
         cluster: ClusterTheme {
-            normal_style: normal,
-            normal_hotkey_style: hotkey,
+            normal_style: dark_style(DARK_FOREGROUND, field_background),
+            normal_hotkey_style: dark_style(DARK_HOTKEY, field_background).with_bold(true),
             selected_style: selected,
             selected_hotkey_style: selected_hotkey,
-            disabled_style: dark_style(DARK_DISABLED, background),
+            disabled_style: dark_style(DARK_DISABLED, field_background),
         },
         button: ButtonTheme {
             normal_style: dark_style(DARK_FOREGROUND, DARK_BORDER),
@@ -2041,10 +2041,11 @@ impl Default for Theme {
 mod tests {
     use super::{
         Color, ControlThemeContext, ControlThemeSet, DARK_ACCENT, DARK_ACCENT_ACTIVE,
-        DARK_ALERT_DIALOG, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG, DARK_FOREGROUND,
-        DARK_GREEN, DARK_MUTED, DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW,
-        DARK_WINDOW, FrameTheme, MenuBarTheme, MenuPopupTheme, PaletteFamily, ScrollBarTheme,
-        StatusLineTheme, Style, Theme, ThemeMode, dos_style, palette_color,
+        DARK_ALERT_DIALOG, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG, DARK_DISABLED,
+        DARK_FIELD, DARK_FOREGROUND, DARK_GREEN, DARK_HOTKEY, DARK_MUTED, DARK_PANEL,
+        DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW, DARK_WINDOW, FrameTheme, MenuBarTheme,
+        MenuPopupTheme, PaletteFamily, ScrollBarTheme, StatusLineTheme, Style, Theme, ThemeMode,
+        dos_style, palette_color,
     };
 
     fn assert_achromatic_color(name: &str, color: Color) {
@@ -2772,6 +2773,18 @@ mod tests {
         assert_eq!(
             theme.dialog_controls.input_line.selection_style,
             Style::new(DARK_BRIGHT_FOREGROUND, DARK_SELECTION)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.normal_style,
+            Style::new(DARK_FOREGROUND, DARK_FIELD)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.normal_hotkey_style,
+            Style::new(DARK_HOTKEY, DARK_FIELD).with_bold(true)
+        );
+        assert_eq!(
+            theme.dialog_controls.cluster.disabled_style,
+            Style::new(DARK_DISABLED, DARK_FIELD)
         );
         assert_eq!(
             theme.dialog_controls.history.side_style,
