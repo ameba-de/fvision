@@ -8325,6 +8325,33 @@ fn mouse_dragging_dialog_by_top_row_moves_it_and_uses_drag_frame() {
 }
 
 #[test]
+fn dark_dialog_dragging_keeps_dialog_background() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 12));
+    root.set_theme(Theme::dark());
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
+        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).into());
+    root.push_child(dialog.into());
+
+    let active_surface = root.render();
+    let active_frame = active_surface.get(1, 1).unwrap();
+    assert_eq!(active_frame.style.background, Color::Rgb(0x2D, 0x2D, 0x30));
+
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+        button: MouseButton::Left,
+        position: Point::new(8, 1),
+    }));
+    let dragged_surface = root.render();
+    let dragged_frame = dragged_surface.get(1, 1).unwrap();
+
+    assert_eq!(dragged_frame.symbol, "┌");
+    assert_eq!(
+        dragged_frame.style.background,
+        active_frame.style.background
+    );
+    assert_ne!(dragged_frame.style.background, Color::Rgb(0x26, 0x4F, 0x78));
+}
+
+#[test]
 fn ctrl_f5_enters_dialog_keyboard_move_mode_and_enter_commits() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
