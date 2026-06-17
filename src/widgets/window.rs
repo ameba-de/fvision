@@ -65,7 +65,7 @@ impl Window {
             CM_CLOSE => self.show_close,
             CM_HIDE => !self.hidden,
             CM_ZOOM => self.show_zoom,
-            CM_RESIZE => self.show_grow,
+            CM_RESIZE => !self.hidden,
             CM_NEXT | CM_PREV => true,
             _ => false,
         }

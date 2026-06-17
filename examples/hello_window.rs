@@ -668,7 +668,7 @@ fn control_gallery_dialog() -> Dialog {
     Dialog::new(
         WidgetId::new(700),
         "Control Gallery",
-        Rect::new(3, 0, 74, 22),
+        Rect::new(3, 1, 74, 22),
     )
     .with_palette_family(fvision::PaletteFamily::Primary)
     .with_help_ctx(364)

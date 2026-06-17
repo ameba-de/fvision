@@ -10138,7 +10138,7 @@ fn hidden_windows_count_for_window_list_and_close_all_only() {
 }
 
 #[test]
-fn focused_dialog_disables_window_specific_commands_but_not_desktop_layout() {
+fn focused_dialog_disables_window_specific_commands_but_keeps_move() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).into());
     root.push_child(
@@ -10158,11 +10158,42 @@ fn focused_dialog_disables_window_specific_commands_but_not_desktop_layout() {
 
     assert!(!root.is_command_enabled(CM_HIDE));
     assert!(!root.is_command_enabled(CM_ZOOM));
-    assert!(!root.is_command_enabled(CM_RESIZE));
+    assert!(root.is_command_enabled(CM_RESIZE));
     assert!(root.is_command_enabled(CM_CLOSE));
     assert!(root.is_command_enabled(CM_TILE));
     assert!(root.is_command_enabled(CM_CASCADE));
     assert!(root.is_command_enabled(CM_WINDOW_LIST));
+}
+
+#[test]
+fn size_move_command_moves_focused_dialog_without_resizing() {
+    let mut root = Root::new(Rect::new(0, 0, 60, 20));
+    root.push_child(
+        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5))
+            .with_child(
+                Button::new(
+                    WidgetId::new(11),
+                    Rect::new(2, 2, 6, 1),
+                    "OK",
+                    CommandId::new(90),
+                )
+                .into(),
+            )
+            .into(),
+    );
+    root.set_focus(WidgetId::new(11));
+
+    let command = root.handle_event(&Event::Command(CM_RESIZE));
+    let _ = root.handle_event(&Event::Key(KeyEvent {
+        code: KeyCode::Right,
+        modifiers: Modifiers {
+            shift: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(command, None);
+    assert_eq!(root.children[0].bounds(), Rect::new(21, 5, 18, 5));
 }
 
 #[test]

@@ -1770,6 +1770,10 @@ impl Root {
                     window.begin_keyboard_drag();
                     true
                 }
+                Some(WidgetNode::Dialog(dialog)) => {
+                    dialog.window.begin_keyboard_drag();
+                    true
+                }
                 Some(WidgetNode::EditWindow(edit_window)) => {
                     edit_window.window.begin_keyboard_drag();
                     true
