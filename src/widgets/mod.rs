@@ -1,6 +1,7 @@
 //! High-level widget building blocks.
 
 mod actions;
+mod border_box;
 mod buttons;
 mod chdir_dialogs;
 mod clusters;
@@ -45,6 +46,7 @@ mod widget_node;
 mod window;
 
 pub use actions::{ActionRegistry, CommandAction, CommandPaletteOptions, MenuPathItem};
+pub use border_box::{BorderBox, BorderBoxBorder};
 pub use buttons::{BrowseButton, Button};
 pub use chdir_dialogs::{ChDirDialog, ChDirDialogCaptions, DirListBox, EditChDirDialog};
 pub use clusters::{CheckBoxes, MultiCheckBoxes, RadioButtons};

@@ -30,6 +30,7 @@ const CM_THEME_MONOCHROME: CommandId = CommandId::new(65);
 const CM_THEME_DARK_MODE: CommandId = CommandId::new(66);
 const CM_DEMO_GALLERY_BUTTON: CommandId = CommandId::new(70);
 const CM_DEMO_GALLERY_DISABLED_BUTTON: CommandId = CommandId::new(71);
+const CM_DEMO_BORDER_BOX: CommandId = CommandId::new(72);
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
@@ -94,6 +95,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         362 => Some("Switch to the modern RGB dark palette.".into()),
         363 => Some("Open the palette editor for custom color experiments.".into()),
         364 => Some("Open a dense gallery of common controls for palette inspection.".into()),
+        365 => Some("Open a focused demo of single and double BorderBox rendering.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -171,6 +173,12 @@ fn demo_actions() -> ActionRegistry {
                 .with_keyword("palette"),
         )
         .with_action(
+            sample_action("Bo~r~der Demo", CM_DEMO_BORDER_BOX, 365)
+                .with_status_hint("Open a focused demo of single and double bordered boxes")
+                .with_keyword("border")
+                .with_keyword("box"),
+        )
+        .with_action(
             sample_action("C~o~lors", CM_DEMO_COLORS, 235)
                 .with_status_hint("Open the FV-style color dialog and apply a custom palette/theme"),
         )
@@ -222,6 +230,7 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
         CM_DEMO_TIMED_BOX,
         CM_DEMO_LIST_DLG,
         CM_DEMO_CONTROL_GALLERY,
+        CM_DEMO_BORDER_BOX,
         CM_DEMO_COLORS,
         CM_DEMO_SPECIAL_CHARS,
         CM_DEMO_COMMAND_PALETTE,
@@ -848,6 +857,66 @@ fn control_gallery_dialog() -> Dialog {
     )
 }
 
+fn border_box_demo_dialog() -> Dialog {
+    Dialog::new(WidgetId::new(730), "Border Demo", Rect::new(8, 3, 58, 17))
+        .with_palette_family(fvision::PaletteFamily::Primary)
+        .with_help_ctx(365)
+        .with_child(
+            BorderBox::new(
+                WidgetId::new(731),
+                Rect::new(4, 2, 18, 6),
+                BorderBoxBorder::DoubleBorder,
+            )
+            .with_help_ctx(365)
+            .into(),
+        )
+        .with_child(
+            BorderBox::new(
+                WidgetId::new(732),
+                Rect::new(28, 2, 18, 6),
+                BorderBoxBorder::SingleBorder,
+            )
+            .with_help_ctx(365)
+            .into(),
+        )
+        .with_child(
+            BorderBox::new(
+                WidgetId::new(733),
+                Rect::new(4, 10, 18, 1),
+                BorderBoxBorder::DoubleBorder,
+            )
+            .with_help_ctx(365)
+            .into(),
+        )
+        .with_child(
+            BorderBox::new(
+                WidgetId::new(734),
+                Rect::new(28, 10, 18, 1),
+                BorderBoxBorder::SingleBorder,
+            )
+            .with_help_ctx(365)
+            .into(),
+        )
+        .with_child(
+            BorderBox::new(
+                WidgetId::new(735),
+                Rect::new(49, 2, 1, 6),
+                BorderBoxBorder::DoubleBorder,
+            )
+            .with_help_ctx(365)
+            .into(),
+        )
+        .with_child(
+            BorderBox::new(
+                WidgetId::new(736),
+                Rect::new(52, 2, 1, 6),
+                BorderBoxBorder::SingleBorder,
+            )
+            .with_help_ctx(365)
+            .into(),
+        )
+}
+
 fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDriver + ?Sized>(
     app: &mut Application,
     command: CommandId,
@@ -900,6 +969,13 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             WidgetId::new(35),
             "Control gallery opened for palette inspection",
         );
+        return Ok(true);
+    }
+    if command == CM_DEMO_BORDER_BOX {
+        app.root_mut().push_child(border_box_demo_dialog().into());
+        let _ = app
+            .root_mut()
+            .set_status_text(WidgetId::new(35), "BorderBox demo opened");
         return Ok(true);
     }
     if command == CM_WINDOW_LIST {

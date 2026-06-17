@@ -8,13 +8,13 @@ use super::events::{EventResult, Feedback, FeedbackUpdate};
 use super::history::{DropDownPopupData, HistorySpec};
 use super::identity::{ButtonRole, HelpContext, WidgetId};
 use super::{
-    ArrowGauge, BarGauge, BrowseButton, BrowseInputLine, Button, ChDirDialog, CheckBoxes,
-    ClockView, ColorDialog, ColoredText, CommandCheckBoxes, CommandIcon, CommandPalette,
-    CommandRadioButtons, Dialog, DropDown, EditListBox, EditWindow, Editor, EditorTabInput,
-    FileDialog, FileEditor, FileInfoPane, FilterInput, Gauge, History, InputLine, InputLong, Label,
-    ListBox, ListDlg, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg, PercentGauge,
-    ProgressBar, RadioButtons, ScrollArea, Scroller, SpecialCharDialog, SpinnerGauge, StaticText,
-    StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox, TreeView, Window,
+    ArrowGauge, BarGauge, BorderBox, BrowseButton, BrowseInputLine, Button, ChDirDialog,
+    CheckBoxes, ClockView, ColorDialog, ColoredText, CommandCheckBoxes, CommandIcon,
+    CommandPalette, CommandRadioButtons, Dialog, DropDown, EditListBox, EditWindow, Editor,
+    EditorTabInput, FileDialog, FileEditor, FileInfoPane, FilterInput, Gauge, History, InputLine,
+    InputLong, Label, ListBox, ListDlg, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg,
+    PercentGauge, ProgressBar, RadioButtons, ScrollArea, Scroller, SpecialCharDialog, SpinnerGauge,
+    StaticText, StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox, TreeView, Window,
 };
 
 /// The current retained widget tree.
@@ -28,6 +28,7 @@ pub enum WidgetNode {
     Dialog(Dialog),
     TimedDialog(TimedDialog),
     Tab(Tab),
+    BorderBox(BorderBox),
     ScrollArea(ScrollArea),
     Editor(Editor),
     FileEditor(FileEditor),
@@ -81,6 +82,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.id(),
             Self::TimedDialog(dialog) => dialog.id(),
             Self::Tab(tab) => tab.id(),
+            Self::BorderBox(border_box) => border_box.id(),
             Self::ScrollArea(scroll_area) => scroll_area.id(),
             Self::Editor(editor) => editor.id(),
             Self::FileEditor(file_editor) => file_editor.id(),
@@ -204,6 +206,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.bounds(),
             Self::TimedDialog(dialog) => dialog.bounds(),
             Self::Tab(tab) => tab.bounds(),
+            Self::BorderBox(border_box) => border_box.bounds(),
             Self::ScrollArea(scroll_area) => scroll_area.bounds(),
             Self::Editor(editor) => editor.bounds(),
             Self::FileEditor(file_editor) => file_editor.bounds(),
@@ -255,7 +258,11 @@ impl WidgetNode {
             Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
             Self::TimedDialog(dialog) => dialog.recenter_within(desktop_bounds),
-            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
+            Self::Tab(_)
+            | Self::BorderBox(_)
+            | Self::ScrollArea(_)
+            | Self::Editor(_)
+            | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
             Self::ListDlg(list_dlg) => list_dlg.recenter_within(desktop_bounds),
             Self::CommandPalette(command_palette) => {
@@ -308,7 +315,11 @@ impl WidgetNode {
             Self::Window(window) => window.set_desktop_bounds(desktop_bounds),
             Self::Dialog(dialog) => dialog.window.set_desktop_bounds(desktop_bounds),
             Self::TimedDialog(dialog) => dialog.dialog.window.set_desktop_bounds(desktop_bounds),
-            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => {}
+            Self::Tab(_)
+            | Self::BorderBox(_)
+            | Self::ScrollArea(_)
+            | Self::Editor(_)
+            | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
             Self::ListDlg(list_dlg) => list_dlg.window.set_desktop_bounds(desktop_bounds),
             Self::CommandPalette(command_palette) => {
@@ -375,6 +386,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.apply_theme(theme),
             Self::TimedDialog(dialog) => dialog.apply_theme(theme),
             Self::Tab(tab) => tab.apply_theme_with_controls(theme, context, *controls),
+            Self::BorderBox(border_box) => {
+                border_box.apply_theme_with_controls(theme, context, *controls)
+            }
             Self::ScrollArea(scroll_area) => {
                 scroll_area.apply_theme_with_controls(theme, context, *controls)
             }
@@ -436,6 +450,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.apply_theme(theme),
             Self::TimedDialog(dialog) => dialog.apply_theme(theme),
             Self::Tab(tab) => tab.apply_theme(theme, context),
+            Self::BorderBox(border_box) => border_box.apply_theme(theme, context),
             Self::ScrollArea(scroll_area) => scroll_area.apply_theme(theme, context),
             Self::Editor(editor) => editor.apply_theme_in_context(theme, context, &controls),
             Self::FileEditor(file_editor) => {
@@ -529,6 +544,9 @@ impl WidgetNode {
             }
             Self::Tab(tab) => {
                 tab.draw(surface, parent_origin, clip, surface_origin, focused);
+            }
+            Self::BorderBox(border_box) => {
+                border_box.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::ScrollArea(scroll_area) => {
                 scroll_area.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -663,6 +681,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::TimedDialog(dialog) => dialog.collect_focusable_ids(ids),
             Self::Tab(tab) => tab.collect_focusable_ids(ids),
+            Self::BorderBox(border_box) => border_box.collect_focusable_ids(ids),
             Self::ScrollArea(scroll_area) => scroll_area.collect_focusable_ids(ids),
             Self::Editor(editor) => ids.push(editor.id()),
             Self::FileEditor(file_editor) => ids.push(file_editor.id()),
@@ -749,6 +768,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_event_to(target, event),
             Self::TimedDialog(dialog) => dialog.route_event_to(target, event),
             Self::Tab(tab) => tab.route_event_to(target, event),
+            Self::BorderBox(border_box) => border_box.route_event_to(target, event),
             Self::ScrollArea(scroll_area) => scroll_area.route_event_to(target, event),
             Self::Editor(editor) => editor.route_event_to(target, event),
             Self::FileEditor(file_editor) => file_editor.route_event_to(target, event),
@@ -813,6 +833,9 @@ impl WidgetNode {
                 dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::Tab(tab) => tab.route_mouse_event_to(target, mouse, parent_origin, clip),
+            Self::BorderBox(border_box) => {
+                border_box.route_mouse_event_to(target, mouse, parent_origin, clip)
+            }
             Self::ScrollArea(scroll_area) => {
                 scroll_area.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
@@ -924,6 +947,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::TimedDialog(dialog) => dialog.hit_test(point, parent_origin, clip),
             Self::Tab(tab) => tab.hit_test(point, parent_origin, clip),
+            Self::BorderBox(border_box) => border_box.hit_test(point, parent_origin, clip),
             Self::ScrollArea(scroll_area) => scroll_area.hit_test(point, parent_origin, clip),
             Self::Editor(editor) => editor.hit_test(point, parent_origin, clip),
             Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
@@ -991,6 +1015,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
             Self::TimedDialog(dialog) => dialog.focus_target_at(point, parent_origin, clip),
             Self::Tab(tab) => tab.focus_target_at(point, parent_origin, clip),
+            Self::BorderBox(border_box) => border_box.focus_target_at(point, parent_origin, clip),
             Self::ScrollArea(scroll_area) => {
                 scroll_area.focus_target_at(point, parent_origin, clip)
             }
@@ -1068,7 +1093,9 @@ impl WidgetNode {
             Self::Window(window) => window.cancel_pointer_interaction(target),
             Self::Dialog(dialog) => dialog.cancel_pointer_interaction(target),
             Self::TimedDialog(dialog) => dialog.cancel_pointer_interaction(target),
-            Self::Tab(_) | Self::ScrollArea(_) | Self::Editor(_) | Self::FileEditor(_) => false,
+            Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => false,
+            Self::BorderBox(border_box) => border_box.cancel_pointer_interaction(target),
+            Self::ScrollArea(_) => false,
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
             Self::ListDlg(list_dlg) => list_dlg.cancel_pointer_interaction(target),
             Self::CommandPalette(command_palette) => {
@@ -1126,6 +1153,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.first_focusable(),
             Self::TimedDialog(dialog) => dialog.first_focusable(),
             Self::Tab(tab) => tab.first_focusable(),
+            Self::BorderBox(border_box) => border_box.first_focusable(),
             Self::ScrollArea(scroll_area) => scroll_area.first_focusable(),
             Self::Editor(editor) => Some(editor.id()),
             Self::FileEditor(file_editor) => Some(file_editor.id()),
@@ -1188,6 +1216,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.find_button_by_role(role),
             Self::TimedDialog(dialog) => dialog.find_button_by_role(role),
             Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
+            Self::BorderBox(border_box) => border_box.find_button_by_role(role),
             Self::ScrollArea(scroll_area) => scroll_area.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
             Self::ListDlg(list_dlg) => list_dlg.find_button_by_role(role),
@@ -1240,6 +1269,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.button_hotkey_target(key),
             Self::TimedDialog(dialog) => dialog.button_hotkey_target(key),
             Self::Tab(tab) => tab.button_hotkey_target(key),
+            Self::BorderBox(border_box) => border_box.button_hotkey_target(key),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -1297,6 +1327,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.command_for(target),
             Self::TimedDialog(dialog) => dialog.command_for(target),
             Self::Tab(tab) => tab.command_for(target),
+            Self::BorderBox(border_box) => border_box.command_for(target),
             Self::ScrollArea(scroll_area) => scroll_area.command_for(target),
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
@@ -1349,6 +1380,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.role_for(target),
             Self::TimedDialog(dialog) => dialog.role_for(target),
             Self::Tab(_) | Self::Editor(_) | Self::FileEditor(_) => None,
+            Self::BorderBox(border_box) => border_box.role_for(target),
             Self::ScrollArea(scroll_area) => scroll_area.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
             Self::ListDlg(list_dlg) => list_dlg.role_for(target),
@@ -1399,6 +1431,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.first_invalid(),
             Self::TimedDialog(dialog) => dialog.first_invalid(),
             Self::Tab(tab) => tab.first_invalid(),
+            Self::BorderBox(border_box) => border_box.first_invalid(),
             Self::ScrollArea(scroll_area) => scroll_area.first_invalid(),
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
@@ -1451,6 +1484,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.feedback_for(target),
             Self::TimedDialog(dialog) => dialog.feedback_for(target),
             Self::Tab(tab) => tab.feedback_for(target),
+            Self::BorderBox(border_box) => border_box.feedback_for(target),
             Self::ScrollArea(scroll_area) => scroll_area.feedback_for(target),
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
@@ -1505,6 +1539,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.help_ctx_for(target),
             Self::TimedDialog(dialog) => dialog.help_ctx_for(target),
             Self::Tab(tab) => tab.help_ctx_for(target),
+            Self::BorderBox(border_box) => border_box.help_ctx_for(target),
             Self::ScrollArea(scroll_area) => scroll_area.help_ctx_for(target),
             Self::Editor(editor) => (editor.id() == target).then_some(editor.help_ctx()),
             Self::FileEditor(file_editor) => {
@@ -1590,6 +1625,9 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
             Self::TimedDialog(dialog) => dialog.text_cursor_position(parent_origin, clip, focused),
             Self::Tab(tab) => tab.text_cursor_position(parent_origin, clip, focused),
+            Self::BorderBox(border_box) => {
+                border_box.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::ScrollArea(scroll_area) => {
                 scroll_area.text_cursor_position(parent_origin, clip, focused)
             }
@@ -1670,6 +1708,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.label_hotkey_target(key),
             Self::TimedDialog(dialog) => dialog.label_hotkey_target(key),
             Self::Tab(tab) => tab.label_hotkey_target(key),
+            Self::BorderBox(border_box) => border_box.label_hotkey_target(key),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -1729,6 +1768,7 @@ impl WidgetNode {
             Self::Dialog(dialog) => dialog.route_command_to(target, command, clipboard),
             Self::TimedDialog(dialog) => dialog.route_command_to(target, command, clipboard),
             Self::Tab(tab) => tab.route_command_to(target, command, clipboard),
+            Self::BorderBox(border_box) => border_box.route_command_to(target, command, clipboard),
             Self::ScrollArea(scroll_area) => {
                 scroll_area.route_command_to(target, command, clipboard)
             }
@@ -1820,6 +1860,9 @@ impl WidgetNode {
                 dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::Tab(tab) => tab.command_enabled_for(target, command, clipboard_available),
+            Self::BorderBox(border_box) => {
+                border_box.command_enabled_for(target, command, clipboard_available)
+            }
             Self::ScrollArea(scroll_area) => {
                 scroll_area.command_enabled_for(target, command, clipboard_available)
             }
@@ -1969,6 +2012,12 @@ impl WidgetNode {
                 )
                 .intersect(clip)?;
                 tab.active_page_ref()?.children.iter().find_map(|child| {
+                    child.history_spec_for_linked_input(linked_input, origin, child_clip)
+                })
+            }
+            Self::BorderBox(border_box) => {
+                let (origin, child_clip) = border_box.child_origin_and_clip(parent_origin, clip)?;
+                border_box.children.iter().find_map(|child| {
                     child.history_spec_for_linked_input(linked_input, origin, child_clip)
                 })
             }
@@ -2159,6 +2208,16 @@ impl WidgetNode {
                     for child in &page.children {
                         child.collect_history_specs(specs, origin, child_clip);
                     }
+                }
+            }
+            Self::BorderBox(border_box) => {
+                let Some((origin, child_clip)) =
+                    border_box.child_origin_and_clip(parent_origin, clip)
+                else {
+                    return;
+                };
+                for child in &border_box.children {
+                    child.collect_history_specs(specs, origin, child_clip);
                 }
             }
             Self::ScrollArea(scroll_area) => {
@@ -2361,6 +2420,13 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
+            Self::BorderBox(border_box) => {
+                let (origin, child_clip) = border_box.child_origin_and_clip(parent_origin, clip)?;
+                border_box
+                    .children
+                    .iter()
+                    .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
+            }
             Self::ScrollArea(scroll_area) => {
                 let (origin, child_clip) =
                     scroll_area.child_origin_and_clip(parent_origin, clip)?;
@@ -2506,6 +2572,13 @@ impl WidgetNode {
                 )
                 .intersect(clip)?;
                 tab.active_page_ref()?
+                    .children
+                    .iter()
+                    .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
+            }
+            Self::BorderBox(border_box) => {
+                let (origin, child_clip) = border_box.child_origin_and_clip(parent_origin, clip)?;
+                border_box
                     .children
                     .iter()
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
@@ -2730,6 +2803,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.input_line_text_owned(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.input_line_text_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -2854,6 +2931,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.radio_buttons_selected_owned(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.radio_buttons_selected_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -2927,6 +3008,10 @@ impl WidgetNode {
                 .find_map(|child| child.drop_down_selected_owned(target)),
             Self::Tab(tab) => tab
                 .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.drop_down_selected_owned(target)),
+            Self::BorderBox(border_box) => border_box
                 .children
                 .iter()
                 .find_map(|child| child.drop_down_selected_owned(target)),
@@ -3004,6 +3089,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.check_boxes_checked_mask_owned(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.check_boxes_checked_mask_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -3077,6 +3166,10 @@ impl WidgetNode {
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
             Self::Tab(tab) => tab
                 .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.file_dialog_selected_path_owned(target)),
+            Self::BorderBox(border_box) => border_box
                 .children
                 .iter()
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
@@ -3160,6 +3253,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -3234,6 +3331,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.list_dlg_items_owned(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_items_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -3265,6 +3366,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.list_dlg_selected_owned(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.list_dlg_selected_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -3293,6 +3398,10 @@ impl WidgetNode {
                 .find_map(|child| child.color_dialog_theme_owned(target)),
             Self::Tab(tab) => tab
                 .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.color_dialog_theme_owned(target)),
+            Self::BorderBox(border_box) => border_box
                 .children
                 .iter()
                 .find_map(|child| child.color_dialog_theme_owned(target)),
@@ -3332,6 +3441,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.command_palette_selected_command_owned(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.command_palette_selected_command_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -3362,6 +3475,10 @@ impl WidgetNode {
                 .find_map(|child| child.special_char_dialog_selected_owned(target)),
             Self::Tab(tab) => tab
                 .active_page_ref()?
+                .children
+                .iter()
+                .find_map(|child| child.special_char_dialog_selected_owned(target)),
+            Self::BorderBox(border_box) => border_box
                 .children
                 .iter()
                 .find_map(|child| child.special_char_dialog_selected_owned(target)),
@@ -3397,6 +3514,10 @@ impl WidgetNode {
                 .find_map(|child| child.set_input_line_text(target, text)),
             Self::Tab(tab) => tab
                 .active_page_mut()?
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_input_line_text(target, text)),
+            Self::BorderBox(border_box) => border_box
                 .children
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
@@ -3528,6 +3649,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_editor_tab_input(target, tab_input))
             }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_editor_tab_input(target, tab_input)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter_mut()
@@ -3613,6 +3738,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_drop_down_selected(target, index))
             }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_drop_down_selected(target, index)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter_mut()
@@ -3683,6 +3812,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_status_text(target, text))
             }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_status_text(target, text)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter_mut()
@@ -3759,6 +3892,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_param_text_args(target, params))
             }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_param_text_args(target, params)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter_mut()
@@ -3831,6 +3968,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_progress_bar_position(target, position))
             }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_progress_bar_position(target, position)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter_mut()
@@ -3903,6 +4044,10 @@ impl WidgetNode {
                     .iter_mut()
                     .any(|child| child.set_gauge_current(target, current))
             }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_gauge_current(target, current)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter_mut()
@@ -3978,6 +4123,9 @@ impl WidgetNode {
             }
             Self::Tab(tab) => {
                 tab.apply_focus_change(previous, current);
+            }
+            Self::BorderBox(border_box) => {
+                border_box.apply_focus_change(previous, current);
             }
             Self::ScrollArea(scroll_area) => {
                 scroll_area.apply_focus_change(previous, current);
@@ -4126,6 +4274,12 @@ impl From<SpecialCharDialog> for WidgetNode {
 impl From<Tab> for WidgetNode {
     fn from(value: Tab) -> Self {
         Self::Tab(value)
+    }
+}
+
+impl From<BorderBox> for WidgetNode {
+    fn from(value: BorderBox) -> Self {
+        Self::BorderBox(value)
     }
 }
 
@@ -4409,6 +4563,15 @@ impl WidgetNode {
                     }
                 }
             }
+            Self::BorderBox(border_box) => {
+                for child in &mut border_box.children {
+                    child.sync_button_disabled_states(
+                        command_set,
+                        default_enabled,
+                        clipboard_available,
+                    );
+                }
+            }
             Self::ScrollArea(scroll_area) => {
                 for child in &mut scroll_area.children {
                     child.sync_button_disabled_states(
@@ -4598,6 +4761,10 @@ impl WidgetNode {
             Self::Tab(tab) => tab
                 .active_page_ref()
                 .is_some_and(|page| page.children.iter().any(WidgetNode::contains_clock_view)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .any(WidgetNode::contains_clock_view),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -4658,6 +4825,7 @@ impl WidgetNode {
                 .any(|child| child.contains_id(id)),
             Self::TimedDialog(dialog) => dialog.contains_id(id),
             Self::Tab(tab) => tab.contains_id(id),
+            Self::BorderBox(border_box) => border_box.contains_id(id),
             Self::ScrollArea(scroll_area) => scroll_area.contains_id(id),
             Self::ListDlg(list_dlg) => list_dlg.contains_id(id),
             Self::CommandPalette(command_palette) => command_palette.contains_id(id),
@@ -4716,6 +4884,10 @@ impl WidgetNode {
             Self::Tab(tab) => tab
                 .active_page_ref()
                 .is_some_and(|page| page.children.iter().any(WidgetNode::contains_live_timer)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .any(WidgetNode::contains_live_timer),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
@@ -4776,6 +4948,10 @@ impl WidgetNode {
             Self::Tab(tab) => tab
                 .active_page_ref()
                 .and_then(|page| page.children.iter().find_map(WidgetNode::periodic_command)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(WidgetNode::periodic_command),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()

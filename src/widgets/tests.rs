@@ -94,6 +94,97 @@ fn renders_window_frame_and_child_label() {
 }
 
 #[test]
+fn border_box_draws_double_and_single_frames() {
+    let mut root = Root::new(Rect::new(0, 0, 24, 8));
+    root.push_child(
+        BorderBox::new(
+            WidgetId::new(1),
+            Rect::new(1, 1, 8, 4),
+            BorderBoxBorder::DoubleBorder,
+        )
+        .into(),
+    );
+    root.push_child(
+        BorderBox::new(
+            WidgetId::new(2),
+            Rect::new(12, 1, 8, 4),
+            BorderBoxBorder::SingleBorder,
+        )
+        .into(),
+    );
+
+    let surface = root.render();
+
+    assert_eq!(surface.get(1, 1).unwrap().symbol, "╔");
+    assert_eq!(surface.get(8, 1).unwrap().symbol, "╗");
+    assert_eq!(surface.get(1, 4).unwrap().symbol, "╚");
+    assert_eq!(surface.get(8, 4).unwrap().symbol, "╝");
+    assert_eq!(surface.get(12, 1).unwrap().symbol, "┌");
+    assert_eq!(surface.get(19, 1).unwrap().symbol, "┐");
+    assert_eq!(surface.get(12, 4).unwrap().symbol, "└");
+    assert_eq!(surface.get(19, 4).unwrap().symbol, "┘");
+}
+
+#[test]
+fn border_box_collapses_to_lines() {
+    let mut root = Root::new(Rect::new(0, 0, 12, 8));
+    root.push_child(
+        BorderBox::new(
+            WidgetId::new(1),
+            Rect::new(1, 1, 5, 1),
+            BorderBoxBorder::DoubleBorder,
+        )
+        .into(),
+    );
+    root.push_child(
+        BorderBox::new(
+            WidgetId::new(2),
+            Rect::new(8, 1, 1, 4),
+            BorderBoxBorder::SingleBorder,
+        )
+        .into(),
+    );
+    root.push_child(
+        BorderBox::new(
+            WidgetId::new(3),
+            Rect::new(1, 5, 1, 1),
+            BorderBoxBorder::DoubleBorder,
+        )
+        .into(),
+    );
+
+    let surface = root.render();
+
+    for x in 1..6 {
+        assert_eq!(surface.get(x, 1).unwrap().symbol, "═");
+    }
+    for y in 1..5 {
+        assert_eq!(surface.get(8, y).unwrap().symbol, "│");
+    }
+    assert_eq!(surface.get(1, 5).unwrap().symbol, "═");
+}
+
+#[test]
+fn border_box_children_use_client_coordinates() {
+    let mut root = Root::new(Rect::new(0, 0, 16, 8));
+    root.push_child(
+        BorderBox::new(
+            WidgetId::new(1),
+            Rect::new(2, 1, 10, 5),
+            BorderBoxBorder::SingleBorder,
+        )
+        .with_child(StaticText::new(WidgetId::new(2), Rect::new(0, 0, 4, 1), "Body").into())
+        .into(),
+    );
+
+    let surface = root.render();
+
+    assert_eq!(surface.get(2, 1).unwrap().symbol, "┌");
+    assert_eq!(surface.get(3, 2).unwrap().symbol, "B");
+    assert_eq!(surface.get(6, 2).unwrap().symbol, "y");
+}
+
+#[test]
 fn cached_root_surface_updates_after_theme_change() {
     let mut root = Root::new(Rect::new(0, 0, 3, 1));
     root.render_cached_with(|surface| {
