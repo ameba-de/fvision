@@ -23,13 +23,13 @@ const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
 const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
 const CM_DEMO_COLORS: CommandId = CommandId::new(58);
 const CM_DEMO_SPECIAL_CHARS: CommandId = CommandId::new(59);
-const CM_DEMO_CONTROL_GALLERY: CommandId = CommandId::new(60);
+const CM_DEMO_CONTROL_GALLERY: CommandId = CommandId::new(69);
 const CM_DEMO_COMMAND_PALETTE: CommandId = CommandId::new(63);
 const CM_THEME_TURBO_VISION: CommandId = CommandId::new(64);
 const CM_THEME_MONOCHROME: CommandId = CommandId::new(65);
 const CM_THEME_DARK_MODE: CommandId = CommandId::new(66);
-const CM_DEMO_GALLERY_BUTTON: CommandId = CommandId::new(67);
-const CM_DEMO_GALLERY_DISABLED_BUTTON: CommandId = CommandId::new(68);
+const CM_DEMO_GALLERY_BUTTON: CommandId = CommandId::new(70);
+const CM_DEMO_GALLERY_DISABLED_BUTTON: CommandId = CommandId::new(71);
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
@@ -620,6 +620,17 @@ mod tests {
         )
         .expect("classic switch succeeds");
         assert_eq!(app.root().theme().mode, ThemeMode::Color);
+    }
+
+    #[test]
+    fn control_gallery_command_bubbles_through_root() {
+        let mut app = Application::new("test", Rect::new(0, 0, 40, 12));
+
+        assert_eq!(
+            app.root_mut()
+                .handle_event(&Event::Command(CM_DEMO_CONTROL_GALLERY)),
+            Some(CM_DEMO_CONTROL_GALLERY)
+        );
     }
 }
 
