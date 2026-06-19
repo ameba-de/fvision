@@ -89,6 +89,7 @@ impl TabPage {
 pub enum TabRenderMode {
     Wide,
     Compact,
+    Headless,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -199,6 +200,41 @@ impl Tab {
         self
     }
 
+    /// Selects a page programmatically.
+    ///
+    /// Disabled pages and out-of-range indices are ignored. The returned id is
+    /// the focus target the caller should activate after a successful switch.
+    pub fn set_active_page(&mut self, index: usize) -> Option<WidgetId> {
+        self.select_tab(index)
+    }
+
+    pub(super) fn child_origin_and_clip(
+        &self,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<(Point, Rect)> {
+        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
+        let clipped_bounds = absolute_bounds.intersect(clip)?;
+        let (body_origin, body_size) = match self.render_mode {
+            TabRenderMode::Wide | TabRenderMode::Compact => (
+                absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32),
+                (
+                    self.bounds.size.width.saturating_sub(2),
+                    self.bounds
+                        .size
+                        .height
+                        .saturating_sub(Self::HEADER_HEIGHT + 1),
+                ),
+            ),
+            TabRenderMode::Headless => (
+                absolute_bounds.origin,
+                (self.bounds.size.width, self.bounds.size.height),
+            ),
+        };
+        let body_bounds = Rect::new(body_origin.x, body_origin.y, body_size.0, body_size.1);
+        Some((body_origin, body_bounds.intersect(clipped_bounds)?))
+    }
+
     fn tab_title_width(page: &TabPage) -> i32 {
         marked_text_width(&page.title) as i32
     }
@@ -214,17 +250,21 @@ impl Tab {
                     title_width + 1
                 }
             }
+            TabRenderMode::Headless => 0,
         }
     }
 
     fn tab_spacing_after(&self, _index: usize) -> i32 {
         match self.render_mode {
             TabRenderMode::Wide => 1,
-            TabRenderMode::Compact => 0,
+            TabRenderMode::Compact | TabRenderMode::Headless => 0,
         }
     }
 
     fn tab_layouts(&self, left_edge: i32, right_limit: i32) -> Vec<TabHeaderLayout> {
+        if self.render_mode == TabRenderMode::Headless {
+            return Vec::new();
+        }
         let mut layouts = Vec::with_capacity(self.pages.len());
         let mut header_x = left_edge;
         for (index, _page) in self.pages.iter().enumerate() {
@@ -241,6 +281,7 @@ impl Tab {
                         (false, true, header_x)
                     }
                 }
+                TabRenderMode::Headless => unreachable!("headless tabs have no header layouts"),
             };
             layouts.push(TabHeaderLayout {
                 left: header_x,
@@ -365,6 +406,9 @@ impl Tab {
     }
 
     fn tab_shortcut_index(&self, key: KeyEvent) -> Option<usize> {
+        if self.render_mode == TabRenderMode::Headless {
+            return None;
+        }
         if !key.modifiers.alt {
             return None;
         }
@@ -387,6 +431,9 @@ impl Tab {
     ) -> Option<usize> {
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let clipped = absolute_bounds.intersect(clip)?;
+        if self.render_mode == TabRenderMode::Headless {
+            return None;
+        }
         if !clipped.contains(point) {
             return None;
         }
@@ -447,7 +494,9 @@ impl Tab {
             }
             match key.code {
                 KeyCode::PageUp
-                    if key.modifiers.control && self.pages.iter().any(|page| !page.disabled) =>
+                    if self.render_mode != TabRenderMode::Headless
+                        && key.modifiers.control
+                        && self.pages.iter().any(|page| !page.disabled) =>
                 {
                     return self
                         .switch_relative(-1)
@@ -456,7 +505,9 @@ impl Tab {
                         });
                 }
                 KeyCode::PageDown
-                    if key.modifiers.control && self.pages.iter().any(|page| !page.disabled) =>
+                    if self.render_mode != TabRenderMode::Headless
+                        && key.modifiers.control
+                        && self.pages.iter().any(|page| !page.disabled) =>
                 {
                     return self
                         .switch_relative(1)
@@ -549,21 +600,7 @@ impl Tab {
             return EventResult::ignored();
         }
 
-        let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
-        let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
-            return EventResult::ignored();
-        };
-        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
-        let body_bounds = Rect::new(
-            body_origin.x,
-            body_origin.y,
-            self.bounds.size.width.saturating_sub(2),
-            self.bounds
-                .size
-                .height
-                .saturating_sub(Self::HEADER_HEIGHT + 1),
-        );
-        let Some(body_clip) = body_bounds.intersect(clipped_bounds) else {
+        let Some((body_origin, body_clip)) = self.child_origin_and_clip(parent_origin, clip) else {
             return EventResult::ignored();
         };
 
@@ -595,17 +632,7 @@ impl Tab {
             return Some(self.id);
         }
 
-        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
-        let body_bounds = Rect::new(
-            body_origin.x,
-            body_origin.y,
-            self.bounds.size.width.saturating_sub(2),
-            self.bounds
-                .size
-                .height
-                .saturating_sub(Self::HEADER_HEIGHT + 1),
-        );
-        let body_clip = body_bounds.intersect(clipped)?;
+        let (body_origin, body_clip) = self.child_origin_and_clip(parent_origin, clipped)?;
         if let Some(page) = self.active_page_ref() {
             for child in page.children.iter().rev() {
                 if let Some(target) = child.hit_test(point, body_origin, body_clip) {
@@ -635,17 +662,7 @@ impl Tab {
                 .and_then(TabPage::first_focusable);
         }
 
-        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
-        let body_bounds = Rect::new(
-            body_origin.x,
-            body_origin.y,
-            self.bounds.size.width.saturating_sub(2),
-            self.bounds
-                .size
-                .height
-                .saturating_sub(Self::HEADER_HEIGHT + 1),
-        );
-        let body_clip = body_bounds.intersect(clipped)?;
+        let (body_origin, body_clip) = self.child_origin_and_clip(parent_origin, clipped)?;
         if let Some(page) = self.active_page_ref() {
             for child in page.children.iter().rev() {
                 if let Some(target) = child.focus_target_at(point, body_origin, body_clip) {
@@ -671,6 +688,28 @@ impl Tab {
 
         let frame_style = self.frame_style.resolve();
         let content_style = self.content_style.resolve();
+
+        if self.render_mode == TabRenderMode::Headless {
+            for y in absolute_bounds.top()..absolute_bounds.bottom() {
+                for x in absolute_bounds.left()..absolute_bounds.right() {
+                    let _ = surface.write_cell(
+                        Point::new(x, y),
+                        Cell::new(" ", content_style),
+                        surface_origin,
+                        clipped_bounds,
+                    );
+                }
+            }
+            if let Some((body_origin, body_clip)) =
+                self.child_origin_and_clip(parent_origin, clipped_bounds)
+                && let Some(page) = self.active_page_ref()
+            {
+                for child in &page.children {
+                    child.draw(surface, body_origin, body_clip, surface_origin, focused);
+                }
+            }
+            return;
+        }
 
         for y in absolute_bounds.top() + Self::HEADER_HEIGHT as i32..absolute_bounds.bottom() {
             for x in absolute_bounds.left()..absolute_bounds.right() {
@@ -852,17 +891,9 @@ impl Tab {
             }
         }
 
-        let body_origin = absolute_bounds.origin.offset(1, Self::HEADER_HEIGHT as i32);
-        let body_bounds = Rect::new(
-            body_origin.x,
-            body_origin.y,
-            self.bounds.size.width.saturating_sub(2),
-            self.bounds
-                .size
-                .height
-                .saturating_sub(Self::HEADER_HEIGHT + 1),
-        );
-        let Some(body_clip) = body_bounds.intersect(clipped_bounds) else {
+        let Some((body_origin, body_clip)) =
+            self.child_origin_and_clip(parent_origin, clipped_bounds)
+        else {
             return;
         };
 

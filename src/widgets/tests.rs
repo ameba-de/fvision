@@ -16032,6 +16032,103 @@ fn tab_header_mouse_and_focus_target_track_selectable_pages() {
 }
 
 #[test]
+fn headless_tab_draws_page_content_without_frame_or_headers() {
+    let mut root = Root::new(Rect::new(0, 0, 24, 8));
+    root.push_child(
+        Tab::new(
+            WidgetId::new(1),
+            Rect::new(2, 1, 12, 4),
+            vec![
+                TabPage::new("One").with_child(
+                    StaticText::new(WidgetId::new(11), Rect::new(0, 0, 8, 1), "Page 1").into(),
+                ),
+                TabPage::new("Two").with_child(
+                    StaticText::new(WidgetId::new(12), Rect::new(0, 0, 8, 1), "Page 2").into(),
+                ),
+            ],
+        )
+        .with_render_mode(TabRenderMode::Headless)
+        .into(),
+    );
+
+    let first = root.render();
+    assert_eq!(first.get(2, 1).unwrap().symbol, "P");
+    assert_eq!(first.get(7, 1).unwrap().symbol, "1");
+    assert_eq!(root.hit_test(Point::new(2, 1)), Some(WidgetId::new(1)));
+
+    assert_eq!(root.tab_active_page(WidgetId::new(1)), Some(0));
+    assert!(root.set_tab_active_page(WidgetId::new(1), 1));
+    assert_eq!(root.tab_active_page(WidgetId::new(1)), Some(1));
+
+    let second = root.render();
+    assert_eq!(second.get(2, 1).unwrap().symbol, "P");
+    assert_eq!(second.get(7, 1).unwrap().symbol, "2");
+    assert_eq!(root.hit_test(Point::new(2, 1)), Some(WidgetId::new(1)));
+}
+
+#[test]
+fn headless_tab_ignores_visible_tab_keyboard_shortcuts() {
+    let mut tab = Tab::new(
+        WidgetId::new(1),
+        Rect::new(0, 0, 12, 3),
+        vec![TabPage::new("~O~ne"), TabPage::new("~T~wo")],
+    )
+    .with_render_mode(TabRenderMode::Headless);
+
+    assert_eq!(
+        tab.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::PageDown,
+                modifiers: Modifiers {
+                    control: true,
+                    ..Modifiers::default()
+                },
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(tab.active_page(), 0);
+
+    assert_eq!(
+        tab.route_event_to(
+            WidgetId::new(1),
+            &Event::Key(KeyEvent {
+                code: KeyCode::Char('t'),
+                modifiers: Modifiers {
+                    alt: true,
+                    ..Modifiers::default()
+                },
+            }),
+        ),
+        EventResult::ignored()
+    );
+    assert_eq!(tab.active_page(), 0);
+}
+
+#[test]
+fn root_updates_button_label_by_widget_id() {
+    let mut root = Root::new(Rect::new(0, 0, 20, 6));
+    root.push_child(
+        Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 4))
+            .with_child(
+                Button::new(WidgetId::new(2), Rect::new(3, 1, 10, 2), "~N~ext >", CM_OK).into(),
+            )
+            .into(),
+    );
+
+    assert!(root.set_button_label(WidgetId::new(2), "~F~inish"));
+    let WidgetNode::Dialog(dialog) = &root.children[0] else {
+        panic!("expected dialog");
+    };
+    let WidgetNode::Button(button) = &dialog.window.children[0] else {
+        panic!("expected button");
+    };
+    assert_eq!(button.label(), "~F~inish");
+    assert!(!root.set_button_label(WidgetId::new(999), "Missing"));
+}
+
+#[test]
 fn tab_active_page_forwards_commands_hotkeys_feedback_and_cursor() {
     let mut tab = Tab::new(
         WidgetId::new(1),

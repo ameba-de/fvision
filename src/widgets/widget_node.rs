@@ -1996,21 +1996,7 @@ impl WidgetNode {
                 })
             }
             Self::Tab(tab) => {
-                let origin = tab
-                    .bounds
-                    .translate(parent_origin.x, parent_origin.y)
-                    .origin
-                    .offset(1, Tab::HEADER_HEIGHT as i32);
-                let child_clip = Rect::new(
-                    origin.x,
-                    origin.y,
-                    tab.bounds.size.width.saturating_sub(2),
-                    tab.bounds
-                        .size
-                        .height
-                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
-                )
-                .intersect(clip)?;
+                let (origin, child_clip) = tab.child_origin_and_clip(parent_origin, clip)?;
                 tab.active_page_ref()?.children.iter().find_map(|child| {
                     child.history_spec_for_linked_input(linked_input, origin, child_clip)
                 })
@@ -2187,21 +2173,8 @@ impl WidgetNode {
                 }
             }
             Self::Tab(tab) => {
-                let origin = tab
-                    .bounds
-                    .translate(parent_origin.x, parent_origin.y)
-                    .origin
-                    .offset(1, Tab::HEADER_HEIGHT as i32);
-                let Some(child_clip) = Rect::new(
-                    origin.x,
-                    origin.y,
-                    tab.bounds.size.width.saturating_sub(2),
-                    tab.bounds
-                        .size
-                        .height
-                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
-                )
-                .intersect(clip) else {
+                let Some((origin, child_clip)) = tab.child_origin_and_clip(parent_origin, clip)
+                else {
                     return;
                 };
                 if let Some(page) = tab.active_page_ref() {
@@ -2400,21 +2373,7 @@ impl WidgetNode {
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
             Self::Tab(tab) => {
-                let origin = tab
-                    .bounds
-                    .translate(parent_origin.x, parent_origin.y)
-                    .origin
-                    .offset(1, Tab::HEADER_HEIGHT as i32);
-                let child_clip = Rect::new(
-                    origin.x,
-                    origin.y,
-                    tab.bounds.size.width.saturating_sub(2),
-                    tab.bounds
-                        .size
-                        .height
-                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
-                )
-                .intersect(clip)?;
+                let (origin, child_clip) = tab.child_origin_and_clip(parent_origin, clip)?;
                 tab.active_page_ref()?
                     .children
                     .iter()
@@ -2556,21 +2515,7 @@ impl WidgetNode {
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
             Self::Tab(tab) => {
-                let origin = tab
-                    .bounds
-                    .translate(parent_origin.x, parent_origin.y)
-                    .origin
-                    .offset(1, Tab::HEADER_HEIGHT as i32);
-                let child_clip = Rect::new(
-                    origin.x,
-                    origin.y,
-                    tab.bounds.size.width.saturating_sub(2),
-                    tab.bounds
-                        .size
-                        .height
-                        .saturating_sub(Tab::HEADER_HEIGHT + 1),
-                )
-                .intersect(clip)?;
+                let (origin, child_clip) = tab.child_origin_and_clip(parent_origin, clip)?;
                 tab.active_page_ref()?
                     .children
                     .iter()
@@ -3863,6 +3808,121 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn set_button_label(&mut self, target: WidgetId, label: &str) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_button_label(target, label)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_button_label(target, label)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_button_label(target, label)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_button_label(target, label))
+            }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_button_label(target, label)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_button_label(target, label)),
+            Self::Button(button) if button.id() == target => button.set_label(label),
+            _ => false,
+        }
+    }
+
+    pub(super) fn tab_active_page(&self, target: WidgetId) -> Option<usize> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.tab_active_page(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.tab_active_page(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.tab_active_page(target)),
+            Self::Tab(tab) if tab.id() == target => Some(tab.active_page()),
+            Self::Tab(tab) => tab
+                .pages
+                .iter()
+                .flat_map(|page| page.children.iter())
+                .find_map(|child| child.tab_active_page(target)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter()
+                .find_map(|child| child.tab_active_page(target)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter()
+                .find_map(|child| child.tab_active_page(target)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn set_tab_active_page(
+        &mut self,
+        target: WidgetId,
+        page: usize,
+    ) -> Option<Option<WidgetId>> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_tab_active_page(target, page)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_tab_active_page(target, page)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_tab_active_page(target, page)),
+            Self::Tab(tab) if tab.id() == target => {
+                if tab.active_page() == page {
+                    Some(None)
+                } else {
+                    tab.set_active_page(page).map(Some)
+                }
+            }
+            Self::Tab(tab) => tab
+                .pages
+                .iter_mut()
+                .flat_map(|page| page.children.iter_mut())
+                .find_map(|child| child.set_tab_active_page(target, page)),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_tab_active_page(target, page)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .find_map(|child| child.set_tab_active_page(target, page)),
+            _ => None,
         }
     }
 

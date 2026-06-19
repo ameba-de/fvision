@@ -927,8 +927,9 @@ impl FormSpecTextParser {
         match value.as_str() {
             "wide" => Ok(TabRenderMode::Wide),
             "compact" => Ok(TabRenderMode::Compact),
+            "headless" => Ok(TabRenderMode::Headless),
             _ => self.error_at_previous(format!(
-                "expected tab render mode `wide` or `compact`, found `{value}`"
+                "expected tab render mode `wide`, `compact`, or `headless`, found `{value}`"
             )),
         }
     }

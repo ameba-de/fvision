@@ -73,6 +73,17 @@ impl Button {
         self
     }
 
+    /// Updates the visible label, returning whether the text changed.
+    pub fn set_label(&mut self, label: impl Into<String>) -> bool {
+        let label = label.into();
+        if self.label == label {
+            false
+        } else {
+            self.label = label;
+            true
+        }
+    }
+
     #[must_use]
     pub const fn id(&self) -> WidgetId {
         self.id

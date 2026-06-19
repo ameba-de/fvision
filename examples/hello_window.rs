@@ -31,6 +31,13 @@ const CM_THEME_DARK_MODE: CommandId = CommandId::new(66);
 const CM_DEMO_GALLERY_BUTTON: CommandId = CommandId::new(70);
 const CM_DEMO_GALLERY_DISABLED_BUTTON: CommandId = CommandId::new(71);
 const CM_DEMO_BORDER_BOX: CommandId = CommandId::new(72);
+const CM_DEMO_WIZARD: CommandId = CommandId::new(73);
+const CM_DEMO_WIZARD_PREV: CommandId = CommandId::new(74);
+const CM_DEMO_WIZARD_NEXT: CommandId = CommandId::new(75);
+
+const WIZARD_TAB_ID: WidgetId = WidgetId::new(740);
+const WIZARD_PREV_ID: WidgetId = WidgetId::new(744);
+const WIZARD_NEXT_ID: WidgetId = WidgetId::new(745);
 
 fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, str>> {
     match help_ctx {
@@ -96,6 +103,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         363 => Some("Open the palette editor for custom color experiments.".into()),
         364 => Some("Open a dense gallery of common controls for palette inspection.".into()),
         365 => Some("Open a focused demo of single and double BorderBox rendering.".into()),
+        366 => Some("Open a three-step headless notebook wizard.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -179,6 +187,12 @@ fn demo_actions() -> ActionRegistry {
                 .with_keyword("box"),
         )
         .with_action(
+            sample_action("Wi~z~ard Demo", CM_DEMO_WIZARD, 366)
+                .with_status_hint("Open a headless notebook wizard")
+                .with_keyword("wizard")
+                .with_keyword("notebook"),
+        )
+        .with_action(
             sample_action("C~o~lors", CM_DEMO_COLORS, 235)
                 .with_status_hint("Open the FV-style color dialog and apply a custom palette/theme"),
         )
@@ -231,6 +245,7 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
         CM_DEMO_LIST_DLG,
         CM_DEMO_CONTROL_GALLERY,
         CM_DEMO_BORDER_BOX,
+        CM_DEMO_WIZARD,
         CM_DEMO_COLORS,
         CM_DEMO_SPECIAL_CHARS,
         CM_DEMO_COMMAND_PALETTE,
@@ -917,6 +932,83 @@ fn border_box_demo_dialog() -> Dialog {
         )
 }
 
+fn wizard_demo_dialog() -> Dialog {
+    Dialog::new(WidgetId::new(739), "Wizard Demo", Rect::new(14, 4, 52, 15))
+        .with_palette_family(fvision::PaletteFamily::Primary)
+        .with_help_ctx(366)
+        .with_child(
+            Tab::new(
+                WIZARD_TAB_ID,
+                Rect::new(4, 3, 44, 5),
+                vec![
+                    TabPage::new("Page 1").with_child(
+                        StaticText::new(
+                            WidgetId::new(741),
+                            Rect::new(0, 0, 42, 3),
+                            "Page 1\nCollect the first pieces of information here.",
+                        )
+                        .with_help_ctx(366)
+                        .into(),
+                    ),
+                    TabPage::new("Page 2").with_child(
+                        StaticText::new(
+                            WidgetId::new(742),
+                            Rect::new(0, 0, 42, 3),
+                            "Page 2\nThis page is switched in programmatically.",
+                        )
+                        .with_help_ctx(366)
+                        .into(),
+                    ),
+                    TabPage::new("Page 3").with_child(
+                        StaticText::new(
+                            WidgetId::new(743),
+                            Rect::new(0, 0, 42, 3),
+                            "Page 3\nThe Next button becomes Finish on this step.",
+                        )
+                        .with_help_ctx(366)
+                        .into(),
+                    ),
+                ],
+            )
+            .with_render_mode(TabRenderMode::Headless)
+            .with_help_ctx(366)
+            .into(),
+        )
+        .with_child(
+            Button::new(
+                WIZARD_PREV_ID,
+                Rect::new(17, 10, 11, 2),
+                "< ~P~rev",
+                CM_DEMO_WIZARD_PREV,
+            )
+            .with_help_ctx(366)
+            .into(),
+        )
+        .with_child(
+            Button::new(
+                WIZARD_NEXT_ID,
+                Rect::new(31, 10, 12, 2),
+                "~N~ext >",
+                CM_DEMO_WIZARD_NEXT,
+            )
+            .default()
+            .with_help_ctx(366)
+            .into(),
+        )
+}
+
+fn update_wizard_state(app: &mut Application, page: usize) {
+    let page = page.min(2);
+    let _ = app.root_mut().set_tab_active_page(WIZARD_TAB_ID, page);
+    app.root_mut()
+        .set_cmd_state([CM_DEMO_WIZARD_PREV], page > 0);
+    let next_label = if page == 2 { "~F~inish" } else { "~N~ext >" };
+    let _ = app.root_mut().set_button_label(WIZARD_NEXT_ID, next_label);
+    let _ = app
+        .root_mut()
+        .set_status_text(WidgetId::new(35), format!("Wizard page {}", page + 1));
+}
+
 fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDriver + ?Sized>(
     app: &mut Application,
     command: CommandId,
@@ -976,6 +1068,29 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         let _ = app
             .root_mut()
             .set_status_text(WidgetId::new(35), "BorderBox demo opened");
+        return Ok(true);
+    }
+    if command == CM_DEMO_WIZARD {
+        app.root_mut().push_child(wizard_demo_dialog().into());
+        update_wizard_state(app, 0);
+        app.root_mut().set_focus(WIZARD_NEXT_ID);
+        return Ok(true);
+    }
+    if command == CM_DEMO_WIZARD_PREV {
+        let page = app.root().tab_active_page(WIZARD_TAB_ID).unwrap_or(0);
+        update_wizard_state(app, page.saturating_sub(1));
+        return Ok(true);
+    }
+    if command == CM_DEMO_WIZARD_NEXT {
+        let page = app.root().tab_active_page(WIZARD_TAB_ID).unwrap_or(0);
+        if page >= 2 {
+            let _ = app.root_mut().handle_event(&Event::Command(CM_CLOSE));
+            let _ = app
+                .root_mut()
+                .set_status_text(WidgetId::new(35), "Wizard finished");
+        } else {
+            update_wizard_state(app, page + 1);
+        }
         return Ok(true);
     }
     if command == CM_WINDOW_LIST {

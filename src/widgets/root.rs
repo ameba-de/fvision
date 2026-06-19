@@ -732,6 +732,42 @@ impl Root {
         false
     }
 
+    /// Updates a button's visible label by widget id.
+    pub fn set_button_label(&mut self, target: WidgetId, label: impl Into<String>) -> bool {
+        let label = label.into();
+        for child in &mut self.children {
+            if child.set_button_label(target, &label) {
+                self.mark_render_dirty();
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Returns the active page index of a tab control by widget id.
+    #[must_use]
+    pub fn tab_active_page(&self, target: WidgetId) -> Option<usize> {
+        self.children
+            .iter()
+            .find_map(|child| child.tab_active_page(target))
+    }
+
+    /// Selects a tab page by widget id.
+    ///
+    /// If the page switch provides a preferred focus target, it is activated.
+    pub fn set_tab_active_page(&mut self, target: WidgetId, page: usize) -> bool {
+        for child in &mut self.children {
+            if let Some(focus) = child.set_tab_active_page(target, page) {
+                if let Some(focus) = focus {
+                    self.activate_focus(Some(focus));
+                }
+                self.mark_render_dirty();
+                return true;
+            }
+        }
+        false
+    }
+
     /// Updates a formatted parameter text view by id.
     pub fn set_param_text_args<I, T>(&mut self, target: WidgetId, params: I) -> bool
     where
