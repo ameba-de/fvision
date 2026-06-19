@@ -3926,6 +3926,91 @@ impl WidgetNode {
         }
     }
 
+    pub(super) fn absolute_bounds_for(
+        &self,
+        target: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<Rect> {
+        let absolute = self.bounds().translate(parent_origin.x, parent_origin.y);
+        let clipped = absolute.intersect(clip)?;
+        if self.id() == target {
+            return Some(clipped);
+        }
+
+        match self {
+            Self::Window(window) => {
+                let child_origin = absolute.origin.offset(1, 1);
+                let child_clip = Rect::new(
+                    child_origin.x,
+                    child_origin.y,
+                    window.bounds().size.width.saturating_sub(2),
+                    window.bounds().size.height.saturating_sub(2),
+                )
+                .intersect(clipped)?;
+                window
+                    .children
+                    .iter()
+                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+            }
+            Self::Dialog(dialog) => {
+                let child_origin = absolute.origin.offset(1, 1);
+                let child_clip = Rect::new(
+                    child_origin.x,
+                    child_origin.y,
+                    dialog.bounds().size.width.saturating_sub(2),
+                    dialog.bounds().size.height.saturating_sub(2),
+                )
+                .intersect(clipped)?;
+                dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+            }
+            Self::TimedDialog(dialog) => {
+                let child_origin = absolute.origin.offset(1, 1);
+                let child_clip = Rect::new(
+                    child_origin.x,
+                    child_origin.y,
+                    dialog.bounds().size.width.saturating_sub(2),
+                    dialog.bounds().size.height.saturating_sub(2),
+                )
+                .intersect(clipped)?;
+                dialog
+                    .dialog
+                    .window
+                    .children
+                    .iter()
+                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+            }
+            Self::Tab(tab) => {
+                let (child_origin, child_clip) = tab.child_origin_and_clip(parent_origin, clip)?;
+                tab.active_page_ref()?
+                    .children
+                    .iter()
+                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+            }
+            Self::BorderBox(border_box) => {
+                let (child_origin, child_clip) =
+                    border_box.child_origin_and_clip(parent_origin, clip)?;
+                border_box
+                    .children
+                    .iter()
+                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+            }
+            Self::ScrollArea(scroll_area) => {
+                let (child_origin, child_clip) =
+                    scroll_area.child_origin_and_clip(parent_origin, clip)?;
+                scroll_area
+                    .children
+                    .iter()
+                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn set_param_text_args(
         &mut self,
         target: WidgetId,

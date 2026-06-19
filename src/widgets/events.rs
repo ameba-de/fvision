@@ -10,11 +10,13 @@ pub(super) enum EventResult {
     Handled {
         focus: Option<WidgetId>,
         feedback: Option<FeedbackUpdate>,
+        damage: Option<WidgetId>,
     },
     Command {
         command: CommandId,
         focus: Option<WidgetId>,
         feedback: Option<FeedbackUpdate>,
+        damage: Option<WidgetId>,
         record_history: bool,
     },
 }
@@ -28,6 +30,7 @@ impl EventResult {
         Self::Handled {
             focus: None,
             feedback: None,
+            damage: None,
         }
     }
 
@@ -36,6 +39,7 @@ impl EventResult {
             command,
             focus: None,
             feedback: None,
+            damage: None,
             record_history: false,
         }
     }
@@ -46,11 +50,13 @@ impl EventResult {
                 command,
                 focus,
                 feedback,
+                damage,
                 ..
             } => Self::Command {
                 command,
                 focus,
                 feedback,
+                damage,
                 record_history: true,
             },
             other => other,
@@ -62,20 +68,26 @@ impl EventResult {
             Self::Ignored => Self::Handled {
                 focus: Some(target),
                 feedback: None,
+                damage: None,
             },
-            Self::Handled { feedback, .. } => Self::Handled {
+            Self::Handled {
+                feedback, damage, ..
+            } => Self::Handled {
                 focus: Some(target),
                 feedback,
+                damage,
             },
             Self::Command {
                 command,
                 feedback,
+                damage,
                 record_history,
                 ..
             } => Self::Command {
                 command,
                 focus: Some(target),
                 feedback,
+                damage,
                 record_history,
             },
         }
@@ -86,20 +98,54 @@ impl EventResult {
             Self::Ignored => Self::Handled {
                 focus: None,
                 feedback: Some(feedback),
+                damage: None,
             },
-            Self::Handled { focus, .. } => Self::Handled {
+            Self::Handled { focus, damage, .. } => Self::Handled {
                 focus,
                 feedback: Some(feedback),
+                damage,
             },
             Self::Command {
                 command,
                 focus,
+                damage,
                 record_history,
                 ..
             } => Self::Command {
                 command,
                 focus,
                 feedback: Some(feedback),
+                damage,
+                record_history,
+            },
+        }
+    }
+
+    pub(super) fn with_damage(self, target: WidgetId) -> Self {
+        match self {
+            Self::Ignored => Self::Handled {
+                focus: None,
+                feedback: None,
+                damage: Some(target),
+            },
+            Self::Handled {
+                focus, feedback, ..
+            } => Self::Handled {
+                focus,
+                feedback,
+                damage: Some(target),
+            },
+            Self::Command {
+                command,
+                focus,
+                feedback,
+                record_history,
+                ..
+            } => Self::Command {
+                command,
+                focus,
+                feedback,
+                damage: Some(target),
                 record_history,
             },
         }
@@ -109,6 +155,13 @@ impl EventResult {
         match self {
             Self::Command { command, .. } => Some(*command),
             Self::Ignored | Self::Handled { .. } => None,
+        }
+    }
+
+    pub(super) const fn damage(&self) -> Option<WidgetId> {
+        match self {
+            Self::Handled { damage, .. } | Self::Command { damage, .. } => *damage,
+            Self::Ignored => None,
         }
     }
 

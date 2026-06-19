@@ -4854,7 +4854,9 @@ fn input_long_blocks_tab_when_value_is_out_of_range() {
     );
 
     match result {
-        EventResult::Handled { focus, feedback } => {
+        EventResult::Handled {
+            focus, feedback, ..
+        } => {
             assert_eq!(focus, Some(WidgetId::new(1)));
             assert!(matches!(feedback, Some(FeedbackUpdate::Set(_))));
         }
@@ -14966,7 +14968,9 @@ fn file_dialog_submit_paths_validate_clear_filter_and_enter_directories() {
     let _ = file_dialog.file_name.set_text_content("   ");
     let empty = file_dialog.handle_submit(CM_FILE_OPEN);
     match empty {
-        EventResult::Handled { focus, feedback } => {
+        EventResult::Handled {
+            focus, feedback, ..
+        } => {
             assert_eq!(focus, None);
             let Some(FeedbackUpdate::Set(feedback)) = feedback else {
                 panic!("expected missing-file-name feedback");
@@ -15580,7 +15584,9 @@ fn ch_dir_dialog_invalid_input_vetoes_ok_and_reports_feedback() {
     );
 
     match result {
-        EventResult::Handled { focus, feedback } => {
+        EventResult::Handled {
+            focus, feedback, ..
+        } => {
             assert_eq!(focus, Some(dialog.dir_input.id()));
             let Some(FeedbackUpdate::Set(feedback)) = feedback else {
                 panic!("expected invalid-directory feedback");
@@ -15840,7 +15846,12 @@ fn tab_ctrl_page_down_switches_to_next_page_and_focus() {
     );
 
     assert_eq!(tab.active_page(), 1);
-    assert_eq!(result, EventResult::handled().with_focus(WidgetId::new(21)));
+    assert_eq!(
+        result,
+        EventResult::handled()
+            .with_focus(WidgetId::new(21))
+            .with_damage(WidgetId::new(1))
+    );
 }
 
 #[test]
@@ -15878,7 +15889,12 @@ fn tab_alt_shortcut_switches_pages_but_skips_disabled_tab() {
     );
 
     assert_eq!(tab.active_page(), 1);
-    assert_eq!(result, EventResult::handled().with_focus(WidgetId::new(21)));
+    assert_eq!(
+        result,
+        EventResult::handled()
+            .with_focus(WidgetId::new(21))
+            .with_damage(WidgetId::new(1))
+    );
 
     let ignored = tab.route_event_to(
         WidgetId::new(21),
@@ -16002,7 +16018,12 @@ fn tab_header_mouse_and_focus_target_track_selectable_pages() {
         clip,
     );
 
-    assert_eq!(result, EventResult::handled().with_focus(WidgetId::new(21)));
+    assert_eq!(
+        result,
+        EventResult::handled()
+            .with_focus(WidgetId::new(21))
+            .with_damage(WidgetId::new(1))
+    );
     assert_eq!(tab.active_page(), 1);
 
     let disabled = tab.route_mouse_event_to(
@@ -16057,13 +16078,68 @@ fn headless_tab_draws_page_content_without_frame_or_headers() {
     assert_eq!(root.hit_test(Point::new(2, 1)), Some(WidgetId::new(1)));
 
     assert_eq!(root.tab_active_page(WidgetId::new(1)), Some(0));
+    root.render_cached_with(|_| {});
     assert!(root.set_tab_active_page(WidgetId::new(1), 1));
     assert_eq!(root.tab_active_page(WidgetId::new(1)), Some(1));
+
+    let mut metrics = RootRenderCacheMetrics::default();
+    root.render_cached_with_observer(|_| {}, |observed| metrics = observed);
+    assert_eq!(
+        metrics,
+        RootRenderCacheMetrics {
+            rebuilt: false,
+            damage_regions: 1,
+            damage_cells: 48,
+        }
+    );
 
     let second = root.render();
     assert_eq!(second.get(2, 1).unwrap().symbol, "P");
     assert_eq!(second.get(7, 1).unwrap().symbol, "2");
     assert_eq!(root.hit_test(Point::new(2, 1)), Some(WidgetId::new(1)));
+}
+
+#[test]
+fn visible_tab_keyboard_page_switch_damages_only_tab_bounds() {
+    let mut root = Root::new(Rect::new(0, 0, 32, 10));
+    root.push_child(
+        Tab::new(
+            WidgetId::new(1),
+            Rect::new(2, 1, 16, 6),
+            vec![
+                TabPage::new("~O~ne").with_child(
+                    StaticText::new(WidgetId::new(11), Rect::new(0, 0, 8, 1), "Page 1").into(),
+                ),
+                TabPage::new("~T~wo").with_child(
+                    StaticText::new(WidgetId::new(12), Rect::new(0, 0, 8, 1), "Page 2").into(),
+                ),
+            ],
+        )
+        .into(),
+    );
+    root.set_focus(WidgetId::new(1));
+    root.render_cached_with(|_| {});
+
+    let command = root.handle_event(&Event::Key(KeyEvent {
+        code: KeyCode::PageDown,
+        modifiers: Modifiers {
+            control: true,
+            ..Modifiers::default()
+        },
+    }));
+
+    assert_eq!(command, None);
+    assert_eq!(root.tab_active_page(WidgetId::new(1)), Some(1));
+    let mut metrics = RootRenderCacheMetrics::default();
+    root.render_cached_with_observer(|_| {}, |observed| metrics = observed);
+    assert_eq!(
+        metrics,
+        RootRenderCacheMetrics {
+            rebuilt: false,
+            damage_regions: 1,
+            damage_cells: 96,
+        }
+    );
 }
 
 #[test]
@@ -16213,7 +16289,9 @@ fn tab_active_page_forwards_commands_hotkeys_feedback_and_cursor() {
     );
     assert_eq!(
         switched,
-        EventResult::handled().with_focus(WidgetId::new(22))
+        EventResult::handled()
+            .with_focus(WidgetId::new(22))
+            .with_damage(WidgetId::new(1))
     );
     assert_eq!(tab.command_for(WidgetId::new(22)), Some(CM_EDIT));
     assert_eq!(tab.command_for(WidgetId::new(12)), None);

@@ -201,6 +201,33 @@ impl Root {
         }
     }
 
+    pub(super) fn mark_exact_widget_damage(&self, target: WidgetId) {
+        let damage =
+            self.children.iter().rev().find_map(|child| {
+                child.absolute_bounds_for(target, self.bounds.origin, self.bounds)
+            });
+        if let Some(damage) = damage {
+            self.mark_render_damage(damage);
+        } else {
+            self.mark_widget_damage(target);
+        }
+    }
+
+    pub(super) fn mark_command_state_damage(&self) {
+        for child in &self.children {
+            if let Some(damage) = self.expanded_top_level_damage(child.bounds()) {
+                self.mark_render_damage(damage);
+            }
+        }
+        if self.menu_bar.is_some() {
+            self.mark_render_damage(self.menu_bar_bounds());
+        }
+        self.mark_status_line_damage();
+        if self.menu_popup.is_some() {
+            self.mark_render_dirty();
+        }
+    }
+
     pub(super) fn coalesced_render_damage(mut damage: Vec<Rect>) -> Vec<Rect> {
         damage.retain(|rect| !rect.size.is_empty());
         damage.sort_by_key(|rect| (rect.top(), rect.left(), rect.bottom(), rect.right()));
@@ -418,8 +445,7 @@ impl Root {
         }
         if changed {
             self.sync_button_disabled_states();
-            self.full_repaint_requested.set(true);
-            self.mark_render_dirty();
+            self.mark_command_state_damage();
         }
     }
 
@@ -438,8 +464,7 @@ impl Root {
         }
         if changed {
             self.sync_button_disabled_states();
-            self.full_repaint_requested.set(true);
-            self.mark_render_dirty();
+            self.mark_command_state_damage();
         }
     }
 
@@ -725,7 +750,7 @@ impl Root {
         let text = text.into();
         for child in &mut self.children {
             if child.set_status_text(target, &text) {
-                self.mark_render_dirty();
+                self.mark_exact_widget_damage(target);
                 return true;
             }
         }
@@ -737,7 +762,7 @@ impl Root {
         let label = label.into();
         for child in &mut self.children {
             if child.set_button_label(target, &label) {
-                self.mark_render_dirty();
+                self.mark_exact_widget_damage(target);
                 return true;
             }
         }
@@ -754,14 +779,10 @@ impl Root {
 
     /// Selects a tab page by widget id.
     ///
-    /// If the page switch provides a preferred focus target, it is activated.
     pub fn set_tab_active_page(&mut self, target: WidgetId, page: usize) -> bool {
         for child in &mut self.children {
-            if let Some(focus) = child.set_tab_active_page(target, page) {
-                if let Some(focus) = focus {
-                    self.activate_focus(Some(focus));
-                }
-                self.mark_render_dirty();
+            if child.set_tab_active_page(target, page).is_some() {
+                self.mark_exact_widget_damage(target);
                 return true;
             }
         }
@@ -1631,7 +1652,11 @@ impl Root {
             let result = self.children[index].route_event_to(target, event);
             if result.is_handled() {
                 let after = self.children[index].bounds();
-                self.mark_top_level_damage(before, after);
+                if let Some(damage_target) = result.damage() {
+                    self.mark_exact_widget_damage(damage_target);
+                } else {
+                    self.mark_top_level_damage(before, after);
+                }
                 return result;
             }
         }
@@ -1663,7 +1688,11 @@ impl Root {
             );
             if result.is_handled() {
                 let after = self.children[index].bounds();
-                self.mark_top_level_damage(before, after);
+                if let Some(damage_target) = result.damage() {
+                    self.mark_exact_widget_damage(damage_target);
+                } else {
+                    self.mark_top_level_damage(before, after);
+                }
                 return result;
             }
         }

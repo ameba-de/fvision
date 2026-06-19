@@ -489,7 +489,9 @@ impl Tab {
                 return self
                     .select_tab(index)
                     .map_or_else(EventResult::handled, |focus| {
-                        EventResult::handled().with_focus(focus)
+                        EventResult::handled()
+                            .with_focus(focus)
+                            .with_damage(self.id)
                     });
             }
             match key.code {
@@ -501,7 +503,9 @@ impl Tab {
                     return self
                         .switch_relative(-1)
                         .map_or_else(EventResult::handled, |focus| {
-                            EventResult::handled().with_focus(focus)
+                            EventResult::handled()
+                                .with_focus(focus)
+                                .with_damage(self.id)
                         });
                 }
                 KeyCode::PageDown
@@ -512,7 +516,9 @@ impl Tab {
                     return self
                         .switch_relative(1)
                         .map_or_else(EventResult::handled, |focus| {
-                            EventResult::handled().with_focus(focus)
+                            EventResult::handled()
+                                .with_focus(focus)
+                                .with_damage(self.id)
                         });
                 }
                 _ => {}
@@ -594,7 +600,9 @@ impl Tab {
                 return self
                     .select_tab(index)
                     .map_or_else(EventResult::handled, |focus| {
-                        EventResult::handled().with_focus(focus)
+                        EventResult::handled()
+                            .with_focus(focus)
+                            .with_damage(self.id)
                     });
             }
             return EventResult::ignored();
