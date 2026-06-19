@@ -3362,11 +3362,12 @@ fn timed_dialog_close_gadget_still_closes() {
         position: Point::new(3, 0),
     }));
 
-    assert_eq!(result, Some(CM_CANCEL));
+    assert_eq!(result, None);
+    assert!(root.children.is_empty());
 }
 
 #[test]
-fn timed_dialog_wide_close_gadget_click_still_cancels() {
+fn timed_dialog_wide_close_gadget_click_still_closes() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
         TimedMessageBox::new(
@@ -3387,7 +3388,8 @@ fn timed_dialog_wide_close_gadget_click_still_cancels() {
         position: Point::new(5, 0),
     }));
 
-    assert_eq!(result, Some(CM_CANCEL));
+    assert_eq!(result, None);
+    assert!(root.children.is_empty());
 }
 
 #[test]
@@ -8307,7 +8309,7 @@ fn dialog_frame_omits_zoom_and_grow_controls() {
 }
 
 #[test]
-fn dialog_frame_close_click_emits_modal_cancel_result() {
+fn modeless_dialog_frame_close_click_removes_dialog() {
     let mut root = Root::new(Rect::new(0, 0, 24, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
         Button::new(
@@ -8330,11 +8332,44 @@ fn dialog_frame_close_click_emits_modal_cancel_result() {
         position: Point::new(4, 1),
     }));
 
-    assert_eq!(command, Some(CM_CANCEL));
+    assert_eq!(command, None);
+    assert!(root.children.is_empty());
 }
 
 #[test]
-fn status_line_close_command_emits_cancel_for_dialog_shell() {
+fn modal_dialog_frame_close_click_emits_cancel_result() {
+    let mut root = Root::new(Rect::new(0, 0, 24, 10));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+        Button::new(
+            WidgetId::new(2),
+            Rect::new(1, 1, 6, 1),
+            "OK",
+            CommandId::new(10),
+        )
+        .default()
+        .into(),
+    );
+
+    assert!(root.begin_modal(dialog.into()));
+    let close_point = Point::new(
+        root.children[0].bounds().left() + 3,
+        root.children[0].bounds().top(),
+    );
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+        button: MouseButton::Left,
+        position: close_point,
+    }));
+    let command = root.handle_event(&Event::Mouse(MouseEvent::Up {
+        button: MouseButton::Left,
+        position: close_point,
+    }));
+
+    assert_eq!(command, Some(CM_CANCEL));
+    assert_eq!(root.modal_child(), Some(WidgetId::new(1)));
+}
+
+#[test]
+fn status_line_close_command_removes_modeless_dialog_shell() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.set_status_line(StatusLine::new().with_def(StatusDef::new(
         0,
@@ -8371,7 +8406,8 @@ fn status_line_close_command_emits_cancel_for_dialog_shell() {
         },
     }));
 
-    assert_eq!(command, Some(CM_CANCEL));
+    assert_eq!(command, None);
+    assert!(root.children.is_empty());
 }
 
 #[test]

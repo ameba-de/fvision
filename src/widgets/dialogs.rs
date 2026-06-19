@@ -1,7 +1,7 @@
 use crate::core::{
-    CM_CANCEL, CM_NO, CM_OK, CM_YES, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
-    KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style,
-    Surface, Theme,
+    CM_CANCEL, CM_CLOSE, CM_NO, CM_OK, CM_YES, Cell, CommandId, ControlThemeContext,
+    ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
+    Point, Rect, Style, Surface, Theme,
 };
 use std::time::{Duration, SystemTime};
 
@@ -272,7 +272,7 @@ impl Dialog {
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
             if close_activated {
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CM_CLOSE);
             }
             return result;
         }

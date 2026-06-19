@@ -1807,10 +1807,12 @@ impl Root {
                 true
             }
             CM_CLOSE => {
-                if matches!(
-                    self.children.get(target_index),
-                    Some(WidgetNode::Window(_) | WidgetNode::EditWindow(_))
-                ) {
+                if self.children[target_index].is_dialog_shell()
+                    || matches!(
+                        self.children.get(target_index),
+                        Some(WidgetNode::Window(_) | WidgetNode::EditWindow(_))
+                    )
+                {
                     let target_id = self.children[target_index].id();
                     self.children.remove(target_index);
                     self.unregister_top_level_focus_order(target_id);
@@ -2167,6 +2169,21 @@ impl Root {
         // internally or bubbles out to the application.
         self.reset_menu_state();
 
+        if command == CM_CLOSE
+            && let Some(modal_child) = self.modal_child
+            && let Some(focused) = self.focused
+            && self
+                .children
+                .iter()
+                .find(|child| {
+                    child.id() == modal_child
+                        && (child.id() == focused || child.contains_id(focused))
+                })
+                .is_some_and(WidgetNode::is_dialog_shell)
+        {
+            return Some(CM_CANCEL);
+        }
+
         if !Self::is_command_enabled_for_children(
             &self.command_set,
             self.command_set_default_enabled,
@@ -2177,17 +2194,6 @@ impl Root {
             command,
         ) {
             return None;
-        }
-
-        if command == CM_CLOSE
-            && let Some(focused) = self.focused
-            && self
-                .children
-                .iter()
-                .find(|child| child.id() == focused || child.contains_id(focused))
-                .is_some_and(WidgetNode::is_dialog_shell)
-        {
-            return Some(CM_CANCEL);
         }
 
         if command == CM_RECORD_HISTORY {
