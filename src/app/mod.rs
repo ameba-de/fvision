@@ -1,7 +1,7 @@
 //! Top-level application runtime types.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::{
@@ -39,6 +39,274 @@ const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
 
 fn supports_color_dialog(mode: ThemeMode) -> bool {
     matches!(mode, ThemeMode::Color | ThemeMode::Dark)
+}
+
+/// Declarative UI input accepted by [`Application::push_ui`].
+///
+/// This request-oriented layer keeps the older specific helpers available
+/// while giving new code one place to select whether it is pushing a root UI,
+/// a component, a full document, inline text, or a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiSource {
+    Spec(UiSpec),
+    Text(String),
+    File(PathBuf),
+    Document(UiDocumentSpec),
+    DocumentText(String),
+    DocumentFile(PathBuf),
+    Component(UiComponentSpec),
+    ComponentText(String),
+    ComponentFile(PathBuf),
+}
+
+impl UiSource {
+    #[must_use]
+    pub fn spec(spec: UiSpec) -> Self {
+        Self::Spec(spec)
+    }
+
+    #[must_use]
+    pub fn text(source: impl Into<String>) -> Self {
+        Self::Text(source.into())
+    }
+
+    #[must_use]
+    pub fn file(path: impl Into<PathBuf>) -> Self {
+        Self::File(path.into())
+    }
+
+    #[must_use]
+    pub fn document(document: UiDocumentSpec) -> Self {
+        Self::Document(document)
+    }
+
+    #[must_use]
+    pub fn document_text(source: impl Into<String>) -> Self {
+        Self::DocumentText(source.into())
+    }
+
+    #[must_use]
+    pub fn document_file(path: impl Into<PathBuf>) -> Self {
+        Self::DocumentFile(path.into())
+    }
+
+    #[must_use]
+    pub fn component(component: UiComponentSpec) -> Self {
+        Self::Component(component)
+    }
+
+    #[must_use]
+    pub fn component_text(source: impl Into<String>) -> Self {
+        Self::ComponentText(source.into())
+    }
+
+    #[must_use]
+    pub fn component_file(path: impl Into<PathBuf>) -> Self {
+        Self::ComponentFile(path.into())
+    }
+
+    #[must_use]
+    pub fn with_state(self, state: impl std::borrow::Borrow<FormState>) -> PushUiRequest {
+        PushUiRequest::new(self).with_state(state)
+    }
+
+    #[must_use]
+    pub fn with_checked_state(self, state: impl std::borrow::Borrow<FormState>) -> PushUiRequest {
+        PushUiRequest::new(self).with_checked_state(state)
+    }
+
+    #[must_use]
+    pub fn with_data<D: FormData + ?Sized>(self, data: &D) -> PushUiRequest {
+        PushUiRequest::new(self).with_data(data)
+    }
+}
+
+impl From<UiSpec> for UiSource {
+    fn from(value: UiSpec) -> Self {
+        Self::Spec(value)
+    }
+}
+
+impl From<UiDocumentSpec> for UiSource {
+    fn from(value: UiDocumentSpec) -> Self {
+        Self::Document(value)
+    }
+}
+
+impl From<UiComponentSpec> for UiSource {
+    fn from(value: UiComponentSpec) -> Self {
+        Self::Component(value)
+    }
+}
+
+/// Optional initial-value binding for [`PushUiRequest`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UiStateBinding {
+    None,
+    Lenient(FormState),
+    Checked(FormState),
+}
+
+impl UiStateBinding {
+    #[must_use]
+    pub const fn is_checked(&self) -> bool {
+        matches!(self, Self::Checked(_))
+    }
+
+    #[must_use]
+    pub const fn state(&self) -> Option<&FormState> {
+        match self {
+            Self::None => None,
+            Self::Lenient(state) | Self::Checked(state) => Some(state),
+        }
+    }
+}
+
+/// Request object for pushing declarative UI into an [`Application`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushUiRequest {
+    source: UiSource,
+    binding: UiStateBinding,
+}
+
+impl PushUiRequest {
+    #[must_use]
+    pub const fn new(source: UiSource) -> Self {
+        Self {
+            source,
+            binding: UiStateBinding::None,
+        }
+    }
+
+    #[must_use]
+    pub fn with_state(mut self, state: impl std::borrow::Borrow<FormState>) -> Self {
+        self.binding = UiStateBinding::Lenient(state.borrow().clone());
+        self
+    }
+
+    #[must_use]
+    pub fn with_checked_state(mut self, state: impl std::borrow::Borrow<FormState>) -> Self {
+        self.binding = UiStateBinding::Checked(state.borrow().clone());
+        self
+    }
+
+    #[must_use]
+    pub fn with_data<D: FormData + ?Sized>(self, data: &D) -> Self {
+        self.with_state(data.to_form_state())
+    }
+
+    #[must_use]
+    pub const fn source(&self) -> &UiSource {
+        &self.source
+    }
+
+    #[must_use]
+    pub const fn binding(&self) -> &UiStateBinding {
+        &self.binding
+    }
+}
+
+impl From<UiSource> for PushUiRequest {
+    fn from(value: UiSource) -> Self {
+        Self::new(value)
+    }
+}
+
+impl From<UiSpec> for PushUiRequest {
+    fn from(value: UiSpec) -> Self {
+        Self::new(UiSource::from(value))
+    }
+}
+
+impl From<UiDocumentSpec> for PushUiRequest {
+    fn from(value: UiDocumentSpec) -> Self {
+        Self::new(UiSource::from(value))
+    }
+}
+
+impl From<UiComponentSpec> for PushUiRequest {
+    fn from(value: UiComponentSpec) -> Self {
+        Self::new(UiSource::from(value))
+    }
+}
+
+/// Source metadata for a command palette request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CommandPaletteSource {
+    Surfaces,
+    Actions(ActionRegistry),
+    SurfacesAndActions(ActionRegistry),
+}
+
+/// Request object for creating or dispatching a command palette.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommandPaletteRequest {
+    id: WidgetId,
+    title: String,
+    source: CommandPaletteSource,
+    options: CommandPaletteOptions,
+}
+
+impl CommandPaletteRequest {
+    #[must_use]
+    pub fn from_surfaces(id: WidgetId, title: impl Into<String>) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            source: CommandPaletteSource::Surfaces,
+            options: CommandPaletteOptions::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn from_actions(id: WidgetId, title: impl Into<String>, actions: &ActionRegistry) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            source: CommandPaletteSource::Actions(actions.clone()),
+            options: CommandPaletteOptions::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn from_surfaces_and_actions(
+        id: WidgetId,
+        title: impl Into<String>,
+        actions: &ActionRegistry,
+    ) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            source: CommandPaletteSource::SurfacesAndActions(actions.clone()),
+            options: CommandPaletteOptions::default(),
+        }
+    }
+
+    #[must_use]
+    pub const fn with_options(mut self, options: CommandPaletteOptions) -> Self {
+        self.options = options;
+        self
+    }
+
+    #[must_use]
+    pub const fn id(&self) -> WidgetId {
+        self.id
+    }
+
+    #[must_use]
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    #[must_use]
+    pub const fn source(&self) -> &CommandPaletteSource {
+        &self.source
+    }
+
+    #[must_use]
+    pub const fn options(&self) -> CommandPaletteOptions {
+        self.options
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -607,6 +875,85 @@ impl Application {
 
     pub fn root_mut(&mut self) -> &mut Root {
         &mut self.root
+    }
+
+    /// Pushes declarative UI from a request object into the application root.
+    ///
+    /// This is the compact counterpart to the older specific helpers such as
+    /// [`Self::push_ui_text`], [`Self::push_component_file_with_state`], and
+    /// [`Self::push_ui_document`]. Those helpers remain available; this method
+    /// just moves the source and optional initial-value binding into data.
+    pub fn push_ui(&mut self, request: impl Into<PushUiRequest>) -> io::Result<()> {
+        let PushUiRequest { source, binding } = request.into();
+        match binding {
+            UiStateBinding::None => self.push_ui_source(source),
+            UiStateBinding::Lenient(state) => self.push_ui_source_with_state(source, &state, false),
+            UiStateBinding::Checked(state) => self.push_ui_source_with_state(source, &state, true),
+        }
+    }
+
+    fn push_ui_source(&mut self, source: UiSource) -> io::Result<()> {
+        match source {
+            UiSource::Spec(spec) => self.push_ui_spec(spec),
+            UiSource::Text(source) => self.push_ui_text(&source),
+            UiSource::File(path) => self.push_ui_file(path),
+            UiSource::Document(document) => self.push_ui_document(document),
+            UiSource::DocumentText(source) => self.push_ui_document_text(&source),
+            UiSource::DocumentFile(path) => self.push_ui_document_file(path),
+            UiSource::Component(component) => self.push_component_spec(component),
+            UiSource::ComponentText(source) => self.push_component_text(&source),
+            UiSource::ComponentFile(path) => self.push_component_file(path),
+        }
+    }
+
+    fn push_ui_source_with_state(
+        &mut self,
+        source: UiSource,
+        state: &FormState,
+        checked: bool,
+    ) -> io::Result<()> {
+        match source {
+            UiSource::Spec(spec) if checked => self.push_ui_spec_checked_with_state(spec, state),
+            UiSource::Spec(spec) => self.push_ui_spec_with_state(spec, state),
+            UiSource::Text(source) => {
+                let spec = parse_ui_spec(&source)
+                    .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+                self.push_ui_source_with_state(UiSource::Spec(spec), state, checked)
+            }
+            UiSource::File(path) => {
+                self.push_ui_source_with_state(UiSource::Spec(load_ui_spec(path)?), state, checked)
+            }
+            UiSource::Document(document) => {
+                let spec = document
+                    .expand_ui()
+                    .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+                self.push_ui_source_with_state(UiSource::Spec(spec), state, checked)
+            }
+            UiSource::DocumentText(source) => {
+                let document = parse_ui_document(&source)
+                    .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+                self.push_ui_source_with_state(UiSource::Document(document), state, checked)
+            }
+            UiSource::DocumentFile(path) => self.push_ui_source_with_state(
+                UiSource::Document(load_ui_document(path)?),
+                state,
+                checked,
+            ),
+            UiSource::Component(component) if checked => {
+                self.push_component_spec_checked_with_state(component, state)
+            }
+            UiSource::Component(component) => self.push_component_spec_with_state(component, state),
+            UiSource::ComponentText(source) => {
+                let component = parse_component_spec(&source)
+                    .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
+                self.push_ui_source_with_state(UiSource::Component(component), state, checked)
+            }
+            UiSource::ComponentFile(path) => self.push_ui_source_with_state(
+                UiSource::Component(load_component_spec(path)?),
+                state,
+                checked,
+            ),
+        }
     }
 
     /// Validates and pushes a semantic declarative UI specification into the
@@ -1796,6 +2143,29 @@ impl Application {
         .with_hotkeys(options.show_hotkeys())
     }
 
+    /// Creates a command palette from a request object.
+    #[must_use]
+    pub fn command_palette_from_request(&self, request: CommandPaletteRequest) -> CommandPalette {
+        let CommandPaletteRequest {
+            id,
+            title,
+            source,
+            options,
+        } = request;
+        match source {
+            CommandPaletteSource::Surfaces => {
+                self.command_palette_from_surfaces_with_options(id, title, options)
+            }
+            CommandPaletteSource::Actions(actions) => {
+                self.command_palette_from_actions_with_options(id, title, &actions, options)
+            }
+            CommandPaletteSource::SurfacesAndActions(actions) => self
+                .command_palette_from_surfaces_and_actions_with_options(
+                    id, title, &actions, options,
+                ),
+        }
+    }
+
     fn dispatch_command_palette_selection(
         &mut self,
         command: CommandId,
@@ -1878,6 +2248,33 @@ impl Application {
     ) -> io::Result<CommandPaletteDispatchResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.dispatch_command_palette_with_drivers(command_palette, input, output)
+        })
+    }
+
+    /// Displays a request-derived command palette and dispatches the selected
+    /// command through the retained root command path.
+    pub fn dispatch_command_palette_request_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
+        &mut self,
+        request: CommandPaletteRequest,
+        input: &mut I,
+        output: &mut O,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        let command_palette = self.command_palette_from_request(request);
+        self.dispatch_command_palette_with_drivers(command_palette, input, output)
+    }
+
+    /// Displays a request-derived command palette with the built-in platform
+    /// drivers and dispatches the selected command through the retained root
+    /// command path.
+    pub fn dispatch_command_palette_request(
+        &mut self,
+        request: CommandPaletteRequest,
+    ) -> io::Result<CommandPaletteDispatchResult> {
+        self.with_auto_host_drivers(|app, input, output| {
+            app.dispatch_command_palette_request_with_drivers(request, input, output)
         })
     }
 

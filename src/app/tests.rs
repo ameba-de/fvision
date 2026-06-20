@@ -1169,6 +1169,100 @@ fn push_component_file_with_data_loads_binds_and_pushes_widgets() {
 }
 
 #[test]
+fn push_ui_request_text_with_state_parses_binds_and_pushes_widgets() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let state = FormState::from_pairs([("name", "Grace")]);
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.push_ui(UiSource::text(USER_TEXT_UI).with_state(&state))
+        .expect("request-bound UI text pushes into root");
+    app.render_with_output(&mut output)
+        .expect("pushed UI renders");
+
+    assert!(output_contains(&output, "User"));
+    assert!(output_contains(&output, "Grace"));
+    assert!(!output_contains(&output, "Ada"));
+}
+
+#[test]
+fn push_ui_request_component_text_with_data_parses_binds_and_pushes_widgets() {
+    #[derive(Debug)]
+    struct UserProfile {
+        name: String,
+    }
+
+    impl FormData for UserProfile {
+        type Error = FormDataError;
+
+        fn to_form_state(&self) -> FormState {
+            FormState::from_pairs([("name", self.name.as_str())])
+        }
+
+        fn update_from_form_state(&mut self, _state: &FormState) -> Result<(), Self::Error> {
+            Ok(())
+        }
+    }
+
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let profile = UserProfile {
+        name: "Grace".to_string(),
+    };
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.push_ui(UiSource::component_text(USER_TEXT_COMPONENT).with_data(&profile))
+        .expect("request-bound component text pushes into root");
+    app.render_with_output(&mut output)
+        .expect("pushed component renders");
+
+    assert!(output_contains(&output, "User"));
+    assert!(output_contains(&output, "Grace"));
+    assert!(!output_contains(&output, "Ada"));
+}
+
+#[test]
+fn push_ui_request_document_text_with_state_expands_binds_and_pushes_widgets() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let state = FormState::from_pairs([("name", "Katherine")]);
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.push_ui(UiSource::document_text(USER_TEXT_DOCUMENT).with_state(&state))
+        .expect("request-bound document text pushes into root");
+    app.render_with_output(&mut output)
+        .expect("pushed document renders");
+
+    assert!(output_contains(&output, "User"));
+    assert!(output_contains(&output, "Katherine"));
+    assert!(!output_contains(&output, "Grace"));
+}
+
+#[test]
+fn push_ui_request_checked_state_rejects_invalid_values_before_mutating_root() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let invalid_state = FormState::from_pairs([("name", "Grace Hopper")]);
+    let spec = crate::declarative::ui().form(crate::form_spec! {
+        title: "User",
+        id: WidgetId::new(193),
+        fields: {
+            text name: "~N~ame" = "Ada", required, max_len(5);
+        },
+        actions: {
+            default ok: "~O~K";
+        },
+    });
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let error = app
+        .push_ui(UiSource::spec(spec).with_checked_state(&invalid_state))
+        .expect_err("invalid state is rejected");
+    app.render_with_output(&mut output)
+        .expect("empty root renders");
+
+    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    assert!(!output_contains(&output, "User"));
+    assert!(!output_contains(&output, "Grace"));
+}
+
+#[test]
 fn form_spec_with_state_commits_accepted_values_to_state() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let mut state = FormState::from_pairs([("name", "Ada"), ("city", "Berlin")]);
@@ -2344,6 +2438,25 @@ fn command_palette_from_actions_uses_registry_metadata() {
 }
 
 #[test]
+fn command_palette_request_from_actions_uses_registry_metadata_and_options() {
+    let app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let command = CommandId::new(955);
+    let actions = ActionRegistry::new().with_action(
+        CommandAction::new("Message ~B~ox", command)
+            .with_full_label_path(["File", "Samples"])
+            .with_hotkey_label("Alt+B"),
+    );
+
+    let request = CommandPaletteRequest::from_actions(WidgetId::new(717), "Commands", &actions)
+        .with_options(CommandPaletteOptions::default().with_full_command_path(true));
+    assert!(request.options().show_full_command_path());
+
+    let palette = app.command_palette_from_request(request);
+
+    assert_eq!(palette.selected_command(), Some(command));
+}
+
+#[test]
 fn dispatch_command_palette_from_actions_reports_bubbled_commands() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let command = CommandId::new(954);
@@ -2365,6 +2478,31 @@ fn dispatch_command_palette_from_actions_reports_bubbled_commands() {
             &mut output,
         )
         .expect("action command palette dispatch succeeds");
+
+    assert_eq!(result, CommandPaletteDispatchResult::Bubbled(command));
+    assert_eq!(app.root().modal_child(), None);
+}
+
+#[test]
+fn dispatch_command_palette_request_from_actions_reports_bubbled_commands() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let command = CommandId::new(956);
+    let actions = ActionRegistry::new().with_action(CommandAction::new("App Command", command));
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+        KeyEvent {
+            code: KeyCode::Enter,
+            modifiers: Modifiers::default(),
+        },
+    )]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .dispatch_command_palette_request_with_drivers(
+            CommandPaletteRequest::from_actions(WidgetId::new(718), "Commands", &actions),
+            &mut input,
+            &mut output,
+        )
+        .expect("request command palette dispatch succeeds");
 
     assert_eq!(result, CommandPaletteDispatchResult::Bubbled(command));
     assert_eq!(app.root().modal_child(), None);

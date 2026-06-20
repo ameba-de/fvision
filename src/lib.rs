@@ -98,9 +98,10 @@ pub mod prelude {
 
     pub use crate::app::{
         Application, ChDirDialogResult, ColorDialogResult, CommandPaletteDispatchResult,
-        CommandPaletteResult, EditColorsResult, FileDialogResult, InputBoxResult,
-        InsertSpecialCharacterResult, ListDialogResult, ListDialogState, MessageBoxResult,
-        SaveAsCaptions, SaveAsResult, SelectDirCaptions, SelectDirResult, SpecialCharDialogResult,
+        CommandPaletteRequest, CommandPaletteResult, CommandPaletteSource, EditColorsResult,
+        FileDialogResult, InputBoxResult, InsertSpecialCharacterResult, ListDialogResult,
+        ListDialogState, MessageBoxResult, PushUiRequest, SaveAsCaptions, SaveAsResult,
+        SelectDirCaptions, SelectDirResult, SpecialCharDialogResult, UiSource, UiStateBinding,
         WindowListCaptions, WindowListResult,
     };
     pub use crate::core::*;
