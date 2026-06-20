@@ -700,6 +700,11 @@ impl UiTabsSpec {
     }
 
     #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
+    }
+
+    #[must_use]
     pub const fn render_mode(mut self, render_mode: TabRenderMode) -> Self {
         self.render_mode = render_mode;
         self
@@ -1074,6 +1079,11 @@ impl UiWindowSpec {
     pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
     }
 
     #[must_use]

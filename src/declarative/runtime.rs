@@ -49,6 +49,11 @@ impl FormModel {
     }
 
     #[must_use]
+    pub fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
+    }
+
+    #[must_use]
     pub const fn label_width(mut self, width: u16) -> Self {
         self.label_width = Some(width);
         self
@@ -268,6 +273,11 @@ impl FormDialogBuilder {
     pub fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.dialog = self.dialog.help_ctx(help_ctx);
         self
+    }
+
+    #[must_use]
+    pub fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
     }
 
     #[must_use]
@@ -1610,6 +1620,11 @@ impl InputLineBuilder {
         self
     }
 
+    #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
+    }
+
     fn preferred_width(&self) -> u16 {
         self.width.unwrap_or(30).max(1)
     }
@@ -1682,6 +1697,11 @@ impl CheckBoxBuilder {
     pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
     }
 
     fn preferred_width(&self, label: &str) -> u16 {
@@ -1761,6 +1781,11 @@ impl ChoiceBuilder {
         self
     }
 
+    #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
+    }
+
     fn preferred_width(&self, _label: &str) -> u16 {
         self.width.unwrap_or_else(|| {
             self.items
@@ -1838,6 +1863,11 @@ impl SelectBuilder {
     pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
     }
 
     fn preferred_width(&self, _label: &str) -> u16 {
@@ -1931,6 +1961,11 @@ impl ButtonBuilder {
     pub const fn help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
     }
 
     fn preferred_width(&self) -> u16 {

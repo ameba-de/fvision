@@ -260,6 +260,11 @@ impl DialogBuilder {
     }
 
     #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
+    }
+
+    #[must_use]
     pub fn form(self) -> FormDialogBuilder {
         FormDialogBuilder::new(self)
     }

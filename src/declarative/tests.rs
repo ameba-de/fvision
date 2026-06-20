@@ -57,6 +57,27 @@ fn form_dialog_builder_creates_semantic_dialog() {
 }
 
 #[test]
+fn help_context_aliases_match_existing_help_ctx_setters() {
+    let spec = form_spec("Settings").with_help_context(42);
+    assert_eq!(spec.help_context(), 42);
+
+    let tabs = UiTabsSpec::new().with_help_context(43);
+    assert_eq!(tabs.help_context(), 43);
+
+    let window = UiWindowSpec::new("Workspace").with_help_context(44);
+    assert_eq!(window.help_context(), 44);
+
+    let model = FormModel::new("User")
+        .with_help_context(45)
+        .field(field("name", "~N~ame", input().with_help_context(46)))
+        .action(button("~O~K").action("ok").default().with_help_context(47))
+        .build();
+    assert_eq!(model.dialog().help_ctx(), 45);
+    assert_eq!(model.fields().len(), 1);
+    assert_eq!(model.actions().len(), 1);
+}
+
+#[test]
 fn form_dialog_renders_existing_controls() {
     let form = dialog("User")
         .id(WidgetId::new(600))

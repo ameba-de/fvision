@@ -273,6 +273,11 @@ impl FormSpec {
     }
 
     #[must_use]
+    pub const fn with_help_context(self, help_context: HelpContext) -> Self {
+        self.help_ctx(help_context)
+    }
+
+    #[must_use]
     pub const fn label_width(mut self, width: u16) -> Self {
         self.label_width = Some(width);
         self

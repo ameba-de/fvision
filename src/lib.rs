@@ -151,6 +151,18 @@ pub mod prelude {
         TimedMessageBox, TreeView, TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
         WindowListEntry,
     };
+
+    /// Broad convenience prelude for examples, prototypes, and small apps.
+    ///
+    /// Prefer the named modules such as [`widgets`] or [`declarative`] when a
+    /// narrower import set makes code easier to scan.
+    pub mod all {
+        pub use super::app::*;
+        pub use super::core::*;
+        pub use super::declarative::*;
+        pub use super::driver::*;
+        pub use super::widgets::*;
+    }
 }
 
 pub use app::Application;
