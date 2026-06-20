@@ -5564,3 +5564,40 @@ That will turn the current analysis into a concrete, reviewable code structure.
         full repaint, sparse changed-cell updates, cursor-only frames, batched
         sparse runs, and full repaint after surface-size changes; root tests
         cover cached render reuse/invalidation
+
+2026-06-20: current pre-port stabilization/refactor plan
+    - item 1: usability, non-breaking first
+      - make `push_child` / `with_child` accept `impl Into<WidgetNode>`
+        everywhere
+      - add a tiny first-read example separate from the large `hello_window`
+        palette/regression playground
+      - add aliases/conveniences such as `ListDialog`, `help_context`,
+        `KeyEvent::alt('x')`, `KeyEvent::f(3)`
+      - split or document import paths: tiny root exports, `prelude::widgets`,
+        `prelude::declarative`, maybe `prelude::all`
+      - status: mostly done in commit `db66a48`
+    - item 2: reduce API matrix noise
+      - the large `Application` method matrix should later grow
+        request-object based alternatives, while keeping current methods for
+        compatibility for now
+      - examples:
+        - `app.push_ui(UiSource::Text(...)).with_state(...)`
+        - `app.command_palette(CommandPaletteRequest::from_actions(...))`
+    - item 3: internal low-risk simplification
+      - add a borrowed `CommandContext` to stop cloning/scattering command
+        availability state
+      - extract common dialog/button-state sync logic out of
+        `src/widgets/widget_node.rs`
+      - add route helpers that avoid `contains_id` plus a second child traversal
+      - make `sync_button_disabled_states` conditional instead of running after
+        every handled event
+    - item 4: render/event hot path later
+      - better exact damage for focus changes
+      - damage threshold for many tiny rects
+      - eventually pass dirty regions toward the backend, but not as a first
+        refactor because it touches driver contracts
+    - postponed bigger architecture:
+      - `WidgetId` to path index
+      - splitting/generating `WidgetNode` dispatch
+      - shared composite/container abstraction
+      - typed widget handles / optional auto IDs
