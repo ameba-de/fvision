@@ -71,6 +71,31 @@ pub mod widgets;
 /// The prelude intentionally keeps the broad, convenient import style available
 /// without making the crate root an undifferentiated list of every control.
 pub mod prelude {
+    /// Application runtime and modal helper result types.
+    pub mod app {
+        pub use crate::app::*;
+    }
+
+    /// Core geometry, styling, events, commands, surfaces, and themes.
+    pub mod core {
+        pub use crate::core::*;
+    }
+
+    /// Declarative UI builders, schemas, parsers, and macros.
+    pub mod declarative {
+        pub use crate::declarative::*;
+    }
+
+    /// Host/input/output driver traits and built-in driver entry points.
+    pub mod driver {
+        pub use crate::driver::*;
+    }
+
+    /// Retained widget constructors and widget support types.
+    pub mod widgets {
+        pub use crate::widgets::*;
+    }
+
     pub use crate::app::{
         Application, ChDirDialogResult, ColorDialogResult, CommandPaletteDispatchResult,
         CommandPaletteResult, EditColorsResult, FileDialogResult, InputBoxResult,
@@ -113,9 +138,9 @@ pub mod prelude {
         HC_NO_CONTEXT, HelpContext, History, HistoryId, HistoryViewer, HistoryWindow, Indicator,
         InputBox, InputBoxCaptions, InputLine, InputLong, InputValidator, LD_ALL_BUTTONS,
         LD_DELETE, LD_EDIT, LD_HELP, LD_NEW, LD_NEW_EDIT_DELETE, LD_NO_SCROLLBAR, Label, ListBox,
-        ListDialogCaptions, ListDialogOptions, ListDlg, MF_CANCEL_BUTTON, MF_CONFIRMATION,
-        MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL, MF_WARNING,
-        MF_YES_BUTTON, MF_YES_NO_CANCEL, MenuBar, MenuItem, MenuPathItem, MessageBox,
+        ListDialog, ListDialogCaptions, ListDialogOptions, ListDlg, MF_CANCEL_BUTTON,
+        MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL,
+        MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, MenuBar, MenuItem, MenuPathItem, MessageBox,
         MessageBoxCaptions, MessageBoxOptions, ModalInputLine, MultiCheckBoxes, ParamText,
         ParamTextArg, PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator,
         Root, SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollArea,

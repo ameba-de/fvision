@@ -193,7 +193,7 @@ impl MessageBox {
             bounds.size.width.saturating_sub(5),
             bounds.size.height.saturating_sub(5),
         );
-        dialog.push_child(StaticText::new(message_id, message_bounds, message).into());
+        dialog.push_child(StaticText::new(message_id, message_bounds, message));
 
         let buttons = message_box_buttons(options, &captions);
         // Child coordinates are relative to the inner dialog content area, so
@@ -212,7 +212,7 @@ impl MessageBox {
             if role == ButtonRole::Cancel {
                 button = button.cancel();
             }
-            dialog.push_child(button.into());
+            dialog.push_child(button);
             button_x += 12;
         }
 
@@ -402,15 +402,14 @@ impl InputBox {
             ),
             limit,
         );
-        dialog.push_child(input.into());
+        dialog.push_child(input);
         dialog.push_child(
             Label::new(
                 label_id,
                 Rect::new(2, 2, (1 + label_width.max(0)) as u16, 1),
                 label,
             )
-            .with_link(input_id)
-            .into(),
+            .with_link(input_id),
         );
 
         let button_y = bounds.size.height as i32 - 4;
@@ -422,8 +421,7 @@ impl InputBox {
                 captions.ok.clone(),
                 CM_OK,
             )
-            .default()
-            .into(),
+            .default(),
         );
         dialog.push_child(
             Button::new(
@@ -432,8 +430,7 @@ impl InputBox {
                 captions.cancel.clone(),
                 CM_CANCEL,
             )
-            .cancel()
-            .into(),
+            .cancel(),
         );
 
         Self { dialog, input_id }

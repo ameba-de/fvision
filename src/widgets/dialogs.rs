@@ -64,12 +64,12 @@ impl Dialog {
         self.window.help_ctx()
     }
 
-    pub fn push_child(&mut self, child: WidgetNode) {
+    pub fn push_child(&mut self, child: impl Into<WidgetNode>) {
         self.window.push_child(child);
     }
 
     #[must_use]
-    pub fn with_child(mut self, child: WidgetNode) -> Self {
+    pub fn with_child(mut self, child: impl Into<WidgetNode>) -> Self {
         self.push_child(child);
         self
     }
@@ -642,12 +642,12 @@ impl TimedDialog {
         self.remaining_secs() == 0
     }
 
-    pub fn push_child(&mut self, child: WidgetNode) {
+    pub fn push_child(&mut self, child: impl Into<WidgetNode>) {
         self.dialog.push_child(child);
     }
 
     #[must_use]
-    pub fn with_child(mut self, child: WidgetNode) -> Self {
+    pub fn with_child(mut self, child: impl Into<WidgetNode>) -> Self {
         self.push_child(child);
         self
     }
@@ -963,19 +963,16 @@ impl TimedMessageBox {
         let captions = MessageBoxCaptions::default();
         let mut dialog = TimedDialog::new(id, captions.title_for(options), bounds, secs);
         let _ = timed_text_id;
-        dialog.push_child(
-            StaticText::new(
-                message_id,
-                Rect::new(
-                    3,
-                    2,
-                    bounds.size.width.saturating_sub(5),
-                    bounds.size.height.saturating_sub(5),
-                ),
-                message,
-            )
-            .into(),
-        );
+        dialog.push_child(StaticText::new(
+            message_id,
+            Rect::new(
+                3,
+                2,
+                bounds.size.width.saturating_sub(5),
+                bounds.size.height.saturating_sub(5),
+            ),
+            message,
+        ));
 
         let buttons = message_box_buttons(options, &captions);
         let button_y = bounds.size.height as i32 - 4;
@@ -991,7 +988,7 @@ impl TimedMessageBox {
             if role == ButtonRole::Cancel {
                 button = button.cancel();
             }
-            dialog.push_child(button.into());
+            dialog.push_child(button);
             button_x += 12;
         }
 

@@ -296,9 +296,9 @@ impl Root {
         self.ensure_focus();
     }
 
-    pub fn push_child(&mut self, child: WidgetNode) {
+    pub fn push_child(&mut self, child: impl Into<WidgetNode>) {
         self.mark_render_dirty();
-        let mut child = child;
+        let mut child = child.into();
         let child_id = child.id();
         child.update_desktop_bounds(self.content_bounds());
         child.apply_theme(&self.theme);

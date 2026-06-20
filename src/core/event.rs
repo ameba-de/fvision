@@ -199,11 +199,98 @@ pub struct Modifiers {
     pub alt: bool,
 }
 
+impl Modifiers {
+    pub const NONE: Self = Self {
+        shift: false,
+        control: false,
+        alt: false,
+    };
+
+    #[must_use]
+    pub const fn shift() -> Self {
+        Self {
+            shift: true,
+            control: false,
+            alt: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn control() -> Self {
+        Self {
+            shift: false,
+            control: true,
+            alt: false,
+        }
+    }
+
+    #[must_use]
+    pub const fn alt() -> Self {
+        Self {
+            shift: false,
+            control: false,
+            alt: true,
+        }
+    }
+}
+
 /// A keyboard event as seen by the runtime.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyEvent {
     pub code: KeyCode,
     pub modifiers: Modifiers,
+}
+
+impl KeyEvent {
+    #[must_use]
+    pub const fn new(code: KeyCode, modifiers: Modifiers) -> Self {
+        Self { code, modifiers }
+    }
+
+    #[must_use]
+    pub const fn plain(code: KeyCode) -> Self {
+        Self::new(code, Modifiers::NONE)
+    }
+
+    #[must_use]
+    pub const fn char(ch: char) -> Self {
+        Self::plain(KeyCode::Char(ch))
+    }
+
+    #[must_use]
+    pub const fn alt(ch: char) -> Self {
+        Self::new(KeyCode::Char(ch), Modifiers::alt())
+    }
+
+    #[must_use]
+    pub const fn control(code: KeyCode) -> Self {
+        Self::new(code, Modifiers::control())
+    }
+
+    #[must_use]
+    pub const fn control_char(ch: char) -> Self {
+        Self::control(KeyCode::Char(ch))
+    }
+
+    #[must_use]
+    pub const fn shift(code: KeyCode) -> Self {
+        Self::new(code, Modifiers::shift())
+    }
+
+    #[must_use]
+    pub const fn shift_char(ch: char) -> Self {
+        Self::shift(KeyCode::Char(ch))
+    }
+
+    #[must_use]
+    pub const fn function(number: u8) -> Self {
+        Self::plain(KeyCode::Function(number))
+    }
+
+    #[must_use]
+    pub const fn f(number: u8) -> Self {
+        Self::function(number)
+    }
 }
 
 /// A normalized mouse button identity.

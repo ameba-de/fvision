@@ -480,8 +480,11 @@ fn resize_updates_application_and_root_bounds() {
 #[test]
 fn same_size_display_probe_does_not_recenter_existing_dialog() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    app.root_mut()
-        .push_child(Dialog::new(WidgetId::new(1), "Main", Rect::new(3, 2, 20, 6)).into());
+    app.root_mut().push_child(Dialog::new(
+        WidgetId::new(1),
+        "Main",
+        Rect::new(3, 2, 20, 6),
+    ));
 
     app.set_display_size(Size::new(80, 25));
 
@@ -491,8 +494,11 @@ fn same_size_display_probe_does_not_recenter_existing_dialog() {
 #[test]
 fn execute_modal_with_same_output_size_preserves_existing_dialog_position() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    app.root_mut()
-        .push_child(Dialog::new(WidgetId::new(10), "Main", Rect::new(3, 2, 20, 6)).into());
+    app.root_mut().push_child(Dialog::new(
+        WidgetId::new(10),
+        "Main",
+        Rect::new(3, 2, 20, 6),
+    ));
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
         KeyEvent {
             code: KeyCode::Enter,
@@ -1602,7 +1608,7 @@ fn clock_views_enable_periodic_redraws() {
     assert_eq!(periodic_redraw_timeout(app.root()), None);
 
     app.root_mut()
-        .push_child(ClockView::new(WidgetId::new(1), Rect::new(0, 0, 8, 1)).into());
+        .push_child(ClockView::new(WidgetId::new(1), Rect::new(0, 0, 8, 1)));
 
     assert!(periodic_redraw_timeout(app.root()).is_some());
 }
@@ -1995,9 +2001,12 @@ fn list_dialog_returns_items_and_selection() {
 fn window_list_selects_and_activates_window() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     app.root_mut()
-        .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)).into());
-    app.root_mut()
-        .push_child(Window::new(WidgetId::new(2), "Two", Rect::new(25, 1, 20, 6)).into());
+        .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)));
+    app.root_mut().push_child(Window::new(
+        WidgetId::new(2),
+        "Two",
+        Rect::new(25, 1, 20, 6),
+    ));
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
         Event::Key(KeyEvent {
             code: KeyCode::Down,
@@ -2029,9 +2038,12 @@ fn window_list_selects_and_activates_window() {
 fn window_list_marks_and_restores_hidden_windows() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     app.root_mut()
-        .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)).into());
-    app.root_mut()
-        .push_child(Window::new(WidgetId::new(2), "Two", Rect::new(25, 1, 20, 6)).into());
+        .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)));
+    app.root_mut().push_child(Window::new(
+        WidgetId::new(2),
+        "Two",
+        Rect::new(25, 1, 20, 6),
+    ));
     app.root_mut().set_focus(WidgetId::new(1));
     let _ = app.root_mut().handle_event(&Event::Command(CM_HIDE));
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
@@ -2152,8 +2164,11 @@ fn command_palette_filters_out_disabled_commands_automatically() {
 #[test]
 fn command_palette_filters_window_commands_from_current_root_state() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    app.root_mut()
-        .push_child(Window::new(WidgetId::new(1), "Hidden", Rect::new(1, 1, 20, 6)).into());
+    app.root_mut().push_child(Window::new(
+        WidgetId::new(1),
+        "Hidden",
+        Rect::new(1, 1, 20, 6),
+    ));
     app.root_mut().set_focus(WidgetId::new(1));
     let _ = app.root_mut().handle_event(&Event::Command(CM_HIDE));
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
@@ -2216,7 +2231,7 @@ fn command_palette_from_surfaces_uses_installed_menu_commands() {
 fn dispatch_command_palette_dispatches_root_consumed_commands() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     app.root_mut()
-        .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)).into());
+        .push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 20, 6)));
     app.root_mut().set_focus(WidgetId::new(1));
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
         KeyEvent {
@@ -2405,7 +2420,7 @@ fn insert_special_character_injects_into_focused_input_line() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let input_id = WidgetId::new(900);
     app.root_mut()
-        .push_child(InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10).into());
+        .push_child(InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10));
     app.root_mut().set_focus(input_id);
 
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(

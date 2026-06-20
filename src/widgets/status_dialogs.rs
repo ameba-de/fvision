@@ -126,13 +126,13 @@ impl StatusDialog {
             if role == ButtonRole::Cancel {
                 button = button.cancel();
             }
-            dialog.push_child(button.into());
+            dialog.push_child(button);
             x += 12 + gap;
         }
     }
 
     #[must_use]
-    pub fn with_child(mut self, child: WidgetNode) -> Self {
+    pub fn with_child(mut self, child: impl Into<WidgetNode>) -> Self {
         self.dialog.push_child(child);
         self
     }
@@ -225,24 +225,21 @@ impl StatusMessageDialog {
         message: impl Into<String>,
     ) -> Self {
         let dialog = StatusDialog::with_widget_ids(id, title, bounds, button_id_base, flags)
-            .with_child(
-                StaticText::new(
-                    message_id,
-                    Rect::new(
-                        2,
-                        2,
-                        bounds.size.width.saturating_sub(4),
-                        bounds.size.height,
-                    ),
-                    message,
-                )
-                .into(),
-            );
+            .with_child(StaticText::new(
+                message_id,
+                Rect::new(
+                    2,
+                    2,
+                    bounds.size.width.saturating_sub(4),
+                    bounds.size.height,
+                ),
+                message,
+            ));
         Self { dialog }
     }
 
     #[must_use]
-    pub fn with_child(mut self, child: WidgetNode) -> Self {
+    pub fn with_child(mut self, child: impl Into<WidgetNode>) -> Self {
         self.dialog = self.dialog.with_child(child);
         self
     }

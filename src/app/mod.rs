@@ -1042,6 +1042,22 @@ impl Application {
         })
     }
 
+    /// Runs one persistent command loop with the built-in platform driver.
+    pub fn run_command_loop<
+        F: FnMut(
+            &mut Self,
+            CommandId,
+            &mut dyn InputDriver,
+            &mut dyn OutputDriver,
+        ) -> io::Result<bool>,
+    >(
+        &mut self,
+        on_command: F,
+    ) -> io::Result<()> {
+        let mut driver = AutoHostDriver::autodetect_with_options(self.terminal_session_options);
+        self.run_command_loop_with_driver(&mut driver, on_command)
+    }
+
     /// Runs the application with the built-in platform driver.
     pub fn run(&mut self) -> io::Result<()> {
         let mut driver = AutoHostDriver::autodetect_with_options(self.terminal_session_options);

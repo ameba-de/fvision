@@ -20,26 +20,17 @@ fn main() -> std::io::Result<()> {
     app.set_theme(Theme::default());
 
     let dialog = Dialog::new(WidgetId::new(1), "Memory Driver", Rect::new(6, 2, 36, 8))
+        .with_child(StaticText::new(
+            WidgetId::new(2),
+            Rect::new(3, 2, 28, 1),
+            "Scripted through fake drivers.",
+        ))
         .with_child(
-            StaticText::new(
-                WidgetId::new(2),
-                Rect::new(3, 2, 28, 1),
-                "Scripted through fake drivers.",
-            )
-            .into(),
+            InputLine::new(WidgetId::new(3), Rect::new(3, 4, 20, 1), 20).with_text("memory"),
         )
-        .with_child(
-            InputLine::new(WidgetId::new(3), Rect::new(3, 4, 20, 1), 20)
-                .with_text("memory")
-                .into(),
-        )
-        .with_child(
-            Button::new(WidgetId::new(4), Rect::new(24, 4, 8, 2), "OK", CM_DONE)
-                .default()
-                .into(),
-        );
+        .with_child(Button::new(WidgetId::new(4), Rect::new(24, 4, 8, 2), "OK", CM_DONE).default());
 
-    app.root_mut().push_child(dialog.into());
+    app.root_mut().push_child(dialog);
 
     let input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
         Event::Resize(Size::new(48, 12)),

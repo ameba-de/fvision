@@ -260,13 +260,13 @@ impl Window {
         self.sync_standard_scrollbar_bindings();
     }
 
-    pub fn push_child(&mut self, child: WidgetNode) {
-        self.children.push(child);
+    pub fn push_child(&mut self, child: impl Into<WidgetNode>) {
+        self.children.push(child.into());
         self.sync_standard_scrollbar_bindings();
     }
 
     #[must_use]
-    pub fn with_child(mut self, child: WidgetNode) -> Self {
+    pub fn with_child(mut self, child: impl Into<WidgetNode>) -> Self {
         self.push_child(child);
         self
     }

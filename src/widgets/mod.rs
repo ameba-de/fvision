@@ -69,6 +69,8 @@ pub use input::{BrowseInputLine, FilterInput, InputLine, InputLong, ModalInputLi
 pub use label::Label;
 pub use list::{EditListBox, ListBox};
 pub use list_dialogs::{ListDialogCaptions, ListDlg};
+/// Readable alias for the classic FV-style [`ListDlg`] type name.
+pub type ListDialog = ListDlg;
 pub use menu::{MenuBar, MenuItem};
 pub use message_dialogs::{InputBox, InputBoxCaptions, MessageBox, MessageBoxCaptions};
 pub use options::{

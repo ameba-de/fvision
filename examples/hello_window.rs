@@ -702,26 +702,22 @@ fn control_gallery_dialog() -> Dialog {
             Rect::new(3, 1, 58, 2),
             "Palette inspection gallery.\nSwitch palettes while this window remains open.",
         )
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
     .with_child(
         Label::new(WidgetId::new(702), Rect::new(3, 3, 12, 1), "~N~ame")
             .with_link(WidgetId::new(703))
-            .with_help_ctx(364)
-            .into(),
+            .with_help_ctx(364),
     )
     .with_child(
         InputLine::new(WidgetId::new(703), Rect::new(3, 4, 17, 1), 32)
             .with_text("sample")
-            .with_help_ctx(364)
-            .into(),
+            .with_help_ctx(364),
     )
     .with_child(
         Label::new(WidgetId::new(704), Rect::new(24, 3, 12, 1), "~M~ode")
             .with_link(WidgetId::new(705))
-            .with_help_ctx(364)
-            .into(),
+            .with_help_ctx(364),
     )
     .with_child(
         DropDown::new(
@@ -730,49 +726,54 @@ fn control_gallery_dialog() -> Dialog {
             ["Classic", "Monochrome", "Dark Mode"],
         )
         .with_selected(2)
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
-    .with_child(StaticText::new(WidgetId::new(706), Rect::new(3, 6, 10, 1), "Progress").into())
+    .with_child(StaticText::new(
+        WidgetId::new(706),
+        Rect::new(3, 6, 10, 1),
+        "Progress",
+    ))
     .with_child(
         ProgressBar::new(WidgetId::new(707), Rect::new(14, 6, 28, 1), 0, 100)
             .with_position(63)
             .with_label(true)
-            .with_help_ctx(335)
-            .into(),
+            .with_help_ctx(335),
     )
-    .with_child(StaticText::new(WidgetId::new(708), Rect::new(3, 8, 8, 1), "Gauges").into())
+    .with_child(StaticText::new(
+        WidgetId::new(708),
+        Rect::new(3, 8, 8, 1),
+        "Gauges",
+    ))
     .with_child(
         Gauge::new(WidgetId::new(709), Rect::new(11, 8, 5, 1), 0, 100)
             .with_current(63)
-            .with_help_ctx(336)
-            .into(),
+            .with_help_ctx(336),
     )
     .with_child(
         PercentGauge::new(WidgetId::new(710), Rect::new(18, 8, 7, 1), 0, 100)
             .with_current(63)
-            .with_help_ctx(337)
-            .into(),
+            .with_help_ctx(337),
     )
     .with_child(
         BarGauge::new(WidgetId::new(711), Rect::new(27, 8, 15, 1), 0, 100)
             .with_current(63)
-            .with_help_ctx(338)
-            .into(),
+            .with_help_ctx(338),
     )
     .with_child(
         ArrowGauge::new(WidgetId::new(712), Rect::new(44, 8, 4, 1), 0, 100, true)
             .with_current(63)
-            .with_help_ctx(339)
-            .into(),
+            .with_help_ctx(339),
     )
     .with_child(
         SpinnerGauge::new(WidgetId::new(713), Rect::new(54, 8, 1, 1))
             .with_current(3)
-            .with_help_ctx(340)
-            .into(),
+            .with_help_ctx(340),
     )
-    .with_child(StaticText::new(WidgetId::new(714), Rect::new(3, 10, 8, 1), "List").into())
+    .with_child(StaticText::new(
+        WidgetId::new(714),
+        Rect::new(3, 10, 8, 1),
+        "List",
+    ))
     .with_child(
         ListBox::new(
             WidgetId::new(715),
@@ -789,18 +790,24 @@ fn control_gallery_dialog() -> Dialog {
         .with_selected(2)
         .with_vertical_scrollbar()
         .with_horizontal_scrollbar()
-        .with_help_ctx(343)
-        .into(),
+        .with_help_ctx(343),
     )
-    .with_child(StaticText::new(WidgetId::new(716), Rect::new(24, 10, 8, 1), "Tree").into())
+    .with_child(StaticText::new(
+        WidgetId::new(716),
+        Rect::new(24, 10, 8, 1),
+        "Tree",
+    ))
     .with_child(
         TreeView::new(WidgetId::new(717), Rect::new(24, 11, 20, 5), tree)
             .with_vertical_scrollbar()
             .with_horizontal_scrollbar()
-            .with_help_ctx(364)
-            .into(),
+            .with_help_ctx(364),
     )
-    .with_child(StaticText::new(WidgetId::new(718), Rect::new(49, 3, 10, 1), "Radio").into())
+    .with_child(StaticText::new(
+        WidgetId::new(718),
+        Rect::new(49, 3, 10, 1),
+        "Radio",
+    ))
     .with_child(
         RadioButtons::new(
             WidgetId::new(719),
@@ -809,10 +816,13 @@ fn control_gallery_dialog() -> Dialog {
         )
         .with_selected(1)
         .with_disabled_item(2)
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
-    .with_child(StaticText::new(WidgetId::new(720), Rect::new(49, 8, 10, 1), "Checks").into())
+    .with_child(StaticText::new(
+        WidgetId::new(720),
+        Rect::new(49, 8, 10, 1),
+        "Checks",
+    ))
     .with_child(
         CheckBoxes::new(
             WidgetId::new(721),
@@ -822,10 +832,13 @@ fn control_gallery_dialog() -> Dialog {
         .with_checked_item(0)
         .with_checked_item(2)
         .with_disabled_item(1)
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
-    .with_child(StaticText::new(WidgetId::new(722), Rect::new(49, 13, 10, 1), "Multi").into())
+    .with_child(StaticText::new(
+        WidgetId::new(722),
+        Rect::new(49, 13, 10, 1),
+        "Multi",
+    ))
     .with_child(
         MultiCheckBoxes::new(
             WidgetId::new(723),
@@ -836,8 +849,7 @@ fn control_gallery_dialog() -> Dialog {
         )
         .with_value(0b10_01_00)
         .with_selected(1)
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
     .with_child(
         Button::new(
@@ -847,8 +859,7 @@ fn control_gallery_dialog() -> Dialog {
             CM_DEMO_GALLERY_BUTTON,
         )
         .default()
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
     .with_child(
         Button::new(
@@ -857,8 +868,7 @@ fn control_gallery_dialog() -> Dialog {
             "~N~ormal",
             CM_DEMO_GALLERY_BUTTON,
         )
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
     .with_child(
         Button::new(
@@ -867,8 +877,7 @@ fn control_gallery_dialog() -> Dialog {
             "~D~isabled",
             CM_DEMO_GALLERY_DISABLED_BUTTON,
         )
-        .with_help_ctx(364)
-        .into(),
+        .with_help_ctx(364),
     )
 }
 
@@ -882,8 +891,7 @@ fn border_box_demo_dialog() -> Dialog {
                 Rect::new(4, 2, 18, 6),
                 BorderBoxBorder::DoubleBorder,
             )
-            .with_help_ctx(365)
-            .into(),
+            .with_help_ctx(365),
         )
         .with_child(
             BorderBox::new(
@@ -891,8 +899,7 @@ fn border_box_demo_dialog() -> Dialog {
                 Rect::new(28, 2, 18, 6),
                 BorderBoxBorder::SingleBorder,
             )
-            .with_help_ctx(365)
-            .into(),
+            .with_help_ctx(365),
         )
         .with_child(
             BorderBox::new(
@@ -900,8 +907,7 @@ fn border_box_demo_dialog() -> Dialog {
                 Rect::new(4, 10, 18, 1),
                 BorderBoxBorder::DoubleBorder,
             )
-            .with_help_ctx(365)
-            .into(),
+            .with_help_ctx(365),
         )
         .with_child(
             BorderBox::new(
@@ -909,8 +915,7 @@ fn border_box_demo_dialog() -> Dialog {
                 Rect::new(28, 10, 18, 1),
                 BorderBoxBorder::SingleBorder,
             )
-            .with_help_ctx(365)
-            .into(),
+            .with_help_ctx(365),
         )
         .with_child(
             BorderBox::new(
@@ -918,8 +923,7 @@ fn border_box_demo_dialog() -> Dialog {
                 Rect::new(49, 2, 1, 6),
                 BorderBoxBorder::DoubleBorder,
             )
-            .with_help_ctx(365)
-            .into(),
+            .with_help_ctx(365),
         )
         .with_child(
             BorderBox::new(
@@ -927,8 +931,7 @@ fn border_box_demo_dialog() -> Dialog {
                 Rect::new(52, 2, 1, 6),
                 BorderBoxBorder::SingleBorder,
             )
-            .with_help_ctx(365)
-            .into(),
+            .with_help_ctx(365),
         )
 }
 
@@ -947,8 +950,7 @@ fn wizard_demo_dialog() -> Dialog {
                             Rect::new(0, 0, 42, 3),
                             "Page 1\nCollect the first pieces of information here.",
                         )
-                        .with_help_ctx(366)
-                        .into(),
+                        .with_help_ctx(366),
                     ),
                     TabPage::new("Page 2").with_child(
                         StaticText::new(
@@ -956,8 +958,7 @@ fn wizard_demo_dialog() -> Dialog {
                             Rect::new(0, 0, 42, 3),
                             "Page 2\nThis page is switched in programmatically.",
                         )
-                        .with_help_ctx(366)
-                        .into(),
+                        .with_help_ctx(366),
                     ),
                     TabPage::new("Page 3").with_child(
                         StaticText::new(
@@ -965,14 +966,12 @@ fn wizard_demo_dialog() -> Dialog {
                             Rect::new(0, 0, 42, 3),
                             "Page 3\nThe Next button becomes Finish on this step.",
                         )
-                        .with_help_ctx(366)
-                        .into(),
+                        .with_help_ctx(366),
                     ),
                 ],
             )
             .with_render_mode(TabRenderMode::Headless)
-            .with_help_ctx(366)
-            .into(),
+            .with_help_ctx(366),
         )
         .with_child(
             Button::new(
@@ -981,8 +980,7 @@ fn wizard_demo_dialog() -> Dialog {
                 "< ~P~rev",
                 CM_DEMO_WIZARD_PREV,
             )
-            .with_help_ctx(366)
-            .into(),
+            .with_help_ctx(366),
         )
         .with_child(
             Button::new(
@@ -992,8 +990,7 @@ fn wizard_demo_dialog() -> Dialog {
                 CM_DEMO_WIZARD_NEXT,
             )
             .default()
-            .with_help_ctx(366)
-            .into(),
+            .with_help_ctx(366),
         )
 }
 
@@ -1053,7 +1050,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         return Ok(true);
     }
     if command == CM_DEMO_CONTROL_GALLERY {
-        app.root_mut().push_child(control_gallery_dialog().into());
+        app.root_mut().push_child(control_gallery_dialog());
         app.root_mut()
             .disable_commands([CM_DEMO_GALLERY_DISABLED_BUTTON]);
         app.root_mut().set_focus(WidgetId::new(703));
@@ -1064,14 +1061,14 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         return Ok(true);
     }
     if command == CM_DEMO_BORDER_BOX {
-        app.root_mut().push_child(border_box_demo_dialog().into());
+        app.root_mut().push_child(border_box_demo_dialog());
         let _ = app
             .root_mut()
             .set_status_text(WidgetId::new(35), "BorderBox demo opened");
         return Ok(true);
     }
     if command == CM_DEMO_WIZARD {
-        app.root_mut().push_child(wizard_demo_dialog().into());
+        app.root_mut().push_child(wizard_demo_dialog());
         update_wizard_state(app, 0);
         app.root_mut().set_focus(WIZARD_NEXT_ID);
         return Ok(true);
@@ -1504,14 +1501,11 @@ fn main() -> std::io::Result<()> {
         Rect::new(4, 2, 32, 10),
     )
     .with_palette_family(fvision::PaletteFamily::Secondary)
-    .with_child(
-        StaticText::new(
-            WidgetId::new(2),
-            Rect::new(2, 2, 24, 2),
-            "FV-style secondary window probe.\nPalette-driven passive text.",
-        )
-        .into(),
-    )
+    .with_child(StaticText::new(
+        WidgetId::new(2),
+        Rect::new(2, 2, 24, 2),
+        "FV-style secondary window probe.\nPalette-driven passive text.",
+    ))
     .with_number(1)
     .with_help_ctx(346);
 
@@ -1536,8 +1530,7 @@ fn main() -> std::io::Result<()> {
                         Rect::new(2, 1, 42, 2),
                         "Standalone Editor widget.\nThis one is not wrapped in EditWindow.",
                     )
-                    .with_help_ctx(342)
-                    .into(),
+                    .with_help_ctx(342),
                 )
                 .with_child(
                     Editor::new(
@@ -1545,10 +1538,9 @@ fn main() -> std::io::Result<()> {
                         Rect::new(2, 4, 42, 5),
                         "Standalone Editor page\n\nUse arrows, selection, and typing here.\nA fourth line helps test vertical scrolling.\nA fifth line helps too.\nThis final line should still be reachable.",
                     )
-                        .with_horizontal_scrollbar()
-                        .with_vertical_scrollbar()
-                        .with_help_ctx(342)
-                        .into(),
+                    .with_horizontal_scrollbar()
+                    .with_vertical_scrollbar()
+                    .with_help_ctx(342),
                 ),
             TabPage::new("N~o~tes")
                 .with_default_focus(WidgetId::new(58))
@@ -1569,8 +1561,7 @@ fn main() -> std::io::Result<()> {
                     .with_input_validator(InputValidator::filter(
                         "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_",
                     ))
-                    .with_help_ctx(348)
-                    .into(),
+                    .with_help_ctx(348),
                 ),
             TabPage::new("Colo~r~")
                 .with_child(
@@ -1582,12 +1573,10 @@ fn main() -> std::io::Result<()> {
                                 Rect::new(0, 0, 38, 2),
                                 "ColoredText and ParamText playground.\nScroll this area if the lower rows are clipped.",
                             )
-                            .with_help_ctx(356)
-                            .into(),
+                            .with_help_ctx(356),
                         )
                         .with_child(
-                            StaticText::new(WidgetId::new(57), Rect::new(0, 3, 10, 1), "$1E:")
-                                .into(),
+                            StaticText::new(WidgetId::new(57), Rect::new(0, 3, 10, 1), "$1E:"),
                         )
                         .with_child(
                             ColoredText::new(
@@ -1596,12 +1585,10 @@ fn main() -> std::io::Result<()> {
                                 "\u{3}Status / highlight sample",
                                 0x1E,
                             )
-                            .with_help_ctx(356)
-                            .into(),
+                            .with_help_ctx(356),
                         )
                         .with_child(
-                            StaticText::new(WidgetId::new(60), Rect::new(0, 5, 10, 1), "$4F:")
-                                .into(),
+                            StaticText::new(WidgetId::new(60), Rect::new(0, 5, 10, 1), "$4F:"),
                         )
                         .with_child(
                             ColoredText::new(
@@ -1610,12 +1597,10 @@ fn main() -> std::io::Result<()> {
                                 "\u{3}Warning / alert sample",
                                 0x4F,
                             )
-                            .with_help_ctx(356)
-                            .into(),
+                            .with_help_ctx(356),
                         )
                         .with_child(
-                            StaticText::new(WidgetId::new(70), Rect::new(0, 7, 10, 1), "RGB:")
-                                .into(),
+                            StaticText::new(WidgetId::new(70), Rect::new(0, 7, 10, 1), "RGB:"),
                         )
                         .with_child(
                             ColoredText::new_with_colors(
@@ -1625,13 +1610,11 @@ fn main() -> std::io::Result<()> {
                                 fvision::Color::Rgb(0xFF, 0xF0, 0x80),
                                 fvision::Color::Rgb(0x20, 0x40, 0x90),
                             )
-                            .with_help_ctx(356)
-                            .into(),
+                            .with_help_ctx(356),
                         )
                         .with_child(
                             StaticText::new(WidgetId::new(62), Rect::new(0, 9, 10, 1), "Param:")
-                                .with_help_ctx(356)
-                                .into(),
+                                .with_help_ctx(356),
                         )
                         .with_child(
                             ParamText::new(
@@ -1643,10 +1626,8 @@ fn main() -> std::io::Result<()> {
                                 ParamTextArg::from(3),
                                 ParamTextArg::from("formatted live"),
                             ])
-                            .with_help_ctx(356)
-                            .into(),
+                            .with_help_ctx(356),
                         )
-                        .into(),
                 ),
             TabPage::new("Ad~v~anced")
                 .with_disabled(true)
@@ -1655,8 +1636,7 @@ fn main() -> std::io::Result<()> {
                         WidgetId::new(55),
                         Rect::new(2, 2, 28, 1),
                         "Disabled for state comparison.",
-                    )
-                    .into(),
+                    ),
                 ),
             TabPage::new("Q~u~ery")
                 .with_default_focus(WidgetId::new(74))
@@ -1666,13 +1646,11 @@ fn main() -> std::io::Result<()> {
                         Rect::new(2, 1, 40, 2),
                         "Prototype live filter field.\nType to emit CM_FILTER_CHANGED. Esc clears it.",
                     )
-                    .with_help_ctx(357)
-                    .into(),
+                    .with_help_ctx(357),
                 )
                 .with_child(
                     FilterInput::new(WidgetId::new(74), Rect::new(2, 4, 42, 1), 32)
-                        .with_help_ctx(357)
-                        .into(),
+                        .with_help_ctx(357),
                 ),
         ],
     )
@@ -1694,14 +1672,13 @@ fn main() -> std::io::Result<()> {
             CommandId::new(300),
             format!("File editor path: {}", sample_file_path.display()),
         )
-        .with_help_ctx(324)
-        .into(),
+        .with_help_ctx(324),
     )
-    .with_child(tabs.into());
+    .with_child(tabs);
 
-    app.root_mut().push_child(first_window.into());
-    app.root_mut().push_child(second_window.into());
-    app.root_mut().push_child(dialog.into());
+    app.root_mut().push_child(first_window);
+    app.root_mut().push_child(second_window);
+    app.root_mut().push_child(dialog);
     app.root_mut().disable_commands([CM_STATUS_RESUME]);
     app.root_mut().set_focus(WidgetId::new(52));
 

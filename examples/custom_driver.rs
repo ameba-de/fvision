@@ -79,20 +79,13 @@ fn main() -> io::Result<()> {
 
     let mut app = Application::new("custom driver demo", Rect::new(0, 0, 40, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Custom Host", Rect::new(4, 1, 30, 7))
-        .with_child(
-            StaticText::new(
-                WidgetId::new(2),
-                Rect::new(3, 2, 22, 1),
-                "Driven without ANSI I/O.",
-            )
-            .into(),
-        )
-        .with_child(
-            Button::new(WidgetId::new(3), Rect::new(10, 4, 8, 2), "OK", CM_DONE)
-                .default()
-                .into(),
-        );
-    app.root_mut().push_child(dialog.into());
+        .with_child(StaticText::new(
+            WidgetId::new(2),
+            Rect::new(3, 2, 22, 1),
+            "Driven without ANSI I/O.",
+        ))
+        .with_child(Button::new(WidgetId::new(3), Rect::new(10, 4, 8, 2), "OK", CM_DONE).default());
+    app.root_mut().push_child(dialog);
 
     let input = ScriptedInputDriver::new(VecDeque::from(vec![
         Event::Resize(Size::new(40, 10)),

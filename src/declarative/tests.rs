@@ -64,7 +64,7 @@ fn form_dialog_renders_existing_controls() {
         .field("~N~ame", input().text("Ada"))
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.into());
+    root.push_child(form);
 
     let text = rendered_text(&root);
     assert!(text.contains("User"));
@@ -84,7 +84,7 @@ fn reusable_field_descriptors_build_form_fields() {
         .form_fields([name, logs])
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(
@@ -117,7 +117,7 @@ fn reusable_field_descriptors_bind_each_control_kind() {
         ])
         .build();
     let mut root = Root::new(Rect::new(0, 0, 70, 22));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Ada"));
@@ -145,7 +145,7 @@ fn form_model_builds_through_semantic_form_builder() {
 
     let form = model.build();
     let mut root = Root::new(Rect::new(0, 0, 70, 20));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(
@@ -180,7 +180,7 @@ fn form_model_bind_preloads_all_field_descriptors() {
         .bind(&state)
         .build();
     let mut root = Root::new(Rect::new(0, 0, 70, 20));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Ada"));
@@ -223,7 +223,7 @@ fn form_spec_builds_validated_form_model() {
 
     let form = spec.build().expect("valid spec builds");
     let mut root = Root::new(Rect::new(0, 0, 70, 24));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Ada"));
@@ -1232,7 +1232,7 @@ fn form_spec_bind_preloads_all_control_kinds_from_state() {
     .bind(&state);
     let form = spec.build().expect("bound spec builds");
     let mut root = Root::new(Rect::new(0, 0, 74, 28));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Grace"));
@@ -1689,7 +1689,7 @@ fn form_spec_bind_keeps_defaults_for_missing_or_unparseable_values() {
         .bind(&state);
     let form = spec.build().expect("bound spec builds");
     let mut root = Root::new(Rect::new(0, 0, 70, 20));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get_i64("age").expect("age parses"), Some(37));
@@ -1861,7 +1861,7 @@ fn form_spec_macro_builds_validated_form_specs() {
 
     let form = spec.build().expect("macro spec builds");
     let mut root = Root::new(Rect::new(0, 0, 74, 28));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Ada"));
@@ -2921,7 +2921,7 @@ fn text_form_spec_parser_builds_validated_form_specs() {
 
     let form = spec.build().expect("text spec builds");
     let mut root = Root::new(Rect::new(0, 0, 74, 28));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Ada"));
@@ -2993,7 +2993,7 @@ fn text_form_spec_parser_accepts_grouped_fields_and_actions() {
 
     let form = spec.build().expect("grouped text spec builds");
     let mut root = Root::new(Rect::new(0, 0, 74, 26));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Ada"));
@@ -3022,7 +3022,7 @@ fn text_form_spec_parser_defaults_simple_fields_without_initial_values() {
     .expect("defaulted simple fields parse");
     let form = spec.build().expect("defaulted spec builds");
     let mut root = Root::new(Rect::new(0, 0, 74, 22));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some(""));
@@ -3052,7 +3052,7 @@ fn text_form_spec_parser_accepts_trailing_commas() {
     assert_eq!(spec.action_specs().len(), 2);
     let form = spec.build().expect("trailing-comma spec builds");
     let mut root = Root::new(Rect::new(0, 0, 74, 22));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get("name"), Some("Ada"));
@@ -3869,7 +3869,7 @@ fn linked_field_mnemonic_focuses_input() {
         .build();
     let input_id = form.field_input_id("name").expect("field id");
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.into());
+    root.push_child(form);
 
     let _ = root.handle_event(&Event::Key(KeyEvent {
         code: KeyCode::Char('n'),
@@ -3987,7 +3987,7 @@ fn bound_fields_read_initial_text_from_state() {
         .bound_field("city", "~C~ity", input(), &state)
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.into());
+    root.push_child(form);
 
     let text = rendered_text(&root);
     assert!(text.contains("Ada"));
@@ -4003,7 +4003,7 @@ fn form_values_apply_to_state_by_key() {
         .keyed_field("city", "~C~ity", input().text("Berlin"))
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
     let mut state = FormState::from_pairs([("name", "Old"), ("other", "Keep")]);
 
@@ -4021,7 +4021,7 @@ fn integer_inputs_render_and_parse_values() {
         .keyed_field("age", "~A~ge", int_input(42).range(0, 120))
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
 
     let text = rendered_text(&root);
     let values = form.values_from_root(&root);
@@ -4037,7 +4037,7 @@ fn integer_values_report_parse_errors() {
         .keyed_field("age", "~A~ge", input().text("oops"))
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert!(values.get_i64("age").is_err());
@@ -4054,7 +4054,7 @@ fn form_state_supports_integer_values() {
         .bound_field("age", "~A~ge", input().range(0, 120), &state)
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(state.get_i64("age").expect("state parses"), Some(37));
@@ -4070,7 +4070,7 @@ fn checkbox_fields_render_and_collect_boolean_values() {
         .checkbox_field("debug", "~D~ebug", checkbox(false))
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
 
     let text = rendered_text(&root);
     let values = form.values_from_root(&root);
@@ -4098,7 +4098,7 @@ fn bound_checkbox_fields_read_initial_state_and_apply_back() {
         .bound_checkbox_field("logs", "~L~ogs", checkbox(false), &state)
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get_bool("logs"), Some(true));
@@ -4119,7 +4119,7 @@ fn choice_fields_render_and_collect_selected_index() {
         )
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
 
     let text = rendered_text(&root);
     let values = form.values_from_root(&root);
@@ -4151,7 +4151,7 @@ fn bound_choice_fields_read_initial_state_and_apply_back() {
         )
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get_usize("theme").expect("theme parses"), Some(2));
@@ -4172,7 +4172,7 @@ fn select_fields_render_and_collect_selected_index() {
         )
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
 
     let text = rendered_text(&root);
     let values = form.values_from_root(&root);
@@ -4203,7 +4203,7 @@ fn bound_select_fields_read_initial_state_and_apply_back() {
         )
         .build();
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(form.clone().into());
+    root.push_child(form.clone());
     let values = form.values_from_root(&root);
 
     assert_eq!(values.get_usize("theme").expect("theme parses"), Some(2));
