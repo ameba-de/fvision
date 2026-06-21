@@ -4662,6 +4662,31 @@ impl From<Button> for WidgetNode {
     }
 }
 
+fn dialog_button_enabled_states(
+    buttons: &[Button],
+    commands: CommandContext<'_>,
+    mut command_enabled_for: impl FnMut(WidgetId, CommandId, bool) -> Option<bool>,
+) -> Vec<bool> {
+    buttons
+        .iter()
+        .map(|button| {
+            commands.contains(button.command())
+                && command_enabled_for(
+                    button.id(),
+                    button.command(),
+                    commands.clipboard_available(),
+                )
+                .unwrap_or(true)
+        })
+        .collect()
+}
+
+fn sync_dialog_buttons(buttons: &mut [Button], enabled_states: Vec<bool>) {
+    for (button, enabled) in buttons.iter_mut().zip(enabled_states) {
+        button.set_disabled(!enabled);
+    }
+}
+
 impl WidgetNode {
     pub(super) fn sync_button_disabled_states(&mut self, commands: CommandContext<'_>) {
         match self {
@@ -4698,119 +4723,52 @@ impl WidgetNode {
                 }
             }
             Self::ListDlg(list_dlg) => {
-                let enabled_states = list_dlg
-                    .buttons
-                    .iter()
-                    .map(|button| {
-                        commands.contains(button.command())
-                            && list_dlg
-                                .command_enabled_for(
-                                    button.id(),
-                                    button.command(),
-                                    commands.clipboard_available(),
-                                )
-                                .unwrap_or(true)
-                    })
-                    .collect::<Vec<_>>();
-                for (button, enabled) in list_dlg.buttons.iter_mut().zip(enabled_states) {
-                    button.set_disabled(!enabled);
-                }
+                let enabled_states = dialog_button_enabled_states(
+                    &list_dlg.buttons,
+                    commands,
+                    |id, command, clip| list_dlg.command_enabled_for(id, command, clip),
+                );
+                sync_dialog_buttons(&mut list_dlg.buttons, enabled_states);
             }
             Self::CommandPalette(command_palette) => {
-                let enabled_states = command_palette
-                    .buttons
-                    .iter()
-                    .map(|button| {
-                        commands.contains(button.command())
-                            && command_palette
-                                .command_enabled_for(
-                                    button.id(),
-                                    button.command(),
-                                    commands.clipboard_available(),
-                                )
-                                .unwrap_or(true)
-                    })
-                    .collect::<Vec<_>>();
-                for (button, enabled) in command_palette.buttons.iter_mut().zip(enabled_states) {
-                    button.set_disabled(!enabled);
-                }
+                let enabled_states = dialog_button_enabled_states(
+                    &command_palette.buttons,
+                    commands,
+                    |id, command, clip| command_palette.command_enabled_for(id, command, clip),
+                );
+                sync_dialog_buttons(&mut command_palette.buttons, enabled_states);
             }
             Self::ColorDialog(color_dialog) => {
-                let enabled_states = color_dialog
-                    .buttons
-                    .iter()
-                    .map(|button| {
-                        commands.contains(button.command())
-                            && color_dialog
-                                .command_enabled_for(
-                                    button.id(),
-                                    button.command(),
-                                    commands.clipboard_available(),
-                                )
-                                .unwrap_or(true)
-                    })
-                    .collect::<Vec<_>>();
-                for (button, enabled) in color_dialog.buttons.iter_mut().zip(enabled_states) {
-                    button.set_disabled(!enabled);
-                }
+                let enabled_states = dialog_button_enabled_states(
+                    &color_dialog.buttons,
+                    commands,
+                    |id, command, clip| color_dialog.command_enabled_for(id, command, clip),
+                );
+                sync_dialog_buttons(&mut color_dialog.buttons, enabled_states);
             }
             Self::SpecialCharDialog(special_char_dialog) => {
-                let enabled_states = special_char_dialog
-                    .buttons
-                    .iter()
-                    .map(|button| {
-                        commands.contains(button.command())
-                            && special_char_dialog
-                                .command_enabled_for(
-                                    button.id(),
-                                    button.command(),
-                                    commands.clipboard_available(),
-                                )
-                                .unwrap_or(true)
-                    })
-                    .collect::<Vec<_>>();
-                for (button, enabled) in special_char_dialog.buttons.iter_mut().zip(enabled_states)
-                {
-                    button.set_disabled(!enabled);
-                }
+                let enabled_states = dialog_button_enabled_states(
+                    &special_char_dialog.buttons,
+                    commands,
+                    |id, command, clip| special_char_dialog.command_enabled_for(id, command, clip),
+                );
+                sync_dialog_buttons(&mut special_char_dialog.buttons, enabled_states);
             }
             Self::FileDialog(file_dialog) => {
-                let enabled_states = file_dialog
-                    .buttons
-                    .iter()
-                    .map(|button| {
-                        commands.contains(button.command())
-                            && file_dialog
-                                .command_enabled_for(
-                                    button.id(),
-                                    button.command(),
-                                    commands.clipboard_available(),
-                                )
-                                .unwrap_or(true)
-                    })
-                    .collect::<Vec<_>>();
-                for (button, enabled) in file_dialog.buttons.iter_mut().zip(enabled_states) {
-                    button.set_disabled(!enabled);
-                }
+                let enabled_states = dialog_button_enabled_states(
+                    &file_dialog.buttons,
+                    commands,
+                    |id, command, clip| file_dialog.command_enabled_for(id, command, clip),
+                );
+                sync_dialog_buttons(&mut file_dialog.buttons, enabled_states);
             }
             Self::ChDirDialog(ch_dir_dialog) => {
-                let enabled_states = ch_dir_dialog
-                    .buttons
-                    .iter()
-                    .map(|button| {
-                        commands.contains(button.command())
-                            && ch_dir_dialog
-                                .command_enabled_for(
-                                    button.id(),
-                                    button.command(),
-                                    commands.clipboard_available(),
-                                )
-                                .unwrap_or(true)
-                    })
-                    .collect::<Vec<_>>();
-                for (button, enabled) in ch_dir_dialog.buttons.iter_mut().zip(enabled_states) {
-                    button.set_disabled(!enabled);
-                }
+                let enabled_states = dialog_button_enabled_states(
+                    &ch_dir_dialog.buttons,
+                    commands,
+                    |id, command, clip| ch_dir_dialog.command_enabled_for(id, command, clip),
+                );
+                sync_dialog_buttons(&mut ch_dir_dialog.buttons, enabled_states);
             }
             Self::BrowseButton(button) => button.set_disabled(!commands.contains(button.command())),
             Self::Button(button) => button.set_disabled(!commands.contains(button.command())),
