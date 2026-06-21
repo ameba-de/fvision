@@ -277,6 +277,33 @@ fn cached_root_surface_reports_rebuild_reuse_and_damage_metrics() {
 }
 
 #[test]
+fn cached_root_surface_damages_only_focused_controls_within_same_top_level() {
+    let mut root = Root::new(Rect::new(0, 0, 32, 12));
+    root.push_child(
+        Dialog::new(WidgetId::new(1), "Fields", Rect::new(1, 1, 24, 8))
+            .with_child(InputLine::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), 8))
+            .with_child(InputLine::new(WidgetId::new(3), Rect::new(2, 4, 8, 1), 8)),
+    );
+    assert_eq!(root.focused(), Some(WidgetId::new(2)));
+    root.render_cached_with(|_| {});
+
+    root.set_focus(WidgetId::new(3));
+
+    let mut metrics = RootRenderCacheMetrics::default();
+    root.render_cached_with_observer(|_| {}, |observed| metrics = observed);
+    assert_eq!(
+        metrics,
+        RootRenderCacheMetrics {
+            rebuilt: false,
+            damage_regions: 2,
+            damage_cells: 16,
+        }
+    );
+    let full = root.render();
+    root.render_cached_with(|cached| assert_eq!(cached, &full));
+}
+
+#[test]
 fn render_damage_coalesces_overlapping_and_touching_rects() {
     let damage = Root::coalesced_render_damage(vec![
         Rect::new(1, 1, 4, 2),

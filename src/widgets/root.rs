@@ -214,6 +214,33 @@ impl Root {
         }
     }
 
+    pub(super) fn top_level_index_for(&self, target: WidgetId) -> Option<usize> {
+        self.children
+            .iter()
+            .position(|child| child_contains_target(child, target))
+    }
+
+    pub(super) fn mark_focus_damage(&self, previous: Option<WidgetId>, current: Option<WidgetId>) {
+        let previous_top = previous.and_then(|target| self.top_level_index_for(target));
+        let current_top = current.and_then(|target| self.top_level_index_for(target));
+        let use_exact_damage = previous_top == current_top;
+
+        if let Some(previous) = previous {
+            if use_exact_damage {
+                self.mark_exact_widget_damage(previous);
+            } else {
+                self.mark_widget_damage(previous);
+            }
+        }
+        if let Some(current) = current {
+            if use_exact_damage {
+                self.mark_exact_widget_damage(current);
+            } else {
+                self.mark_widget_damage(current);
+            }
+        }
+    }
+
     pub(super) fn mark_command_state_damage(&self) {
         for child in &self.children {
             if let Some(damage) = self.expanded_top_level_damage(child.bounds()) {
@@ -410,7 +437,6 @@ impl Root {
         self.ensure_focus();
         if self.focusable_ids().contains(&target) {
             self.activate_focus(Some(target));
-            self.mark_render_dirty();
         }
     }
 
@@ -1571,12 +1597,7 @@ impl Root {
         for child in &mut self.children {
             child.apply_focus_change(previous, new_focus);
         }
-        if let Some(previous) = previous {
-            self.mark_widget_damage(previous);
-        }
-        if let Some(current) = new_focus {
-            self.mark_widget_damage(current);
-        }
+        self.mark_focus_damage(previous, new_focus);
         self.mark_status_line_damage();
     }
 
