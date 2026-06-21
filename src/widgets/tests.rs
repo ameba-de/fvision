@@ -94,6 +94,16 @@ fn renders_window_frame_and_child_label() {
 }
 
 #[test]
+fn help_context_builder_alias_matches_retained_help_ctx_builder() {
+    let button =
+        Button::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), "OK", CM_OK).with_help_context(42);
+    let action = CommandAction::new("Open", CommandId::new(70)).with_help_context(43);
+
+    assert_eq!(button.help_ctx(), 42);
+    assert_eq!(action.help_ctx(), 43);
+}
+
+#[test]
 fn border_box_draws_double_and_single_frames() {
     let mut root = Root::new(Rect::new(0, 0, 24, 8));
     root.push_child(BorderBox::new(

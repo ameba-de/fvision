@@ -49,14 +49,11 @@ impl FormData for Profile {
 }
 
 fn key(code: KeyCode) -> Event {
-    Event::Key(KeyEvent {
-        code,
-        modifiers: Modifiers::default(),
-    })
+    Event::Key(KeyEvent::plain(code))
 }
 
 fn char_key(ch: char) -> Event {
-    key(KeyCode::Char(ch))
+    Event::Key(KeyEvent::char(ch))
 }
 
 fn surface_to_text(surface: &Surface) -> String {

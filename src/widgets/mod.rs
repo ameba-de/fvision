@@ -111,5 +111,88 @@ const MIN_WINDOW_HEIGHT: u16 = 6;
 
 pub use widget_node::WidgetNode;
 
+/// Rust-readable alias for builders that already support FV-style
+/// [`with_help_ctx`](HelpContextBuilderExt::with_help_context).
+///
+/// The retained-widget API keeps the short `ctx` spelling for Turbo Vision
+/// familiarity, while this trait gives application code the same
+/// `with_help_context(...)` spelling used by the declarative builders.
+pub trait HelpContextBuilderExt: Sized {
+    #[must_use]
+    fn with_help_context(self, help_context: HelpContext) -> Self;
+}
+
+macro_rules! impl_help_context_builder_ext {
+    ($($type:ty),+ $(,)?) => {
+        $(
+            impl HelpContextBuilderExt for $type {
+                fn with_help_context(self, help_context: HelpContext) -> Self {
+                    self.with_help_ctx(help_context)
+                }
+            }
+        )+
+    };
+}
+
+impl_help_context_builder_ext!(
+    AppStatusText,
+    ArrowGauge,
+    BarGauge,
+    BorderBox,
+    BrowseButton,
+    BrowseInputLine,
+    Button,
+    ChDirDialog,
+    CheckBoxes,
+    ClockView,
+    ColoredText,
+    ColorDialog,
+    CommandAction,
+    CommandCheckBoxes,
+    CommandIcon,
+    CommandPalette,
+    CommandRadioButtons,
+    Dialog,
+    DirListBox,
+    DropDown,
+    EditChDirDialog,
+    EditListBox,
+    EditWindow,
+    Editor,
+    FileDialog,
+    FileEditor,
+    FileInfoPane,
+    FilterInput,
+    Gauge,
+    History,
+    InputBox,
+    InputLine,
+    InputLong,
+    Label,
+    ListBox,
+    ListDlg,
+    MessageBox,
+    ModalInputLine,
+    MultiCheckBoxes,
+    ParamText,
+    PercentGauge,
+    ProgressBar,
+    RadioButtons,
+    ScrollArea,
+    Scroller,
+    SpecialCharDialog,
+    SpinnerGauge,
+    StaticText,
+    StatusDialog,
+    StatusMessageDialog,
+    StatusText,
+    Tab,
+    TimedDialog,
+    TimedDialogText,
+    TimedMessageBox,
+    TreeView,
+    Window,
+);
+
 #[cfg(test)]
 mod tests;

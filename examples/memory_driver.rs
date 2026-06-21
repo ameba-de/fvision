@@ -34,30 +34,12 @@ fn main() -> std::io::Result<()> {
 
     let input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
         Event::Resize(Size::new(48, 12)),
-        Event::Key(KeyEvent {
-            code: KeyCode::End,
-            modifiers: Modifiers::default(),
-        }),
-        Event::Key(KeyEvent {
-            code: KeyCode::Char(' '),
-            modifiers: Modifiers::default(),
-        }),
-        Event::Key(KeyEvent {
-            code: KeyCode::Char('o'),
-            modifiers: Modifiers::default(),
-        }),
-        Event::Key(KeyEvent {
-            code: KeyCode::Char('k'),
-            modifiers: Modifiers::default(),
-        }),
-        Event::Key(KeyEvent {
-            code: KeyCode::Tab,
-            modifiers: Modifiers::default(),
-        }),
-        Event::Key(KeyEvent {
-            code: KeyCode::Enter,
-            modifiers: Modifiers::default(),
-        }),
+        Event::Key(KeyEvent::plain(KeyCode::End)),
+        Event::Key(KeyEvent::char(' ')),
+        Event::Key(KeyEvent::char('o')),
+        Event::Key(KeyEvent::char('k')),
+        Event::Key(KeyEvent::plain(KeyCode::Tab)),
+        Event::Key(KeyEvent::plain(KeyCode::Enter)),
     ]));
     let output = MemoryOutputDriver::new(Size::new(48, 12));
     let mut driver = MemoryDriver::new(input, output);

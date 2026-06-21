@@ -89,10 +89,7 @@ fn main() -> io::Result<()> {
 
     let input = ScriptedInputDriver::new(VecDeque::from(vec![
         Event::Resize(Size::new(40, 10)),
-        Event::Key(KeyEvent {
-            code: KeyCode::Enter,
-            modifiers: Modifiers::default(),
-        }),
+        Event::Key(KeyEvent::plain(KeyCode::Enter)),
     ]));
     let output = SnapshotOutputDriver::new(Size::new(40, 10));
     let mut driver = DriverPair::new(input, output);
