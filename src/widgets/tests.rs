@@ -2068,6 +2068,36 @@ fn command_palette_full_path_checkbox_switches_visible_labels() {
 }
 
 #[test]
+fn synced_dispatch_refreshes_dialog_button_state_after_consumed_event() {
+    let mut root = Root::new(Rect::new(0, 0, 80, 25));
+    root.push_child(CommandPalette::new(
+        WidgetId::new(1),
+        "Palette",
+        [CommandPaletteEntry::new("Open", CommandId::new(70))],
+    ));
+    let ok_id = root.children[0]
+        .find_button_by_role(ButtonRole::Default)
+        .expect("command palette has an OK button");
+
+    let ok_disabled = |root: &Root| match &root.children[0] {
+        WidgetNode::CommandPalette(palette) => palette
+            .buttons
+            .iter()
+            .find(|button| button.id() == ok_id)
+            .expect("OK button remains present")
+            .is_disabled(),
+        other => panic!("expected command palette, got {other:?}"),
+    };
+
+    assert!(!ok_disabled(&root));
+    assert_eq!(
+        root.dispatch_event_with_sync(&Event::Key(KeyEvent::char('z'))),
+        EventDispatch::Consumed(None)
+    );
+    assert!(ok_disabled(&root));
+}
+
+#[test]
 fn command_palette_can_show_hotkey_labels_in_visible_rows() {
     let palette = CommandPalette::new(
         WidgetId::new(1),

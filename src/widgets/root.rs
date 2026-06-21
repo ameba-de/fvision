@@ -1179,14 +1179,18 @@ impl Root {
     }
 
     pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
-        let (consumed, result) = match self.dispatch_event(event) {
-            EventDispatch::Consumed(result) => (true, result),
-            EventDispatch::Continue => (false, None),
-        };
-        if consumed {
+        match self.dispatch_event_with_sync(event) {
+            EventDispatch::Consumed(result) => result,
+            EventDispatch::Continue => None,
+        }
+    }
+
+    pub(crate) fn dispatch_event_with_sync(&mut self, event: &Event) -> EventDispatch {
+        let dispatch = self.dispatch_event(event);
+        if matches!(dispatch, EventDispatch::Consumed(_)) {
             self.sync_button_disabled_states();
         }
-        result
+        dispatch
     }
 
     #[must_use]

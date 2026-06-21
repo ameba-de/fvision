@@ -578,6 +578,11 @@ impl Button {
     }
 
     #[cfg(test)]
+    pub(super) const fn is_disabled(&self) -> bool {
+        self.disabled
+    }
+
+    #[cfg(test)]
     pub(super) fn default_background(&self) -> crate::core::Color {
         self.default_style.resolve().background
     }

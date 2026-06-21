@@ -1236,7 +1236,7 @@ impl Application {
         let mut inserted_any = false;
         for ch in text.chars() {
             inserted_any |= matches!(
-                self.root.dispatch_event(&Event::Key(KeyEvent {
+                self.root.dispatch_event_with_sync(&Event::Key(KeyEvent {
                     code: KeyCode::Char(ch),
                     modifiers: Modifiers::default(),
                 })),
@@ -2952,7 +2952,7 @@ impl Application {
                 self.last_mouse_position = Some(mouse_event_position(mouse));
             }
 
-            match self.root.dispatch_event(&event) {
+            match self.root.dispatch_event_with_sync(&event) {
                 EventDispatch::Consumed(Some(command)) => {
                     if stop_on_command(command) {
                         return Ok(Some(command));
