@@ -74,6 +74,19 @@ pub enum WidgetNode {
     Button(Button),
 }
 
+pub(in crate::widgets) fn child_index_containing(
+    children: &[WidgetNode],
+    target: WidgetId,
+) -> Option<usize> {
+    children
+        .iter()
+        .position(|child| child_contains_target(child, target))
+}
+
+pub(in crate::widgets) fn child_contains_target(child: &WidgetNode, target: WidgetId) -> bool {
+    child.id() == target || child.contains_id(target)
+}
+
 impl WidgetNode {
     #[must_use]
     pub const fn id(&self) -> WidgetId {

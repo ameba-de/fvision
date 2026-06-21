@@ -3,6 +3,7 @@ use crate::core::{
     MouseButton, MouseEvent, Point, Rect, Size, Style, Surface, Theme,
 };
 
+use super::widget_node::child_index_containing;
 use super::{
     ButtonRole, EventResult, Feedback, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode,
     scrollbar::{StandardScrollBar, StandardScrollBarOptions},
@@ -295,10 +296,6 @@ impl ScrollArea {
     }
 
     pub(super) fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
-        if !self.contains_id(target) {
-            return EventResult::ignored();
-        }
-
         if target == self.id {
             return match event {
                 Event::Key(KeyEvent {
@@ -361,13 +358,10 @@ impl ScrollArea {
             };
         }
 
-        for child in &mut self.children {
-            let result = child.route_event_to(target, event);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        self.children[index].route_event_to(target, event)
     }
 
     pub(super) fn route_command_to(
@@ -376,16 +370,13 @@ impl ScrollArea {
         command: CommandId,
         clipboard: &mut Option<String>,
     ) -> EventResult {
-        if target == self.id || !self.contains_id(target) {
+        if target == self.id {
             return EventResult::ignored();
         }
-        for child in &mut self.children {
-            let result = child.route_command_to(target, command, clipboard);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        self.children[index].route_command_to(target, command, clipboard)
     }
 
     pub(super) fn command_enabled_for(
@@ -409,10 +400,6 @@ impl ScrollArea {
         parent_origin: Point,
         clip: Rect,
     ) -> EventResult {
-        if !self.contains_id(target) {
-            return EventResult::ignored();
-        }
-
         let absolute_bounds = self.bounds.translate(parent_origin.x, parent_origin.y);
         let Some(area_clip) = absolute_bounds.intersect(clip) else {
             return EventResult::ignored();
@@ -480,13 +467,10 @@ impl ScrollArea {
             return EventResult::ignored();
         };
         let child_origin = viewport.origin.offset(-self.delta.x, -self.delta.y);
-        for child in &mut self.children {
-            let result = child.route_mouse_event_to(target, mouse, child_origin, viewport_clip);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        self.children[index].route_mouse_event_to(target, mouse, child_origin, viewport_clip)
     }
 
     pub(super) fn hit_test(

@@ -12,6 +12,7 @@ use super::visuals::{
     DragInteraction, FrameVisualState, Themed, clamp_dialog_origin, clamp_window_origin,
     write_shadow_overlay,
 };
+use super::widget_node::child_index_containing;
 use super::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, SHADOW_OFFSET_X, SHADOW_OFFSET_Y, WidgetNode};
 
 /// A top-level framed region that can host other widgets.
@@ -514,15 +515,14 @@ impl Window {
             return EventResult::ignored();
         }
 
-        for child in &mut self.children {
-            let result = child.route_event_to(target, event);
-            if result.is_handled() {
-                self.sync_standard_scrollbar_bindings();
-                return result;
-            }
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        let result = self.children[index].route_event_to(target, event);
+        if result.is_handled() {
+            self.sync_standard_scrollbar_bindings();
         }
-
-        EventResult::ignored()
+        result
     }
 
     pub(super) fn route_command_to(
@@ -535,15 +535,14 @@ impl Window {
             return EventResult::ignored();
         }
 
-        for child in &mut self.children {
-            let result = child.route_command_to(target, command, clipboard);
-            if result.is_handled() {
-                self.sync_standard_scrollbar_bindings();
-                return result;
-            }
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        let result = self.children[index].route_command_to(target, command, clipboard);
+        if result.is_handled() {
+            self.sync_standard_scrollbar_bindings();
         }
-
-        EventResult::ignored()
+        result
     }
 
     pub(super) fn command_enabled_for(
@@ -595,14 +594,10 @@ impl Window {
             return EventResult::ignored();
         };
 
-        for child in &mut self.children {
-            let result = child.route_mouse_event_to(target, mouse, content_origin, content_clip);
-            if result.is_handled() {
-                return result;
-            }
-        }
-
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        self.children[index].route_mouse_event_to(target, mouse, content_origin, content_clip)
     }
 
     pub(super) fn hit_test(

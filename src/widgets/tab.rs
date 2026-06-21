@@ -3,6 +3,7 @@ use crate::core::{
     MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
 };
 
+use super::widget_node::child_index_containing;
 use super::{
     EventResult, Feedback, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode,
     text::{draw_menu_text, marked_text_width, text_mnemonic},
@@ -477,10 +478,6 @@ impl Tab {
     }
 
     pub(super) fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
-        if !self.contains_id(target) {
-            return EventResult::ignored();
-        }
-
         if let Event::Key(key) = event {
             if let Some(index) = self.tab_shortcut_index(*key)
                 && index < self.pages.len()
@@ -532,13 +529,10 @@ impl Tab {
         let Some(page) = self.active_page_mut() else {
             return EventResult::ignored();
         };
-        for child in &mut page.children {
-            let result = child.route_event_to(target, event);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&page.children, target) else {
+            return EventResult::ignored();
+        };
+        page.children[index].route_event_to(target, event)
     }
 
     pub(super) fn route_command_to(
@@ -547,19 +541,16 @@ impl Tab {
         command: CommandId,
         clipboard: &mut Option<String>,
     ) -> EventResult {
-        if !self.contains_id(target) || target == self.id {
+        if target == self.id {
             return EventResult::ignored();
         }
         let Some(page) = self.active_page_mut() else {
             return EventResult::ignored();
         };
-        for child in &mut page.children {
-            let result = child.route_command_to(target, command, clipboard);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&page.children, target) else {
+            return EventResult::ignored();
+        };
+        page.children[index].route_command_to(target, command, clipboard)
     }
 
     pub(super) fn command_enabled_for(
@@ -584,10 +575,6 @@ impl Tab {
         parent_origin: Point,
         clip: Rect,
     ) -> EventResult {
-        if !self.contains_id(target) {
-            return EventResult::ignored();
-        }
-
         if target == self.id {
             if let MouseEvent::Down {
                 button: MouseButton::Left,
@@ -615,13 +602,10 @@ impl Tab {
         let Some(page) = self.active_page_mut() else {
             return EventResult::ignored();
         };
-        for child in &mut page.children {
-            let result = child.route_mouse_event_to(target, mouse, body_origin, body_clip);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&page.children, target) else {
+            return EventResult::ignored();
+        };
+        page.children[index].route_mouse_event_to(target, mouse, body_origin, body_clip)
     }
 
     pub(super) fn hit_test(

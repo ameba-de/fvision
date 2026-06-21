@@ -18,6 +18,7 @@ use super::identity::{HistoryId, WidgetId};
 use super::menu::{
     EventDispatch, MenuBarAction, MenuPopup, PopupAction, PopupDispatch, PopupStack,
 };
+use super::widget_node::child_contains_target;
 use super::{
     ActionRegistry, CommandPaletteEntry, CommandPaletteOptions, EditorTabInput, HC_NO_CONTEXT,
     HelpContext, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, MenuBar, ParamTextArg, SHADOW_OFFSET_X,
@@ -191,13 +192,13 @@ impl Root {
     }
 
     pub(super) fn mark_widget_damage(&self, target: WidgetId) {
-        for child in &self.children {
-            if child.contains_id(target) {
-                if let Some(damage) = self.expanded_top_level_damage(child.bounds()) {
-                    self.mark_render_damage(damage);
-                }
-                return;
-            }
+        if let Some(index) = self
+            .children
+            .iter()
+            .position(|child| child_contains_target(child, target))
+            && let Some(damage) = self.expanded_top_level_damage(self.children[index].bounds())
+        {
+            self.mark_render_damage(damage);
         }
     }
 
@@ -1645,13 +1646,11 @@ impl Root {
 
     pub(super) fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
         let modal_child = self.modal_child;
-        for index in 0..self.children.len() {
-            if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
-                continue;
-            }
-            if self.children[index].is_hidden_window_shell() {
-                continue;
-            }
+        if let Some(index) = self.children.iter().position(|child| {
+            modal_child.is_none_or(|modal| child.id() == modal)
+                && !child.is_hidden_window_shell()
+                && child_contains_target(child, target)
+        }) {
             let before = self.children[index].bounds();
             let result = self.children[index].route_event_to(target, event);
             if result.is_handled() {
@@ -1661,8 +1660,8 @@ impl Root {
                 } else {
                     self.mark_top_level_damage(before, after);
                 }
-                return result;
             }
+            return result;
         }
 
         EventResult::ignored()
@@ -1676,13 +1675,11 @@ impl Root {
         let content_bounds = self.content_bounds();
         let parent_origin = self.bounds.origin;
         let modal_child = self.modal_child;
-        for index in 0..self.children.len() {
-            if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
-                continue;
-            }
-            if self.children[index].is_hidden_window_shell() {
-                continue;
-            }
+        if let Some(index) = self.children.iter().position(|child| {
+            modal_child.is_none_or(|modal| child.id() == modal)
+                && !child.is_hidden_window_shell()
+                && child_contains_target(child, target)
+        }) {
             let before = self.children[index].bounds();
             let result = self.children[index].route_mouse_event_to(
                 target,
@@ -1697,8 +1694,8 @@ impl Root {
                 } else {
                     self.mark_top_level_damage(before, after);
                 }
-                return result;
             }
+            return result;
         }
 
         EventResult::ignored()
@@ -2032,21 +2029,19 @@ impl Root {
 
     pub(super) fn route_command_to(&mut self, target: WidgetId, command: CommandId) -> EventResult {
         let modal_child = self.modal_child;
-        for index in 0..self.children.len() {
-            if modal_child.is_some_and(|modal| self.children[index].id() != modal) {
-                continue;
-            }
-            if self.children[index].is_hidden_window_shell() {
-                continue;
-            }
+        if let Some(index) = self.children.iter().position(|child| {
+            modal_child.is_none_or(|modal| child.id() == modal)
+                && !child.is_hidden_window_shell()
+                && child_contains_target(child, target)
+        }) {
             let before = self.children[index].bounds();
             let result =
                 self.children[index].route_command_to(target, command, &mut self.clipboard);
             if result.is_handled() {
                 let after = self.children[index].bounds();
                 self.mark_top_level_damage(before, after);
-                return result;
             }
+            return result;
         }
 
         EventResult::ignored()

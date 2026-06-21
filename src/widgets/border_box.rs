@@ -3,6 +3,7 @@ use crate::core::{
     MouseEvent, Point, Rect, Style, Surface, Theme,
 };
 
+use super::widget_node::child_index_containing;
 use super::{
     ButtonRole, EventResult, Feedback, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode,
 };
@@ -141,16 +142,13 @@ impl BorderBox {
     }
 
     pub(super) fn route_event_to(&mut self, target: WidgetId, event: &Event) -> EventResult {
-        if !self.contains_id(target) || target == self.id {
+        if target == self.id {
             return EventResult::ignored();
         }
-        for child in &mut self.children {
-            let result = child.route_event_to(target, event);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        self.children[index].route_event_to(target, event)
     }
 
     pub(super) fn route_command_to(
@@ -159,16 +157,13 @@ impl BorderBox {
         command: CommandId,
         clipboard: &mut Option<String>,
     ) -> EventResult {
-        if !self.contains_id(target) || target == self.id {
+        if target == self.id {
             return EventResult::ignored();
         }
-        for child in &mut self.children {
-            let result = child.route_command_to(target, command, clipboard);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        self.children[index].route_command_to(target, command, clipboard)
     }
 
     pub(super) fn command_enabled_for(
@@ -192,20 +187,17 @@ impl BorderBox {
         parent_origin: Point,
         clip: Rect,
     ) -> EventResult {
-        if !self.contains_id(target) || target == self.id {
+        if target == self.id {
             return EventResult::ignored();
         }
         let Some((client_origin, child_clip)) = self.child_origin_and_clip(parent_origin, clip)
         else {
             return EventResult::ignored();
         };
-        for child in &mut self.children {
-            let result = child.route_mouse_event_to(target, mouse, client_origin, child_clip);
-            if result.is_handled() {
-                return result;
-            }
-        }
-        EventResult::ignored()
+        let Some(index) = child_index_containing(&self.children, target) else {
+            return EventResult::ignored();
+        };
+        self.children[index].route_mouse_event_to(target, mouse, client_origin, child_clip)
     }
 
     pub(super) fn hit_test(
