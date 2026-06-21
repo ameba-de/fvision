@@ -3,7 +3,7 @@ use crate::core::{
     Surface, Theme,
 };
 
-use super::commands::{command_set_contains, is_editor_command, is_file_editor_command};
+use super::commands::{CommandContext, is_editor_command, is_file_editor_command};
 use super::events::{EventResult, Feedback, FeedbackUpdate};
 use super::history::{DropDownPopupData, HistorySpec};
 use super::identity::{ButtonRole, HelpContext, WidgetId};
@@ -4663,67 +4663,38 @@ impl From<Button> for WidgetNode {
 }
 
 impl WidgetNode {
-    pub(super) fn sync_button_disabled_states(
-        &mut self,
-        command_set: &[u32],
-        default_enabled: bool,
-        clipboard_available: bool,
-    ) {
+    pub(super) fn sync_button_disabled_states(&mut self, commands: CommandContext<'_>) {
         match self {
             Self::Window(window) => {
                 for child in &mut window.children {
-                    child.sync_button_disabled_states(
-                        command_set,
-                        default_enabled,
-                        clipboard_available,
-                    );
+                    child.sync_button_disabled_states(commands);
                 }
             }
             Self::Dialog(dialog) => {
                 for child in &mut dialog.window.children {
-                    child.sync_button_disabled_states(
-                        command_set,
-                        default_enabled,
-                        clipboard_available,
-                    );
+                    child.sync_button_disabled_states(commands);
                 }
             }
             Self::TimedDialog(dialog) => {
                 for child in &mut dialog.dialog.window.children {
-                    child.sync_button_disabled_states(
-                        command_set,
-                        default_enabled,
-                        clipboard_available,
-                    );
+                    child.sync_button_disabled_states(commands);
                 }
             }
             Self::Tab(tab) => {
                 for page in &mut tab.pages {
                     for child in &mut page.children {
-                        child.sync_button_disabled_states(
-                            command_set,
-                            default_enabled,
-                            clipboard_available,
-                        );
+                        child.sync_button_disabled_states(commands);
                     }
                 }
             }
             Self::BorderBox(border_box) => {
                 for child in &mut border_box.children {
-                    child.sync_button_disabled_states(
-                        command_set,
-                        default_enabled,
-                        clipboard_available,
-                    );
+                    child.sync_button_disabled_states(commands);
                 }
             }
             Self::ScrollArea(scroll_area) => {
                 for child in &mut scroll_area.children {
-                    child.sync_button_disabled_states(
-                        command_set,
-                        default_enabled,
-                        clipboard_available,
-                    );
+                    child.sync_button_disabled_states(commands);
                 }
             }
             Self::ListDlg(list_dlg) => {
@@ -4731,12 +4702,12 @@ impl WidgetNode {
                     .buttons
                     .iter()
                     .map(|button| {
-                        command_set_contains(command_set, default_enabled, button.command())
+                        commands.contains(button.command())
                             && list_dlg
                                 .command_enabled_for(
                                     button.id(),
                                     button.command(),
-                                    clipboard_available,
+                                    commands.clipboard_available(),
                                 )
                                 .unwrap_or(true)
                     })
@@ -4750,12 +4721,12 @@ impl WidgetNode {
                     .buttons
                     .iter()
                     .map(|button| {
-                        command_set_contains(command_set, default_enabled, button.command())
+                        commands.contains(button.command())
                             && command_palette
                                 .command_enabled_for(
                                     button.id(),
                                     button.command(),
-                                    clipboard_available,
+                                    commands.clipboard_available(),
                                 )
                                 .unwrap_or(true)
                     })
@@ -4769,12 +4740,12 @@ impl WidgetNode {
                     .buttons
                     .iter()
                     .map(|button| {
-                        command_set_contains(command_set, default_enabled, button.command())
+                        commands.contains(button.command())
                             && color_dialog
                                 .command_enabled_for(
                                     button.id(),
                                     button.command(),
-                                    clipboard_available,
+                                    commands.clipboard_available(),
                                 )
                                 .unwrap_or(true)
                     })
@@ -4788,12 +4759,12 @@ impl WidgetNode {
                     .buttons
                     .iter()
                     .map(|button| {
-                        command_set_contains(command_set, default_enabled, button.command())
+                        commands.contains(button.command())
                             && special_char_dialog
                                 .command_enabled_for(
                                     button.id(),
                                     button.command(),
-                                    clipboard_available,
+                                    commands.clipboard_available(),
                                 )
                                 .unwrap_or(true)
                     })
@@ -4808,12 +4779,12 @@ impl WidgetNode {
                     .buttons
                     .iter()
                     .map(|button| {
-                        command_set_contains(command_set, default_enabled, button.command())
+                        commands.contains(button.command())
                             && file_dialog
                                 .command_enabled_for(
                                     button.id(),
                                     button.command(),
-                                    clipboard_available,
+                                    commands.clipboard_available(),
                                 )
                                 .unwrap_or(true)
                     })
@@ -4827,12 +4798,12 @@ impl WidgetNode {
                     .buttons
                     .iter()
                     .map(|button| {
-                        command_set_contains(command_set, default_enabled, button.command())
+                        commands.contains(button.command())
                             && ch_dir_dialog
                                 .command_enabled_for(
                                     button.id(),
                                     button.command(),
-                                    clipboard_available,
+                                    commands.clipboard_available(),
                                 )
                                 .unwrap_or(true)
                     })
@@ -4841,16 +4812,8 @@ impl WidgetNode {
                     button.set_disabled(!enabled);
                 }
             }
-            Self::BrowseButton(button) => button.set_disabled(!command_set_contains(
-                command_set,
-                default_enabled,
-                button.command(),
-            )),
-            Self::Button(button) => button.set_disabled(!command_set_contains(
-                command_set,
-                default_enabled,
-                button.command(),
-            )),
+            Self::BrowseButton(button) => button.set_disabled(!commands.contains(button.command())),
+            Self::Button(button) => button.set_disabled(!commands.contains(button.command())),
             Self::Editor(_)
             | Self::FileEditor(_)
             | Self::EditWindow(_)

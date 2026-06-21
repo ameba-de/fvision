@@ -20,6 +20,35 @@ pub(super) fn command_set_contains(
         || (word >= command_set.len() && default_enabled)
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct CommandContext<'a> {
+    command_set: &'a [u32],
+    default_enabled: bool,
+    clipboard_available: bool,
+}
+
+impl<'a> CommandContext<'a> {
+    pub(super) const fn new(
+        command_set: &'a [u32],
+        default_enabled: bool,
+        clipboard_available: bool,
+    ) -> Self {
+        Self {
+            command_set,
+            default_enabled,
+            clipboard_available,
+        }
+    }
+
+    pub(super) fn contains(self, command: CommandId) -> bool {
+        command_set_contains(self.command_set, self.default_enabled, command)
+    }
+
+    pub(super) const fn clipboard_available(self) -> bool {
+        self.clipboard_available
+    }
+}
+
 fn ensure_command_capacity(command_set: &mut Vec<u32>, command: CommandId, default_enabled: bool) {
     let (word, _) = command_set_slot(command);
     if command_set.len() <= word {

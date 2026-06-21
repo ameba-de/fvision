@@ -10,7 +10,7 @@ use std::{
 };
 
 use super::commands::{
-    command_set_contains, command_set_insert, command_set_remove, default_command_set,
+    CommandContext, command_set_insert, command_set_remove, default_command_set,
 };
 use super::events::{EventResult, Feedback, FeedbackUpdate};
 use super::history::{DropDownPopupData, HistorySpec, HistoryWindow, PopupTarget};
@@ -302,11 +302,12 @@ impl Root {
         let child_id = child.id();
         child.update_desktop_bounds(self.content_bounds());
         child.apply_theme(&self.theme);
-        child.sync_button_disabled_states(
+        let commands = CommandContext::new(
             &self.command_set,
             self.command_set_default_enabled,
             self.clipboard.is_some(),
         );
+        child.sync_button_disabled_states(commands);
         self.children.push(child);
         self.register_top_level_focus_order(child_id);
         self.ensure_focus();
@@ -650,12 +651,14 @@ impl Root {
     #[must_use]
     pub fn is_command_enabled(&self, command: CommandId) -> bool {
         Self::is_command_enabled_for_children(
-            &self.command_set,
-            self.command_set_default_enabled,
+            CommandContext::new(
+                &self.command_set,
+                self.command_set_default_enabled,
+                self.clipboard.is_some(),
+            ),
             &self.children,
             self.focused,
             self.modal_child,
-            self.clipboard.is_some(),
             command,
         )
     }
@@ -736,12 +739,13 @@ impl Root {
     }
 
     pub(super) fn sync_button_disabled_states(&mut self) {
+        let commands = CommandContext::new(
+            &self.command_set,
+            self.command_set_default_enabled,
+            self.clipboard.is_some(),
+        );
         for child in &mut self.children {
-            child.sync_button_disabled_states(
-                &self.command_set,
-                self.command_set_default_enabled,
-                self.clipboard.is_some(),
-            );
+            child.sync_button_disabled_states(commands);
         }
     }
 
@@ -1256,11 +1260,13 @@ impl Root {
         if let Some(menu_bar) = &self.menu_bar
             && self.menu_bar_bounds().intersect(clip).is_some()
         {
-            let command_set = self.command_set.clone();
-            let command_set_default_enabled = self.command_set_default_enabled;
+            let commands = CommandContext::new(
+                &self.command_set,
+                self.command_set_default_enabled,
+                self.clipboard.is_some(),
+            );
             let focused = self.focused;
             let modal_child = self.modal_child;
-            let clipboard_available = self.clipboard.is_some();
             let children = &self.children;
             menu_bar.draw(
                 surface,
@@ -1268,12 +1274,10 @@ impl Root {
                 self.bounds.origin,
                 &|command| {
                     Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
+                        commands,
                         children,
                         focused,
                         modal_child,
-                        clipboard_available,
                         command,
                     )
                 },
@@ -1300,20 +1304,20 @@ impl Root {
 
         if let Some(popup_clip) = self.content_bounds().intersect(clip) {
             for menu_popup in self.menu_popup.iter() {
-                let command_set = self.command_set.clone();
-                let command_set_default_enabled = self.command_set_default_enabled;
+                let commands = CommandContext::new(
+                    &self.command_set,
+                    self.command_set_default_enabled,
+                    self.clipboard.is_some(),
+                );
                 let focused = self.focused;
                 let modal_child = self.modal_child;
-                let clipboard_available = self.clipboard.is_some();
                 let children = &self.children;
                 menu_popup.draw(surface, self.bounds.origin, popup_clip, &|command| {
                     Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
+                        commands,
                         children,
                         focused,
                         modal_child,
-                        clipboard_available,
                         command,
                     )
                 });
@@ -1323,11 +1327,13 @@ impl Root {
         if let Some(status_line) = &self.status_line
             && self.status_line_bounds().intersect(clip).is_some()
         {
-            let command_set = self.command_set.clone();
-            let command_set_default_enabled = self.command_set_default_enabled;
+            let commands = CommandContext::new(
+                &self.command_set,
+                self.command_set_default_enabled,
+                self.clipboard.is_some(),
+            );
             let focused = self.focused;
             let modal_child = self.modal_child;
-            let clipboard_available = self.clipboard.is_some();
             let children = &self.children;
             status_line.draw(
                 surface,
@@ -1337,12 +1343,10 @@ impl Root {
                 self.feedback.as_ref(),
                 &|command| {
                     Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
+                        commands,
                         children,
                         focused,
                         modal_child,
-                        clipboard_available,
                         command,
                     )
                 },
@@ -2059,12 +2063,14 @@ impl Root {
         };
 
         Self::is_command_enabled_for_children(
-            &self.command_set,
-            self.command_set_default_enabled,
+            CommandContext::new(
+                &self.command_set,
+                self.command_set_default_enabled,
+                self.clipboard.is_some(),
+            ),
             &self.children,
             Some(target),
             self.modal_child,
-            self.clipboard.is_some(),
             command,
         )
     }
@@ -2082,15 +2088,13 @@ impl Root {
     }
 
     pub(super) fn is_command_enabled_for_children(
-        command_set: &[u32],
-        command_set_default_enabled: bool,
+        commands: CommandContext<'_>,
         children: &[WidgetNode],
         focused: Option<WidgetId>,
         modal_child: Option<WidgetId>,
-        clipboard_available: bool,
         command: CommandId,
     ) -> bool {
-        if !command_set_contains(command_set, command_set_default_enabled, command) {
+        if !commands.contains(command) {
             return false;
         }
 
@@ -2106,7 +2110,12 @@ impl Root {
         }
 
         let focused_enabled = focused.and_then(|target| {
-            Self::command_enabled_for_children(children, target, command, clipboard_available)
+            Self::command_enabled_for_children(
+                children,
+                target,
+                command,
+                commands.clipboard_available(),
+            )
         });
 
         match command {
@@ -2185,12 +2194,14 @@ impl Root {
         }
 
         if !Self::is_command_enabled_for_children(
-            &self.command_set,
-            self.command_set_default_enabled,
+            CommandContext::new(
+                &self.command_set,
+                self.command_set_default_enabled,
+                self.clipboard.is_some(),
+            ),
             &self.children,
             self.focused,
             self.modal_child,
-            self.clipboard.is_some(),
             command,
         ) {
             return None;
@@ -2685,35 +2696,33 @@ impl Root {
     pub(super) fn handle_status_line_event(&mut self, event: &Event) -> Option<Option<CommandId>> {
         let help_ctx = self.current_help_ctx();
         let bounds = self.status_line_bounds();
-        let command_set = self.command_set.clone();
-        let command_set_default_enabled = self.command_set_default_enabled;
+        let commands = CommandContext::new(
+            &self.command_set,
+            self.command_set_default_enabled,
+            self.clipboard.is_some(),
+        );
         let focused = self.focused;
         let modal_child = self.modal_child;
-        let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
         let status_line = self.status_line.as_mut()?;
 
         let result = match event {
             Event::Key(key) => status_line.handle_key_event(*key, help_ctx, &|command| {
                 Self::is_command_enabled_for_children(
-                    &command_set,
-                    command_set_default_enabled,
+                    commands,
                     children,
                     focused,
                     modal_child,
-                    clipboard_available,
                     command,
                 )
             }),
             Event::Mouse(mouse) => {
                 status_line.handle_mouse_event(*mouse, bounds, help_ctx, &|command| {
                     Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
+                        commands,
                         children,
                         focused,
                         modal_child,
-                        clipboard_available,
                         command,
                     )
                 })
@@ -2734,11 +2743,13 @@ impl Root {
         }
         self.mark_render_dirty();
         let bounds = self.menu_bar_bounds();
-        let command_set = self.command_set.clone();
-        let command_set_default_enabled = self.command_set_default_enabled;
+        let commands = CommandContext::new(
+            &self.command_set,
+            self.command_set_default_enabled,
+            self.clipboard.is_some(),
+        );
         let focused = self.focused;
         let modal_child = self.modal_child;
-        let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
         let Some(menu_bar) = self.menu_bar.as_mut() else {
             return EventDispatch::Continue;
@@ -2747,23 +2758,19 @@ impl Root {
         let result = match event {
             Event::Key(key) => menu_bar.handle_key_event(*key, &|command| {
                 Self::is_command_enabled_for_children(
-                    &command_set,
-                    command_set_default_enabled,
+                    commands,
                     children,
                     focused,
                     modal_child,
-                    clipboard_available,
                     command,
                 )
             }),
             Event::Mouse(mouse) => menu_bar.handle_mouse_event(*mouse, bounds, &|command| {
                 Self::is_command_enabled_for_children(
-                    &command_set,
-                    command_set_default_enabled,
+                    commands,
                     children,
                     focused,
                     modal_child,
-                    clipboard_available,
                     command,
                 )
             }),
@@ -2802,10 +2809,12 @@ impl Root {
         };
 
         let focused = self.focused;
-        let command_set = self.command_set.clone();
-        let command_set_default_enabled = self.command_set_default_enabled;
+        let commands = CommandContext::new(
+            &self.command_set,
+            self.command_set_default_enabled,
+            self.clipboard.is_some(),
+        );
         let modal_child = self.modal_child;
-        let clipboard_available = self.clipboard.is_some();
         let children = &self.children;
 
         let action = {
@@ -2813,23 +2822,19 @@ impl Root {
             match event {
                 Event::Key(key) => menu_popup.handle_key_event(*key, &|command| {
                     Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
+                        commands,
                         children,
                         focused,
                         modal_child,
-                        clipboard_available,
                         command,
                     )
                 }),
                 Event::Mouse(mouse) => menu_popup.handle_mouse_event(*mouse, &|command| {
                     Self::is_command_enabled_for_children(
-                        &command_set,
-                        command_set_default_enabled,
+                        commands,
                         children,
                         focused,
                         modal_child,
-                        clipboard_available,
                         command,
                     )
                 }),
@@ -2947,20 +2952,20 @@ impl Root {
                 if popup_index == 0 {
                     let bounds = self.menu_bar_bounds();
                     if let Some(menu_bar) = self.menu_bar.as_mut() {
-                        let command_set = self.command_set.clone();
-                        let command_set_default_enabled = self.command_set_default_enabled;
+                        let commands = CommandContext::new(
+                            &self.command_set,
+                            self.command_set_default_enabled,
+                            self.clipboard.is_some(),
+                        );
                         let focused = self.focused;
                         let modal_child = self.modal_child;
-                        let clipboard_available = self.clipboard.is_some();
                         let children = &self.children;
                         menu_bar.activate_relative(-1, &|command| {
                             Self::is_command_enabled_for_children(
-                                &command_set,
-                                command_set_default_enabled,
+                                commands,
                                 children,
                                 focused,
                                 modal_child,
-                                clipboard_available,
                                 command,
                             )
                         });
@@ -2983,20 +2988,20 @@ impl Root {
                 } else if popup_index == 0 {
                     let bounds = self.menu_bar_bounds();
                     if let Some(menu_bar) = self.menu_bar.as_mut() {
-                        let command_set = self.command_set.clone();
-                        let command_set_default_enabled = self.command_set_default_enabled;
+                        let commands = CommandContext::new(
+                            &self.command_set,
+                            self.command_set_default_enabled,
+                            self.clipboard.is_some(),
+                        );
                         let focused = self.focused;
                         let modal_child = self.modal_child;
-                        let clipboard_available = self.clipboard.is_some();
                         let children = &self.children;
                         menu_bar.activate_relative(1, &|command| {
                             Self::is_command_enabled_for_children(
-                                &command_set,
-                                command_set_default_enabled,
+                                commands,
                                 children,
                                 focused,
                                 modal_child,
-                                clipboard_available,
                                 command,
                             )
                         });
