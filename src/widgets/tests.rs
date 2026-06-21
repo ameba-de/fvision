@@ -316,6 +316,17 @@ fn render_damage_coalesces_overlapping_and_touching_rects() {
 }
 
 #[test]
+fn render_damage_merges_many_isolated_regions() {
+    let damage = Root::coalesced_render_damage(
+        (0..=Root::MAX_RENDER_DAMAGE_REGIONS)
+            .map(|index| Rect::new((index * 2) as i32, 0, 1, 1))
+            .collect(),
+    );
+
+    assert_eq!(damage, vec![Rect::new(0, 0, 33, 1)]);
+}
+
+#[test]
 fn clips_child_text_to_window_and_root_bounds() {
     let mut root = Root::new(Rect::new(0, 0, 8, 4));
     let window = Window::new(WidgetId::new(1), "T", Rect::new(0, 0, 8, 4)).with_child(Label::new(

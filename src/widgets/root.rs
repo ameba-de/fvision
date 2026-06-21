@@ -71,6 +71,8 @@ pub(super) struct RootRenderCacheMetrics {
 }
 
 impl Root {
+    pub(super) const MAX_RENDER_DAMAGE_REGIONS: usize = 16;
+
     #[must_use]
     pub fn new(bounds: Rect) -> Self {
         let theme = Theme::default();
@@ -283,6 +285,14 @@ impl Root {
                 }
             }
             index += 1;
+        }
+
+        if merged.len() > Self::MAX_RENDER_DAMAGE_REGIONS {
+            let union = merged
+                .into_iter()
+                .reduce(Self::union_rect)
+                .expect("damage list is non-empty after threshold check");
+            return vec![union];
         }
 
         merged
