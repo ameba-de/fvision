@@ -552,19 +552,15 @@ impl Window {
         clipboard_available: bool,
     ) -> Option<bool> {
         if is_window_shell_command(command) {
-            return (target == self.id || self.contains_id(target))
+            return (target == self.id || child_index_containing(&self.children, target).is_some())
                 .then_some(self.command_enabled_here(command));
-        }
-        if !self.contains_id(target) {
-            return None;
         }
         if target == self.id {
             return None;
         }
 
-        self.children
-            .iter()
-            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
+        let index = child_index_containing(&self.children, target)?;
+        self.children[index].command_enabled_for(target, command, clipboard_available)
     }
 
     pub(super) fn route_mouse_event_to(

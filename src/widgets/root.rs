@@ -2113,10 +2113,10 @@ impl Root {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
-        children
-            .iter()
-            .filter(|child| !child.is_hidden_window_shell())
-            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
+        let child = children.iter().find(|child| {
+            !child.is_hidden_window_shell() && child_contains_target(child, target)
+        })?;
+        child.command_enabled_for(target, command, clipboard_available)
     }
 
     pub(super) fn is_command_enabled_for_children(

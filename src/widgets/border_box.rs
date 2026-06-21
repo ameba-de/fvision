@@ -172,12 +172,11 @@ impl BorderBox {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
-        if !self.contains_id(target) || target == self.id {
+        if target == self.id {
             return None;
         }
-        self.children
-            .iter()
-            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
+        let index = child_index_containing(&self.children, target)?;
+        self.children[index].command_enabled_for(target, command, clipboard_available)
     }
 
     pub(super) fn route_mouse_event_to(

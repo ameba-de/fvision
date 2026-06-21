@@ -227,10 +227,6 @@ impl Dialog {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
-        if !self.window.contains_id(target) && self.id() != target {
-            return None;
-        }
-
         self.window
             .command_enabled_for(target, command, clipboard_available)
     }

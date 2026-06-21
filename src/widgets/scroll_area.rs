@@ -385,12 +385,11 @@ impl ScrollArea {
         command: CommandId,
         clipboard_available: bool,
     ) -> Option<bool> {
-        if target == self.id || !self.contains_id(target) {
+        if target == self.id {
             return None;
         }
-        self.children
-            .iter()
-            .find_map(|child| child.command_enabled_for(target, command, clipboard_available))
+        let index = child_index_containing(&self.children, target)?;
+        self.children[index].command_enabled_for(target, command, clipboard_available)
     }
 
     pub(super) fn route_mouse_event_to(
