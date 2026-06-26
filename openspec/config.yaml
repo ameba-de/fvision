@@ -1,0 +1,29 @@
+schema: spec-driven
+
+# Project context (optional)
+# This is shown to AI when creating artifacts.
+# Add your tech stack, conventions, style guides, domain knowledge, etc.
+context: |
+  Project: FVision, a Rust port and modernization of Free Vision/Turbo Vision style text UI.
+  Rust crate: fvision.
+  Source memory: PORT_CONTEXT.md is the chronological decision log and discovery notebook.
+  OpenSpec role: openspec/project.md and openspec/specs/* are the curated, stable contract.
+  Portability goal: Rust is the reference implementation; future Python, MISRA-C++, and Ada
+  ports should preserve behavior while using idiomatic implementation techniques.
+  Compatibility goal: preserve the important Free Vision/Turbo Vision runtime, input,
+  rendering, palette, and widget behavior without copying Pascal object streaming.
+  Style: requirements should be language-neutral unless a Rust API contract is specifically
+  being described.
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+rules:
+  proposal:
+    - Include explicit non-goals when a change might otherwise grow into platform, palette, or DSL redesign.
+    - Name affected capabilities under openspec/specs when behavior changes.
+  specs:
+    - Prefer language-neutral behavior requirements for runtime, widgets, input, rendering, palettes, and ports.
+    - Do not specify accidental Rust internals unless they are public API or required for compatibility.
+    - Use PORT_CONTEXT.md as evidence, but do not copy chronological diary text into stable specs.
+  tasks:
+    - Include tests or manual platform validation when a task affects terminal, input, rendering, palette, or backend behavior.

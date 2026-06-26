@@ -1,0 +1,56 @@
+# Public API Specification
+
+## Purpose
+
+This capability defines public API shape expectations for application authors
+and future ports.
+
+## Requirements
+
+### Requirement: Ergonomic Widget Construction
+
+The public API SHALL let application code compose widgets and dialogs without
+unnecessary conversion boilerplate.
+
+#### Scenario: Push child
+- **WHEN** an API accepts a child widget
+- **THEN** it accepts values that can be converted into the retained widget node
+- **AND** examples avoid forcing callers to spell low-level wrapper types unnecessarily
+
+### Requirement: Public Facades
+
+The library SHALL provide stable public facade modules and preludes for common
+application code while keeping internal dispatch helpers private.
+
+#### Scenario: Widget import
+- **WHEN** application code imports standard widgets from the public widget facade
+- **THEN** common controls remain available from stable paths
+- **AND** internal helper modules may be reorganized without breaking those imports
+
+### Requirement: Request-Object Alternatives
+
+Large or option-heavy application helpers SHOULD gain request-object based
+alternatives while preserving existing convenience methods where practical.
+
+#### Scenario: Command palette helper
+- **WHEN** command palette behavior requires multiple options, sources, or action registries
+- **THEN** a request/options object can express that configuration without adding another long overload-style method
+
+### Requirement: Key Construction Helpers
+
+The public API SHOULD provide small helpers for common key-event construction in
+tests, examples, and custom drivers.
+
+#### Scenario: Alt key helper
+- **WHEN** a test or custom driver needs to emit `Alt+x`
+- **THEN** it can use a concise helper instead of manually constructing modifier sets
+
+### Requirement: Custom Driver Integration
+
+The public API SHALL expose enough stable host/driver concepts for custom
+terminal, memory, GUI, or embedded integrations without promising every built-in
+backend implementation detail as public API.
+
+#### Scenario: Memory host
+- **WHEN** a test or non-terminal application uses an in-memory host
+- **THEN** it can drive the runtime and inspect rendered surfaces without opening a real terminal
