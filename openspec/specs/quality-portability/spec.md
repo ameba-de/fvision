@@ -9,8 +9,8 @@ guardrails, and cross-language portability constraints.
 
 ### Requirement: Behavior-Driven Regression Coverage
 
-Behavior that was discovered through manual platform testing or bug fixing
-SHALL be captured in automated tests where practical.
+The project SHALL capture behavior discovered through manual platform testing or
+bug fixing in automated tests where practical.
 
 #### Scenario: Terminal decoding bug fixed
 - **WHEN** a key sequence or mouse packet bug is fixed
@@ -31,8 +31,8 @@ validation notes or tasks when automated validation is not practical.
 
 ### Requirement: Render Path Performance
 
-Changes to rendering, event routing, cursor handling, backend flushing, or damage
-tracking SHALL avoid adding avoidable work to the hot path.
+Changes SHALL avoid adding avoidable work to the hot path when they affect
+rendering, event routing, cursor handling, backend flushing, or damage tracking.
 
 #### Scenario: Testability refactor
 - **WHEN** code is refactored to make behavior easier to test

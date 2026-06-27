@@ -18,8 +18,8 @@ style, and width/continuation semantics as needed.
 
 ### Requirement: Incremental Output
 
-Terminal output backends SHOULD avoid full-screen clear-and-redraw passes after
-the first frame or a size-changing event.
+Terminal output backends SHALL avoid full-screen clear-and-redraw passes after
+the first frame or a size-changing event when incremental output is practical.
 
 #### Scenario: Mouse movement
 - **WHEN** only the mouse pointer or a small hover state changes
@@ -52,8 +52,9 @@ other UI glyphs according to the active terminal family and capability profile.
 
 ### Requirement: Software Mouse Pointer
 
-Console-style hosts MAY render a software mouse pointer as an inverted or
-otherwise highlighted cell when the host does not provide a visible pointer.
+Console-style hosts SHALL be able to render a software mouse pointer as an
+inverted or otherwise highlighted cell when the host does not provide a visible
+pointer.
 
 #### Scenario: Linux console mouse
 - **WHEN** mouse input is available on a Linux console without a visible host pointer

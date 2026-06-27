@@ -29,8 +29,9 @@ application code while keeping internal dispatch helpers private.
 
 ### Requirement: Request-Object Alternatives
 
-Large or option-heavy application helpers SHOULD gain request-object based
-alternatives while preserving existing convenience methods where practical.
+The public API SHALL provide request-object based alternatives for large or
+option-heavy application helpers while preserving existing convenience methods
+where practical.
 
 #### Scenario: Command palette helper
 - **WHEN** command palette behavior requires multiple options, sources, or action registries
@@ -38,7 +39,7 @@ alternatives while preserving existing convenience methods where practical.
 
 ### Requirement: Key Construction Helpers
 
-The public API SHOULD provide small helpers for common key-event construction in
+The public API SHALL provide small helpers for common key-event construction in
 tests, examples, and custom drivers.
 
 #### Scenario: Alt key helper
