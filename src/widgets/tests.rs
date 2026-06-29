@@ -6,7 +6,9 @@ use crate::core::{
     CM_HIDE, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_RESIZE,
     CM_REVERT, CM_SAVE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE, CM_WINDOW_LIST, CM_YES,
     CM_ZOOM, Color, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, Modifiers,
-    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
+    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, SyntaxAccent,
+    SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole, SyntaxScopeStyle,
+    SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan, Theme, ThemeMode,
 };
 use std::borrow::Cow;
 use std::{
@@ -44,6 +46,56 @@ const fn test_palette_color(index: u8) -> Color {
         0xD => Color::Rgb(0xFF, 0x55, 0xFF),
         0xE => Color::Rgb(0x55, 0xFF, 0xFF),
         _ => Color::Rgb(0xFF, 0xFF, 0xFF),
+    }
+}
+
+#[derive(Debug, Clone)]
+struct WholeLineHighlighter {
+    scope: Option<&'static str>,
+    role: SyntaxRole,
+    accent: SyntaxAccent,
+}
+
+impl SyntaxHighlighter for WholeLineHighlighter {
+    fn tokenize_line(
+        &self,
+        line: &str,
+        _line_index: usize,
+        _start_state: &SyntaxState,
+    ) -> SyntaxLineTokens {
+        let mut span = SyntaxTokenSpan::new(0, line.chars().count())
+            .role(self.role)
+            .accent(self.accent);
+        if let Some(scope) = self.scope {
+            span = span.scope(scope);
+        }
+        SyntaxLineTokens::normal(vec![span])
+    }
+}
+
+#[derive(Debug, Clone)]
+struct CommaHighlighter;
+
+impl SyntaxHighlighter for CommaHighlighter {
+    fn tokenize_line(
+        &self,
+        line: &str,
+        _line_index: usize,
+        _start_state: &SyntaxState,
+    ) -> SyntaxLineTokens {
+        let spans = line
+            .chars()
+            .enumerate()
+            .filter_map(|(index, ch)| {
+                (ch == ',').then(|| {
+                    SyntaxTokenSpan::new(index, index + 1)
+                        .scope("csv.delimiter.comma")
+                        .role(SyntaxRole::Delimiter)
+                        .accent(SyntaxAccent::Gray)
+                })
+            })
+            .collect();
+        SyntaxLineTokens::normal(spans)
     }
 }
 
@@ -9515,6 +9567,325 @@ fn editor_renders_composed_emoji_as_single_cell_symbol() {
     let surface = root.render();
     assert_eq!(surface.get(1, 1).unwrap().symbol, emoji);
     assert_eq!(root.text_cursor_position(), Some(Point::new(3, 1)));
+}
+
+#[test]
+fn editor_syntax_highlighting_respects_comment_and_string_context() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 8));
+    root.push_child(
+        Editor::new(
+            WidgetId::new(1),
+            Rect::new(1, 1, 30, 5),
+            "/* struct\nstruct */\n\"struct\"\nstruct Real",
+        )
+        .with_syntax_highlighter(RustLikeSyntaxHighlighter),
+    );
+    root.set_focus(WidgetId::new(1));
+
+    let surface = root.render();
+
+    assert_eq!(
+        surface.get(4, 1).unwrap().style.foreground,
+        test_palette_color(7),
+        "keyword inside opening block comment uses comment color"
+    );
+    assert_eq!(
+        surface.get(1, 2).unwrap().style.foreground,
+        test_palette_color(7),
+        "keyword inside continuing block comment uses comment color"
+    );
+    assert_eq!(
+        surface.get(2, 3).unwrap().style.foreground,
+        test_palette_color(10),
+        "keyword inside string uses string color"
+    );
+    assert_eq!(
+        surface.get(1, 4).unwrap().style.foreground,
+        test_palette_color(11),
+        "keyword in normal code uses keyword color"
+    );
+}
+
+#[test]
+fn editor_syntax_cache_retokenizes_following_lines_when_block_state_changes() {
+    let mut root = Root::new(Rect::new(0, 0, 40, 8));
+    root.push_child(
+        Editor::new(
+            WidgetId::new(1),
+            Rect::new(1, 1, 30, 4),
+            "/* struct\nstruct */",
+        )
+        .with_syntax_highlighter(RustLikeSyntaxHighlighter),
+    );
+    root.set_focus(WidgetId::new(1));
+
+    let before = root.render();
+    assert_eq!(
+        before.get(1, 2).unwrap().style.foreground,
+        test_palette_color(7)
+    );
+
+    let _ = root.handle_event(&Event::Key(KeyEvent {
+        code: KeyCode::Delete,
+        modifiers: Modifiers::default(),
+    }));
+
+    let after = root.render();
+    assert_eq!(
+        after.get(1, 2).unwrap().style.foreground,
+        test_palette_color(11)
+    );
+}
+
+#[test]
+fn editor_syntax_highlighting_uses_custom_parent_scope_before_role_fallback() {
+    let mut root = Root::new(Rect::new(0, 0, 20, 5));
+    root.push_child(
+        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+            .with_syntax_highlighter(CommaHighlighter)
+            .with_syntax_scope_style(SyntaxScopeStyleRule::new(
+                "csv.delimiter",
+                SyntaxScopeStyle::new(SyntaxColorHint::Accent(SyntaxAccent::Cyan)),
+            )),
+    );
+
+    let surface = root.render();
+
+    assert_eq!(surface.get(2, 1).unwrap().symbol, ",");
+    assert_eq!(
+        surface.get(2, 1).unwrap().style.foreground,
+        test_palette_color(14)
+    );
+}
+
+#[test]
+fn editor_syntax_highlighting_uses_dark_accent_mapping() {
+    let mut root = Root::new(Rect::new(0, 0, 20, 5));
+    root.set_theme(Theme::dark());
+    root.push_child(
+        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+            .with_syntax_highlighter(CommaHighlighter)
+            .with_syntax_scope_style(SyntaxScopeStyleRule::new(
+                "csv.delimiter",
+                SyntaxScopeStyle::new(SyntaxColorHint::Accent(SyntaxAccent::Cyan)),
+            )),
+    );
+
+    let surface = root.render();
+
+    assert_eq!(
+        surface.get(2, 1).unwrap().style.foreground,
+        Color::Rgb(0x4E, 0xC9, 0xB0)
+    );
+}
+
+#[test]
+fn editor_syntax_highlighting_degrades_custom_colors_in_monochrome() {
+    let mut root = Root::new(Rect::new(0, 0, 20, 5));
+    root.set_theme(Theme::monochrome());
+    root.push_child(
+        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+            .with_syntax_highlighter(CommaHighlighter)
+            .with_syntax_scope_style(SyntaxScopeStyleRule::new(
+                "csv.delimiter",
+                SyntaxScopeStyle::new(SyntaxColorHint::Color(Color::Rgb(0xFF, 0x00, 0x00))),
+            )),
+    );
+
+    let surface = root.render();
+
+    assert_eq!(surface.get(2, 1).unwrap().symbol, ",");
+    assert_eq!(
+        surface.get(2, 1).unwrap().style.foreground,
+        test_palette_color(8)
+    );
+
+    let mut root = Root::new(Rect::new(0, 0, 20, 5));
+    root.set_theme(Theme::monochrome());
+    root.push_child(
+        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+            .with_syntax_highlighter(CommaHighlighter)
+            .with_syntax_scope_style(SyntaxScopeStyleRule::new(
+                "csv.delimiter",
+                SyntaxScopeStyle::new(SyntaxColorHint::Color(Color::Rgb(0x00, 0x00, 0x00))),
+            )),
+    );
+
+    let surface = root.render();
+
+    assert_eq!(surface.get(2, 1).unwrap().symbol, ",");
+    assert_eq!(
+        surface.get(2, 1).unwrap().style.foreground,
+        test_palette_color(8)
+    );
+}
+
+#[test]
+fn monochrome_syntax_theme_never_resolves_black_foreground() {
+    let syntax = Theme::monochrome().desktop_controls.editor.syntax;
+    let styles = [
+        syntax.role(SyntaxRole::Text),
+        syntax.role(SyntaxRole::Keyword),
+        syntax.role(SyntaxRole::TypeName),
+        syntax.role(SyntaxRole::Function),
+        syntax.role(SyntaxRole::Variable),
+        syntax.role(SyntaxRole::String),
+        syntax.role(SyntaxRole::Number),
+        syntax.role(SyntaxRole::Comment),
+        syntax.role(SyntaxRole::Operator),
+        syntax.role(SyntaxRole::Punctuation),
+        syntax.role(SyntaxRole::Delimiter),
+        syntax.accent(SyntaxAccent::Red),
+        syntax.accent(SyntaxAccent::Orange),
+        syntax.accent(SyntaxAccent::Yellow),
+        syntax.accent(SyntaxAccent::Green),
+        syntax.accent(SyntaxAccent::Cyan),
+        syntax.accent(SyntaxAccent::Blue),
+        syntax.accent(SyntaxAccent::Purple),
+        syntax.accent(SyntaxAccent::Gray),
+    ];
+
+    for style in styles {
+        assert_ne!(style.foreground, test_palette_color(0));
+        assert!(
+            style.foreground == test_palette_color(8) || style.foreground == test_palette_color(15)
+        );
+    }
+}
+
+#[test]
+fn selected_editor_syntax_keeps_selection_background_and_style() {
+    let mut root = Root::new(Rect::new(0, 0, 30, 5));
+    root.push_child(
+        Editor::new(WidgetId::new(1), Rect::new(1, 1, 12, 2), "fn main")
+            .with_syntax_highlighter(RustLikeSyntaxHighlighter),
+    );
+    root.set_focus(WidgetId::new(1));
+
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
+        button: MouseButton::Left,
+        position: Point::new(1, 1),
+    }));
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Drag {
+        button: MouseButton::Left,
+        position: Point::new(3, 1),
+        modifiers: Modifiers::default(),
+    }));
+
+    let surface = root.render();
+    let selected = surface.get(1, 1).unwrap();
+    assert_eq!(selected.symbol, "f");
+    assert_eq!(
+        selected.style,
+        Theme::default().desktop_controls.editor.selection_style
+    );
+}
+
+#[test]
+fn editor_syntax_highlighting_respects_wide_grapheme_cells() {
+    let mut root = Root::new(Rect::new(0, 0, 30, 5));
+    root.push_child(
+        Editor::new(WidgetId::new(1), Rect::new(1, 1, 12, 2), "😶‍🌫️").with_syntax_highlighter(
+            WholeLineHighlighter {
+                scope: None,
+                role: SyntaxRole::String,
+                accent: SyntaxAccent::Green,
+            },
+        ),
+    );
+
+    let surface = root.render();
+    let cell = surface.get(1, 1).unwrap();
+    assert_eq!(cell.symbol, "😶‍🌫️");
+    assert_eq!(cell.style.foreground, test_palette_color(10));
+}
+
+#[test]
+fn editor_syntax_highlighter_can_be_replaced_and_cleared() {
+    let mut editor = Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "token")
+        .with_syntax_highlighter(WholeLineHighlighter {
+            scope: None,
+            role: SyntaxRole::Keyword,
+            accent: SyntaxAccent::Yellow,
+        });
+    let mut surface = Surface::new(Size::new(12, 3));
+    editor.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 12, 3),
+        Point::new(0, 0),
+        Some(WidgetId::new(1)),
+    );
+    assert_eq!(
+        surface.get(1, 1).unwrap().style.foreground,
+        test_palette_color(11)
+    );
+
+    editor.set_syntax_highlighter(WholeLineHighlighter {
+        scope: None,
+        role: SyntaxRole::String,
+        accent: SyntaxAccent::Green,
+    });
+    let mut surface = Surface::new(Size::new(12, 3));
+    editor.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 12, 3),
+        Point::new(0, 0),
+        Some(WidgetId::new(1)),
+    );
+    assert_eq!(
+        surface.get(1, 1).unwrap().style.foreground,
+        test_palette_color(10)
+    );
+
+    editor.clear_syntax_highlighter();
+    let mut surface = Surface::new(Size::new(12, 3));
+    editor.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 12, 3),
+        Point::new(0, 0),
+        Some(WidgetId::new(1)),
+    );
+    assert_eq!(
+        surface.get(1, 1).unwrap().style,
+        Theme::default().window_controls.editor.focused_style
+    );
+}
+
+#[test]
+fn file_editor_and_edit_window_delegate_syntax_highlighting() {
+    let file_editor = FileEditor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "fn")
+        .with_syntax_highlighter(RustLikeSyntaxHighlighter);
+    let mut surface = Surface::new(Size::new(12, 3));
+    file_editor.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 12, 3),
+        Point::new(0, 0),
+        Some(WidgetId::new(1)),
+    );
+    assert_eq!(
+        surface.get(1, 1).unwrap().style.foreground,
+        test_palette_color(11)
+    );
+
+    let mut edit_window = EditWindow::new(WidgetId::new(10), "Edit", Rect::new(1, 1, 18, 6), "fn")
+        .with_syntax_highlighter(RustLikeSyntaxHighlighter);
+    edit_window.apply_theme(&Theme::default());
+    let mut surface = Surface::new(Size::new(24, 10));
+    edit_window.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 24, 10),
+        Point::new(0, 0),
+        Some(edit_window.editor_id()),
+    );
+    assert_eq!(
+        surface.get(2, 2).unwrap().style.foreground,
+        test_palette_color(11)
+    );
 }
 
 #[test]

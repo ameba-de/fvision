@@ -1,7 +1,9 @@
 use crate::core::{
     CM_COPY, CM_CUT, CM_PASTE, CM_REDO, CM_SAVE, CM_SAVE_AS, CM_UNDO, Cell, CommandId,
     ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
-    MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme,
+    MouseEvent, PaletteFamily, Point, Rect, Style, Surface, SyntaxHighlighter, SyntaxLineTokens,
+    SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTheme, SyntaxTokenSpan, Theme,
+    ThemeMode,
 };
 use std::{
     fs,
@@ -20,7 +22,7 @@ use super::text::{
 };
 use super::visuals::{FrameVisualState, Themed};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Editor {
     id: WidgetId,
     bounds: Rect,
@@ -42,6 +44,18 @@ pub struct Editor {
     style: Themed<Style>,
     focused_style: Themed<Style>,
     selection_style: Themed<Style>,
+    syntax_theme: SyntaxTheme,
+    syntax_theme_mode: ThemeMode,
+    syntax_highlighter: Option<Box<dyn SyntaxHighlighter>>,
+    syntax_scope_styles: Vec<SyntaxScopeStyleRule>,
+    syntax_cache: Vec<EditorSyntaxLineCache>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EditorSyntaxLineCache {
+    start_state: SyntaxState,
+    end_state: SyntaxState,
+    spans: Vec<SyntaxTokenSpan>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,6 +99,11 @@ impl Editor {
             style: Themed::new(theme.window_controls.editor.normal_style),
             focused_style: Themed::new(theme.window_controls.editor.focused_style),
             selection_style: Themed::new(theme.window_controls.editor.selection_style),
+            syntax_theme: theme.window_controls.editor.syntax,
+            syntax_theme_mode: theme.mode,
+            syntax_highlighter: None,
+            syntax_scope_styles: Vec::new(),
+            syntax_cache: Vec::new(),
         };
         editor.set_text(text);
         editor
@@ -146,6 +165,27 @@ impl Editor {
     }
 
     #[must_use]
+    pub fn with_syntax_highlighter<H>(mut self, highlighter: H) -> Self
+    where
+        H: SyntaxHighlighter + Clone + 'static,
+    {
+        self.set_syntax_highlighter(highlighter);
+        self
+    }
+
+    #[must_use]
+    pub fn without_syntax_highlighter(mut self) -> Self {
+        self.clear_syntax_highlighter();
+        self
+    }
+
+    #[must_use]
+    pub fn with_syntax_scope_style(mut self, rule: SyntaxScopeStyleRule) -> Self {
+        self.syntax_scope_styles.push(rule);
+        self
+    }
+
+    #[must_use]
     pub const fn with_tab_input(mut self, tab_input: EditorTabInput) -> Self {
         self.tab_input = tab_input;
         self
@@ -174,12 +214,34 @@ impl Editor {
         self.tab_input = EditorTabInput::Spaces(width);
     }
 
+    pub fn set_syntax_highlighter<H>(&mut self, highlighter: H)
+    where
+        H: SyntaxHighlighter + Clone + 'static,
+    {
+        self.syntax_highlighter = Some(Box::new(highlighter));
+        self.retokenize_syntax_from(0, true);
+    }
+
+    pub fn clear_syntax_highlighter(&mut self) {
+        self.syntax_highlighter = None;
+        self.syntax_cache.clear();
+    }
+
+    pub fn add_syntax_scope_style(&mut self, rule: SyntaxScopeStyleRule) {
+        self.syntax_scope_styles.push(rule);
+    }
+
+    pub fn clear_syntax_scope_styles(&mut self) {
+        self.syntax_scope_styles.clear();
+    }
+
     pub(super) fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
         self.style.apply_theme(controls.editor.normal_style);
         self.focused_style
             .apply_theme(controls.editor.focused_style);
         self.selection_style
             .apply_theme(controls.editor.selection_style);
+        self.syntax_theme = controls.editor.syntax;
     }
 
     pub(super) fn apply_theme_in_context(
@@ -189,6 +251,7 @@ impl Editor {
         controls: &ControlThemeSet,
     ) {
         self.apply_control_theme(controls);
+        self.syntax_theme_mode = theme.mode;
         if let Some(scrollbar) = &mut self.horizontal_scrollbar {
             scrollbar.apply_theme_in_context(theme, context);
         }
@@ -319,6 +382,7 @@ impl Editor {
         self.modified = state.modified;
         self.recalculate_limit();
         self.track_cursor();
+        self.retokenize_syntax_from(0, true);
     }
 
     pub(super) fn push_undo_checkpoint(&mut self) {
@@ -355,6 +419,7 @@ impl Editor {
         self.recalculate_limit();
         self.track_cursor();
         self.maybe_keep_initial_undo_state();
+        self.retokenize_syntax_from(0, true);
     }
 
     pub(super) fn resize_to_fit_content_area(&mut self, content_size: crate::core::Size) {
@@ -729,6 +794,12 @@ impl Editor {
                     break;
                 }
                 let screen_col = cell_left.saturating_sub(viewport_left);
+                let syntax_style = self.syntax_style_for_range(
+                    doc_y as usize,
+                    cell.start_char,
+                    cell.end_char,
+                    style,
+                );
                 let cell_style = if self.is_selected_range(
                     doc_y,
                     cell.start_char as i32,
@@ -736,7 +807,7 @@ impl Editor {
                 ) {
                     selection_style
                 } else {
-                    style
+                    syntax_style
                 };
                 let _ = surface.write_cell(
                     Point::new(
@@ -872,6 +943,7 @@ impl Editor {
         self.modified = true;
         self.recalculate_limit();
         self.track_cursor();
+        self.retokenize_syntax_from(y, false);
     }
 
     pub(super) fn insert_newline(&mut self) {
@@ -891,6 +963,7 @@ impl Editor {
         self.modified = true;
         self.recalculate_limit();
         self.track_cursor();
+        self.retokenize_syntax_from(y, true);
     }
 
     pub(super) fn backspace(&mut self) {
@@ -907,6 +980,7 @@ impl Editor {
         }
         let y = self.cursor.y as usize;
         let x = self.cursor.x as usize;
+        let invalidate_from = if x > 0 { y } else { y.saturating_sub(1) };
         if x > 0 {
             let start = byte_index_at_char(&self.lines[y], x - 1);
             let end = byte_index_at_char(&self.lines[y], x);
@@ -923,6 +997,7 @@ impl Editor {
         self.modified = true;
         self.recalculate_limit();
         self.track_cursor();
+        self.retokenize_syntax_from(invalidate_from, x == 0);
         true
     }
 
@@ -941,6 +1016,7 @@ impl Editor {
         let y = self.cursor.y as usize;
         let x = self.cursor.x as usize;
         let line_len = self.lines[y].chars().count();
+        let mut changed_line_count = false;
         if x < line_len {
             let start = byte_index_at_char(&self.lines[y], x);
             let end = byte_index_at_char(&self.lines[y], x + 1);
@@ -948,12 +1024,14 @@ impl Editor {
         } else if y + 1 < self.lines.len() {
             let next = self.lines.remove(y + 1);
             self.lines[y].push_str(&next);
+            changed_line_count = true;
         } else {
             return false;
         }
         self.modified = true;
         self.recalculate_limit();
         self.track_cursor();
+        self.retokenize_syntax_from(y, changed_line_count);
         true
     }
 
@@ -1067,6 +1145,7 @@ impl Editor {
         self.modified = true;
         self.recalculate_limit();
         self.track_cursor();
+        self.retokenize_syntax_from(start.y as usize, start.y != end.y);
         true
     }
 
@@ -1167,9 +1246,154 @@ impl Editor {
             scrollbar.set_params(v_value, v_min, v_max, v_page_step, v_arrow_step);
         }
     }
+
+    fn retokenize_syntax_from(&mut self, start_line: usize, force_to_end: bool) {
+        let Some(highlighter) = self.syntax_highlighter.as_ref() else {
+            self.syntax_cache.clear();
+            return;
+        };
+
+        if self.lines.is_empty() {
+            self.syntax_cache.clear();
+            return;
+        }
+
+        if self.syntax_cache.len() != self.lines.len() {
+            self.syntax_cache.truncate(self.lines.len());
+        }
+
+        let mut line_index = start_line.min(self.lines.len().saturating_sub(1));
+        let mut state = if line_index == 0 {
+            highlighter.initial_state()
+        } else if let Some(previous) = self.syntax_cache.get(line_index - 1) {
+            previous.end_state.clone()
+        } else {
+            line_index = 0;
+            highlighter.initial_state()
+        };
+
+        while line_index < self.lines.len() {
+            let previous_end_state = self
+                .syntax_cache
+                .get(line_index)
+                .map(|cached| cached.end_state.clone());
+            let had_cache = previous_end_state.is_some();
+            let SyntaxLineTokens { spans, end_state } =
+                highlighter.tokenize_line(&self.lines[line_index], line_index, &state);
+            let normalized = normalize_syntax_spans(spans, self.lines[line_index].chars().count());
+            let changed_end_state = previous_end_state.as_ref() != Some(&end_state);
+
+            if line_index < self.syntax_cache.len() {
+                self.syntax_cache[line_index] = EditorSyntaxLineCache {
+                    start_state: state,
+                    end_state: end_state.clone(),
+                    spans: normalized,
+                };
+            } else {
+                self.syntax_cache.push(EditorSyntaxLineCache {
+                    start_state: state,
+                    end_state: end_state.clone(),
+                    spans: normalized,
+                });
+            }
+
+            state = end_state;
+            line_index += 1;
+
+            if !force_to_end && had_cache && !changed_end_state {
+                break;
+            }
+        }
+
+        self.syntax_cache.truncate(self.lines.len());
+    }
+
+    fn syntax_style_for_range(
+        &self,
+        line_index: usize,
+        start: usize,
+        end: usize,
+        base: Style,
+    ) -> Style {
+        let Some(cache) = self.syntax_cache.get(line_index) else {
+            return base;
+        };
+        let Some(span) = cache
+            .spans
+            .iter()
+            .rev()
+            .find(|span| span.start < end && span.end > start)
+        else {
+            return base;
+        };
+        self.resolve_syntax_span_style(span, base)
+    }
+
+    fn resolve_syntax_span_style(&self, span: &SyntaxTokenSpan, base: Style) -> Style {
+        let mut style = base;
+        if let Some(custom) = span
+            .scope
+            .as_ref()
+            .and_then(|scope| self.resolve_scope_style(scope.as_str()))
+            && let Some(resolved) = self
+                .syntax_theme
+                .hint_for_mode(custom.foreground, self.syntax_theme_mode)
+        {
+            style = resolved.apply(style);
+            style = custom.emphasis.apply(style);
+            return style;
+        }
+        if let Some(role) = span.role {
+            style = self.syntax_theme.role(role).apply(style);
+        } else if let Some(accent) = span.accent {
+            style = self.syntax_theme.accent(accent).apply(style);
+        }
+        span.emphasis.apply(style)
+    }
+
+    fn resolve_scope_style(&self, scope: &str) -> Option<SyntaxScopeStyle> {
+        let mut current = Some(scope);
+        while let Some(candidate) = current {
+            if let Some(style) =
+                self.scope_style_for_exact_scope(candidate, Some(self.syntax_theme_mode))
+            {
+                return Some(style);
+            }
+            if let Some(style) = self.scope_style_for_exact_scope(candidate, None) {
+                return Some(style);
+            }
+            current = candidate.rsplit_once('.').map(|(parent, _)| parent);
+        }
+        None
+    }
+
+    fn scope_style_for_exact_scope(
+        &self,
+        scope: &str,
+        theme_mode: Option<ThemeMode>,
+    ) -> Option<SyntaxScopeStyle> {
+        self.syntax_scope_styles
+            .iter()
+            .rev()
+            .find(|rule| rule.scope.as_str() == scope && rule.theme_mode == theme_mode)
+            .map(|rule| rule.style)
+    }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+fn normalize_syntax_spans(
+    mut spans: Vec<SyntaxTokenSpan>,
+    line_len: usize,
+) -> Vec<SyntaxTokenSpan> {
+    spans.retain_mut(|span| {
+        span.start = span.start.min(line_len);
+        span.end = span.end.min(line_len);
+        span.start < span.end
+    });
+    spans.sort_by_key(|span| (span.start, span.end));
+    spans
+}
+
+#[derive(Debug, Clone)]
 pub struct FileEditor {
     editor: Editor,
     file_name: Option<PathBuf>,
@@ -1240,6 +1464,27 @@ impl FileEditor {
     }
 
     #[must_use]
+    pub fn with_syntax_highlighter<H>(mut self, highlighter: H) -> Self
+    where
+        H: SyntaxHighlighter + Clone + 'static,
+    {
+        self.editor = self.editor.with_syntax_highlighter(highlighter);
+        self
+    }
+
+    #[must_use]
+    pub fn without_syntax_highlighter(mut self) -> Self {
+        self.editor = self.editor.without_syntax_highlighter();
+        self
+    }
+
+    #[must_use]
+    pub fn with_syntax_scope_style(mut self, rule: SyntaxScopeStyleRule) -> Self {
+        self.editor = self.editor.with_syntax_scope_style(rule);
+        self
+    }
+
+    #[must_use]
     pub fn file_name(&self) -> Option<&Path> {
         self.file_name.as_deref()
     }
@@ -1272,6 +1517,25 @@ impl FileEditor {
 
     pub fn set_tab_width(&mut self, width: u16) {
         self.editor.set_tab_width(width);
+    }
+
+    pub fn set_syntax_highlighter<H>(&mut self, highlighter: H)
+    where
+        H: SyntaxHighlighter + Clone + 'static,
+    {
+        self.editor.set_syntax_highlighter(highlighter);
+    }
+
+    pub fn clear_syntax_highlighter(&mut self) {
+        self.editor.clear_syntax_highlighter();
+    }
+
+    pub fn add_syntax_scope_style(&mut self, rule: SyntaxScopeStyleRule) {
+        self.editor.add_syntax_scope_style(rule);
+    }
+
+    pub fn clear_syntax_scope_styles(&mut self) {
+        self.editor.clear_syntax_scope_styles();
     }
 
     #[must_use]
@@ -1584,6 +1848,30 @@ impl EditWindowBody {
             Self::FileEditor(file_editor) => file_editor.editor.tab_input = tab_input,
         }
     }
+
+    pub(super) fn set_syntax_highlighter<H>(&mut self, highlighter: H)
+    where
+        H: SyntaxHighlighter + Clone + 'static,
+    {
+        match self {
+            Self::Editor(editor) => editor.set_syntax_highlighter(highlighter),
+            Self::FileEditor(file_editor) => file_editor.set_syntax_highlighter(highlighter),
+        }
+    }
+
+    pub(super) fn clear_syntax_highlighter(&mut self) {
+        match self {
+            Self::Editor(editor) => editor.clear_syntax_highlighter(),
+            Self::FileEditor(file_editor) => file_editor.clear_syntax_highlighter(),
+        }
+    }
+
+    pub(super) fn add_syntax_scope_style(&mut self, rule: SyntaxScopeStyleRule) {
+        match self {
+            Self::Editor(editor) => editor.add_syntax_scope_style(rule),
+            Self::FileEditor(file_editor) => file_editor.add_syntax_scope_style(rule),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1704,6 +1992,27 @@ impl EditWindow {
     }
 
     #[must_use]
+    pub fn with_syntax_highlighter<H>(mut self, highlighter: H) -> Self
+    where
+        H: SyntaxHighlighter + Clone + 'static,
+    {
+        self.body.set_syntax_highlighter(highlighter);
+        self
+    }
+
+    #[must_use]
+    pub fn without_syntax_highlighter(mut self) -> Self {
+        self.body.clear_syntax_highlighter();
+        self
+    }
+
+    #[must_use]
+    pub fn with_syntax_scope_style(mut self, rule: SyntaxScopeStyleRule) -> Self {
+        self.body.add_syntax_scope_style(rule);
+        self
+    }
+
+    #[must_use]
     pub const fn editor_id(&self) -> WidgetId {
         self.body.id()
     }
@@ -1719,6 +2028,21 @@ impl EditWindow {
 
     pub fn set_tab_width(&mut self, width: u16) {
         self.body.set_tab_input(EditorTabInput::Spaces(width));
+    }
+
+    pub fn set_syntax_highlighter<H>(&mut self, highlighter: H)
+    where
+        H: SyntaxHighlighter + Clone + 'static,
+    {
+        self.body.set_syntax_highlighter(highlighter);
+    }
+
+    pub fn clear_syntax_highlighter(&mut self) {
+        self.body.clear_syntax_highlighter();
+    }
+
+    pub fn add_syntax_scope_style(&mut self, rule: SyntaxScopeStyleRule) {
+        self.body.add_syntax_scope_style(rule);
     }
 
     pub(super) const fn id(&self) -> WidgetId {

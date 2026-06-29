@@ -97,6 +97,12 @@ pub use validators::{
 };
 pub use window::Window;
 
+pub use crate::core::{
+    RustLikeSyntaxHighlighter, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens,
+    SyntaxRole, SyntaxScope, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxStyle,
+    SyntaxTheme, SyntaxTokenSpan,
+};
+
 use actions::{command_palette_key_label, command_palette_label, push_command_palette_entry};
 use events::{EventResult, FeedbackUpdate};
 pub(crate) use menu::EventDispatch;

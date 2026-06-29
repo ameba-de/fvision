@@ -1536,10 +1536,11 @@ fn main() -> std::io::Result<()> {
                     Editor::new(
                         WidgetId::new(52),
                         Rect::new(2, 4, 42, 5),
-                        "Standalone Editor page\n\nUse arrows, selection, and typing here.\nA fourth line helps test vertical scrolling.\nA fifth line helps too.\nThis final line should still be reachable.",
+                        "fn main() {\n    // struct inside comment stays comment\n    let type_name = \"struct in a string\";\n    let answer = 42;\n    /* block comment\n       struct still comment */\n    struct Demo;\n}",
                     )
                     .with_horizontal_scrollbar()
                     .with_vertical_scrollbar()
+                    .with_syntax_highlighter(fvision::RustLikeSyntaxHighlighter)
                     .with_help_ctx(342),
                 ),
             TabPage::new("N~o~tes")

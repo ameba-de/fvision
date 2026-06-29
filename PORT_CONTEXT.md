@@ -5601,3 +5601,61 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - splitting/generating `WidgetNode` dispatch
       - shared composite/container abstraction
       - typed widget handles / optional auto IDs
+
+2026-06-30: OpenSpec workflow and editor syntax highlighting slice
+    - OpenSpec is now project-local planning state under `openspec/` plus
+      project-local Codex skill files under `.codex/skills/`; this is intended
+      to travel with the repo so future Codex sessions/hosts can understand
+      the same change/spec workflow.
+    - Completed active change before archive:
+      `add-editor-syntax-highlighting`.
+      - proposal/design/spec deltas/tasks are complete and validate with
+        `openspec validate add-editor-syntax-highlighting --strict`
+      - implementation validation passed with `cargo fmt --all --check` and
+        `cargo test --quiet`
+    - Syntax highlighting implementation status:
+      - new public syntax model lives in `src/core/syntax.rs`
+      - public concepts include `SyntaxHighlighter`, `SyntaxState`,
+        `SyntaxLineTokens`, `SyntaxTokenSpan`, `SyntaxScope`,
+        `SyntaxRole`, `SyntaxAccent`, `SyntaxColorHint`,
+        `SyntaxScopeStyle`, and `SyntaxScopeStyleRule`
+      - `Editor`, `FileEditor`, and `EditWindow` can attach, replace, clear,
+        and scope-style a highlighter through builder and runtime methods
+      - `Editor` caches per-line token state and retokenizes from changed
+        lines until downstream lexer state stabilizes
+      - rendering applies syntax foreground/emphasis before selection styling;
+        syntax highlighting must not replace the normal editor or selection
+        background
+      - invalid/out-of-order/overlapping token spans are normalized before
+        rendering so highlighters cannot destabilize the editor
+    - Theme/palette status for syntax highlighting:
+      - `EditorTheme` now owns a `SyntaxTheme`
+      - classic color, dark mode, black-white, and monochrome themes map
+        standard syntax roles and portable accents to foreground-only styles
+      - custom scope styles resolve by exact scope, then parent scope, then
+        role/accent/editor-normal fallback
+      - important monochrome rule after manual testing: syntax foreground in
+        monochrome must never resolve to black; all syntax role/accent/custom
+        color requests degrade to gray or white so tokens remain readable in
+        black editor/list wells
+    - Built-in demo highlighter:
+      - `RustLikeSyntaxHighlighter` is dependency-free and intentionally small
+      - it demonstrates stateful block comments, line comments, strings,
+        keywords, numbers, delimiters/operators, and type-name-ish identifiers
+      - it is a reference/demo highlighter, not a full Rust parser
+      - `examples/hello_window.rs` uses it in the stand-alone editor sample so
+        palette/manual testing can inspect highlighted text immediately
+    - Regression coverage added around:
+      - keywords inside comments/strings not being recolored independently
+      - block-comment state edits retokenizing following lines
+      - dark-mode accent mapping
+      - monochrome syntax degradation and no-black foreground rule
+      - scope parent fallback before role/accent fallback
+      - selection precedence over syntax styling
+      - grapheme/cell-width rendering with highlighted cells
+      - highlighter replacement/clearing invalidating cached syntax state
+      - `FileEditor` and `EditWindow` delegating syntax highlighting correctly
+    - Workflow note:
+      - when apply reveals an underspecified or wrong requirement, refine the
+        OpenSpec spec and apply again; this was used for the monochrome syntax
+        foreground rule and should be the expected loop for future features

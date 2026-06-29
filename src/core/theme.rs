@@ -5,7 +5,7 @@
 //! those concerns together so widgets can ask for intent-level roles instead
 //! of baking visual policy into each control.
 
-use super::{Color, Style};
+use super::{Color, Style, SyntaxAccent, SyntaxColorHint, SyntaxRole};
 
 /// Converts an ANSI/DOS 16-color slot into a fixed VGA RGB color.
 ///
@@ -92,6 +92,28 @@ const fn dark_style(foreground: Color, background: Color) -> Style {
     Style::new(foreground, background)
 }
 
+const fn syntax_style(foreground: Color) -> SyntaxStyle {
+    SyntaxStyle {
+        foreground,
+        emphasis: TextEmphasis {
+            bold: false,
+            underline: false,
+            reverse: false,
+        },
+    }
+}
+
+const fn syntax_bold_style(foreground: Color) -> SyntaxStyle {
+    SyntaxStyle {
+        foreground,
+        emphasis: TextEmphasis {
+            bold: true,
+            underline: false,
+            reverse: false,
+        },
+    }
+}
+
 fn dark_control_theme(background: Color, field_background: Color) -> ControlThemeSet {
     let normal = dark_style(DARK_FOREGROUND, background);
     let hotkey = dark_style(DARK_HOTKEY, background).with_bold(true);
@@ -143,6 +165,7 @@ fn dark_control_theme(background: Color, field_background: Color) -> ControlThem
             selection_style: selected,
             indicator_style: dark_style(DARK_FOREGROUND, DARK_ACCENT_ACTIVE),
             indicator_drag_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION),
+            syntax: SyntaxTheme::dark(),
         },
         list_viewer: ListViewerTheme {
             normal_style: field,
@@ -440,6 +463,259 @@ pub struct EditorTheme {
     pub selection_style: Style,
     pub indicator_style: Style,
     pub indicator_drag_style: Style,
+    pub syntax: SyntaxTheme,
+}
+
+/// Foreground/emphasis style for one syntax role or accent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SyntaxStyle {
+    pub foreground: Color,
+    pub emphasis: TextEmphasis,
+}
+
+impl SyntaxStyle {
+    #[must_use]
+    pub const fn apply(self, base: Style) -> Style {
+        self.emphasis.apply(Style {
+            foreground: self.foreground,
+            background: base.background,
+            bold: base.bold,
+            underline: base.underline,
+            reverse: base.reverse,
+        })
+    }
+}
+
+/// Theme-provided syntax role and accent colors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SyntaxTheme {
+    pub text: SyntaxStyle,
+    pub keyword: SyntaxStyle,
+    pub type_name: SyntaxStyle,
+    pub function: SyntaxStyle,
+    pub variable: SyntaxStyle,
+    pub string: SyntaxStyle,
+    pub number: SyntaxStyle,
+    pub comment: SyntaxStyle,
+    pub operator: SyntaxStyle,
+    pub punctuation: SyntaxStyle,
+    pub delimiter: SyntaxStyle,
+    pub red: SyntaxStyle,
+    pub orange: SyntaxStyle,
+    pub yellow: SyntaxStyle,
+    pub green: SyntaxStyle,
+    pub cyan: SyntaxStyle,
+    pub blue: SyntaxStyle,
+    pub purple: SyntaxStyle,
+    pub gray: SyntaxStyle,
+}
+
+impl SyntaxTheme {
+    #[must_use]
+    pub const fn color() -> Self {
+        Self {
+            text: syntax_style(palette_color(0)),
+            keyword: syntax_bold_style(palette_color(11)),
+            type_name: syntax_style(palette_color(14)),
+            function: syntax_style(palette_color(15)),
+            variable: syntax_style(palette_color(15)),
+            string: syntax_style(palette_color(10)),
+            number: syntax_style(palette_color(13)),
+            comment: syntax_style(palette_color(7)),
+            operator: syntax_style(palette_color(15)),
+            punctuation: syntax_style(palette_color(15)),
+            delimiter: syntax_style(palette_color(15)),
+            red: syntax_style(palette_color(12)),
+            orange: syntax_style(palette_color(6)),
+            yellow: syntax_style(palette_color(11)),
+            green: syntax_style(palette_color(10)),
+            cyan: syntax_style(palette_color(14)),
+            blue: syntax_style(palette_color(9)),
+            purple: syntax_style(palette_color(13)),
+            gray: syntax_style(palette_color(7)),
+        }
+    }
+
+    #[must_use]
+    pub const fn black_white() -> Self {
+        Self {
+            text: syntax_style(palette_color(15)),
+            keyword: syntax_style(palette_color(15)),
+            type_name: syntax_style(palette_color(15)),
+            function: syntax_style(palette_color(15)),
+            variable: syntax_style(palette_color(15)),
+            string: syntax_style(palette_color(15)),
+            number: syntax_style(palette_color(15)),
+            comment: syntax_style(palette_color(7)),
+            operator: syntax_style(palette_color(15)),
+            punctuation: syntax_style(palette_color(15)),
+            delimiter: syntax_style(palette_color(15)),
+            red: syntax_style(palette_color(7)),
+            orange: syntax_style(palette_color(7)),
+            yellow: syntax_style(palette_color(15)),
+            green: syntax_style(palette_color(15)),
+            cyan: syntax_style(palette_color(15)),
+            blue: syntax_style(palette_color(7)),
+            purple: syntax_style(palette_color(7)),
+            gray: syntax_style(palette_color(7)),
+        }
+    }
+
+    #[must_use]
+    pub const fn monochrome() -> Self {
+        Self {
+            text: syntax_style(palette_color(15)),
+            keyword: syntax_style(palette_color(15)),
+            type_name: syntax_style(palette_color(15)),
+            function: syntax_style(palette_color(15)),
+            variable: syntax_style(palette_color(15)),
+            string: syntax_style(palette_color(15)),
+            number: syntax_style(palette_color(15)),
+            comment: syntax_style(palette_color(8)),
+            operator: syntax_style(palette_color(15)),
+            punctuation: syntax_style(palette_color(15)),
+            delimiter: syntax_style(palette_color(15)),
+            red: syntax_style(palette_color(8)),
+            orange: syntax_style(palette_color(8)),
+            yellow: syntax_style(palette_color(15)),
+            green: syntax_style(palette_color(15)),
+            cyan: syntax_style(palette_color(15)),
+            blue: syntax_style(palette_color(8)),
+            purple: syntax_style(palette_color(8)),
+            gray: syntax_style(palette_color(8)),
+        }
+    }
+
+    #[must_use]
+    pub const fn dark() -> Self {
+        Self {
+            text: syntax_style(DARK_FOREGROUND),
+            keyword: syntax_bold_style(Color::Rgb(0xC5, 0x86, 0xC0)),
+            type_name: syntax_style(Color::Rgb(0x4E, 0xC9, 0xB0)),
+            function: syntax_style(Color::Rgb(0xDC, 0xDC, 0xAA)),
+            variable: syntax_style(DARK_FOREGROUND),
+            string: syntax_style(Color::Rgb(0xCE, 0x91, 0x78)),
+            number: syntax_style(Color::Rgb(0xB5, 0xCE, 0xA8)),
+            comment: syntax_style(DARK_MUTED),
+            operator: syntax_style(DARK_FOREGROUND),
+            punctuation: syntax_style(DARK_FOREGROUND),
+            delimiter: syntax_style(DARK_MUTED),
+            red: syntax_style(DARK_RED),
+            orange: syntax_style(Color::Rgb(0xD1, 0x9A, 0x66)),
+            yellow: syntax_style(DARK_HOTKEY),
+            green: syntax_style(DARK_GREEN),
+            cyan: syntax_style(DARK_CYAN),
+            blue: syntax_style(Color::Rgb(0x56, 0x9C, 0xD6)),
+            purple: syntax_style(Color::Rgb(0xC5, 0x86, 0xC0)),
+            gray: syntax_style(DARK_MUTED),
+        }
+    }
+
+    #[must_use]
+    pub const fn role(self, role: SyntaxRole) -> SyntaxStyle {
+        match role {
+            SyntaxRole::Text => self.text,
+            SyntaxRole::Keyword => self.keyword,
+            SyntaxRole::TypeName => self.type_name,
+            SyntaxRole::Function => self.function,
+            SyntaxRole::Variable => self.variable,
+            SyntaxRole::String => self.string,
+            SyntaxRole::Number => self.number,
+            SyntaxRole::Comment => self.comment,
+            SyntaxRole::Operator => self.operator,
+            SyntaxRole::Punctuation => self.punctuation,
+            SyntaxRole::Delimiter => self.delimiter,
+        }
+    }
+
+    #[must_use]
+    pub const fn accent(self, accent: SyntaxAccent) -> SyntaxStyle {
+        match accent {
+            SyntaxAccent::Red => self.red,
+            SyntaxAccent::Orange => self.orange,
+            SyntaxAccent::Yellow => self.yellow,
+            SyntaxAccent::Green => self.green,
+            SyntaxAccent::Cyan => self.cyan,
+            SyntaxAccent::Blue => self.blue,
+            SyntaxAccent::Purple => self.purple,
+            SyntaxAccent::Gray => self.gray,
+        }
+    }
+
+    #[must_use]
+    pub const fn hint(self, hint: SyntaxColorHint) -> Option<SyntaxStyle> {
+        match hint {
+            SyntaxColorHint::Inherit => None,
+            SyntaxColorHint::Role(role) => Some(self.role(role)),
+            SyntaxColorHint::Accent(accent) => Some(self.accent(accent)),
+            SyntaxColorHint::Color(foreground) => Some(syntax_style(foreground)),
+        }
+    }
+
+    #[must_use]
+    pub const fn hint_for_mode(
+        self,
+        hint: SyntaxColorHint,
+        theme_mode: ThemeMode,
+    ) -> Option<SyntaxStyle> {
+        match hint {
+            SyntaxColorHint::Color(foreground) => {
+                Some(syntax_style(degrade_syntax_color(foreground, theme_mode)))
+            }
+            _ => self.hint(hint),
+        }
+    }
+}
+
+const fn degrade_syntax_color(color: Color, theme_mode: ThemeMode) -> Color {
+    match theme_mode {
+        ThemeMode::Color | ThemeMode::Dark => color,
+        ThemeMode::BlackWhite => {
+            if color_brightness(color) >= 128 {
+                palette_color(15)
+            } else {
+                palette_color(7)
+            }
+        }
+        ThemeMode::Monochrome => {
+            if color_brightness(color) >= 160 {
+                palette_color(15)
+            } else {
+                palette_color(8)
+            }
+        }
+    }
+}
+
+const fn color_brightness(color: Color) -> u16 {
+    match color {
+        Color::Default => 255,
+        Color::Indexed(index) => indexed_color_brightness(index),
+        Color::Rgb(red, green, blue) => {
+            (red as u16 * 30 + green as u16 * 59 + blue as u16 * 11) / 100
+        }
+    }
+}
+
+const fn indexed_color_brightness(index: u8) -> u16 {
+    match index & 0x0F {
+        0x0 => 0,
+        0x1 => 51,
+        0x2 => 100,
+        0x3 => 111,
+        0x4 => 12,
+        0x5 => 62,
+        0x6 => 112,
+        0x7 => 170,
+        0x8 => 85,
+        0x9 => 145,
+        0xA => 206,
+        0xB => 239,
+        0xC => 97,
+        0xD => 158,
+        0xE => 208,
+        _ => 255,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -657,6 +933,7 @@ impl Theme {
                     selection_style: Style::new(palette_color(15), palette_color(4)),
                     indicator_style: Style::new(Color::Default, Color::Default),
                     indicator_drag_style: Style::new(Color::Default, Color::Default),
+                    syntax: SyntaxTheme::color(),
                 },
                 list_viewer: ListViewerTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
@@ -755,6 +1032,7 @@ impl Theme {
                     selection_style: dos_style(0x71),
                     indicator_style: dos_style(0x1F),
                     indicator_drag_style: dos_style(0x1A),
+                    syntax: SyntaxTheme::color(),
                 },
                 list_viewer: ListViewerTheme {
                     normal_style: dos_style(0x17),
@@ -876,6 +1154,7 @@ impl Theme {
                     selection_style: dos_style(0x2F),
                     indicator_style: dos_style(0x1F),
                     indicator_drag_style: dos_style(0x1A),
+                    syntax: SyntaxTheme::color(),
                 },
                 list_viewer: ListViewerTheme {
                     // FV resolves dialog list viewers via:
@@ -1081,6 +1360,7 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.selection_style =
             Style::new(palette_color(0), palette_color(7));
+        theme.desktop_controls.editor.syntax = SyntaxTheme::black_white();
         theme.desktop_controls.list_viewer.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.list_viewer.focused_style =
@@ -1135,6 +1415,7 @@ impl Theme {
         theme.window_controls.editor.selection_style = dos_style(0x70);
         theme.window_controls.editor.indicator_style = dos_style(0x0F);
         theme.window_controls.editor.indicator_drag_style = dos_style(0x07);
+        theme.window_controls.editor.syntax = SyntaxTheme::black_white();
         theme.dialog_controls.label.normal_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.static_text_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.file_info_pane_style = dos_style(0x07);
@@ -1165,6 +1446,7 @@ impl Theme {
         theme.dialog_controls.editor.selection_style = dos_style(0x70);
         theme.dialog_controls.editor.indicator_style = dos_style(0x0F);
         theme.dialog_controls.editor.indicator_drag_style = dos_style(0x07);
+        theme.dialog_controls.editor.syntax = SyntaxTheme::black_white();
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
@@ -1274,11 +1556,14 @@ impl Theme {
         theme.window_controls.editor.selection_style = dos_style(0x70);
         theme.window_controls.editor.indicator_style = dos_style(0x0F);
         theme.window_controls.editor.indicator_drag_style = dos_style(0x07);
+        theme.desktop_controls.editor.syntax = SyntaxTheme::monochrome();
+        theme.window_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.dialog_controls.editor.normal_style = dos_style(0x07);
         theme.dialog_controls.editor.focused_style = dos_style(0x07);
         theme.dialog_controls.editor.selection_style = dos_style(0x70);
         theme.dialog_controls.editor.indicator_style = dos_style(0x0F);
         theme.dialog_controls.editor.indicator_drag_style = dos_style(0x07);
+        theme.dialog_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
