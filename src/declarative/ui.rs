@@ -163,9 +163,43 @@ impl UiSpec {
         Ok(widgets)
     }
 
+    pub fn build_tracked(self) -> Result<UiBuildResult, UiSpecError> {
+        let tracked = self.with_tracked_action_commands()?;
+        let mut mounted_ui = MountedUi::new();
+        tracked.collect_mounted_bindings(&mut mounted_ui)?;
+        let widgets = tracked.build()?;
+        Ok(UiBuildResult::new(widgets, mounted_ui))
+    }
+
     pub fn build_into_root(self, root: &mut Root) -> Result<(), UiSpecError> {
         for node in self.build()? {
             root.push_child(node);
+        }
+        Ok(())
+    }
+
+    pub fn build_tracked_into_root(self, root: &mut Root) -> Result<MountedUi, UiSpecError> {
+        let result = self.build_tracked()?;
+        let (widgets, mounted_ui) = result.into_parts();
+        for node in widgets {
+            root.push_child(node);
+        }
+        Ok(mounted_ui)
+    }
+
+    fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| node.with_tracked_action_commands_at(index))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    fn collect_mounted_bindings(&self, mounted: &mut MountedUi) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.collect_mounted_bindings_at(mounted, format!("node[{index}]"), index)?;
         }
         Ok(())
     }
@@ -481,6 +515,71 @@ impl UiNodeSpec {
                 index,
                 source: Box::new(source),
             }),
+        }
+    }
+
+    fn with_tracked_action_commands_at(self, index: usize) -> Result<Self, UiSpecError> {
+        match self {
+            Self::Component(component) => Ok(Self::Component(component)),
+            Self::Form(form) => Ok(Self::Form(
+                form.with_action_command_policy(ActionCommandPolicy::TrackedModeless),
+            )),
+            Self::Layout(layout) => layout
+                .with_tracked_action_commands()
+                .map(Self::Layout)
+                .map_err(|source| UiSpecError::InvalidLayout {
+                    index,
+                    source: Box::new(source),
+                }),
+            Self::Section(section) => section
+                .with_tracked_action_commands()
+                .map(Self::Section)
+                .map_err(|source| UiSpecError::InvalidSection {
+                    index,
+                    source: Box::new(source),
+                }),
+            Self::Tabs(tabs) => {
+                tabs.with_tracked_action_commands()
+                    .map(Self::Tabs)
+                    .map_err(|source| UiSpecError::InvalidTabs {
+                        index,
+                        source: Box::new(source),
+                    })
+            }
+            Self::Text(text) => Ok(Self::Text(text)),
+            Self::Window(window) => window
+                .with_tracked_action_commands()
+                .map(Self::Window)
+                .map_err(|source| UiSpecError::InvalidWindow {
+                    index,
+                    source: Box::new(source),
+                }),
+        }
+    }
+
+    fn collect_mounted_bindings_at(
+        &self,
+        mounted: &mut MountedUi,
+        context: String,
+        index: usize,
+    ) -> Result<(), UiSpecError> {
+        match self {
+            Self::Component(component) => Err(UiSpecError::UnresolvedComponent {
+                index,
+                name: component.name().to_string(),
+            }),
+            Self::Form(form) => collect_form_spec_bindings(
+                form,
+                mounted,
+                Some(format!("{context}.form({})", form.title())),
+                ActionCommandPolicy::TrackedModeless,
+            )
+            .map_err(|source| UiSpecError::InvalidRuntimeBindings { source }),
+            Self::Layout(layout) => layout.collect_mounted_bindings(mounted, context),
+            Self::Section(section) => section.collect_mounted_bindings(mounted, context),
+            Self::Tabs(tabs) => tabs.collect_mounted_bindings(mounted, context),
+            Self::Text(_) => Ok(()),
+            Self::Window(window) => window.collect_mounted_bindings(mounted, context),
         }
     }
 }
@@ -963,6 +1062,27 @@ impl UiLayoutSpec {
         let _ = bounds;
         Ok(used)
     }
+
+    fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| node.with_tracked_action_commands_at(index))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    fn collect_mounted_bindings(
+        &self,
+        mounted: &mut MountedUi,
+        context: String,
+    ) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.collect_mounted_bindings_at(mounted, format!("{context}.layout[{index}]"), index)?;
+        }
+        Ok(())
+    }
 }
 
 impl Default for UiLayoutSpec {
@@ -1192,6 +1312,31 @@ impl UiSectionSpec {
         )?;
         Ok(height_between(start_y, next_y))
     }
+
+    fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| node.with_tracked_action_commands_at(index))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    fn collect_mounted_bindings(
+        &self,
+        mounted: &mut MountedUi,
+        context: String,
+    ) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.collect_mounted_bindings_at(
+                mounted,
+                format!("{context}.section({})[{index}]", self.title),
+                index,
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// A semantic tabbed container in a [`UiSpec`].
@@ -1391,6 +1536,33 @@ impl UiTabsSpec {
             .with_render_mode(self.render_mode)
             .into())
     }
+
+    fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
+        self.pages = self
+            .pages
+            .into_iter()
+            .enumerate()
+            .map(|(index, page)| {
+                page.with_tracked_action_commands()
+                    .map_err(|source| UiSpecError::InvalidTabPage {
+                        index,
+                        source: Box::new(source),
+                    })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    fn collect_mounted_bindings(
+        &self,
+        mounted: &mut MountedUi,
+        context: String,
+    ) -> Result<(), UiSpecError> {
+        for (index, page) in self.pages.iter().enumerate() {
+            page.collect_mounted_bindings(mounted, format!("{context}.tab[{index}]"))?;
+        }
+        Ok(())
+    }
 }
 
 impl Default for UiTabsSpec {
@@ -1589,6 +1761,31 @@ impl UiTabPageSpec {
         }
         Ok(page)
     }
+
+    fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| node.with_tracked_action_commands_at(index))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    fn collect_mounted_bindings(
+        &self,
+        mounted: &mut MountedUi,
+        context: String,
+    ) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.collect_mounted_bindings_at(
+                mounted,
+                format!("{context}.page({})[{index}]", self.title),
+                index,
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// A semantic window node in a [`UiSpec`].
@@ -1779,6 +1976,31 @@ impl UiWindowSpec {
         build_semantic_nodes_into_window(self.nodes, &mut window, bounds, 2, base_id)?;
         Ok(window.into())
     }
+
+    fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .enumerate()
+            .map(|(index, node)| node.with_tracked_action_commands_at(index))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    fn collect_mounted_bindings(
+        &self,
+        mounted: &mut MountedUi,
+        context: String,
+    ) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.collect_mounted_bindings_at(
+                mounted,
+                format!("{context}.window({})[{index}]", self.title),
+                index,
+            )?;
+        }
+        Ok(())
+    }
 }
 
 /// Validation error for a component instance node before registry expansion.
@@ -1836,6 +2058,9 @@ pub enum UiSpecError {
         index: usize,
         source: Box<UiSpecError>,
     },
+    InvalidRuntimeBindings {
+        source: MountedUiError,
+    },
     UnresolvedComponent {
         index: usize,
         name: String,
@@ -1866,6 +2091,9 @@ impl fmt::Display for UiSpecError {
             Self::InvalidWindow { index, source } => {
                 write!(f, "invalid window node at index {index}: {source}")
             }
+            Self::InvalidRuntimeBindings { source } => {
+                write!(f, "invalid declarative runtime bindings: {source}")
+            }
             Self::UnresolvedComponent { index, name } => {
                 write!(
                     f,
@@ -1886,6 +2114,7 @@ impl Error for UiSpecError {
             Self::InvalidTabs { source, .. } => Some(source),
             Self::InvalidTabPage { source, .. } => Some(source),
             Self::InvalidWindow { source, .. } => Some(source),
+            Self::InvalidRuntimeBindings { source } => Some(source),
             Self::UnresolvedComponent { .. } => None,
         }
     }

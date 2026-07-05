@@ -4224,6 +4224,140 @@ fn action_buttons_expose_semantic_handles() {
 }
 
 #[test]
+fn tracked_ui_build_returns_semantic_runtime_bindings() {
+    let spec = ui().form(
+        form_spec("User")
+            .id(WidgetId::new(8_100))
+            .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+            .action(FormActionSpec::action("save", "~S~ave").default())
+            .action(FormActionSpec::action("cancel", "~C~ancel").cancel()),
+    );
+
+    let result = spec.build_tracked().expect("tracked UI builds");
+    let mounted = result.mounted_ui();
+    let name = mounted.field("name").expect("name field is tracked");
+    let save = mounted.action("save").expect("save action is tracked");
+    let cancel = mounted.action("cancel").expect("cancel action is tracked");
+
+    assert_eq!(name.label(), "~N~ame");
+    assert_eq!(name.state_type(), FormStateType::String);
+    assert_ne!(save.command(), CM_OK);
+    assert_ne!(cancel.command(), CM_CANCEL);
+    assert_eq!(save.role(), ButtonRole::Default);
+    assert_eq!(cancel.role(), ButtonRole::Cancel);
+    assert_eq!(
+        mounted
+            .action_for_command(save.command())
+            .map(MountedUiAction::key),
+        Some("save")
+    );
+}
+
+#[test]
+fn modal_form_command_policy_remains_classic() {
+    let form = form_spec("User")
+        .id(WidgetId::new(8_120))
+        .action(FormActionSpec::action("save", "~S~ave").default())
+        .action(FormActionSpec::action("cancel", "~C~ancel").cancel())
+        .build()
+        .expect("modal form builds");
+
+    assert_eq!(form.action("save").map(FormAction::command), Some(CM_OK));
+    assert_eq!(
+        form.action("cancel").map(FormAction::command),
+        Some(CM_CANCEL)
+    );
+}
+
+#[test]
+fn tracked_ui_rejects_conflicting_action_commands() {
+    let spec = ui()
+        .form(
+            form_spec("One")
+                .id(WidgetId::new(8_130))
+                .action(FormActionSpec::action("first", "~F~irst").command(CM_HELP)),
+        )
+        .form(
+            form_spec("Two")
+                .id(WidgetId::new(8_140))
+                .action(FormActionSpec::action("second", "~S~econd").command(CM_HELP)),
+        );
+
+    let error = spec
+        .build_tracked()
+        .expect_err("conflicting semantic commands are rejected");
+
+    assert!(matches!(
+        error,
+        UiSpecError::InvalidRuntimeBindings {
+            source: MountedUiError::ConflictingActionCommand { .. }
+        }
+    ));
+}
+
+#[test]
+fn mounted_ui_reads_current_state_best_effort() {
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_150))
+                .field(FormFieldSpec::text("name", "~N~ame", "")),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let (widgets, mounted) = result.into_parts();
+    let mut root = Root::new(Rect::new(0, 0, 60, 18));
+    for widget in widgets {
+        root.push_child(widget);
+    }
+    let name_id = mounted.field("name").expect("name field").widget_id();
+    root.set_focus(name_id);
+    let _ = root.handle_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('G'),
+        modifiers: Modifiers::default(),
+    }));
+
+    let state = mounted.read_state(&root);
+
+    assert_eq!(state.get("name"), Some("G"));
+}
+
+#[test]
+fn mounted_ui_checked_readback_reports_missing_and_invalid_fields() {
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_160))
+                .field(FormFieldSpec::integer("age", "~A~ge", 0)),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let (widgets, mounted) = result.into_parts();
+    let empty_root = Root::new(Rect::new(0, 0, 60, 18));
+
+    assert!(matches!(
+        mounted.read_state_checked(&empty_root),
+        Err(MountedUiError::MissingField { .. })
+    ));
+
+    let mut root = Root::new(Rect::new(0, 0, 60, 18));
+    for widget in widgets {
+        root.push_child(widget);
+    }
+    let age_id = mounted.field("age").expect("age field").widget_id();
+    root.set_focus(age_id);
+    let _ = root.handle_event(&Event::Key(KeyEvent {
+        code: KeyCode::Char('x'),
+        modifiers: Modifiers::default(),
+    }));
+
+    assert!(matches!(
+        mounted.read_state_checked(&root),
+        Err(MountedUiError::InvalidField { .. })
+    ));
+}
+
+#[test]
 fn button_commands_can_be_overridden() {
     let custom = CommandId::new(4242);
     let form = dialog("Action")

@@ -504,6 +504,14 @@ impl FormSpec {
         Ok(self.into_model()?.build())
     }
 
+    pub(super) fn with_action_command_policy(mut self, policy: ActionCommandPolicy) -> Self {
+        let base_id = self.id.unwrap_or(DEFAULT_DIALOG_ID);
+        for action in &mut self.actions {
+            action.apply_command_policy(base_id, policy);
+        }
+        self
+    }
+
     pub(super) fn preferred_body_height(&self) -> u16 {
         self.clone()
             .into_model()
@@ -1227,6 +1235,37 @@ impl FormActionSpec {
         self.action_key().map(|key| {
             FormActionBinding::new(key, &self.label, self.role, self.command, self.width)
         })
+    }
+
+    pub(super) fn command_for_policy(
+        &self,
+        base_id: WidgetId,
+        policy: ActionCommandPolicy,
+    ) -> CommandId {
+        if let Some(command) = self.command {
+            return command;
+        }
+        if policy == ActionCommandPolicy::TrackedModeless
+            && let Some(key) = self.action_key()
+        {
+            return generated_action_command(base_id, key);
+        }
+        if self.role == ButtonRole::Cancel {
+            return CM_CANCEL;
+        }
+        if self.role == ButtonRole::Default {
+            return CM_OK;
+        }
+        if let Some(key) = self.action_key() {
+            return generated_action_command(base_id, key);
+        }
+        CM_OK
+    }
+
+    fn apply_command_policy(&mut self, base_id: WidgetId, policy: ActionCommandPolicy) {
+        if self.command.is_none() && self.action_key().is_some() {
+            self.command = Some(self.command_for_policy(base_id, policy));
+        }
     }
 
     fn into_button(self) -> ButtonBuilder {

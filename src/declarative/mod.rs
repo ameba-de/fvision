@@ -55,6 +55,7 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 mod component;
 mod form_spec;
 mod macros;
+mod mounted;
 mod parser;
 mod runtime;
 mod schema;
@@ -62,6 +63,7 @@ mod ui;
 
 pub use component::*;
 pub use form_spec::*;
+pub use mounted::*;
 pub use runtime::*;
 pub use schema::*;
 pub use ui::*;
@@ -300,17 +302,27 @@ fn required_text(value: &str) -> ValidationResult {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ActionCommandPolicy {
+    ClassicModal,
+    TrackedModeless,
+}
+
 fn value_from_root(root: &Root, field: &FormField) -> Option<String> {
-    match field.kind() {
-        FormFieldKind::Text => root.input_line_text_value(field.input_id()),
+    value_from_root_kind(root, field.input_id(), field.kind())
+}
+
+fn value_from_root_kind(root: &Root, input_id: WidgetId, kind: FormFieldKind) -> Option<String> {
+    match kind {
+        FormFieldKind::Text => root.input_line_text_value(input_id),
         FormFieldKind::Bool => root
-            .check_boxes_checked_mask_value(field.input_id())
+            .check_boxes_checked_mask_value(input_id)
             .map(|mask| (mask & 1 != 0).to_string()),
         FormFieldKind::Choice => root
-            .radio_buttons_selected_value(field.input_id())
+            .radio_buttons_selected_value(input_id)
             .map(|selected| selected.to_string()),
         FormFieldKind::Select => root
-            .drop_down_selected_value(field.input_id())
+            .drop_down_selected_value(input_id)
             .map(|selected| selected.to_string()),
     }
 }

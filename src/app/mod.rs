@@ -12,7 +12,7 @@ use crate::{
     },
     declarative::{
         FormActionResult, FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues,
-        UiComponentSpec, UiDocumentSpec, UiSpec, load_component_spec, load_form_spec,
+        MountedUi, UiComponentSpec, UiDocumentSpec, UiSpec, load_component_spec, load_form_spec,
         load_ui_document, load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_document,
         parse_ui_spec,
     },
@@ -889,6 +889,58 @@ impl Application {
             UiStateBinding::None => self.push_ui_source(source),
             UiStateBinding::Lenient(state) => self.push_ui_source_with_state(source, &state, false),
             UiStateBinding::Checked(state) => self.push_ui_source_with_state(source, &state, true),
+        }
+    }
+
+    /// Pushes declarative UI and returns semantic runtime bindings for the
+    /// mounted retained widgets.
+    ///
+    /// This is the tracked counterpart to [`Self::push_ui`]. It accepts the
+    /// same request/source forms and applies the same optional initial-state
+    /// binding, but keyed modeless actions receive distinct semantic commands
+    /// so later commands can be resolved through the returned [`MountedUi`].
+    pub fn push_tracked_ui(&mut self, request: impl Into<PushUiRequest>) -> io::Result<MountedUi> {
+        let PushUiRequest { source, binding } = request.into();
+        let spec = match binding {
+            UiStateBinding::None => self.resolve_ui_source(source)?,
+            UiStateBinding::Lenient(state) => self.resolve_ui_source(source)?.bind(&state),
+            UiStateBinding::Checked(state) => self
+                .resolve_ui_source(source)?
+                .bind_checked(&state)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?,
+        };
+        self.push_tracked_ui_spec(spec)
+    }
+
+    /// Validates and pushes a semantic declarative UI specification, returning
+    /// a snapshot of its mounted semantic runtime bindings.
+    pub fn push_tracked_ui_spec(&mut self, ui_spec: UiSpec) -> io::Result<MountedUi> {
+        ui_spec
+            .build_tracked_into_root(&mut self.root)
+            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
+    }
+
+    fn resolve_ui_source(&self, source: UiSource) -> io::Result<UiSpec> {
+        match source {
+            UiSource::Spec(spec) => Ok(spec),
+            UiSource::Text(source) => parse_ui_spec(&source)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
+            UiSource::File(path) => load_ui_spec(path),
+            UiSource::Document(document) => document
+                .expand_ui()
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
+            UiSource::DocumentText(source) => parse_ui_document(&source)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?
+                .expand_ui()
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
+            UiSource::DocumentFile(path) => load_ui_document(path)?
+                .expand_ui()
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
+            UiSource::Component(component) => Ok(component.into_ui_spec()),
+            UiSource::ComponentText(source) => Ok(parse_component_spec(&source)
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?
+                .into_ui_spec()),
+            UiSource::ComponentFile(path) => Ok(load_component_spec(path)?.into_ui_spec()),
         }
     }
 

@@ -1236,6 +1236,51 @@ fn push_ui_request_document_text_with_state_expands_binds_and_pushes_widgets() {
 }
 
 #[test]
+fn push_tracked_ui_request_text_with_state_returns_runtime_bindings() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let state = FormState::from_pairs([("name", "Grace")]);
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let mounted = app
+        .push_tracked_ui(UiSource::text(USER_TEXT_UI).with_state(&state))
+        .expect("tracked request-bound UI text pushes into root");
+    app.render_with_output(&mut output)
+        .expect("tracked UI renders");
+
+    let ok = mounted.action("ok").expect("ok action is tracked");
+    assert!(mounted.field("name").is_some());
+    assert_eq!(
+        mounted
+            .action_for_command(ok.command())
+            .map(|action| action.key()),
+        Some("ok")
+    );
+    assert_ne!(ok.command(), CM_OK);
+    assert_eq!(mounted.read_state(app.root()).get("name"), Some("Grace"));
+    assert!(output_contains(&output, "User"));
+    assert!(output_contains(&output, "Grace"));
+}
+
+#[test]
+fn push_tracked_ui_request_document_text_expands_components() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let state = FormState::from_pairs([("name", "Katherine")]);
+
+    let mounted = app
+        .push_tracked_ui(UiSource::document_text(USER_TEXT_DOCUMENT).with_state(&state))
+        .expect("tracked document source expands and pushes");
+
+    assert_eq!(
+        mounted.field("name").map(|field| field.label()),
+        Some("~N~ame")
+    );
+    assert_eq!(
+        mounted.read_state(app.root()).get("name"),
+        Some("Katherine")
+    );
+}
+
+#[test]
 fn push_ui_request_checked_state_rejects_invalid_values_before_mutating_root() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let invalid_state = FormState::from_pairs([("name", "Grace Hopper")]);

@@ -34,12 +34,20 @@ fn main() -> io::Result<()> {
     let mut app = Application::new("minimal declarative fvision app", Rect::new(0, 0, 48, 12));
     let mut output = MemoryOutputDriver::new(Size::new(48, 12));
 
-    app.push_ui(UiSource::text(HELLO_UI))?;
+    let mounted = app.push_tracked_ui(UiSource::text(HELLO_UI))?;
     app.render_with_output(&mut output)?;
 
     if let Some(surface) = output.surface() {
         println!("{}", surface_to_text(surface));
     }
+    if let Some(ok) = mounted.action("ok") {
+        println!(
+            "semantic action `{}` uses command {:?}",
+            ok.key(),
+            ok.command()
+        );
+    }
+    println!("state: {:?}", mounted.read_state(app.root()).values());
 
     Ok(())
 }

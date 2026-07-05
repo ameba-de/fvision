@@ -5798,3 +5798,23 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - The lowering intentionally reuses the retained widget pipeline. Column
       layout generalizes the previous semantic vertical stack; row layout
       divides the available width deterministically after padding and gaps.
+
+2026-07-06: Tracked declarative runtime bindings
+    - OpenSpec change:
+      `openspec/changes/add-declarative-ui-runtime-bindings`.
+    - Added an additive tracked mounting path for declarative UI. The existing
+      `push_ui` path stays behavior-compatible; `push_tracked_ui` returns a
+      `MountedUi` snapshot with semantic fields and actions for the retained
+      widgets that were pushed.
+    - `MountedUi` resolves emitted commands back to declarative action keys and
+      reads current field values back into `FormState` on demand. Checked
+      readback reports missing widgets or schema-invalid values; best-effort
+      readback skips missing fields.
+    - Important command-policy split:
+      - existing modal declarative form flows keep classic `CM_OK` /
+        `CM_CANCEL` behavior for default/cancel actions
+      - tracked modeless declarative UI gives keyed actions, including
+        default/cancel actions, distinct semantic commands unless an explicit
+        command was supplied
+    - This remains a retained-widget snapshot, not live reconciliation or
+      automatic two-way binding.

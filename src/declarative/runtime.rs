@@ -1985,8 +1985,21 @@ impl ButtonBuilder {
     }
 
     fn resolved_command(&self, base_id: WidgetId) -> CommandId {
+        self.resolved_command_for_policy(base_id, ActionCommandPolicy::ClassicModal)
+    }
+
+    fn resolved_command_for_policy(
+        &self,
+        base_id: WidgetId,
+        policy: ActionCommandPolicy,
+    ) -> CommandId {
         if let Some(command) = self.command {
             return command;
+        }
+        if policy == ActionCommandPolicy::TrackedModeless
+            && let Some(key) = self.action_key.as_deref()
+        {
+            return generated_action_command(base_id, key);
         }
         if self.role == ButtonRole::Cancel {
             return CM_CANCEL;
