@@ -5769,3 +5769,14 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
       - `openspec validate define-windows-native-unicode-output-policy --strict`
       - `openspec validate --all --strict`
+
+2026-07-05: Primary public API path for docs and ports
+    - OpenSpec change:
+      `openspec/changes/codify-primary-public-api-path`.
+    - Decision: semantic builders, request objects, and stable facade/prelude
+      imports are the canonical first-read public API shape.
+    - Rust keeps its existing convenience/helper compatibility matrix where it
+      is useful, but that broad facade is secondary guidance, not the shape that
+      future Python, MISRA-C++, or Ada ports should copy first.
+    - Future docs/manual examples should introduce the semantic-builder and
+      request-object path before showing compatibility shortcuts.

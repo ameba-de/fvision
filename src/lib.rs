@@ -4,6 +4,19 @@
 //! module boundaries. This keeps the public integration story simple for
 //! clients while letting the internals evolve as the architecture solidifies.
 //!
+//! # Public API path
+//!
+//! The primary first-read path for application code is the semantic builder and
+//! request-object API exported through [`prelude`]. For example,
+//! `examples/minimal_declarative.rs` builds a UI with [`Application::push_ui`]
+//! and [`app::UiSource`], while `examples/declarative_form.rs` shows a typed
+//! semantic form flow.
+//!
+//! The retained widget API and classic modal helpers remain available for
+//! compatibility, prototypes, and code that wants direct control over the
+//! widget tree. Future ports should copy the semantic/request-object path
+//! before adding broad compatibility helper matrices.
+//!
 //! # Driver model
 //!
 //! The widget/runtime layer is device-agnostic. Applications render into a
@@ -46,7 +59,7 @@
 //! hardware and combine them with [`DriverPair::new`].
 //! Built-in terminal applications can tune session behavior once on
 //! [`Application`] with [`Application::set_terminal_session_options`].
-//! Standard helper flows like [`Application::message_box`],
+//! Convenience helper flows like [`Application::message_box`],
 //! [`Application::input_box`], [`Application::timed_message_box`],
 //! [`Application::file_dialog`], [`Application::list_dialog`],
 //! [`Application::save_as`], and [`Application::select_dir`] mirror the
@@ -54,7 +67,8 @@
 //!
 //! # Example
 //!
-//! The runnable example at `examples/custom_driver.rs` shows the smallest
+//! The runnable example at `examples/minimal_declarative.rs` shows the primary
+//! semantic/request-object style. `examples/custom_driver.rs` shows the smallest
 //! useful custom host: it replays a fixed event sequence and records the final
 //! rendered frame instead of talking to a real terminal.
 
