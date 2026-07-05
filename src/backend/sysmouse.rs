@@ -180,7 +180,7 @@ impl SysMouseDecoder {
 
         let mut bytes = [0_u8; SYSMOUSE_PACKET_SIZE];
         for byte in &mut bytes {
-            *byte = self.bytes.pop_front().expect("packet byte");
+            *byte = self.bytes.pop_front()?;
         }
         Some(SysMousePacket::from_bytes(bytes))
     }

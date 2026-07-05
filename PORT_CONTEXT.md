@@ -5659,3 +5659,57 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - when apply reveals an underspecified or wrong requirement, refine the
         OpenSpec spec and apply again; this was used for the monochrome syntax
         foreground rule and should be the expected loop for future features
+
+2026-07-03: OpenSpec deep quality audit
+    - Archived change: `openspec/changes/archive/2026-07-05-deep-quality-audit`.
+    - Purpose: expert-level quality review before treating the Rust crate as
+      the reference implementation for Python, MISRA-C++, and Ada ports.
+    - Scope covered:
+      - dangerous constructs and unsafe/FFI boundaries
+      - production panic/unwrap/expect classification
+      - runtime correctness around focus, modal/modeless lifetime, command
+        routing, mouse capture, editor/input behavior, and syntax cache state
+      - render/cache/backend hot paths and performance hypotheses
+      - Linux/FreeBSD/macOS/Windows/custom-host portability assumptions
+      - public API shape, largest modules, tests, and examples
+    - Concrete fixes applied:
+      - `src/backend/input.rs`: removed an invariant-only `expect` from ASCII
+        control-byte decoding
+      - `src/backend/sysmouse.rs`: removed an invariant-only `expect` from the
+        FreeBSD sysmouse packet parser
+      - `src/widgets/root.rs`: top-level close now marks the removed shell's
+        old cached-render area dirty and clears stale focus, pointer capture,
+        and modal ids
+      - `src/widgets/tests.rs`: added a regression comparing cached vs full
+        rendering after closing a window
+      - `src/widgets/editor.rs`: editor drawing now carries grapheme display
+        columns instead of rescanning the visible line prefix for each cell
+      - `src/widgets/tests.rs`: adjusted one test helper for Rust 1.96/clippy
+    - Findings/follow-ups recorded in
+      `openspec/changes/deep-quality-audit/audit-report.md`:
+      - add local `SAFETY:` comments around unsafe/FFI wrappers in a focused
+        future pass
+      - define and validate Windows native-console fallback behavior for
+        non-BMP cell symbols
+      - document request-object/semantic-builder APIs as the primary public
+        path while retaining Rust compatibility helpers
+      - consider WidgetNode dispatch/shared container/path-index architecture
+        only when a later feature or measurement justifies it
+      - keep declarative layout/alignment semantic-control-first rather than
+        rectangle-first
+    - Manual validation still needed on real targets:
+      - Windows Terminal/native console after the next Windows-side backend
+        pass, especially palettes, keyboard/mouse, and non-BMP glyph fallback
+      - Linux console plus GPM with a working host mouse daemon
+      - FreeBSD console plus sysmouse with a working host mouse configuration
+      - macOS terminal modifier oddities should remain documented as terminal
+        environment behavior unless a direct decoder regression is captured
+    - Validation gates passed:
+      - targeted close-cache/sysmouse/decode-byte checks
+      - `cargo fmt --all --check`
+      - `cargo test --quiet`
+      - `cargo test --release --quiet`
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
+      - `openspec validate deep-quality-audit --strict`
+      - `openspec validate --all --strict`

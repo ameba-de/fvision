@@ -86,13 +86,12 @@ impl SyntaxHighlighter for CommaHighlighter {
         let spans = line
             .chars()
             .enumerate()
-            .filter_map(|(index, ch)| {
-                (ch == ',').then(|| {
-                    SyntaxTokenSpan::new(index, index + 1)
-                        .scope("csv.delimiter.comma")
-                        .role(SyntaxRole::Delimiter)
-                        .accent(SyntaxAccent::Gray)
-                })
+            .filter(|(_, ch)| *ch == ',')
+            .map(|(index, _)| {
+                SyntaxTokenSpan::new(index, index + 1)
+                    .scope("csv.delimiter.comma")
+                    .role(SyntaxRole::Delimiter)
+                    .accent(SyntaxAccent::Gray)
             })
             .collect();
         SyntaxLineTokens::normal(spans)
@@ -288,6 +287,29 @@ fn cached_root_surface_damage_matches_full_render_after_window_move() {
         modifiers: Modifiers::default(),
     }));
 
+    assert!(!root.render_cache_dirty.get());
+    assert!(!root.render_damage.borrow().is_empty());
+
+    let full = root.render();
+    root.render_cached_with(|cached| {
+        assert_eq!(cached, &full);
+    });
+}
+
+#[test]
+fn cached_root_surface_damage_matches_full_render_after_window_close() {
+    let mut root = Root::new(Rect::new(0, 0, 24, 8));
+    root.push_child(Window::new(
+        WidgetId::new(1),
+        "Close",
+        Rect::new(1, 1, 10, 4),
+    ));
+    root.render_cached_with(|_| {});
+
+    let command = root.handle_event(&Event::Command(CM_CLOSE));
+
+    assert_eq!(command, None);
+    assert!(root.children.is_empty());
     assert!(!root.render_cache_dirty.get());
     assert!(!root.render_damage.borrow().is_empty());
 

@@ -1852,8 +1852,24 @@ impl Root {
                     )
                 {
                     let target_id = self.children[target_index].id();
+                    let focused_removed = self
+                        .focused
+                        .is_some_and(|focused| self.children[target_index].contains_id(focused));
+                    let pointer_removed = self
+                        .pointer_capture
+                        .is_some_and(|captured| self.children[target_index].contains_id(captured));
+                    self.mark_widget_damage(target_id);
                     self.children.remove(target_index);
                     self.unregister_top_level_focus_order(target_id);
+                    if focused_removed {
+                        self.focused = None;
+                    }
+                    if pointer_removed {
+                        self.pointer_capture = None;
+                    }
+                    if self.modal_child == Some(target_id) {
+                        self.modal_child = None;
+                    }
                     return true;
                 }
                 false

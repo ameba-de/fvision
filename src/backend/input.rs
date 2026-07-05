@@ -42,13 +42,16 @@ pub(super) fn decode_byte(byte: u8) -> TerminalEvent {
             code: KeyCode::Escape,
             modifiers: Modifiers::default(),
         }),
-        value if decode_ascii_control_key(value).is_some() => {
-            TerminalEvent::Key(decode_ascii_control_key(value).expect("checked above"))
+        value => {
+            if let Some(key) = decode_ascii_control_key(value) {
+                TerminalEvent::Key(key)
+            } else {
+                TerminalEvent::Key(KeyEvent {
+                    code: KeyCode::Char(value as char),
+                    modifiers: Modifiers::default(),
+                })
+            }
         }
-        value => TerminalEvent::Key(KeyEvent {
-            code: KeyCode::Char(value as char),
-            modifiers: Modifiers::default(),
-        }),
     }
 }
 

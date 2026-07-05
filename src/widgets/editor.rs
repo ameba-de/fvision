@@ -784,10 +784,11 @@ impl Editor {
             let doc_y = self.delta.y.max(0) + row as i32;
             let viewport_left = display_width_up_to_char(line, self.delta.x.max(0) as usize);
             let viewport_right = viewport_left + visible_width;
+            let mut cell_left = 0usize;
             for cell in grapheme_cells(line) {
-                let cell_left = display_width_up_to_char(line, cell.start_char);
                 let cell_right = cell_left + cell.width;
                 if cell_right <= viewport_left {
+                    cell_left = cell_right;
                     continue;
                 }
                 if cell_left >= viewport_right {
@@ -818,6 +819,7 @@ impl Editor {
                     surface_origin,
                     content_clip,
                 );
+                cell_left = cell_right;
             }
         }
 
