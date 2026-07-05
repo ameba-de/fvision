@@ -40,6 +40,9 @@ const SECTION_STRIDE: u64 = 10;
 const DEFAULT_TABS_ID: WidgetId = WidgetId::new(50_000);
 const TABS_OFFSET: u64 = 4_000;
 const TABS_STRIDE: u64 = 10;
+const DEFAULT_LAYOUT_ID: WidgetId = WidgetId::new(60_000);
+const LAYOUT_OFFSET: u64 = 5_000;
+const LAYOUT_STRIDE: u64 = 10;
 const TAB_HEADER_HEIGHT: u16 = 3;
 const ACTION_COMMAND_BASE: u32 = 0x8000_0000;
 const FIELD_LABEL_KEY_NAMESPACE: u64 = 0x7b6f_3a41_0000_0001;
@@ -93,6 +96,18 @@ pub fn component(name: impl Into<String>) -> UiComponentSpec {
 #[must_use]
 pub fn component_instance(name: impl Into<String>) -> UiComponentInstanceSpec {
     UiComponentInstanceSpec::new(name)
+}
+
+/// Creates a semantic vertical layout container.
+#[must_use]
+pub const fn column() -> UiLayoutSpec {
+    UiLayoutSpec::new(UiLayoutDirection::Column)
+}
+
+/// Creates a semantic horizontal layout container.
+#[must_use]
+pub const fn row() -> UiLayoutSpec {
+    UiLayoutSpec::new(UiLayoutDirection::Row)
 }
 
 /// Parses a small text DSL into a data-shaped semantic form specification.
@@ -355,6 +370,37 @@ fn row_width(widths: &[u16], gap: u16) -> u16 {
     controls.saturating_add(gaps)
 }
 
+#[derive(Debug, Clone, Copy)]
+struct SemanticLayoutArea {
+    x: i32,
+    width: u16,
+}
+
+impl SemanticLayoutArea {
+    fn new(x: i32, width: u16) -> Self {
+        Self {
+            x,
+            width: if width == 0 { 1 } else { width },
+        }
+    }
+
+    fn padded(self, padding: UiPadding) -> Self {
+        let width = self.width.saturating_sub(padding.horizontal()).max(1);
+        Self::new(self.x + padding.left() as i32, width)
+    }
+
+    fn aligned(self, child_width: u16, alignment: UiLayoutAlignment) -> Self {
+        let width = child_width.min(self.width).max(1);
+        let leftover = self.width.saturating_sub(width);
+        let offset = match alignment {
+            UiLayoutAlignment::Start | UiLayoutAlignment::Stretch => 0,
+            UiLayoutAlignment::Center => leftover / 2,
+            UiLayoutAlignment::End => leftover,
+        };
+        Self::new(self.x + offset as i32, width)
+    }
+}
+
 fn build_semantic_nodes_into_window(
     nodes: Vec<UiNodeSpec>,
     window: &mut Window,
@@ -362,8 +408,31 @@ fn build_semantic_nodes_into_window(
     start_y: i32,
     parent_id: WidgetId,
 ) -> Result<i32, UiSpecError> {
+    build_semantic_nodes_into_window_at(
+        nodes,
+        window,
+        bounds,
+        SemanticLayoutArea::new(0, bounds.size.width),
+        start_y,
+        parent_id,
+        1,
+    )
+}
+
+fn build_semantic_nodes_into_window_at(
+    nodes: Vec<UiNodeSpec>,
+    window: &mut Window,
+    bounds: Rect,
+    area: SemanticLayoutArea,
+    start_y: i32,
+    parent_id: WidgetId,
+    gap: u16,
+) -> Result<i32, UiSpecError> {
     let mut next_y = start_y;
     for (index, node) in nodes.into_iter().enumerate() {
+        if index > 0 {
+            next_y += i32::from(gap);
+        }
         match node {
             UiNodeSpec::Component(component) => {
                 return Err(UiSpecError::UnresolvedComponent {
@@ -373,42 +442,68 @@ fn build_semantic_nodes_into_window(
             }
             UiNodeSpec::Form(form) => {
                 let used_height = form
-                    .build_into_window(window, bounds, next_y)
+                    .build_into_window_at(
+                        window,
+                        Rect::new(0, 0, area.width, bounds.size.height),
+                        area.x,
+                        next_y,
+                    )
                     .map_err(|source| UiSpecError::InvalidForm { index, source })?;
-                next_y += i32::from(used_height) + 1;
+                next_y += i32::from(used_height);
+            }
+            UiNodeSpec::Layout(layout) => {
+                let used_height = layout
+                    .build_into_window_at(
+                        window,
+                        bounds,
+                        area,
+                        next_y,
+                        child_layout_id(parent_id, index),
+                    )
+                    .map_err(|source| UiSpecError::InvalidLayout {
+                        index,
+                        source: Box::new(source),
+                    })?;
+                next_y += i32::from(used_height);
             }
             UiNodeSpec::Section(section) => {
                 let used_height = section
-                    .build_into_window(window, bounds, next_y, child_section_id(parent_id, index))
+                    .build_into_window_at(
+                        window,
+                        bounds,
+                        area,
+                        next_y,
+                        child_section_id(parent_id, index),
+                    )
                     .map_err(|source| UiSpecError::InvalidSection {
                         index,
                         source: Box::new(source),
                     })?;
-                next_y += i32::from(used_height) + 1;
+                next_y += i32::from(used_height);
             }
             UiNodeSpec::Tabs(tabs) => {
-                let width = bounds.size.width.saturating_sub(4).max(1);
+                let width = area.width.saturating_sub(4).max(1);
                 let height = tabs.preferred_height(width);
                 window.push_child(
                     tabs.build_with_bounds(
                         child_tabs_id(parent_id, index),
-                        Rect::new(2, next_y, width, height),
+                        Rect::new(area.x + 2, next_y, width, height),
                     )
                     .map_err(|source| UiSpecError::InvalidTabs {
                         index,
                         source: Box::new(source),
                     })?,
                 );
-                next_y += i32::from(height) + 1;
+                next_y += i32::from(height);
             }
             UiNodeSpec::Text(text) => {
-                let width = bounds.size.width.saturating_sub(4).max(1);
+                let width = area.width.saturating_sub(4).max(1);
                 let height = text.preferred_height(width);
                 window.push_child(text.build_with_bounds(
                     child_text_id(parent_id, index),
-                    Rect::new(2, next_y, width, height),
+                    Rect::new(area.x + 2, next_y, width, height),
                 ));
-                next_y += i32::from(height) + 1;
+                next_y += i32::from(height);
             }
             UiNodeSpec::Window(window_node) => {
                 window.push_child(window_node.build().map_err(|source| {
@@ -430,8 +525,31 @@ fn build_semantic_nodes_into_children(
     start_y: i32,
     parent_id: WidgetId,
 ) -> Result<i32, UiSpecError> {
+    build_semantic_nodes_into_children_at(
+        nodes,
+        children,
+        bounds,
+        SemanticLayoutArea::new(0, bounds.size.width),
+        start_y,
+        parent_id,
+        1,
+    )
+}
+
+fn build_semantic_nodes_into_children_at(
+    nodes: Vec<UiNodeSpec>,
+    children: &mut Vec<WidgetNode>,
+    bounds: Rect,
+    area: SemanticLayoutArea,
+    start_y: i32,
+    parent_id: WidgetId,
+    gap: u16,
+) -> Result<i32, UiSpecError> {
     let mut next_y = start_y;
     for (index, node) in nodes.into_iter().enumerate() {
+        if index > 0 {
+            next_y += i32::from(gap);
+        }
         match node {
             UiNodeSpec::Component(component) => {
                 return Err(UiSpecError::UnresolvedComponent {
@@ -443,15 +561,35 @@ fn build_semantic_nodes_into_children(
                 let content = form
                     .into_model()
                     .map_err(|source| UiSpecError::InvalidForm { index, source })?
-                    .build_body(bounds, next_y);
+                    .build_body_at(
+                        Rect::new(0, 0, area.width, bounds.size.height),
+                        area.x,
+                        next_y,
+                    );
                 children.extend(content.children);
-                next_y += i32::from(content.used_height) + 1;
+                next_y += i32::from(content.used_height);
+            }
+            UiNodeSpec::Layout(layout) => {
+                let used_height = layout
+                    .build_into_children_at(
+                        children,
+                        bounds,
+                        area,
+                        next_y,
+                        child_layout_id(parent_id, index),
+                    )
+                    .map_err(|source| UiSpecError::InvalidLayout {
+                        index,
+                        source: Box::new(source),
+                    })?;
+                next_y += i32::from(used_height);
             }
             UiNodeSpec::Section(section) => {
                 let used_height = build_section_into_children(
                     section,
                     children,
                     bounds,
+                    area,
                     next_y,
                     child_section_id(parent_id, index),
                 )
@@ -459,29 +597,29 @@ fn build_semantic_nodes_into_children(
                     index,
                     source: Box::new(source),
                 })?;
-                next_y += i32::from(used_height) + 1;
+                next_y += i32::from(used_height);
             }
             UiNodeSpec::Tabs(tabs) => {
-                let height = tabs.preferred_height(bounds.size.width);
+                let height = tabs.preferred_height(area.width);
                 children.push(
                     tabs.build_with_bounds(
                         child_tabs_id(parent_id, index),
-                        Rect::new(0, next_y, bounds.size.width, height),
+                        Rect::new(area.x, next_y, area.width, height),
                     )
                     .map_err(|source| UiSpecError::InvalidTabs {
                         index,
                         source: Box::new(source),
                     })?,
                 );
-                next_y += i32::from(height) + 1;
+                next_y += i32::from(height);
             }
             UiNodeSpec::Text(text) => {
-                let height = text.preferred_height(bounds.size.width);
+                let height = text.preferred_height(area.width);
                 children.push(text.build_with_bounds(
                     child_text_id(parent_id, index),
-                    Rect::new(0, next_y, bounds.size.width, height),
+                    Rect::new(area.x, next_y, area.width, height),
                 ));
-                next_y += i32::from(height) + 1;
+                next_y += i32::from(height);
             }
             UiNodeSpec::Window(window) => {
                 children.push(
@@ -502,46 +640,76 @@ fn build_section_into_children(
     section: UiSectionSpec,
     children: &mut Vec<WidgetNode>,
     bounds: Rect,
+    area: SemanticLayoutArea,
     start_y: i32,
     default_id: WidgetId,
 ) -> Result<u16, UiSpecError> {
     section.validate()?;
     let base_id = section.id.unwrap_or(default_id);
     let title = UiTextSpec::new(section.title);
-    let height = title.preferred_height(bounds.size.width);
-    children
-        .push(title.build_with_bounds(base_id, Rect::new(0, start_y, bounds.size.width, height)));
+    let height = title.preferred_height(area.width);
+    children.push(title.build_with_bounds(base_id, Rect::new(area.x, start_y, area.width, height)));
     let content_y = start_y + i32::from(height) + 1;
-    let next_y =
-        build_semantic_nodes_into_children(section.nodes, children, bounds, content_y, base_id)?;
+    let next_y = build_semantic_nodes_into_children_at(
+        section.nodes,
+        children,
+        bounds,
+        area,
+        content_y,
+        base_id,
+        1,
+    )?;
     Ok(height_between(start_y, next_y))
 }
 
 fn preferred_semantic_nodes_height(nodes: &[UiNodeSpec], width: u16) -> u16 {
+    preferred_semantic_nodes_height_with_gap(nodes, width, 1)
+}
+
+fn preferred_semantic_nodes_height_with_gap(nodes: &[UiNodeSpec], width: u16, gap: u16) -> u16 {
     let mut height = 0u16;
-    for node in nodes {
-        let node_height = match node {
-            UiNodeSpec::Component(_) => 1,
-            UiNodeSpec::Form(form) => form.preferred_body_height(),
-            UiNodeSpec::Section(section) => {
-                let title = wrapped_ui_text_line_count(section.title(), width as usize) as u16;
-                title
-                    .saturating_add(1)
-                    .saturating_add(preferred_semantic_nodes_height(section.node_specs(), width))
-            }
-            UiNodeSpec::Tabs(tabs) => tabs.preferred_height(width),
-            UiNodeSpec::Text(text) => text.preferred_height(width),
-            UiNodeSpec::Window(window) => window
-                .bounds_hint()
-                .map_or(DEFAULT_WINDOW_BOUNDS.size.height, |bounds| {
-                    bounds.size.height
-                }),
-        };
+    for (index, node) in nodes.iter().enumerate() {
+        let node_height = preferred_semantic_node_height(node, width);
         height = height
             .saturating_add(node_height)
-            .saturating_add(if height == 0 { 0 } else { 1 });
+            .saturating_add(if index == 0 { 0 } else { gap });
     }
     height.max(1)
+}
+
+fn preferred_semantic_node_height(node: &UiNodeSpec, width: u16) -> u16 {
+    match node {
+        UiNodeSpec::Component(_) => 1,
+        UiNodeSpec::Form(form) => form.preferred_body_height(),
+        UiNodeSpec::Layout(layout) => layout.preferred_height(width),
+        UiNodeSpec::Section(section) => {
+            let title = wrapped_ui_text_line_count(section.title(), width as usize) as u16;
+            title
+                .saturating_add(1)
+                .saturating_add(preferred_semantic_nodes_height(section.node_specs(), width))
+        }
+        UiNodeSpec::Tabs(tabs) => tabs.preferred_height(width),
+        UiNodeSpec::Text(text) => text.preferred_height(width),
+        UiNodeSpec::Window(window) => window
+            .bounds_hint()
+            .map_or(DEFAULT_WINDOW_BOUNDS.size.height, |bounds| {
+                bounds.size.height
+            }),
+    }
+}
+
+fn preferred_semantic_node_width(node: &UiNodeSpec, available_width: u16) -> u16 {
+    match node {
+        UiNodeSpec::Tabs(tabs) => tabs
+            .bounds_hint()
+            .map_or(available_width, |bounds| bounds.size.width),
+        UiNodeSpec::Window(window) => window
+            .bounds_hint()
+            .map_or(DEFAULT_WINDOW_BOUNDS.size.width, |bounds| bounds.size.width)
+            .min(available_width),
+        _ => available_width,
+    }
+    .max(1)
 }
 
 fn height_between(start_y: i32, next_y: i32) -> u16 {
@@ -573,6 +741,14 @@ fn default_tabs_id(index: usize) -> WidgetId {
 
 fn child_tabs_id(parent: WidgetId, index: usize) -> WidgetId {
     parent.child(TABS_OFFSET + index as u64 * TABS_STRIDE)
+}
+
+fn default_layout_id(index: usize) -> WidgetId {
+    DEFAULT_LAYOUT_ID.child(index as u64 * LAYOUT_STRIDE)
+}
+
+fn child_layout_id(parent: WidgetId, index: usize) -> WidgetId {
+    parent.child(LAYOUT_OFFSET + index as u64 * LAYOUT_STRIDE)
 }
 
 fn child_page_id(parent: WidgetId, index: usize) -> WidgetId {

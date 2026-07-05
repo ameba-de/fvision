@@ -4,11 +4,16 @@ use fvision::prelude::*;
 
 const HELLO_UI: &str = r#"
     ui {
-        form "Hello" {
-            id: 1;
-            text name: "~N~ame" = "Ada";
-            checkbox logs: "~L~ogs";
-            default ok: "~O~K";
+        column {
+            gap: 1;
+            padding: 1;
+            text "Minimal declarative UI";
+            form "Hello" {
+                id: 1;
+                text name: "~N~ame" = "Ada";
+                checkbox logs: "~L~ogs";
+                default ok: "~O~K";
+            }
         }
     }
 "#;

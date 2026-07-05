@@ -376,6 +376,98 @@ fn ui_text_spec_wraps_blank_lines_long_words_and_prefers_explicit_ids() {
 }
 
 #[test]
+fn ui_layout_spec_exposes_schema_and_traverses_nested_nodes() {
+    let form = form_spec("Profile")
+        .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+        .action(FormActionSpec::action("save", "~S~ave").default());
+    let layout = column()
+        .id(WidgetId::new(760))
+        .gap(2)
+        .padding(UiPadding::new(1, 2, 3, 4))
+        .align(UiLayoutAlignment::Center)
+        .text(UiTextSpec::new("Intro"))
+        .form(form.clone());
+    let ui = ui().layout(layout.clone());
+
+    assert_eq!(ui.node_specs()[0].kind(), UiNodeKind::Layout);
+    assert_eq!(ui.node_specs()[0].layout_spec(), Some(&layout));
+    let schema = ui.schema().layout_schema(0).expect("layout schema");
+    assert_eq!(schema.direction(), UiLayoutDirection::Column);
+    assert_eq!(schema.id_hint(), Some(WidgetId::new(760)));
+    assert_eq!(schema.gap(), 2);
+    assert_eq!(schema.padding(), UiPadding::new(1, 2, 3, 4));
+    assert_eq!(schema.alignment(), UiLayoutAlignment::Center);
+    assert_eq!(schema.len(), 2);
+    assert_eq!(
+        ui.state_schema()
+            .map(|field| {
+                (
+                    field.node_index(),
+                    field.node_kind(),
+                    field.form_title(),
+                    field.field().key(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        vec![(0, UiNodeKind::Layout, "Profile", "name")]
+    );
+    assert_eq!(
+        ui.action_schema()
+            .map(|action| {
+                (
+                    action.node_index(),
+                    action.node_kind(),
+                    action.form_title(),
+                    action.action().key(),
+                )
+            })
+            .collect::<Vec<_>>(),
+        vec![(0, UiNodeKind::Layout, "Profile", "save")]
+    );
+}
+
+#[test]
+fn ui_layout_lowering_places_column_and_row_children() {
+    let column_widgets = ui()
+        .column(
+            column()
+                .padding(UiPadding::new(1, 2, 3, 4))
+                .gap(2)
+                .text(UiTextSpec::new("Alpha"))
+                .text(UiTextSpec::new("Beta")),
+        )
+        .build()
+        .expect("column layout builds");
+
+    assert_eq!(
+        column_widgets
+            .iter()
+            .map(|widget| widget.bounds())
+            .collect::<Vec<_>>(),
+        vec![Rect::new(4, 1, 54, 1), Rect::new(4, 4, 54, 1)]
+    );
+
+    let row_widgets = ui()
+        .row(
+            row()
+                .padding(UiPadding::symmetric(1, 1))
+                .gap(2)
+                .text(UiTextSpec::new("Left"))
+                .text(UiTextSpec::new("Right")),
+        )
+        .build()
+        .expect("row layout builds");
+
+    assert_eq!(
+        row_widgets
+            .iter()
+            .map(|widget| widget.bounds())
+            .collect::<Vec<_>>(),
+        vec![Rect::new(1, 1, 28, 1), Rect::new(31, 1, 28, 1)]
+    );
+}
+
+#[test]
 fn ui_node_direct_builds_and_error_sources_cover_lowering_edges() {
     let text_ui = UiSpec::new().nodes([
         UiNodeSpec::from(UiTextSpec::new("First")),
@@ -442,6 +534,23 @@ fn ui_node_direct_builds_and_error_sources_cover_lowering_edges() {
                 && tab.bounds() == Rect::new(1, 2, 30, 9)
                 && tab.help_ctx() == 44
                 && tab.active_page() == 0
+    ));
+
+    let layout_node = UiNodeSpec::from(
+        row()
+            .id(WidgetId::new(715))
+            .gap(1)
+            .text(UiTextSpec::new("Left"))
+            .text(UiTextSpec::new("Right")),
+    )
+    .build()
+    .expect("layout node builds");
+    assert!(matches!(
+        layout_node,
+        WidgetNode::Window(ref window)
+            if window.id() == WidgetId::new(715)
+                && window.title() == "Layout"
+                && window.bounds() == Rect::new(0, 0, 60, 18)
     ));
 
     let window_node = UiNodeSpec::from(
@@ -2220,6 +2329,53 @@ fn semantic_lowering_reports_unresolved_components_inside_composed_children() {
             }),
         }
     );
+
+    let layout = ui().column(column().component(component_instance("MissingInLayout")));
+    assert_eq!(
+        layout.build().unwrap_err(),
+        UiSpecError::InvalidLayout {
+            index: 0,
+            source: Box::new(UiSpecError::UnresolvedComponent {
+                index: 0,
+                name: "MissingInLayout".to_string(),
+            }),
+        }
+    );
+}
+
+#[test]
+fn component_registry_expands_instances_inside_layout_nodes() {
+    let registry = UiComponentRegistry::from_components([
+        component("Badge").text(UiTextSpec::new("Expanded badge")),
+        component("Panel").column(
+            column()
+                .text(UiTextSpec::new("Before"))
+                .component(component_instance("Badge")),
+        ),
+    ])
+    .expect("registry builds");
+    let spec = ui().component(component_instance("Panel"));
+    let expanded = spec.expand_components(&registry).expect("layout expands");
+
+    assert_eq!(expanded.node_specs()[0].kind(), UiNodeKind::Layout);
+    let layout = expanded.node_specs()[0]
+        .layout_spec()
+        .expect("expanded node is layout");
+    assert_eq!(
+        layout
+            .node_specs()
+            .iter()
+            .map(UiNodeSpec::kind)
+            .collect::<Vec<_>>(),
+        vec![UiNodeKind::Text, UiNodeKind::Text]
+    );
+    assert_eq!(
+        layout.node_specs()[1]
+            .text_spec()
+            .expect("component became text")
+            .text(),
+        "Expanded badge"
+    );
 }
 
 #[test]
@@ -2881,6 +3037,45 @@ fn ui_spec_macro_builds_tabs_nodes() {
 }
 
 #[test]
+fn ui_spec_macro_builds_layout_nodes() {
+    let spec = crate::ui_spec! {
+        column {
+            id: WidgetId::new(668),
+            gap: 1,
+            padding: UiPadding::all(1),
+            align: UiLayoutAlignment::Stretch,
+            nodes: {
+                text "Top";
+                row {
+                    gap: 2,
+                    nodes: {
+                        text "Left";
+                        text "Right";
+                    }
+                }
+            }
+        }
+    };
+
+    assert!(spec.validate().is_ok());
+    assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Layout);
+    let layout = spec.schema().layout_schema(0).expect("layout schema");
+    assert_eq!(layout.id_hint(), Some(WidgetId::new(668)));
+    assert_eq!(layout.direction(), UiLayoutDirection::Column);
+    assert_eq!(layout.gap(), 1);
+    assert_eq!(layout.padding(), UiPadding::all(1));
+    assert_eq!(layout.node_specs()[1].kind(), UiNodeKind::Layout);
+
+    let widgets = spec.build().expect("macro UI layout spec builds");
+    assert_eq!(widgets.len(), 3);
+    assert!(
+        widgets
+            .iter()
+            .all(|widget| matches!(widget, WidgetNode::StaticText(_)))
+    );
+}
+
+#[test]
 fn ui_spec_macro_output_uses_regular_ui_validation() {
     let empty = crate::ui_spec! {};
     assert!(empty.is_empty());
@@ -3354,6 +3549,54 @@ fn text_ui_spec_parser_builds_window_nodes_with_nested_forms() {
     let widgets = spec.build().expect("window UI spec builds");
     assert_eq!(widgets.len(), 1);
     assert!(matches!(widgets[0], WidgetNode::Window(_)));
+}
+
+#[test]
+fn text_ui_spec_parser_builds_layout_nodes() {
+    let spec = parse_ui_spec(
+        r#"
+            ui {
+                column {
+                    id: 669;
+                    gap: 2;
+                    padding: 1, 2, 3, 4;
+                    align: center;
+                    text "Top";
+                    row {
+                        gap: 1;
+                        text "Left";
+                        text "Right";
+                    }
+                }
+            }
+            "#,
+    )
+    .expect("layout UI spec parses");
+
+    assert_eq!(spec.len(), 1);
+    assert_eq!(spec.node_specs()[0].kind(), UiNodeKind::Layout);
+    let layout = spec.schema().layout_schema(0).expect("layout schema");
+    assert_eq!(layout.direction(), UiLayoutDirection::Column);
+    assert_eq!(layout.id_hint(), Some(WidgetId::new(669)));
+    assert_eq!(layout.gap(), 2);
+    assert_eq!(layout.padding(), UiPadding::new(1, 2, 3, 4));
+    assert_eq!(layout.alignment(), UiLayoutAlignment::Center);
+    assert_eq!(layout.node_specs()[1].kind(), UiNodeKind::Layout);
+    assert_eq!(
+        layout.node_specs()[1]
+            .layout_spec()
+            .expect("child layout")
+            .direction_hint(),
+        UiLayoutDirection::Row
+    );
+
+    let widgets = spec.build().expect("layout UI spec builds");
+    assert_eq!(widgets.len(), 3);
+    assert!(
+        widgets
+            .iter()
+            .all(|widget| matches!(widget, WidgetNode::StaticText(_)))
+    );
 }
 
 #[test]

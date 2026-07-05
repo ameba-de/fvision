@@ -244,6 +244,11 @@ impl<'a> UiSpecSchema<'a> {
     }
 
     #[must_use]
+    pub fn layout_schema(&self, index: usize) -> Option<UiLayoutSpecSchema<'a>> {
+        self.node(index).and_then(|node| node.layout_schema())
+    }
+
+    #[must_use]
     pub fn component_schema(&self, index: usize) -> Option<UiComponentInstanceSpecSchema<'a>> {
         self.node(index).and_then(|node| node.component_schema())
     }
@@ -317,6 +322,7 @@ impl<'a> UiNodeSchema<'a> {
         match self.node {
             UiNodeSpec::Form(form) => Some(FormSpecSchema::from_spec(form)),
             UiNodeSpec::Component(_)
+            | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_)
@@ -331,10 +337,24 @@ impl<'a> UiNodeSchema<'a> {
                 Some(UiComponentInstanceSpecSchema::from_spec(component))
             }
             UiNodeSpec::Section(_)
+            | UiNodeSpec::Layout(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_)
             | UiNodeSpec::Window(_)
             | UiNodeSpec::Form(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub fn layout_schema(&self) -> Option<UiLayoutSpecSchema<'a>> {
+        match self.node {
+            UiNodeSpec::Layout(layout) => Some(UiLayoutSpecSchema::from_spec(layout)),
+            UiNodeSpec::Component(_)
+            | UiNodeSpec::Form(_)
+            | UiNodeSpec::Section(_)
+            | UiNodeSpec::Tabs(_)
+            | UiNodeSpec::Text(_)
+            | UiNodeSpec::Window(_) => None,
         }
     }
 
@@ -344,6 +364,7 @@ impl<'a> UiNodeSchema<'a> {
             UiNodeSpec::Section(section) => Some(UiSectionSpecSchema::from_spec(section)),
             UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
+            | UiNodeSpec::Layout(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_)
             | UiNodeSpec::Window(_) => None,
@@ -356,6 +377,7 @@ impl<'a> UiNodeSchema<'a> {
             UiNodeSpec::Tabs(tabs) => Some(UiTabsSpecSchema::from_spec(tabs)),
             UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
+            | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Text(_)
             | UiNodeSpec::Window(_) => None,
@@ -368,6 +390,7 @@ impl<'a> UiNodeSchema<'a> {
             UiNodeSpec::Text(text) => Some(UiTextSpecSchema::from_spec(text)),
             UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
+            | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Window(_) => None,
@@ -379,6 +402,7 @@ impl<'a> UiNodeSchema<'a> {
         match self.node {
             UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
+            | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_) => None,
@@ -392,6 +416,12 @@ impl<'a> UiNodeSchema<'a> {
             UiNodeSpec::Form(form) => form
                 .state_schema()
                 .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field))
+                .collect::<Vec<_>>(),
+            UiNodeSpec::Layout(layout) => layout
+                .state_schema()
+                .map(move |field| {
+                    UiStateField::new(self.index, self.kind(), field.form_title(), field.field())
+                })
                 .collect::<Vec<_>>(),
             UiNodeSpec::Section(section) => section
                 .state_schema()
@@ -423,6 +453,17 @@ impl<'a> UiNodeSchema<'a> {
                 .action_schema()
                 .map(move |action| {
                     UiActionBinding::new(self.index, self.kind(), form.title(), action)
+                })
+                .collect::<Vec<_>>(),
+            UiNodeSpec::Layout(layout) => layout
+                .action_schema()
+                .map(move |action| {
+                    UiActionBinding::new(
+                        self.index,
+                        self.kind(),
+                        action.form_title(),
+                        action.action(),
+                    )
                 })
                 .collect::<Vec<_>>(),
             UiNodeSpec::Section(section) => section
@@ -461,6 +502,75 @@ impl<'a> UiNodeSchema<'a> {
                 .collect::<Vec<_>>(),
         };
         actions.into_iter()
+    }
+}
+
+/// Borrowed inspection view for one semantic layout node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UiLayoutSpecSchema<'a> {
+    layout: &'a UiLayoutSpec,
+}
+
+impl<'a> UiLayoutSpecSchema<'a> {
+    #[must_use]
+    pub(super) fn from_spec(layout: &'a UiLayoutSpec) -> Self {
+        Self { layout }
+    }
+
+    #[must_use]
+    pub const fn direction(&self) -> UiLayoutDirection {
+        self.layout.direction_hint()
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.layout.id_hint()
+    }
+
+    #[must_use]
+    pub const fn gap(&self) -> u16 {
+        self.layout.gap_hint()
+    }
+
+    #[must_use]
+    pub const fn padding(&self) -> UiPadding {
+        self.layout.padding_hint()
+    }
+
+    #[must_use]
+    pub const fn alignment(&self) -> UiLayoutAlignment {
+        self.layout.alignment_hint()
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &'a [UiNodeSpec] {
+        self.layout.node_specs()
+    }
+
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.layout.node_specs().len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.layout.node_specs().is_empty()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'a>> {
+        self.layout.node_schema()
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'a>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'a>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        self.layout.validate_state(state)
     }
 }
 

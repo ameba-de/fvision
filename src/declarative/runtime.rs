@@ -149,7 +149,12 @@ impl FormModel {
             .max(1)
     }
 
-    pub(super) fn build_body(self, bounds: Rect, start_y: i32) -> BuiltFormContent {
+    pub(super) fn build_body_at(
+        self,
+        bounds: Rect,
+        start_x: i32,
+        start_y: i32,
+    ) -> BuiltFormContent {
         let mut builder = FormDialogBuilder::new(self.dialog).form_fields(self.fields);
         if let Some(width) = self.label_width {
             builder = builder.label_width(width);
@@ -159,7 +164,7 @@ impl FormModel {
         }
         builder
             .buttons(self.actions)
-            .build_body_content(bounds, FormContentPlacement::Body { start_y })
+            .build_body_content(bounds, FormContentPlacement::Body { start_x, start_y })
     }
 }
 
@@ -174,7 +179,7 @@ pub(super) struct BuiltFormContent {
 #[derive(Debug, Clone, Copy)]
 enum FormContentPlacement {
     Dialog,
-    Body { start_y: i32 },
+    Body { start_x: i32, start_y: i32 },
 }
 
 #[derive(Debug, Clone)]
@@ -510,19 +515,24 @@ fn build_form_content(
     metrics: FormLayoutMetrics,
     placement: FormContentPlacement,
 ) -> BuiltFormContent {
-    let label_x = 2i32;
+    let start_x = match placement {
+        FormContentPlacement::Dialog => 0,
+        FormContentPlacement::Body { start_x, .. } => start_x,
+    };
+    let label_x = start_x + 2;
     let input_x = label_x + i32::from(metrics.label_width) + 1;
+    let input_offset = input_x.saturating_sub(start_x).max(0) as u16;
     let actual_input_width = bounds
         .size
         .width
-        .saturating_sub(input_x.max(0) as u16)
+        .saturating_sub(input_offset)
         .saturating_sub(3)
         .max(1);
     let mut children = Vec::new();
     let mut field_handles = Vec::with_capacity(fields.len());
     let mut y = match placement {
         FormContentPlacement::Dialog => 2,
-        FormContentPlacement::Body { start_y } => start_y,
+        FormContentPlacement::Body { start_y, .. } => start_y,
     };
     for (index, field) in fields.into_iter().enumerate() {
         let label_id = keyed_or_indexed_widget_id(
@@ -597,11 +607,12 @@ fn build_form_content(
 
     let button_y = match placement {
         FormContentPlacement::Dialog => bounds.size.height.saturating_sub(4) as i32,
-        FormContentPlacement::Body { start_y } => {
+        FormContentPlacement::Body { start_y, .. } => {
             start_y + i32::from(metrics.field_height) + if buttons.is_empty() { 0 } else { 1 }
         }
     };
-    let mut button_x = ((bounds.size.width.saturating_sub(metrics.button_row_width)) / 2) as i32;
+    let mut button_x =
+        start_x + ((bounds.size.width.saturating_sub(metrics.button_row_width)) / 2) as i32;
     let mut action_handles = Vec::new();
     for (index, button) in buttons.into_iter().enumerate() {
         let id = button.id.unwrap_or_else(|| {

@@ -51,6 +51,96 @@ macro_rules! __fvision_ui_spec_push_nodes {
     };
     (
         $nodes:ident;
+        column {
+            $(id: $id:expr,)?
+            $(gap: $gap:expr,)?
+            $(padding: $padding:expr,)?
+            $(align: $align:expr,)?
+            nodes: { $($children:tt)* }
+            $(,)?
+        }
+        ,
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_layout_node! {
+            direction: $crate::declarative::UiLayoutDirection::Column,
+            $(id: $id,)?
+            $(gap: $gap,)?
+            $(padding: $padding,)?
+            $(align: $align,)?
+            nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        column {
+            $(id: $id:expr,)?
+            $(gap: $gap:expr,)?
+            $(padding: $padding:expr,)?
+            $(align: $align:expr,)?
+            nodes: { $($children:tt)* }
+            $(,)?
+        }
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_layout_node! {
+            direction: $crate::declarative::UiLayoutDirection::Column,
+            $(id: $id,)?
+            $(gap: $gap,)?
+            $(padding: $padding,)?
+            $(align: $align,)?
+            nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        row {
+            $(id: $id:expr,)?
+            $(gap: $gap:expr,)?
+            $(padding: $padding:expr,)?
+            $(align: $align:expr,)?
+            nodes: { $($children:tt)* }
+            $(,)?
+        }
+        ,
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_layout_node! {
+            direction: $crate::declarative::UiLayoutDirection::Row,
+            $(id: $id,)?
+            $(gap: $gap,)?
+            $(padding: $padding,)?
+            $(align: $align,)?
+            nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        row {
+            $(id: $id:expr,)?
+            $(gap: $gap:expr,)?
+            $(padding: $padding:expr,)?
+            $(align: $align:expr,)?
+            nodes: { $($children:tt)* }
+            $(,)?
+        }
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_layout_node! {
+            direction: $crate::declarative::UiLayoutDirection::Row,
+            $(id: $id,)?
+            $(gap: $gap,)?
+            $(padding: $padding,)?
+            $(align: $align,)?
+            nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
         section {
             title: $title:expr
             $(, id: $id:expr)?
@@ -187,6 +277,33 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes.push($crate::declarative::UiNodeSpec::form($crate::form_spec! { $($form)* }));
         $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
     };
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_layout_node {
+    (
+        direction: $direction:expr,
+        $(id: $id:expr,)?
+        $(gap: $gap:expr,)?
+        $(padding: $padding:expr,)?
+        $(align: $align:expr,)?
+        nodes: { $($children:tt)* }
+    ) => {{
+        #[allow(clippy::vec_init_then_push)]
+        {
+            let mut children = ::std::vec::Vec::new();
+            $crate::__fvision_ui_spec_push_nodes!(children; $($children)*);
+            $crate::declarative::UiNodeSpec::layout(
+                $crate::declarative::UiLayoutSpec::new($direction)
+                    $(.id($id))?
+                    $(.gap($gap))?
+                    $(.padding($padding))?
+                    $(.align($align))?
+                    .nodes(children),
+            )
+        }
+    }};
 }
 
 #[doc(hidden)]

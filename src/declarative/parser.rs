@@ -436,6 +436,12 @@ impl FormSpecTextParser {
                 self.parse_component_instance_after_keyword()?,
             )),
             "form" => Ok(UiNodeSpec::form(self.parse_form_after_keyword()?)),
+            "column" => Ok(UiNodeSpec::layout(
+                self.parse_layout_after_keyword(UiLayoutDirection::Column)?,
+            )),
+            "row" => Ok(UiNodeSpec::layout(
+                self.parse_layout_after_keyword(UiLayoutDirection::Row)?,
+            )),
             "section" => Ok(UiNodeSpec::section(self.parse_section_after_keyword()?)),
             "tabs" => Ok(UiNodeSpec::tabs(self.parse_tabs_after_keyword()?)),
             "text" => Ok(UiNodeSpec::text(self.parse_text_after_keyword()?)),
@@ -486,6 +492,61 @@ impl FormSpecTextParser {
         Ok(component)
     }
 
+    fn parse_layout_after_keyword(
+        &mut self,
+        direction: UiLayoutDirection,
+    ) -> Result<UiLayoutSpec, FormSpecParseError> {
+        let mut spec = UiLayoutSpec::new(direction);
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected layout statement or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "id" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let id = self.expect_u64()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.id(WidgetId::new(id));
+                }
+                "gap" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let gap = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.gap(gap);
+                }
+                "padding" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let top = self.expect_u16()?;
+                    let padding = if self.consume_symbol(&FormSpecTokenKind::Comma) {
+                        let right = self.expect_u16()?;
+                        self.expect_symbol(FormSpecTokenKind::Comma)?;
+                        let bottom = self.expect_u16()?;
+                        self.expect_symbol(FormSpecTokenKind::Comma)?;
+                        let left = self.expect_u16()?;
+                        UiPadding::new(top, right, bottom, left)
+                    } else {
+                        UiPadding::all(top)
+                    };
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.padding(padding);
+                }
+                "align" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let alignment = self.expect_layout_alignment()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.align(alignment);
+                }
+                _ if is_ui_node_keyword(&keyword) => {
+                    spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
+                }
+                _ => return self.error(format!("unknown layout statement `{keyword}`")),
+            }
+        }
+        Ok(spec)
+    }
+
     fn validate_property_default(
         &self,
         property: &UiPropertySpec,
@@ -532,7 +593,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.id(WidgetId::new(id));
                 }
-                "component" | "form" | "section" | "tabs" | "text" | "window" => {
+                _ if is_ui_node_keyword(&keyword) => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown section statement `{keyword}`")),
@@ -605,7 +666,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     page = page.default_focus(WidgetId::new(id));
                 }
-                "component" | "form" | "section" | "tabs" | "text" | "window" => {
+                _ if is_ui_node_keyword(&keyword) => {
                     page = page.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown tab page statement `{keyword}`")),
@@ -636,7 +697,7 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.help_ctx(help_ctx);
                 }
-                "component" | "form" | "section" | "tabs" | "text" | "window" => {
+                _ if is_ui_node_keyword(&keyword) => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
                 _ => return self.error(format!("unknown window statement `{keyword}`")),
@@ -934,6 +995,19 @@ impl FormSpecTextParser {
         }
     }
 
+    fn expect_layout_alignment(&mut self) -> Result<UiLayoutAlignment, FormSpecParseError> {
+        let value = self.expect_identifier()?;
+        match value.as_str() {
+            "start" => Ok(UiLayoutAlignment::Start),
+            "center" => Ok(UiLayoutAlignment::Center),
+            "end" => Ok(UiLayoutAlignment::End),
+            "stretch" => Ok(UiLayoutAlignment::Stretch),
+            _ => self.error_at_previous(format!(
+                "expected layout alignment `start`, `center`, `end`, or `stretch`, found `{value}`"
+            )),
+        }
+    }
+
     fn expect_property_type(&mut self) -> Result<FormStateType, FormSpecParseError> {
         let value = self.expect_identifier()?;
         match value.as_str() {
@@ -1105,4 +1179,11 @@ fn is_form_spec_field_kind(value: &str) -> bool {
 
 fn is_form_spec_action_kind(value: &str) -> bool {
     matches!(value, "action" | "default" | "cancel" | "button")
+}
+
+fn is_ui_node_keyword(value: &str) -> bool {
+    matches!(
+        value,
+        "component" | "form" | "column" | "row" | "section" | "tabs" | "text" | "window"
+    )
 }

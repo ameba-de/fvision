@@ -35,6 +35,21 @@ impl UiSpec {
     }
 
     #[must_use]
+    pub fn layout(self, layout: UiLayoutSpec) -> Self {
+        self.node(UiNodeSpec::layout(layout))
+    }
+
+    #[must_use]
+    pub fn column(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Column))
+    }
+
+    #[must_use]
+    pub fn row(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Row))
+    }
+
+    #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
     }
@@ -128,6 +143,20 @@ impl UiSpec {
                     ));
                     next_text_y += i32::from(height);
                 }
+                UiNodeSpec::Layout(layout) => {
+                    let (children, used_height) = layout
+                        .build_as_children(
+                            DEFAULT_WINDOW_BOUNDS,
+                            next_text_y,
+                            default_layout_id(index),
+                        )
+                        .map_err(|source| UiSpecError::InvalidLayout {
+                            index,
+                            source: Box::new(source),
+                        })?;
+                    widgets.extend(children);
+                    next_text_y += i32::from(used_height);
+                }
                 other => widgets.push(other.build_at(index)?),
             }
         }
@@ -162,6 +191,7 @@ impl UiSpec {
 pub enum UiNodeSpec {
     Component(UiComponentInstanceSpec),
     Form(FormSpec),
+    Layout(UiLayoutSpec),
     Section(UiSectionSpec),
     Tabs(UiTabsSpec),
     Text(UiTextSpec),
@@ -177,6 +207,11 @@ impl UiNodeSpec {
     #[must_use]
     pub const fn form(form: FormSpec) -> Self {
         Self::Form(form)
+    }
+
+    #[must_use]
+    pub const fn layout(layout: UiLayoutSpec) -> Self {
+        Self::Layout(layout)
     }
 
     #[must_use]
@@ -204,6 +239,7 @@ impl UiNodeSpec {
         match self {
             Self::Component(_) => UiNodeKind::Component,
             Self::Form(_) => UiNodeKind::Form,
+            Self::Layout(_) => UiNodeKind::Layout,
             Self::Section(_) => UiNodeKind::Section,
             Self::Tabs(_) => UiNodeKind::Tabs,
             Self::Text(_) => UiNodeKind::Text,
@@ -215,9 +251,12 @@ impl UiNodeSpec {
     pub const fn component_spec(&self) -> Option<&UiComponentInstanceSpec> {
         match self {
             Self::Component(component) => Some(component),
-            Self::Form(_) | Self::Section(_) | Self::Tabs(_) | Self::Text(_) | Self::Window(_) => {
-                None
-            }
+            Self::Form(_)
+            | Self::Layout(_)
+            | Self::Section(_)
+            | Self::Tabs(_)
+            | Self::Text(_)
+            | Self::Window(_) => None,
         }
     }
 
@@ -226,6 +265,20 @@ impl UiNodeSpec {
         match self {
             Self::Form(form) => Some(form),
             Self::Component(_)
+            | Self::Layout(_)
+            | Self::Section(_)
+            | Self::Tabs(_)
+            | Self::Text(_)
+            | Self::Window(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn layout_spec(&self) -> Option<&UiLayoutSpec> {
+        match self {
+            Self::Layout(layout) => Some(layout),
+            Self::Component(_)
+            | Self::Form(_)
             | Self::Section(_)
             | Self::Tabs(_)
             | Self::Text(_)
@@ -239,6 +292,7 @@ impl UiNodeSpec {
             Self::Section(section) => Some(section),
             Self::Component(_)
             | Self::Form(_)
+            | Self::Layout(_)
             | Self::Tabs(_)
             | Self::Text(_)
             | Self::Window(_) => None,
@@ -251,6 +305,7 @@ impl UiNodeSpec {
             Self::Tabs(tabs) => Some(tabs),
             Self::Component(_)
             | Self::Form(_)
+            | Self::Layout(_)
             | Self::Section(_)
             | Self::Text(_)
             | Self::Window(_) => None,
@@ -263,6 +318,7 @@ impl UiNodeSpec {
             Self::Text(text) => Some(text),
             Self::Component(_)
             | Self::Form(_)
+            | Self::Layout(_)
             | Self::Section(_)
             | Self::Tabs(_)
             | Self::Window(_) => None,
@@ -275,6 +331,7 @@ impl UiNodeSpec {
             Self::Window(window) => Some(window),
             Self::Component(_)
             | Self::Form(_)
+            | Self::Layout(_)
             | Self::Section(_)
             | Self::Tabs(_)
             | Self::Text(_) => None,
@@ -286,6 +343,7 @@ impl UiNodeSpec {
         match self {
             Self::Component(component) => Self::Component(component),
             Self::Form(form) => Self::Form(form.bind(state)),
+            Self::Layout(layout) => Self::Layout(layout.bind(state)),
             Self::Section(section) => Self::Section(section.bind(state)),
             Self::Tabs(tabs) => Self::Tabs(tabs.bind(state)),
             Self::Text(text) => Self::Text(text),
@@ -297,6 +355,7 @@ impl UiNodeSpec {
         match self {
             Self::Component(component) => Ok(Self::Component(component)),
             Self::Form(form) => Ok(Self::Form(form.bind_checked(state)?)),
+            Self::Layout(layout) => Ok(Self::Layout(layout.bind_checked(state)?)),
             Self::Section(section) => Ok(Self::Section(section.bind_checked(state)?)),
             Self::Tabs(tabs) => Ok(Self::Tabs(tabs.bind_checked(state)?)),
             Self::Text(text) => Ok(Self::Text(text)),
@@ -308,6 +367,7 @@ impl UiNodeSpec {
         match self {
             Self::Component(_) => Ok(()),
             Self::Form(form) => form.validate_state(state),
+            Self::Layout(layout) => layout.validate_state(state),
             Self::Section(section) => section.validate_state(state),
             Self::Tabs(tabs) => tabs.validate_state(state),
             Self::Text(_) => Ok(()),
@@ -323,6 +383,14 @@ impl UiNodeSpec {
             Self::Form(form) => form
                 .validate()
                 .map_err(|source| UiSpecError::InvalidForm { index, source }),
+            Self::Layout(layout) => {
+                layout
+                    .validate()
+                    .map_err(|source| UiSpecError::InvalidLayout {
+                        index,
+                        source: Box::new(source),
+                    })
+            }
             Self::Section(section) => {
                 section
                     .validate()
@@ -357,6 +425,7 @@ impl UiNodeSpec {
                 .build()
                 .map(WidgetNode::from)
                 .map_err(|source| UiSpecError::InvalidForm { index: 0, source }),
+            Self::Layout(layout) => layout.build_as_window(DEFAULT_LAYOUT_ID),
             Self::Section(section) => section.build_as_window(DEFAULT_SECTION_ID),
             Self::Tabs(tabs) => tabs.build_with_bounds(DEFAULT_TABS_ID, DEFAULT_WINDOW_BOUNDS),
             Self::Text(text) => {
@@ -378,6 +447,14 @@ impl UiNodeSpec {
                 .build()
                 .map(WidgetNode::from)
                 .map_err(|source| UiSpecError::InvalidForm { index, source }),
+            Self::Layout(layout) => {
+                layout
+                    .build_as_window(default_layout_id(index))
+                    .map_err(|source| UiSpecError::InvalidLayout {
+                        index,
+                        source: Box::new(source),
+                    })
+            }
             Self::Section(section) => {
                 section
                     .build_as_window(default_section_id(index))
@@ -420,6 +497,12 @@ impl From<UiComponentInstanceSpec> for UiNodeSpec {
     }
 }
 
+impl From<UiLayoutSpec> for UiNodeSpec {
+    fn from(value: UiLayoutSpec) -> Self {
+        Self::Layout(value)
+    }
+}
+
 impl From<UiSectionSpec> for UiNodeSpec {
     fn from(value: UiSectionSpec) -> Self {
         Self::Section(value)
@@ -449,10 +532,443 @@ impl From<UiWindowSpec> for UiNodeSpec {
 pub enum UiNodeKind {
     Component,
     Form,
+    Layout,
     Section,
     Tabs,
     Text,
     Window,
+}
+
+/// Direction of a semantic layout container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiLayoutDirection {
+    Column,
+    Row,
+}
+
+/// Cross-axis alignment inside a semantic layout container.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiLayoutAlignment {
+    Start,
+    Center,
+    End,
+    Stretch,
+}
+
+/// Cell padding around semantic layout content.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct UiPadding {
+    top: u16,
+    right: u16,
+    bottom: u16,
+    left: u16,
+}
+
+impl UiPadding {
+    pub const ZERO: Self = Self::new(0, 0, 0, 0);
+
+    #[must_use]
+    pub const fn new(top: u16, right: u16, bottom: u16, left: u16) -> Self {
+        Self {
+            top,
+            right,
+            bottom,
+            left,
+        }
+    }
+
+    #[must_use]
+    pub const fn all(value: u16) -> Self {
+        Self::new(value, value, value, value)
+    }
+
+    #[must_use]
+    pub const fn symmetric(vertical: u16, horizontal: u16) -> Self {
+        Self::new(vertical, horizontal, vertical, horizontal)
+    }
+
+    #[must_use]
+    pub const fn top(&self) -> u16 {
+        self.top
+    }
+
+    #[must_use]
+    pub const fn right(&self) -> u16 {
+        self.right
+    }
+
+    #[must_use]
+    pub const fn bottom(&self) -> u16 {
+        self.bottom
+    }
+
+    #[must_use]
+    pub const fn left(&self) -> u16 {
+        self.left
+    }
+
+    #[must_use]
+    pub const fn horizontal(&self) -> u16 {
+        self.left.saturating_add(self.right)
+    }
+
+    #[must_use]
+    pub const fn vertical(&self) -> u16 {
+        self.top.saturating_add(self.bottom)
+    }
+}
+
+/// Semantic row or column container for existing declarative controls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UiLayoutSpec {
+    pub(super) direction: UiLayoutDirection,
+    pub(super) id: Option<WidgetId>,
+    pub(super) gap: u16,
+    pub(super) padding: UiPadding,
+    pub(super) alignment: UiLayoutAlignment,
+    pub(super) nodes: Vec<UiNodeSpec>,
+}
+
+impl UiLayoutSpec {
+    #[must_use]
+    pub const fn new(direction: UiLayoutDirection) -> Self {
+        Self {
+            direction,
+            id: None,
+            gap: 0,
+            padding: UiPadding::ZERO,
+            alignment: UiLayoutAlignment::Stretch,
+            nodes: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub const fn direction(mut self, direction: UiLayoutDirection) -> Self {
+        self.direction = direction;
+        self
+    }
+
+    #[must_use]
+    pub const fn id(mut self, id: WidgetId) -> Self {
+        self.id = Some(id);
+        self
+    }
+
+    #[must_use]
+    pub const fn gap(mut self, gap: u16) -> Self {
+        self.gap = gap;
+        self
+    }
+
+    #[must_use]
+    pub const fn padding(mut self, padding: UiPadding) -> Self {
+        self.padding = padding;
+        self
+    }
+
+    #[must_use]
+    pub const fn padding_all(self, value: u16) -> Self {
+        self.padding(UiPadding::all(value))
+    }
+
+    #[must_use]
+    pub const fn padding_symmetric(self, vertical: u16, horizontal: u16) -> Self {
+        self.padding(UiPadding::symmetric(vertical, horizontal))
+    }
+
+    #[must_use]
+    pub const fn align(mut self, alignment: UiLayoutAlignment) -> Self {
+        self.alignment = alignment;
+        self
+    }
+
+    #[must_use]
+    pub fn node(mut self, node: UiNodeSpec) -> Self {
+        self.nodes.push(node);
+        self
+    }
+
+    #[must_use]
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
+        self.nodes.extend(nodes);
+        self
+    }
+
+    #[must_use]
+    pub fn form(self, form: FormSpec) -> Self {
+        self.node(UiNodeSpec::form(form))
+    }
+
+    #[must_use]
+    pub fn component(self, component: UiComponentInstanceSpec) -> Self {
+        self.node(UiNodeSpec::component(component))
+    }
+
+    #[must_use]
+    pub fn layout(self, layout: UiLayoutSpec) -> Self {
+        self.node(UiNodeSpec::layout(layout))
+    }
+
+    #[must_use]
+    pub fn column(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Column))
+    }
+
+    #[must_use]
+    pub fn row(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Row))
+    }
+
+    #[must_use]
+    pub fn section(self, section: UiSectionSpec) -> Self {
+        self.node(UiNodeSpec::section(section))
+    }
+
+    #[must_use]
+    pub fn tabs(self, tabs: UiTabsSpec) -> Self {
+        self.node(UiNodeSpec::tabs(tabs))
+    }
+
+    #[must_use]
+    pub fn text(self, text: UiTextSpec) -> Self {
+        self.node(UiNodeSpec::text(text))
+    }
+
+    #[must_use]
+    pub fn window(self, window: UiWindowSpec) -> Self {
+        self.node(UiNodeSpec::window(window))
+    }
+
+    #[must_use]
+    pub const fn direction_hint(&self) -> UiLayoutDirection {
+        self.direction
+    }
+
+    #[must_use]
+    pub const fn id_hint(&self) -> Option<WidgetId> {
+        self.id
+    }
+
+    #[must_use]
+    pub const fn gap_hint(&self) -> u16 {
+        self.gap
+    }
+
+    #[must_use]
+    pub const fn padding_hint(&self) -> UiPadding {
+        self.padding
+    }
+
+    #[must_use]
+    pub const fn alignment_hint(&self) -> UiLayoutAlignment {
+        self.alignment
+    }
+
+    #[must_use]
+    pub fn node_specs(&self) -> &[UiNodeSpec] {
+        &self.nodes
+    }
+
+    #[must_use]
+    pub fn schema(&self) -> UiLayoutSpecSchema<'_> {
+        UiLayoutSpecSchema::from_spec(self)
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'_>> {
+        self.nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
+    pub fn state_schema(&self) -> impl Iterator<Item = UiStateField<'_>> {
+        self.node_schema().flat_map(|node| node.state_schema())
+    }
+
+    pub fn action_schema(&self) -> impl Iterator<Item = UiActionBinding<'_>> {
+        self.node_schema().flat_map(|node| node.action_schema())
+    }
+
+    #[must_use]
+    pub fn bind(mut self, state: &FormState) -> Self {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind(state))
+            .collect();
+        self
+    }
+
+    pub fn bind_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for node in &self.nodes {
+            node.validate_state(state)?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self) -> Result<(), UiSpecError> {
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.validate_at(index)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn preferred_height(&self, width: u16) -> u16 {
+        let inner_width = width.saturating_sub(self.padding.horizontal()).max(1);
+        let content_height = match self.direction {
+            UiLayoutDirection::Column => {
+                preferred_semantic_nodes_height_with_gap(&self.nodes, inner_width, self.gap)
+            }
+            UiLayoutDirection::Row => {
+                let count = self.nodes.len().max(1) as u16;
+                let total_gap = self.gap.saturating_mul(count.saturating_sub(1));
+                let slot_width = inner_width.saturating_sub(total_gap).max(1) / count;
+                self.nodes
+                    .iter()
+                    .map(|node| preferred_semantic_node_height(node, slot_width.max(1)))
+                    .max()
+                    .unwrap_or(1)
+            }
+        };
+        content_height
+            .saturating_add(self.padding.vertical())
+            .max(1)
+    }
+
+    fn build_as_window(self, default_id: WidgetId) -> Result<WidgetNode, UiSpecError> {
+        self.validate()?;
+        let base_id = self.id.unwrap_or(default_id);
+        let bounds = DEFAULT_WINDOW_BOUNDS;
+        let mut window = Window::new(base_id, "Layout", bounds);
+        self.build_into_window_at(
+            &mut window,
+            bounds,
+            SemanticLayoutArea::new(0, bounds.size.width),
+            2,
+            base_id,
+        )?;
+        Ok(window.into())
+    }
+
+    pub(super) fn build_as_children(
+        self,
+        bounds: Rect,
+        start_y: i32,
+        default_id: WidgetId,
+    ) -> Result<(Vec<WidgetNode>, u16), UiSpecError> {
+        self.validate()?;
+        let mut children = Vec::new();
+        let base_id = self.id.unwrap_or(default_id);
+        let used_height = self.build_into_children_at(
+            &mut children,
+            bounds,
+            SemanticLayoutArea::new(0, bounds.size.width),
+            start_y,
+            base_id,
+        )?;
+        Ok((children, used_height))
+    }
+
+    pub(super) fn build_into_window_at(
+        self,
+        window: &mut Window,
+        bounds: Rect,
+        area: SemanticLayoutArea,
+        start_y: i32,
+        default_id: WidgetId,
+    ) -> Result<u16, UiSpecError> {
+        self.build_with_target(bounds, area, start_y, default_id, |node, slot, y, id| {
+            build_semantic_nodes_into_window_at(vec![node], window, bounds, slot, y, id, 0)
+        })
+    }
+
+    pub(super) fn build_into_children_at(
+        self,
+        children: &mut Vec<WidgetNode>,
+        bounds: Rect,
+        area: SemanticLayoutArea,
+        start_y: i32,
+        default_id: WidgetId,
+    ) -> Result<u16, UiSpecError> {
+        self.build_with_target(bounds, area, start_y, default_id, |node, slot, y, id| {
+            build_semantic_nodes_into_children_at(vec![node], children, bounds, slot, y, id, 0)
+        })
+    }
+
+    fn build_with_target<F>(
+        self,
+        bounds: Rect,
+        area: SemanticLayoutArea,
+        start_y: i32,
+        default_id: WidgetId,
+        mut build_node: F,
+    ) -> Result<u16, UiSpecError>
+    where
+        F: FnMut(UiNodeSpec, SemanticLayoutArea, i32, WidgetId) -> Result<i32, UiSpecError>,
+    {
+        let base_id = self.id.unwrap_or(default_id);
+        let padded = area.padded(self.padding);
+        let content_y = start_y + i32::from(self.padding.top());
+        let used = match self.direction {
+            UiLayoutDirection::Column => {
+                let mut next_y = content_y;
+                for (index, node) in self.nodes.into_iter().enumerate() {
+                    if index > 0 {
+                        next_y += i32::from(self.gap);
+                    }
+                    let width = match self.alignment {
+                        UiLayoutAlignment::Stretch => padded.width,
+                        _ => preferred_semantic_node_width(&node, padded.width),
+                    };
+                    let slot = padded.aligned(width, self.alignment);
+                    let next = build_node(node, slot, next_y, child_layout_id(base_id, index))?;
+                    next_y = next;
+                }
+                height_between(start_y, next_y) + self.padding.bottom()
+            }
+            UiLayoutDirection::Row => {
+                let count = self.nodes.len();
+                if count == 0 {
+                    self.padding.vertical().max(1)
+                } else {
+                    let total_gap = self.gap.saturating_mul(count.saturating_sub(1) as u16);
+                    let available = padded.width.saturating_sub(total_gap).max(1);
+                    let base_width = available / count as u16;
+                    let mut remainder = available % count as u16;
+                    let mut x = padded.x;
+                    let mut max_bottom = content_y;
+                    for (index, node) in self.nodes.into_iter().enumerate() {
+                        let extra = u16::from(remainder > 0);
+                        remainder = remainder.saturating_sub(extra);
+                        let slot_width = base_width.saturating_add(extra).max(1);
+                        let slot = SemanticLayoutArea::new(x, slot_width);
+                        let next =
+                            build_node(node, slot, content_y, child_layout_id(base_id, index))?;
+                        max_bottom = max_bottom.max(next);
+                        x += i32::from(slot_width.saturating_add(self.gap));
+                    }
+                    height_between(start_y, max_bottom) + self.padding.bottom()
+                }
+            }
+        };
+        let _ = bounds;
+        Ok(used)
+    }
+}
+
+impl Default for UiLayoutSpec {
+    fn default() -> Self {
+        Self::new(UiLayoutDirection::Column)
+    }
 }
 
 /// A passive semantic text node in a [`UiSpec`].
@@ -540,6 +1056,21 @@ impl UiSectionSpec {
     #[must_use]
     pub fn component(self, component: UiComponentInstanceSpec) -> Self {
         self.node(UiNodeSpec::component(component))
+    }
+
+    #[must_use]
+    pub fn layout(self, layout: UiLayoutSpec) -> Self {
+        self.node(UiNodeSpec::layout(layout))
+    }
+
+    #[must_use]
+    pub fn column(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Column))
+    }
+
+    #[must_use]
+    pub fn row(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Row))
     }
 
     #[must_use]
@@ -639,22 +1170,26 @@ impl UiSectionSpec {
         Ok(window.into())
     }
 
-    pub(super) fn build_into_window(
+    pub(super) fn build_into_window_at(
         self,
         window: &mut Window,
         bounds: Rect,
+        area: SemanticLayoutArea,
         start_y: i32,
         default_id: WidgetId,
     ) -> Result<u16, UiSpecError> {
         self.validate()?;
         let base_id = self.id.unwrap_or(default_id);
-        let width = bounds.size.width.saturating_sub(4).max(1);
+        let width = area.width.saturating_sub(4).max(1);
         let title = UiTextSpec::new(self.title);
         let height = title.preferred_height(width);
-        window.push_child(title.build_with_bounds(base_id, Rect::new(2, start_y, width, height)));
+        window.push_child(
+            title.build_with_bounds(base_id, Rect::new(area.x + 2, start_y, width, height)),
+        );
         let content_y = start_y + i32::from(height) + 1;
-        let next_y =
-            build_semantic_nodes_into_window(self.nodes, window, bounds, content_y, base_id)?;
+        let next_y = build_semantic_nodes_into_window_at(
+            self.nodes, window, bounds, area, content_y, base_id, 1,
+        )?;
         Ok(height_between(start_y, next_y))
     }
 }
@@ -927,6 +1462,21 @@ impl UiTabPageSpec {
     }
 
     #[must_use]
+    pub fn layout(self, layout: UiLayoutSpec) -> Self {
+        self.node(UiNodeSpec::layout(layout))
+    }
+
+    #[must_use]
+    pub fn column(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Column))
+    }
+
+    #[must_use]
+    pub fn row(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Row))
+    }
+
+    #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
     }
@@ -1109,6 +1659,21 @@ impl UiWindowSpec {
     }
 
     #[must_use]
+    pub fn layout(self, layout: UiLayoutSpec) -> Self {
+        self.node(UiNodeSpec::layout(layout))
+    }
+
+    #[must_use]
+    pub fn column(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Column))
+    }
+
+    #[must_use]
+    pub fn row(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Row))
+    }
+
+    #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
     }
@@ -1251,6 +1816,10 @@ pub enum UiSpecError {
         index: usize,
         source: FormSpecError,
     },
+    InvalidLayout {
+        index: usize,
+        source: Box<UiSpecError>,
+    },
     InvalidSection {
         index: usize,
         source: Box<UiSpecError>,
@@ -1282,6 +1851,9 @@ impl fmt::Display for UiSpecError {
             Self::InvalidForm { index, source } => {
                 write!(f, "invalid form node at index {index}: {source}")
             }
+            Self::InvalidLayout { index, source } => {
+                write!(f, "invalid layout node at index {index}: {source}")
+            }
             Self::InvalidSection { index, source } => {
                 write!(f, "invalid section node at index {index}: {source}")
             }
@@ -1309,6 +1881,7 @@ impl Error for UiSpecError {
         match self {
             Self::InvalidComponent { source, .. } => Some(source),
             Self::InvalidForm { source, .. } => Some(source),
+            Self::InvalidLayout { source, .. } => Some(source),
             Self::InvalidSection { source, .. } => Some(source),
             Self::InvalidTabs { source, .. } => Some(source),
             Self::InvalidTabPage { source, .. } => Some(source),

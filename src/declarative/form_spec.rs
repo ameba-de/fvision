@@ -510,13 +510,14 @@ impl FormSpec {
             .map_or(1, |model| model.preferred_body_height())
     }
 
-    pub(super) fn build_into_window(
+    pub(super) fn build_into_window_at(
         self,
         window: &mut Window,
         bounds: Rect,
+        start_x: i32,
         start_y: i32,
     ) -> Result<u16, FormSpecError> {
-        let content = self.into_model()?.build_body(bounds, start_y);
+        let content = self.into_model()?.build_body_at(bounds, start_x, start_y);
         for child in content.children {
             window.push_child(child);
         }

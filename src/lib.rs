@@ -126,13 +126,14 @@ pub mod prelude {
         FormFieldSpec, FormFieldValue, FormModel, FormSpec, FormSpecError, FormSpecParseError,
         FormState, FormStateType, FormValues, InputLineBuilder, SelectBuilder,
         UiComponentInstanceError, UiComponentInstanceSpec, UiComponentRegistry,
-        UiComponentRegistryError, UiComponentSpec, UiDocumentError, UiDocumentSpec, UiNodeKind,
-        UiNodeSpec, UiPropertyAssignmentSpec, UiPropertySpec, UiPropertyValueKind,
-        UiPropertyValueSpec, UiSectionSpec, UiSpec, UiSpecError, UiTabPageSpec, UiTabsSpec,
-        UiTextSpec, UiWindowSpec, button, checkbox, choice, component, component_instance, dialog,
-        field, form, form_spec, input, int_input, load_component_spec, load_form_spec,
-        load_ui_document, load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_document,
-        parse_ui_spec, select, ui,
+        UiComponentRegistryError, UiComponentSpec, UiDocumentError, UiDocumentSpec,
+        UiLayoutAlignment, UiLayoutDirection, UiLayoutSpec, UiNodeKind, UiNodeSpec, UiPadding,
+        UiPropertyAssignmentSpec, UiPropertySpec, UiPropertyValueKind, UiPropertyValueSpec,
+        UiSectionSpec, UiSpec, UiSpecError, UiTabPageSpec, UiTabsSpec, UiTextSpec, UiWindowSpec,
+        button, checkbox, choice, column, component, component_instance, dialog, field, form,
+        form_spec, input, int_input, load_component_spec, load_form_spec, load_ui_document,
+        load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_document, parse_ui_spec, row,
+        select, ui,
     };
     #[cfg(windows)]
     pub use crate::driver::WindowsNativeConsoleDriver;

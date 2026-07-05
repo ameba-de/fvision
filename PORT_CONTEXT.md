@@ -5780,3 +5780,21 @@ That will turn the current analysis into a concrete, reviewable code structure.
       future Python, MISRA-C++, or Ada ports should copy first.
     - Future docs/manual examples should introduce the semantic-builder and
       request-object path before showing compatibility shortcuts.
+
+2026-07-05: Declarative semantic layout containers
+    - OpenSpec change: `openspec/changes/add-semantic-layout-alignment`.
+    - Added semantic `column` and `row` layout nodes to the declarative UI
+      layer. These are not new low-level controls; they arrange existing
+      semantic controls, sections, tabs, windows, text nodes, and component
+      instances.
+    - Supported layout knobs:
+      - direction: column or row
+      - gap in terminal cells
+      - per-side padding
+      - cross-axis alignment: start, center, end, or stretch
+    - Builder API, text DSL, macro DSL, schemas, state/action traversal, and
+      component expansion all understand layout nodes. Exact widget bounds
+      remain available through existing low-level widgets and bounds hints.
+    - The lowering intentionally reuses the retained widget pipeline. Column
+      layout generalizes the previous semantic vertical stack; row layout
+      divides the available width deterministically after padding and gaps.

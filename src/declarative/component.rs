@@ -62,6 +62,21 @@ impl UiComponentSpec {
     }
 
     #[must_use]
+    pub fn layout(self, layout: UiLayoutSpec) -> Self {
+        self.node(UiNodeSpec::layout(layout))
+    }
+
+    #[must_use]
+    pub fn column(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Column))
+    }
+
+    #[must_use]
+    pub fn row(self, layout: UiLayoutSpec) -> Self {
+        self.layout(layout.direction(UiLayoutDirection::Row))
+    }
+
+    #[must_use]
     pub fn section(self, section: UiSectionSpec) -> Self {
         self.node(UiNodeSpec::section(section))
     }
@@ -576,6 +591,14 @@ impl UiComponentRegistry {
         match node {
             UiNodeSpec::Component(component) => self.expand_instance(component, stack),
             UiNodeSpec::Form(form) => Ok(vec![UiNodeSpec::Form(form.clone())]),
+            UiNodeSpec::Layout(layout) => Ok(vec![UiNodeSpec::Layout(UiLayoutSpec {
+                direction: layout.direction,
+                id: layout.id,
+                gap: layout.gap,
+                padding: layout.padding,
+                alignment: layout.alignment,
+                nodes: self.expand_nodes(layout.node_specs(), stack)?,
+            })]),
             UiNodeSpec::Section(section) => Ok(vec![UiNodeSpec::Section(UiSectionSpec {
                 title: section.title.clone(),
                 id: section.id,
