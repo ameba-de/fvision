@@ -229,6 +229,8 @@ impl ResizeSignalGuard {
         let (read_fd, write_fd) = create_resize_pipe()?;
         RESIZE_PIPE_READ.store(read_fd, Ordering::SeqCst);
         RESIZE_PIPE_WRITE.store(write_fd, Ordering::SeqCst);
+        // SAFETY: `handle_sigwinch` has the C signal-handler ABI and only
+        // touches atomics plus `write`, which POSIX permits in a signal handler.
         let previous_handler = unsafe {
             libc::signal(
                 libc::SIGWINCH,
@@ -302,6 +304,8 @@ impl Drop for AutowrapGuard {
 
 impl Drop for ResizeSignalGuard {
     fn drop(&mut self) {
+        // SAFETY: `previous_handler` is the value returned by `signal` when
+        // this guard installed its handler, and restoring it is best-effort.
         let _ = unsafe { libc::signal(libc::SIGWINCH, self.previous_handler) };
         RESIZE_PIPE_READ.store(-1, Ordering::SeqCst);
         RESIZE_PIPE_WRITE.store(-1, Ordering::SeqCst);
@@ -319,6 +323,9 @@ extern "C" fn handle_sigwinch(_: libc::c_int) {
     let write_fd = RESIZE_PIPE_WRITE.load(Ordering::SeqCst);
     if write_fd >= 0 {
         let byte = [1_u8; 1];
+        // SAFETY: `write_fd` is published by `ResizeSignalGuard` while the
+        // pipe is alive; `write` is async-signal-safe and the byte buffer is
+        // valid for the one-byte write.
         let _ = unsafe { libc::write(write_fd, byte.as_ptr().cast(), 1) };
     }
 }
@@ -329,6 +336,8 @@ pub(super) fn take_resize_pending() -> bool {
 
 fn create_resize_pipe() -> io::Result<(libc::c_int, libc::c_int)> {
     let mut fds = [0; 2];
+    // SAFETY: `fds` points to two writable `c_int` slots as required by
+    // `pipe`; on success both descriptors are owned by the returned guard path.
     if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -343,10 +352,14 @@ fn create_resize_pipe() -> io::Result<(libc::c_int, libc::c_int)> {
 }
 
 fn set_nonblocking(fd: libc::c_int) -> io::Result<()> {
+    // SAFETY: `fd` is supplied by the caller as an open file descriptor; this
+    // `fcntl` command reads descriptor flags without additional pointers.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags < 0 {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: `fd` remains caller-owned; this command sets the flag value just
+    // read above plus `O_NONBLOCK`.
     if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -354,6 +367,8 @@ fn set_nonblocking(fd: libc::c_int) -> io::Result<()> {
 }
 
 fn close_fd(fd: libc::c_int) -> io::Result<()> {
+    // SAFETY: ownership of this descriptor has been transferred to this helper
+    // by setup/drop code, so closing it cannot invalidate another owner.
     if unsafe { libc::close(fd) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -369,6 +384,8 @@ fn drain_resize_pipe() {
 
     let mut buffer = [0_u8; 64];
     loop {
+        // SAFETY: `read_fd` is the live resize-pipe read end while the guard is
+        // installed, and `buffer` is a valid writable byte slice.
         let read_result = unsafe { libc::read(read_fd, buffer.as_mut_ptr().cast(), buffer.len()) };
         if read_result > 0 {
             continue;
@@ -415,6 +432,8 @@ fn query_terminal_size_for_fd(fd: libc::c_int) -> io::Result<Option<Size>> {
         ws_ypixel: 0,
     };
 
+    // SAFETY: `winsize` is a valid writable `winsize` struct for the
+    // `TIOCGWINSZ` request; errors from non-tty fds are handled below.
     let result = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut winsize) };
     if result != 0 {
         let error = io::Error::last_os_error();
@@ -452,7 +471,11 @@ fn write_terminal_controls(
 }
 
 fn get_termios(fd: libc::c_int) -> io::Result<libc::termios> {
+    // SAFETY: `termios` is immediately initialized by successful `tcgetattr`;
+    // on failure the zeroed value is not observed.
     let mut termios = unsafe { std::mem::zeroed::<libc::termios>() };
+    // SAFETY: `termios` points to writable storage for `tcgetattr` to fill for
+    // the caller-provided terminal fd.
     if unsafe { libc::tcgetattr(fd, &mut termios) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -460,6 +483,8 @@ fn get_termios(fd: libc::c_int) -> io::Result<libc::termios> {
 }
 
 fn set_termios(fd: libc::c_int, termios: &libc::termios) -> io::Result<()> {
+    // SAFETY: `termios` points to a fully initialized termios value, normally
+    // captured from `tcgetattr` and adjusted by `configure_raw_mode`.
     if unsafe { libc::tcsetattr(fd, libc::TCSANOW, termios) } != 0 {
         return Err(io::Error::last_os_error());
     }
@@ -476,6 +501,8 @@ pub(super) fn configure_raw_mode(termios: &mut libc::termios) {
 }
 
 fn fd_is_tty(fd: libc::c_int) -> bool {
+    // SAFETY: `isatty` only inspects the integer file descriptor; invalid fds
+    // are reported as false through the libc return value.
     unsafe { libc::isatty(fd) == 1 }
 }
 
@@ -532,6 +559,8 @@ pub(super) fn wait_for_input(
             1
         };
 
+        // SAFETY: `pollfds` has at least `nfds` initialized entries and remains
+        // mutable for the duration of the call so libc can update `revents`.
         let result = unsafe { libc::poll(pollfds.as_mut_ptr(), nfds, timeout_ms) };
         if result < 0 {
             let error = io::Error::last_os_error();
@@ -609,6 +638,8 @@ pub(super) fn read_stdin_byte_blocking() -> io::Result<ByteRead> {
     let mut byte = [0_u8; 1];
 
     loop {
+        // SAFETY: stdin is read into a one-byte writable buffer; EOF and
+        // interrupted/nonblocking errors are handled explicitly below.
         let read_result = unsafe { libc::read(libc::STDIN_FILENO, byte.as_mut_ptr().cast(), 1) };
         if read_result == 1 {
             trace_raw_byte("stdin", byte[0]);
@@ -1698,6 +1729,8 @@ fn linux_console_shift_state_modifiers(fd: libc::c_int) -> Option<Modifiers> {
     const KG_CTRLR: u8 = 7;
 
     let mut state = TIOCL_GETSHIFTSTATE;
+    // SAFETY: Linux `TIOCLINUX` subcode 6 expects a pointer to one byte holding
+    // the subcode and writes the current shift-state bits back into it.
     let result = unsafe { libc::ioctl(fd, libc::TIOCLINUX, &mut state) };
     if result != 0 {
         return None;

@@ -196,9 +196,13 @@ fn current_virtual_console() -> Option<i32> {
 
 fn tty_name(fd: RawFd) -> Option<String> {
     let mut buffer = vec![0 as libc::c_char; 256];
+    // SAFETY: `buffer` is writable C-char storage and `ttyname_r` writes a
+    // null-terminated path on success or returns an error we map to `None`.
     if unsafe { libc::ttyname_r(fd, buffer.as_mut_ptr(), buffer.len()) } != 0 {
         return None;
     }
+    // SAFETY: successful `ttyname_r` guarantees `buffer` contains a
+    // null-terminated C string for the lifetime of this conversion.
     let cstr = unsafe { std::ffi::CStr::from_ptr(buffer.as_ptr()) };
     cstr.to_str().ok().map(str::to_owned)
 }

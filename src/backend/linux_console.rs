@@ -422,6 +422,8 @@ fn get_function_string(fd: libc::c_int, function_index: libc::c_uchar) -> io::Re
 }
 
 fn ioctl_ptr<T>(fd: libc::c_int, request: libc::Ioctl, value: &mut T) -> io::Result<()> {
+    // SAFETY: callers pass the request-specific C layout as writable storage
+    // for Linux console ioctls; kernel errors are returned as `io::Error`.
     if unsafe { libc::ioctl(fd, request, value as *mut T) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -429,6 +431,8 @@ fn ioctl_ptr<T>(fd: libc::c_int, request: libc::Ioctl, value: &mut T) -> io::Res
 }
 
 fn ioctl_int(fd: libc::c_int, request: libc::Ioctl, value: libc::c_int) -> io::Result<()> {
+    // SAFETY: these Linux console requests take the integer value by value; the
+    // fd remains caller-owned and ioctl errors are propagated.
     if unsafe { libc::ioctl(fd, request, value) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -462,6 +466,9 @@ impl LinuxConsoleKeyboardGuard {
 
 impl Drop for LinuxConsoleKeyboardGuard {
     fn drop(&mut self) {
+        // SAFETY: `fd` is the console fd used to enter mediumraw mode; the
+        // original mode was captured before switching and restoration is
+        // best-effort during drop.
         unsafe {
             libc::ioctl(self.fd, KDSKBMODE, self.original_mode);
         }

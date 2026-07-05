@@ -370,6 +370,8 @@ const MOUSE_SETLEVEL: libc::c_ulong = iow_int(b'M', 5);
 
 #[cfg(target_os = "freebsd")]
 fn ioctl_ptr<T>(fd: RawFd, request: libc::c_ulong, value: &mut T) -> io::Result<()> {
+    // SAFETY: callers pass the request-specific C layout as writable storage
+    // for FreeBSD sysmouse ioctls; errors are returned as `io::Error`.
     if unsafe { libc::ioctl(fd, request, value as *mut T) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -378,6 +380,8 @@ fn ioctl_ptr<T>(fd: RawFd, request: libc::c_ulong, value: &mut T) -> io::Result<
 
 #[cfg(target_os = "freebsd")]
 fn ioctl_int(fd: RawFd, request: libc::c_ulong, value: libc::c_int) -> io::Result<()> {
+    // SAFETY: `MOUSE_SETLEVEL` expects a pointer to an integer value; the value
+    // lives for the duration of the call and the fd remains caller-owned.
     if unsafe { libc::ioctl(fd, request, &value) } < 0 {
         return Err(io::Error::last_os_error());
     }

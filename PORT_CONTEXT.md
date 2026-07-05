@@ -5713,3 +5713,28 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
       - `openspec validate deep-quality-audit --strict`
       - `openspec validate --all --strict`
+
+2026-07-05: Unsafe-boundary documentation pass
+    - Active OpenSpec change: `document-unsafe-boundaries`.
+    - Production unsafe/FFI boundaries now have local `SAFETY:` comments in the
+      expected host-boundary modules:
+      - Unix terminal/session code
+      - Windows console code
+      - Linux and FreeBSD console ioctl/keymap helpers
+      - GPM, FreeBSD sysmouse, and tty capability probing
+      - local-time formatting helpers in file-dialog/status widgets
+    - The comments document the relevant invariant at the boundary: pointer or
+      buffer validity, initialized memory, Win32 union tag access, signal
+      safety, descriptor ownership, ioctl value shape, C string termination,
+      or best-effort restoration behavior.
+    - This pass was intentionally behavior-preserving and found no follow-up
+      behavior issue. The remaining uncommented unsafe hits in the reviewed
+      files are test-only FreeBSD keymap fixtures and were outside the
+      production scope of the change.
+    - Validation gates passed:
+      - `cargo fmt --all --check`
+      - `cargo test --quiet`
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
+      - `openspec validate document-unsafe-boundaries --strict`
+      - `openspec validate --all --strict`

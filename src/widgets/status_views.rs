@@ -251,11 +251,16 @@ pub(super) fn current_local_time_string() -> String {
     use std::mem::MaybeUninit;
 
     unsafe {
+        // SAFETY: `time` is called with a null output pointer because only the
+        // returned value is needed.
         let now = libc::time(std::ptr::null_mut());
+        // SAFETY: `local` is writable storage for `localtime_r`; on null
+        // return we do not read it.
         let mut local = MaybeUninit::<libc::tm>::uninit();
         if libc::localtime_r(&now, local.as_mut_ptr()).is_null() {
             return "00:00:00".to_string();
         }
+        // SAFETY: successful `localtime_r` fully initialized `local`.
         let local = local.assume_init();
         format!(
             "{:02}:{:02}:{:02}",

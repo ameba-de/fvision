@@ -211,10 +211,13 @@ fn format_file_timestamp_parts(modified: SystemTime) -> Option<(String, u32, i32
     let duration = modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
     let seconds = libc::time_t::try_from(duration.as_secs()).ok()?;
     unsafe {
+        // SAFETY: `seconds` is a valid `time_t` value and `local` is writable
+        // storage for `localtime_r`; on null return we do not read it.
         let mut local = MaybeUninit::<libc::tm>::uninit();
         if libc::localtime_r(&seconds, local.as_mut_ptr()).is_null() {
             return None;
         }
+        // SAFETY: successful `localtime_r` fully initialized `local`.
         let local = local.assume_init();
         let month = match local.tm_mon {
             0 => "Jan",

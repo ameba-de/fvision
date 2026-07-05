@@ -211,6 +211,8 @@ pub(super) mod ioctl {
 
     impl Drop for FreeBsdConsoleKeyboardGuard {
         fn drop(&mut self) {
+            // SAFETY: `fd` is the console fd used to enter `K_CODE`; the mode
+            // value was captured before switching and restoration is best-effort.
             unsafe {
                 libc::ioctl(self.fd, KDSKBMODE, self.original_mode);
             }
@@ -218,12 +220,16 @@ pub(super) mod ioctl {
     }
 
     fn load_keymap(fd: RawFd) -> io::Result<FreeBsdConsoleKeyMap> {
+        // SAFETY: the FreeBSD `GIO_KEYMAP` ioctl fills this C layout; the
+        // zeroed value is only observed after a successful ioctl.
         let mut keymap = unsafe { mem::zeroed::<FreeBsdConsoleKeyMap>() };
         ioctl_ptr(fd, GIO_KEYMAP, &mut keymap)?;
         Ok(keymap)
     }
 
     fn ioctl_ptr<T>(fd: RawFd, request: libc::c_ulong, value: &mut T) -> io::Result<()> {
+        // SAFETY: callers pass the request-specific C layout as writable
+        // storage for FreeBSD console ioctls; errors are returned as `io::Error`.
         if unsafe { libc::ioctl(fd, request, value as *mut T) } < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -231,6 +237,8 @@ pub(super) mod ioctl {
     }
 
     fn ioctl_int(fd: RawFd, request: libc::c_ulong, value: libc::c_int) -> io::Result<()> {
+        // SAFETY: these FreeBSD console requests take the integer value by
+        // value; the fd remains caller-owned and ioctl errors are propagated.
         if unsafe { libc::ioctl(fd, request, value) } < 0 {
             return Err(io::Error::last_os_error());
         }

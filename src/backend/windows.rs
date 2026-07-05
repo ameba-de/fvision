@@ -442,6 +442,8 @@ impl WindowsConsoleInput {
                 .clamp(0, u32::MAX as u128)
                 .try_into()
                 .expect("clamped timeout fits in u32");
+            // SAFETY: `handle` is a validated console input handle and the
+            // timeout has been clamped to the Win32 `DWORD` range.
             match unsafe { WaitForSingleObject(handle, timeout_ms) } {
                 WAIT_OBJECT_0 => {
                     self.read_console_record()?;
@@ -463,6 +465,8 @@ impl WindowsConsoleInput {
         let handle = std_handle(STD_INPUT_HANDLE, "stdin")?;
         let mut record = MaybeUninit::<INPUT_RECORD>::uninit();
         let mut read = 0_u32;
+        // SAFETY: `record` points to uninitialized storage for one
+        // `INPUT_RECORD`; `read` records whether Win32 initialized it.
         let ok = unsafe { ReadConsoleInputW(handle, record.as_mut_ptr(), 1, &mut read) };
         if ok == 0 {
             return Err(io::Error::last_os_error());
@@ -471,23 +475,33 @@ impl WindowsConsoleInput {
             return Ok(());
         }
 
+        // SAFETY: `ReadConsoleInputW` succeeded and reported one record read,
+        // so the `INPUT_RECORD` storage has been initialized by Win32.
         let record = unsafe { record.assume_init() };
         match u32::from(record.EventType) {
             KEY_EVENT => {
+                // SAFETY: `EventType == KEY_EVENT` selects the `KeyEvent`
+                // field of the Win32 `INPUT_RECORD` union.
                 let key = unsafe { record.Event.KeyEvent };
                 queue_key_events(&mut self.pending, key);
             }
             MOUSE_EVENT => {
+                // SAFETY: `EventType == MOUSE_EVENT` selects the `MouseEvent`
+                // field of the Win32 `INPUT_RECORD` union.
                 let mouse = unsafe { record.Event.MouseEvent };
                 queue_mouse_event(&mut self.pending, mouse, &mut self.last_button_state);
             }
             WINDOW_BUFFER_SIZE_EVENT => {
+                // SAFETY: `EventType == WINDOW_BUFFER_SIZE_EVENT` selects the
+                // resize field of the Win32 `INPUT_RECORD` union.
                 let resize = unsafe { record.Event.WindowBufferSizeEvent };
                 self.pending.push_back(Event::Resize(
                     query_console_size().unwrap_or_else(|_| size_from_resize(resize)),
                 ));
             }
             FOCUS_EVENT => {
+                // SAFETY: `EventType == FOCUS_EVENT` selects the focus field
+                // of the Win32 `INPUT_RECORD` union.
                 let focus = unsafe { record.Event.FocusEvent };
                 self.pending.push_back(if focus.bSetFocus != 0 {
                     Event::FocusGained
@@ -581,6 +595,8 @@ impl ConsoleCursorGuard {
             dwSize: 0,
             bVisible: 0,
         };
+        // SAFETY: `original_info` points to writable storage for the validated
+        // console output handle's cursor information.
         if unsafe { GetConsoleCursorInfo(handle, &mut original_info) } == 0 {
             return Err(io::Error::last_os_error());
         }
@@ -593,6 +609,8 @@ impl ConsoleCursorGuard {
 
 impl Drop for ConsoleCursorGuard {
     fn drop(&mut self) {
+        // SAFETY: `original_info` came from this handle via
+        // `GetConsoleCursorInfo`; restoration is best-effort during drop.
         let _ = unsafe { SetConsoleCursorInfo(self.handle, &self.original_info) };
     }
 }
@@ -635,6 +653,8 @@ fn queue_key_events(events: &mut VecDeque<Event>, key: KEY_EVENT_RECORD) {
 fn key_event_from_record(key: KEY_EVENT_RECORD) -> Option<KeyEvent> {
     let modifiers = modifiers_from_control_state(key.dwControlKeyState);
     let code = key_code_from_virtual_key(key.wVirtualKeyCode).or_else(|| {
+        // SAFETY: `key` is a `KEY_EVENT_RECORD`, so the `UnicodeChar` member of
+        // its character union is the documented wide-character view.
         let ch = unsafe { key.uChar.UnicodeChar };
         char::from_u32(u32::from(ch))
             .and_then(char_key_code)
@@ -797,6 +817,9 @@ fn write_surface_native(surface: &Surface) -> io::Result<()> {
     };
     let buffer_coord = COORD { X: 0, Y: 0 };
     let mut write_region = info.srWindow;
+    // SAFETY: `cells` contains exactly `buffer_size.X * buffer_size.Y`
+    // initialized `CHAR_INFO` entries and lives for the duration of the call;
+    // `write_region` is initialized from the active console buffer window.
     let ok = unsafe {
         WriteConsoleOutputW(
             handle,
@@ -899,6 +922,8 @@ fn set_native_cursor(cursor_position: Option<Point>) -> io::Result<()> {
         dwSize: 25,
         bVisible: i32::from(visible),
     };
+    // SAFETY: `cursor_info` is fully initialized and `handle` is a validated
+    // console output handle.
     if unsafe { SetConsoleCursorInfo(handle, &cursor_info) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -907,6 +932,8 @@ fn set_native_cursor(cursor_position: Option<Point>) -> io::Result<()> {
             X: info.srWindow.Left.saturating_add(position.x.max(0) as i16),
             Y: info.srWindow.Top.saturating_add(position.y.max(0) as i16),
         };
+        // SAFETY: `coord` is derived from the visible console window origin and
+        // a non-negative logical cursor position.
         if unsafe { SetConsoleCursorPosition(handle, coord) } == 0 {
             return Err(io::Error::last_os_error());
         }
@@ -924,15 +951,23 @@ fn clear_native_screen() -> io::Result<()> {
 fn console_screen_buffer_info() -> io::Result<CONSOLE_SCREEN_BUFFER_INFO> {
     let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
     let mut info = MaybeUninit::<CONSOLE_SCREEN_BUFFER_INFO>::uninit();
+    // SAFETY: `info` points to writable storage that Win32 initializes on
+    // success for the validated console output handle.
     if unsafe { GetConsoleScreenBufferInfo(handle, info.as_mut_ptr()) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: success from `GetConsoleScreenBufferInfo` means `info` has been
+    // fully initialized.
     Ok(unsafe { info.assume_init() })
 }
 
 fn console_screen_buffer_info_ex(handle: HANDLE) -> io::Result<CONSOLE_SCREEN_BUFFER_INFOEX> {
+    // SAFETY: this Win32 struct is intended to be zero-initialized before
+    // setting `cbSize`, after which the API fills the remaining fields.
     let mut info = unsafe { mem::zeroed::<CONSOLE_SCREEN_BUFFER_INFOEX>() };
     info.cbSize = mem::size_of::<CONSOLE_SCREEN_BUFFER_INFOEX>() as u32;
+    // SAFETY: `info` has the required `cbSize` and writable storage for the
+    // validated console output handle to fill.
     if unsafe { GetConsoleScreenBufferInfoEx(handle, &mut info) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -943,6 +978,8 @@ fn set_console_screen_buffer_info_ex(
     handle: HANDLE,
     info: &CONSOLE_SCREEN_BUFFER_INFOEX,
 ) -> io::Result<()> {
+    // SAFETY: `info` is a fully initialized screen-buffer-info structure with
+    // `cbSize` set by the constructor/helper path.
     if unsafe { SetConsoleScreenBufferInfoEx(handle, info) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -950,6 +987,8 @@ fn set_console_screen_buffer_info_ex(
 }
 
 fn std_handle(kind: u32, role: &str) -> io::Result<HANDLE> {
+    // SAFETY: `kind` is one of the Win32 standard-handle constants supplied by
+    // this module; invalid/null handles are rejected immediately below.
     let handle = unsafe { GetStdHandle(kind) };
     if handle.is_null() || handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::new(
@@ -962,6 +1001,8 @@ fn std_handle(kind: u32, role: &str) -> io::Result<HANDLE> {
 
 fn console_mode(handle: HANDLE) -> io::Result<u32> {
     let mut mode = 0_u32;
+    // SAFETY: `mode` is writable storage for Win32 to fill for a validated
+    // console handle.
     if unsafe { GetConsoleMode(handle, &mut mode) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -969,6 +1010,8 @@ fn console_mode(handle: HANDLE) -> io::Result<u32> {
 }
 
 fn set_console_mode(handle: HANDLE, mode: u32) -> io::Result<()> {
+    // SAFETY: `mode` is a Win32 console mode value captured or constructed by
+    // this module for the validated console handle.
     if unsafe { SetConsoleMode(handle, mode) } == 0 {
         return Err(io::Error::last_os_error());
     }
