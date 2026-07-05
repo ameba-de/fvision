@@ -5739,3 +5739,33 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
       - `openspec validate document-unsafe-boundaries --strict`
       - `openspec validate --all --strict`
+
+2026-07-05: Windows native Unicode output policy
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-05-define-windows-native-unicode-output-policy`.
+    - The native Windows console renderer now converts the full `Cell.symbol`
+      string through a one-code-unit fallback helper before filling
+      `CHAR_INFO.UnicodeChar`; it no longer casts the first Unicode scalar to
+      `u16`.
+    - Policy:
+      - empty symbols render as a space
+      - single BMP symbols render directly
+      - composed symbols with known ASCII/UI fallbacks use that fallback
+      - non-BMP and unmapped multi-scalar graphemes render as `?`
+      - cell style attributes remain unchanged for fallback cells
+    - Windows VT/ANSI output remains the full Unicode path and continues to
+      stream UTF-8 text; native `CHAR_INFO` output is intentionally documented
+      as a one-code-unit fallback host, not a full emoji renderer.
+    - Local validation on macOS passed the pure fallback-policy tests, ANSI
+      emoji renderer tests, and the normal project gates. The local Rust
+      toolchain did not have a Windows target installed, so the added
+      Windows-only `CHAR_INFO` conversion tests and a native-console visual
+      smoke test still need to run on the Windows machine before final Windows
+      platform sign-off.
+    - Validation gates passed locally:
+      - `cargo fmt --all --check`
+      - `cargo test --quiet`
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
+      - `openspec validate define-windows-native-unicode-output-policy --strict`
+      - `openspec validate --all --strict`

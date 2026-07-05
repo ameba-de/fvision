@@ -37,6 +37,7 @@ use crate::driver::{InputDriver, OutputDriver};
 
 use super::color::{TerminalOutputColor, terminal_output_color};
 use super::control::write_full_terminal_reset_with_profile;
+use super::glyph::one_code_unit_cell_glyph;
 use super::{
     AnsiInputDriver, AnsiOutputDriver, AutoHostDetection, TerminalCapabilities, TerminalColorMode,
     TerminalControlProfile, TerminalSessionOptions,
@@ -807,7 +808,7 @@ fn write_surface_native(surface: &Surface) -> io::Result<()> {
     let mut cells = Vec::with_capacity(size.width as usize * size.height as usize);
     for row in surface.rows() {
         for cell in row {
-            cells.push(char_info_for_cell(cell_symbol(cell), cell.style));
+            cells.push(char_info_for_cell(&cell.symbol, cell.style));
         }
     }
 
@@ -835,17 +836,13 @@ fn write_surface_native(surface: &Surface) -> io::Result<()> {
     Ok(())
 }
 
-fn char_info_for_cell(ch: char, style: Style) -> CHAR_INFO {
+fn char_info_for_cell(symbol: &str, style: Style) -> CHAR_INFO {
     CHAR_INFO {
         Char: CHAR_INFO_0 {
-            UnicodeChar: ch as u16,
+            UnicodeChar: one_code_unit_cell_glyph(symbol) as u16,
         },
         Attributes: attributes_for_style(style),
     }
-}
-
-fn cell_symbol(cell: &crate::core::Cell) -> char {
-    cell.symbol.chars().next().unwrap_or(' ')
 }
 
 fn attributes_for_style(style: Style) -> u16 {
@@ -1037,6 +1034,36 @@ mod tests {
             },
             dwControlKeyState: state,
         }
+    }
+
+    fn unicode_char(info: &CHAR_INFO) -> u16 {
+        unsafe { info.Char.UnicodeChar }
+    }
+
+    #[test]
+    fn native_char_info_uses_one_code_unit_policy() {
+        let plain = char_info_for_cell("A", Style::default());
+        assert_eq!(unicode_char(&plain), b'A' as u16);
+
+        let line = char_info_for_cell("┌", Style::default());
+        assert_eq!(unicode_char(&line), '┌' as u16);
+
+        let composed_ui = char_info_for_cell("▶\u{fe0f}", Style::default());
+        assert_eq!(unicode_char(&composed_ui), b'>' as u16);
+
+        let emoji = char_info_for_cell("😀", Style::default());
+        assert_eq!(unicode_char(&emoji), b'?' as u16);
+        assert_ne!(unicode_char(&emoji), '😀' as u16);
+    }
+
+    #[test]
+    fn native_char_info_preserves_style_attributes_for_fallback() {
+        let style = Style::new(Color::Yellow, Color::Blue);
+        let fallback = char_info_for_cell("😀", style);
+        let direct = char_info_for_cell("?", style);
+
+        assert_eq!(unicode_char(&fallback), b'?' as u16);
+        assert_eq!(fallback.Attributes, direct.Attributes);
     }
 
     #[test]

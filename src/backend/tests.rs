@@ -1965,6 +1965,31 @@ fn terminal_output_glyph_maps_acs_and_ascii_fallback_tables() {
 }
 
 #[test]
+fn one_code_unit_cell_glyph_preserves_representable_symbols() {
+    assert_eq!(one_code_unit_cell_glyph(""), ' ');
+    assert_eq!(one_code_unit_cell_glyph("A"), 'A');
+    assert_eq!(one_code_unit_cell_glyph("é"), 'é');
+    assert_eq!(one_code_unit_cell_glyph("┌"), '┌');
+    assert_eq!(one_code_unit_cell_glyph("☃"), '☃');
+}
+
+#[test]
+fn one_code_unit_cell_glyph_uses_known_ascii_fallbacks_for_composed_ui_symbols() {
+    assert_eq!(one_code_unit_cell_glyph("#\u{fe0f}\u{20e3}"), '#');
+    assert_eq!(one_code_unit_cell_glyph("▶\u{fe0f}"), '>');
+    assert_eq!(one_code_unit_cell_glyph("◀\u{fe0f}"), '<');
+    assert_eq!(one_code_unit_cell_glyph("e\u{301}"), 'e');
+}
+
+#[test]
+fn one_code_unit_cell_glyph_replaces_non_bmp_and_unmapped_graphemes() {
+    assert_eq!(one_code_unit_cell_glyph("😀"), '?');
+    assert_eq!(one_code_unit_cell_glyph("🇦🇩"), '?');
+    assert_eq!(one_code_unit_cell_glyph("😶\u{200d}🌫\u{fe0f}"), '?');
+    assert_eq!(one_code_unit_cell_glyph("☠\u{fe0f}"), '?');
+}
+
+#[test]
 fn linux_console_keeps_utf8_ui_glyphs() {
     let capabilities = TerminalCapabilities::linux_console();
     let mut checkerboard = Vec::new();

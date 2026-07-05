@@ -56,7 +56,9 @@ use control::{
 };
 pub use control::{TerminalControlProfile, TerminalSessionControl, TerminalSessionPlan};
 #[cfg(test)]
-use glyph::{TerminalOutputGlyph, terminal_output_glyph, write_glyph_with_profile};
+use glyph::{
+    TerminalOutputGlyph, one_code_unit_cell_glyph, terminal_output_glyph, write_glyph_with_profile,
+};
 #[cfg(test)]
 use input::{
     ALT_MODIFIERS, CONTROL_MODIFIERS, SHIFT_MODIFIERS, TERMINAL_ESCAPE_SEQUENCES,

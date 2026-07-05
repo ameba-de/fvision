@@ -72,6 +72,23 @@ pub(super) fn write_glyph_with_profile<W: Write>(
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn one_code_unit_cell_glyph(symbol: &str) -> char {
+    let mut chars = symbol.chars();
+    let Some(first) = chars.next() else {
+        return ' ';
+    };
+
+    if chars.next().is_none() {
+        if first as u32 <= 0xFFFF {
+            return first;
+        }
+        return terminal_ascii_glyph_for_char(first).unwrap_or('?');
+    }
+
+    terminal_ascii_glyph_for_char(first).unwrap_or('?')
+}
+
 fn terminal_acs_glyph(symbol: &str) -> Option<u8> {
     let ch = single_char(symbol)?;
     Some(match ch {
@@ -94,6 +111,10 @@ fn terminal_acs_glyph(symbol: &str) -> Option<u8> {
 
 fn terminal_ascii_glyph(symbol: &str) -> Option<char> {
     let ch = single_char(symbol)?;
+    terminal_ascii_glyph_for_char(ch)
+}
+
+fn terminal_ascii_glyph_for_char(ch: char) -> Option<char> {
     Some(match ch {
         '┌' | '┐' | '└' | '┘' | '╔' | '╗' | '╚' | '╝' | '┼' | '╬' => '+',
         '├' | '┤' | '┬' | '┴' | '╠' | '╣' | '╦' | '╩' => '+',
