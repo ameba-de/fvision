@@ -5715,7 +5715,8 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `openspec validate --all --strict`
 
 2026-07-05: Unsafe-boundary documentation pass
-    - Active OpenSpec change: `document-unsafe-boundaries`.
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-05-document-unsafe-boundaries`.
     - Production unsafe/FFI boundaries now have local `SAFETY:` comments in the
       expected host-boundary modules:
       - Unix terminal/session code
