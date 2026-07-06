@@ -5833,3 +5833,16 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Application data updates remain explicit. Default, cancel, and custom
       action roles are exposed as metadata, but the application decides whether
       to commit, ignore, close, or remount.
+
+2026-07-06: Mounted action data adapters
+    - OpenSpec change:
+      `openspec/changes/add-mounted-action-data-adapters`.
+    - `MountedUiActionResult` now has explicit adapter helpers for the common
+      modeless declarative update path:
+      - copy the captured result state into another `FormState`
+      - update an application data object through `FormData`
+    - These helpers use only the state snapshot already stored in the action
+      result. They do not reread retained widgets, validate again, close views,
+      dispatch commands, or trigger any kind of live reconciliation.
+    - Application command policy remains explicit: examples still match action
+      keys such as `save` or `ok` before applying data.

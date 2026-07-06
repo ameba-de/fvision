@@ -47,12 +47,16 @@ fn main() -> io::Result<()> {
             ok.command()
         );
         let mut input = MemoryInputDriver::new(VecDeque::from(vec![Event::Command(ok.command())]));
+        let mut submitted_state = FormState::new();
         app.run_command_loop_with_drivers(&mut input, &mut output, |app, command, _, _| {
             if let Some(result) = mounted.action_result_for_command(command, app.root()) {
+                if result.is("ok") {
+                    result.apply_to_state(&mut submitted_state);
+                }
                 println!(
                     "action result: {} {:?}",
                     result.action_key(),
-                    result.state().values()
+                    submitted_state.values()
                 );
                 return Ok(false);
             }

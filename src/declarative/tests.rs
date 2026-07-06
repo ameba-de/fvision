@@ -4410,6 +4410,38 @@ fn mounted_ui_action_result_handles_missing_fields_by_readback_mode() {
 }
 
 #[test]
+fn mounted_ui_action_result_applies_captured_state_to_form_state() {
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_200))
+                .field(FormFieldSpec::text("name", "~N~ame", "Grace"))
+                .action(FormActionSpec::action("save", "~S~ave").default()),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let (widgets, mounted) = result.into_parts();
+    let mut root = Root::new(Rect::new(0, 0, 60, 18));
+    for widget in widgets {
+        root.push_child(widget);
+    }
+    let save_command = mounted.action("save").expect("save action").command();
+    let action_result = mounted
+        .action_result_for_command(save_command, &root)
+        .expect("save result");
+    let mut state = FormState::from_pairs([("name", "Ada"), ("city", "Zurich")]);
+
+    assert!(action_result.apply_to_state(&mut state));
+    assert_eq!(state.get("name"), Some("Grace"));
+    assert_eq!(state.get("city"), Some("Zurich"));
+
+    let missing = mounted
+        .action_result_for_command(save_command, &Root::new(Rect::new(0, 0, 60, 18)))
+        .expect("best-effort action result without fields");
+    assert!(!missing.apply_to_state(&mut state));
+}
+
+#[test]
 fn mounted_ui_action_result_state_updates_form_data_explicitly() {
     #[derive(Debug, Default, PartialEq, Eq)]
     struct Profile {
@@ -4432,7 +4464,7 @@ fn mounted_ui_action_result_state_updates_form_data_explicitly() {
     let result = ui()
         .form(
             form_spec("User")
-                .id(WidgetId::new(8_200))
+                .id(WidgetId::new(8_210))
                 .field(FormFieldSpec::text("name", "~N~ame", "Grace"))
                 .action(FormActionSpec::action("save", "~S~ave").default())
                 .action(FormActionSpec::action("cancel", "~C~ancel").cancel()),
@@ -4451,8 +4483,8 @@ fn mounted_ui_action_result_state_updates_form_data_explicitly() {
         .expect("save result");
 
     if action_result.is("save") {
-        profile
-            .update_from_form_state(action_result.state())
+        action_result
+            .update_data(&mut profile)
             .expect("profile accepts mounted state");
     }
 
@@ -4462,6 +4494,53 @@ fn mounted_ui_action_result_state_updates_form_data_explicitly() {
             name: "Grace".to_string()
         }
     );
+}
+
+#[test]
+fn mounted_ui_action_result_update_data_returns_adapter_errors() {
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Profile {
+        name: String,
+    }
+
+    impl FormData for Profile {
+        type Error = FormDataError;
+
+        fn to_form_state(&self) -> FormState {
+            FormState::from_pairs([("name", self.name.as_str())])
+        }
+
+        fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
+            self.name = state.require_string("name")?;
+            Ok(())
+        }
+    }
+
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_220))
+                .action(FormActionSpec::action("save", "~S~ave").default()),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let (widgets, mounted) = result.into_parts();
+    let mut root = Root::new(Rect::new(0, 0, 60, 18));
+    for widget in widgets {
+        root.push_child(widget);
+    }
+    let save_command = mounted.action("save").expect("save action").command();
+    let action_result = mounted
+        .action_result_for_command(save_command, &root)
+        .expect("save result");
+    let mut profile = Profile::default();
+
+    let error = action_result
+        .update_data(&mut profile)
+        .expect_err("missing captured name is reported");
+
+    assert_eq!(error.message(), "missing form value `name`");
+    assert_eq!(profile, Profile::default());
 }
 
 #[test]

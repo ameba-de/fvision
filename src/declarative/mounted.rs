@@ -228,6 +228,26 @@ impl MountedUiActionResult {
     pub fn into_state(self) -> FormState {
         self.state
     }
+
+    /// Copies this result's captured field values into another state object.
+    ///
+    /// This uses the state snapshot already stored in the action result. It
+    /// does not reread retained widgets or reconcile declarative UI.
+    pub fn apply_to_state(&self, state: &mut FormState) -> bool {
+        for (key, value) in self.state.values() {
+            state.set(key.clone(), value.clone());
+        }
+        !self.state.values().is_empty()
+    }
+
+    /// Updates application data from this result's captured field state.
+    ///
+    /// This is a convenience wrapper around [`FormData::update_from_form_state`]
+    /// and deliberately keeps action policy with the caller: applications still
+    /// decide which action keys should commit, ignore, close, or remount.
+    pub fn update_data<D: FormData>(&self, data: &mut D) -> Result<(), D::Error> {
+        data.update_from_form_state(&self.state)
+    }
 }
 
 /// One semantic field in a mounted declarative UI snapshot.
