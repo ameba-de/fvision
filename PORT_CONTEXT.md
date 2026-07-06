@@ -5846,3 +5846,26 @@ That will turn the current analysis into a concrete, reviewable code structure.
       dispatch commands, or trigger any kind of live reconciliation.
     - Application command policy remains explicit: examples still match action
       keys such as `save` or `ok` before applying data.
+
+2026-07-06: Declarative component binding scopes
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-06-add-component-binding-scopes`.
+    - Component instances now support optional semantic binding scopes through
+      the builder API (`component_instance("Name").key("profile")`) and text
+      DSL (`component profile: "Name" { ... }`).
+    - During component expansion, local component property binding still uses
+      unscoped property/field names first. After expansion, mounted fields and
+      actions inside the scoped component are exposed with dot-separated full
+      semantic keys such as `profile.name` and `profile.save`.
+    - Nested scopes compose (`settings.auth.user`), while unscoped nested
+      components inherit any ancestor scope without adding a segment.
+    - Unscoped component instances outside a scoped ancestor remain
+      source-compatible and keep the previous flat mounted keys.
+    - Tracked mounting now rejects ambiguous scoped mounted field/action keys
+      with explicit mounted UI errors.
+    - Validation gates passed before archive:
+      - `cargo test declarative::tests`
+      - `cargo test app::tests`
+      - `cargo test`
+      - `openspec validate add-component-binding-scopes --strict`
+      - `openspec validate declarative-ui --strict`
