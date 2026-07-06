@@ -79,6 +79,33 @@ impl MountedUi {
     }
 
     #[must_use]
+    pub fn action_result_for_command(
+        &self,
+        command: CommandId,
+        root: &Root,
+    ) -> Option<MountedUiActionResult> {
+        let action = self.action_for_command(command)?;
+        Some(MountedUiActionResult::new(
+            action.clone(),
+            self.read_state(root),
+        ))
+    }
+
+    pub fn action_result_for_command_checked(
+        &self,
+        command: CommandId,
+        root: &Root,
+    ) -> Result<Option<MountedUiActionResult>, MountedUiError> {
+        let Some(action) = self.action_for_command(command) else {
+            return Ok(None);
+        };
+        Ok(Some(MountedUiActionResult::new(
+            action.clone(),
+            self.read_state_checked(root)?,
+        )))
+    }
+
+    #[must_use]
     pub const fn is_empty(&self) -> bool {
         self.fields.is_empty() && self.actions.is_empty()
     }
@@ -131,6 +158,75 @@ impl MountedUi {
         }
         self.actions.push(action);
         Ok(())
+    }
+}
+
+/// Semantic modeless action plus field state captured from a mounted UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MountedUiActionResult {
+    action: MountedUiAction,
+    state: FormState,
+}
+
+impl MountedUiActionResult {
+    #[must_use]
+    pub const fn new(action: MountedUiAction, state: FormState) -> Self {
+        Self { action, state }
+    }
+
+    #[must_use]
+    pub const fn action(&self) -> &MountedUiAction {
+        &self.action
+    }
+
+    #[must_use]
+    pub fn key(&self) -> &str {
+        self.action.key()
+    }
+
+    #[must_use]
+    pub fn action_key(&self) -> &str {
+        self.key()
+    }
+
+    #[must_use]
+    pub fn label(&self) -> &str {
+        self.action.label()
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> CommandId {
+        self.action.command()
+    }
+
+    #[must_use]
+    pub const fn role(&self) -> ButtonRole {
+        self.action.role()
+    }
+
+    #[must_use]
+    pub fn context(&self) -> Option<&str> {
+        self.action.context()
+    }
+
+    #[must_use]
+    pub const fn state(&self) -> &FormState {
+        &self.state
+    }
+
+    #[must_use]
+    pub fn value(&self, key: &str) -> Option<&str> {
+        self.state.get(key)
+    }
+
+    #[must_use]
+    pub fn is(&self, key: &str) -> bool {
+        self.action.key() == key
+    }
+
+    #[must_use]
+    pub fn into_state(self) -> FormState {
+        self.state
     }
 }
 

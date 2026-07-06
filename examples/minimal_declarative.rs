@@ -1,4 +1,4 @@
-use std::io;
+use std::{collections::VecDeque, io};
 
 use fvision::prelude::*;
 
@@ -46,6 +46,18 @@ fn main() -> io::Result<()> {
             ok.key(),
             ok.command()
         );
+        let mut input = MemoryInputDriver::new(VecDeque::from(vec![Event::Command(ok.command())]));
+        app.run_command_loop_with_drivers(&mut input, &mut output, |app, command, _, _| {
+            if let Some(result) = mounted.action_result_for_command(command, app.root()) {
+                println!(
+                    "action result: {} {:?}",
+                    result.action_key(),
+                    result.state().values()
+                );
+                return Ok(false);
+            }
+            Ok(true)
+        })?;
     }
     println!("state: {:?}", mounted.read_state(app.root()).values());
 

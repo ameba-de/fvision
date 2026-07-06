@@ -4323,6 +4323,148 @@ fn mounted_ui_reads_current_state_best_effort() {
 }
 
 #[test]
+fn mounted_ui_action_result_captures_metadata_and_state() {
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_170))
+                .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                .action(FormActionSpec::action("save", "~S~ave").default()),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let (widgets, mounted) = result.into_parts();
+    let mut root = Root::new(Rect::new(0, 0, 60, 18));
+    for widget in widgets {
+        root.push_child(widget);
+    }
+    let save = mounted.action("save").expect("save action").clone();
+
+    let action_result = mounted
+        .action_result_for_command(save.command(), &root)
+        .expect("save action result");
+
+    assert_eq!(action_result.action(), &save);
+    assert_eq!(action_result.key(), "save");
+    assert_eq!(action_result.action_key(), "save");
+    assert_eq!(action_result.label(), "~S~ave");
+    assert_eq!(action_result.command(), save.command());
+    assert_eq!(action_result.role(), ButtonRole::Default);
+    assert_eq!(action_result.context(), Some("node[0].form(User)"));
+    assert!(action_result.is("save"));
+    assert_eq!(action_result.value("name"), Some("Ada"));
+    assert_eq!(action_result.state().get("name"), Some("Ada"));
+    assert_eq!(action_result.into_state().get("name"), Some("Ada"));
+}
+
+#[test]
+fn mounted_ui_action_result_unknown_command_skips_readback() {
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_180))
+                .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                .action(FormActionSpec::action("save", "~S~ave")),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let mounted = result.into_mounted_ui();
+    let empty_root = Root::new(Rect::new(0, 0, 60, 18));
+    let unknown = CommandId::new(0x7fff_fefe);
+
+    assert_eq!(
+        mounted.action_result_for_command(unknown, &empty_root),
+        None
+    );
+    assert_eq!(
+        mounted.action_result_for_command_checked(unknown, &empty_root),
+        Ok(None)
+    );
+}
+
+#[test]
+fn mounted_ui_action_result_handles_missing_fields_by_readback_mode() {
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_190))
+                .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                .action(FormActionSpec::action("save", "~S~ave")),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let mounted = result.into_mounted_ui();
+    let save_command = mounted.action("save").expect("save action").command();
+    let empty_root = Root::new(Rect::new(0, 0, 60, 18));
+
+    let best_effort = mounted
+        .action_result_for_command(save_command, &empty_root)
+        .expect("known command still returns an action result");
+
+    assert_eq!(best_effort.key(), "save");
+    assert_eq!(best_effort.state().get("name"), None);
+    assert!(matches!(
+        mounted.action_result_for_command_checked(save_command, &empty_root),
+        Err(MountedUiError::MissingField { .. })
+    ));
+}
+
+#[test]
+fn mounted_ui_action_result_state_updates_form_data_explicitly() {
+    #[derive(Debug, Default, PartialEq, Eq)]
+    struct Profile {
+        name: String,
+    }
+
+    impl FormData for Profile {
+        type Error = FormDataError;
+
+        fn to_form_state(&self) -> FormState {
+            FormState::from_pairs([("name", self.name.as_str())])
+        }
+
+        fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
+            self.name = state.require_string("name")?;
+            Ok(())
+        }
+    }
+
+    let result = ui()
+        .form(
+            form_spec("User")
+                .id(WidgetId::new(8_200))
+                .field(FormFieldSpec::text("name", "~N~ame", "Grace"))
+                .action(FormActionSpec::action("save", "~S~ave").default())
+                .action(FormActionSpec::action("cancel", "~C~ancel").cancel()),
+        )
+        .build_tracked()
+        .expect("tracked UI builds");
+    let (widgets, mounted) = result.into_parts();
+    let mut root = Root::new(Rect::new(0, 0, 60, 18));
+    for widget in widgets {
+        root.push_child(widget);
+    }
+    let mut profile = Profile::default();
+    let save_command = mounted.action("save").expect("save action").command();
+    let action_result = mounted
+        .action_result_for_command(save_command, &root)
+        .expect("save result");
+
+    if action_result.is("save") {
+        profile
+            .update_from_form_state(action_result.state())
+            .expect("profile accepts mounted state");
+    }
+
+    assert_eq!(
+        profile,
+        Profile {
+            name: "Grace".to_string()
+        }
+    );
+}
+
+#[test]
 fn mounted_ui_checked_readback_reports_missing_and_invalid_fields() {
     let result = ui()
         .form(

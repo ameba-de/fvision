@@ -5818,3 +5818,18 @@ That will turn the current analysis into a concrete, reviewable code structure.
         command was supplied
     - This remains a retained-widget snapshot, not live reconciliation or
       automatic two-way binding.
+
+2026-07-06: Mounted declarative action results
+    - OpenSpec change:
+      `openspec/changes/add-mounted-ui-action-results`.
+    - Added the next ergonomic layer over tracked declarative runtime bindings:
+      `MountedUiActionResult` combines semantic action metadata with an
+      explicit current `FormState` snapshot for a command emitted by a mounted
+      declarative UI.
+    - `MountedUi` now provides best-effort and checked action-result helpers.
+      Unknown commands return no result without attempting readback; known
+      commands use the same missing/invalid-field behavior as the existing
+      mounted state readback path.
+    - Application data updates remain explicit. Default, cancel, and custom
+      action roles are exposed as metadata, but the application decides whether
+      to commit, ignore, close, or remount.
