@@ -512,6 +512,16 @@ impl FormSpec {
         self
     }
 
+    pub(super) fn with_key_prefix(mut self, prefix: &str) -> Self {
+        for field in &mut self.fields {
+            field.prefix_key(prefix);
+        }
+        for action in &mut self.actions {
+            action.prefix_key(prefix);
+        }
+        self
+    }
+
     pub(super) fn preferred_body_height(&self) -> u16 {
         self.clone()
             .into_model()
@@ -660,6 +670,10 @@ impl FormFieldSpec {
 
     fn into_field(self) -> FormFieldBuilder {
         field(self.key, self.label, self.control.into_builder())
+    }
+
+    fn prefix_key(&mut self, prefix: &str) {
+        self.key = format!("{prefix}.{}", self.key);
     }
 }
 
@@ -1265,6 +1279,12 @@ impl FormActionSpec {
     fn apply_command_policy(&mut self, base_id: WidgetId, policy: ActionCommandPolicy) {
         if self.command.is_none() && self.action_key().is_some() {
             self.command = Some(self.command_for_policy(base_id, policy));
+        }
+    }
+
+    fn prefix_key(&mut self, prefix: &str) {
+        if let Some(key) = &mut self.key {
+            *key = format!("{prefix}.{key}");
         }
     }
 

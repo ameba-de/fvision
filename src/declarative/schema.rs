@@ -129,6 +129,11 @@ impl<'a> UiComponentInstanceSpecSchema<'a> {
     }
 
     #[must_use]
+    pub fn binding_scope(&self) -> Option<&'a str> {
+        self.component.binding_scope()
+    }
+
+    #[must_use]
     pub fn property_assignments(&self) -> &'a [UiPropertyAssignmentSpec] {
         self.component.property_assignments()
     }

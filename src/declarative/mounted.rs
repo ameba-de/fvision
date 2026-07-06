@@ -142,11 +142,30 @@ impl MountedUi {
         Ok(state)
     }
 
-    pub(super) fn push_field(&mut self, field: MountedUiField) {
+    pub(super) fn push_field(&mut self, field: MountedUiField) -> Result<(), MountedUiError> {
+        if field.key.contains('.')
+            && let Some(existing) = self.field(&field.key)
+        {
+            return Err(MountedUiError::DuplicateFieldKey {
+                key: field.key,
+                existing_widget_id: existing.widget_id,
+                new_widget_id: field.widget_id,
+            });
+        }
         self.fields.push(field);
+        Ok(())
     }
 
     pub(super) fn push_action(&mut self, action: MountedUiAction) -> Result<(), MountedUiError> {
+        if action.key.contains('.')
+            && let Some(existing) = self.action(&action.key)
+        {
+            return Err(MountedUiError::DuplicateActionKey {
+                key: action.key,
+                existing_command: existing.command,
+                new_command: action.command,
+            });
+        }
         if let Some(existing) = self.action_for_command(action.command)
             && existing.key != action.key
         {
@@ -419,6 +438,16 @@ impl MountedUiAction {
 /// Error reported while building or reading tracked declarative UI bindings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MountedUiError {
+    DuplicateFieldKey {
+        key: String,
+        existing_widget_id: WidgetId,
+        new_widget_id: WidgetId,
+    },
+    DuplicateActionKey {
+        key: String,
+        existing_command: CommandId,
+        new_command: CommandId,
+    },
     ConflictingActionCommand {
         command: CommandId,
         existing_key: String,
@@ -437,6 +466,24 @@ pub enum MountedUiError {
 impl fmt::Display for MountedUiError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::DuplicateFieldKey {
+                key,
+                existing_widget_id,
+                new_widget_id,
+            } => write!(
+                formatter,
+                "duplicate mounted declarative field key `{key}` for widgets {:?} and {:?}",
+                existing_widget_id, new_widget_id
+            ),
+            Self::DuplicateActionKey {
+                key,
+                existing_command,
+                new_command,
+            } => write!(
+                formatter,
+                "duplicate mounted declarative action key `{key}` for commands {:?} and {:?}",
+                existing_command, new_command
+            ),
             Self::ConflictingActionCommand {
                 command,
                 existing_key,
@@ -465,7 +512,10 @@ impl Error for MountedUiError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidField { source, .. } => Some(source),
-            Self::ConflictingActionCommand { .. } | Self::MissingField { .. } => None,
+            Self::DuplicateFieldKey { .. }
+            | Self::DuplicateActionKey { .. }
+            | Self::ConflictingActionCommand { .. }
+            | Self::MissingField { .. } => None,
         }
     }
 }
@@ -483,7 +533,7 @@ pub(super) fn collect_form_spec_bindings(
             base_id,
             index,
             context.clone(),
-        ));
+        ))?;
     }
     for (index, action) in form.action_specs().iter().enumerate() {
         if let Some(action) =

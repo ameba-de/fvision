@@ -2007,6 +2007,8 @@ impl UiWindowSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiComponentInstanceError {
     EmptyComponentName,
+    EmptyBindingScope,
+    InvalidBindingScope { scope: String },
     EmptyPropertyName { index: usize },
     DuplicateProperty { name: String },
 }
@@ -2015,6 +2017,10 @@ impl fmt::Display for UiComponentInstanceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::EmptyComponentName => write!(f, "empty component name"),
+            Self::EmptyBindingScope => write!(f, "empty component binding scope"),
+            Self::InvalidBindingScope { scope } => {
+                write!(f, "invalid component binding scope `{scope}`")
+            }
             Self::EmptyPropertyName { index } => {
                 write!(f, "empty component property assignment at index {index}")
             }

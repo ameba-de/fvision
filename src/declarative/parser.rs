@@ -476,8 +476,20 @@ impl FormSpecTextParser {
     fn parse_component_instance_after_keyword(
         &mut self,
     ) -> Result<UiComponentInstanceSpec, FormSpecParseError> {
+        let scope = if matches!(self.peek().kind, FormSpecTokenKind::Identifier(_))
+            && self.peek_next_is(&FormSpecTokenKind::Colon)
+        {
+            let scope = self.expect_identifier()?;
+            self.expect_symbol(FormSpecTokenKind::Colon)?;
+            Some(scope)
+        } else {
+            None
+        };
         let name = self.expect_title()?;
         let mut component = UiComponentInstanceSpec::new(name);
+        if let Some(scope) = scope {
+            component = component.key(scope);
+        }
         self.expect_symbol(FormSpecTokenKind::LBrace)?;
         while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
             if self.peek_is(&FormSpecTokenKind::Eof) {
@@ -1132,6 +1144,12 @@ impl FormSpecTextParser {
 
     fn peek_is(&self, expected: &FormSpecTokenKind) -> bool {
         std::mem::discriminant(&self.peek().kind) == std::mem::discriminant(expected)
+    }
+
+    fn peek_next_is(&self, expected: &FormSpecTokenKind) -> bool {
+        self.tokens.get(self.position + 1).is_some_and(|token| {
+            std::mem::discriminant(&token.kind) == std::mem::discriminant(expected)
+        })
     }
 
     fn peek(&self) -> &FormSpecToken {

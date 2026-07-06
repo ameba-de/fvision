@@ -2142,6 +2142,42 @@ fn ui_component_instances_are_schema_nodes_until_expanded() {
 }
 
 #[test]
+fn ui_component_instances_record_optional_binding_scopes() {
+    let instance = component_instance("ProfileView")
+        .key("profile")
+        .property(UiPropertyAssignmentSpec::string("name", "Ada"));
+    let ui = ui().component(instance.clone());
+    let schema = ui.schema();
+    let component = schema.component_schema(0).expect("component node exists");
+
+    assert_eq!(instance.binding_scope(), Some("profile"));
+    assert_eq!(component.name(), "ProfileView");
+    assert_eq!(component.binding_scope(), Some("profile"));
+    assert_eq!(
+        component.property("name").unwrap().value_text(),
+        "Ada",
+        "scope is not treated as a component property"
+    );
+    assert_eq!(
+        component_instance("ProfileView").validate(),
+        Ok(()),
+        "unscoped component instances stay valid"
+    );
+    assert_eq!(
+        component_instance("ProfileView").key("").validate(),
+        Err(UiComponentInstanceError::EmptyBindingScope)
+    );
+    assert_eq!(
+        component_instance("ProfileView")
+            .key("profile.name")
+            .validate(),
+        Err(UiComponentInstanceError::InvalidBindingScope {
+            scope: "profile.name".to_string()
+        })
+    );
+}
+
+#[test]
 fn ui_component_instances_reject_duplicate_assignments() {
     let ui = ui().component(
         component_instance("ProfileView")
@@ -2205,6 +2241,164 @@ fn component_registry_expands_instances_with_property_bindings() {
     assert!(text.contains("Profile"));
     assert!(text.contains("Grace"));
     assert!(text.contains("Logs"));
+}
+
+#[test]
+fn component_registry_scopes_repeated_instance_fields_and_actions() {
+    let profile = component("ProfileEditor")
+        .property(UiPropertySpec::string("name").default_string("Ada"))
+        .form(
+            form_spec("Profile")
+                .field(FormFieldSpec::text("name", "~N~ame", ""))
+                .action(FormActionSpec::action("save", "~S~ave").default()),
+        );
+    let registry = UiComponentRegistry::from_components([profile]).expect("registry builds");
+    let spec = ui()
+        .component(
+            component_instance("ProfileEditor")
+                .key("profile")
+                .property(UiPropertyAssignmentSpec::string("name", "Grace")),
+        )
+        .component(
+            component_instance("ProfileEditor")
+                .key("billing")
+                .property(UiPropertyAssignmentSpec::string("name", "Ada")),
+        );
+
+    let expanded = spec
+        .expand_components(&registry)
+        .expect("component instances expand");
+
+    assert_eq!(
+        expanded
+            .state_schema()
+            .map(|field| field.key().to_string())
+            .collect::<Vec<_>>(),
+        vec!["profile.name", "billing.name"]
+    );
+    assert_eq!(
+        expanded
+            .action_schema()
+            .map(|action| action.key().to_string())
+            .collect::<Vec<_>>(),
+        vec!["profile.save", "billing.save"]
+    );
+
+    let result = expanded.build_tracked().expect("tracked UI builds");
+    let (widgets, mounted) = result.into_parts();
+    let profile_save = mounted
+        .action("profile.save")
+        .expect("profile save action")
+        .clone();
+    let billing_save = mounted
+        .action("billing.save")
+        .expect("billing save action")
+        .clone();
+
+    assert!(mounted.field("profile.name").is_some());
+    assert!(mounted.field("billing.name").is_some());
+    assert_ne!(profile_save.command(), billing_save.command());
+    assert_eq!(
+        mounted
+            .action_for_command(profile_save.command())
+            .map(MountedUiAction::key),
+        Some("profile.save")
+    );
+    assert_eq!(
+        mounted
+            .action_for_command(billing_save.command())
+            .map(MountedUiAction::key),
+        Some("billing.save")
+    );
+
+    let mut root = Root::new(Rect::new(0, 0, 70, 22));
+    for widget in widgets {
+        root.push_child(widget);
+    }
+    let state = mounted.read_state(&root);
+    assert_eq!(state.get("profile.name"), Some("Grace"));
+    assert_eq!(state.get("billing.name"), Some("Ada"));
+    assert_eq!(
+        mounted
+            .action_result_for_command(profile_save.command(), &root)
+            .expect("profile action result")
+            .state()
+            .get("profile.name"),
+        Some("Grace")
+    );
+}
+
+#[test]
+fn component_registry_composes_nested_binding_scopes() {
+    let credentials = component("Credentials").form(
+        form_spec("Credentials")
+            .field(FormFieldSpec::text("user", "~U~ser", "root"))
+            .action(FormActionSpec::action("reset", "~R~eset")),
+    );
+    let settings = component("Settings").component(component_instance("Credentials").key("auth"));
+    let profile = component("Profile").component(component_instance("Credentials"));
+    let registry =
+        UiComponentRegistry::from_components([credentials, settings, profile]).expect("registry");
+    let spec = ui()
+        .component(component_instance("Settings").key("settings"))
+        .component(component_instance("Profile").key("profile"));
+
+    let expanded = spec
+        .expand_components(&registry)
+        .expect("nested component instances expand");
+
+    assert_eq!(
+        expanded
+            .state_schema()
+            .map(|field| field.key().to_string())
+            .collect::<Vec<_>>(),
+        vec!["settings.auth.user", "profile.user"]
+    );
+    assert_eq!(
+        expanded
+            .action_schema()
+            .map(|action| action.key().to_string())
+            .collect::<Vec<_>>(),
+        vec!["settings.auth.reset", "profile.reset"]
+    );
+}
+
+#[test]
+fn tracked_ui_rejects_duplicate_scoped_bindings() {
+    let field_component = component("FieldOnly")
+        .form(form_spec("Field").field(FormFieldSpec::text("name", "~N~ame", "Ada")));
+    let action_component = component("ActionOnly")
+        .form(form_spec("Action").action(FormActionSpec::action("save", "~S~ave")));
+
+    let field_registry =
+        UiComponentRegistry::from_components([field_component]).expect("registry builds");
+    let duplicate_fields = ui()
+        .component(component_instance("FieldOnly").key("profile"))
+        .component(component_instance("FieldOnly").key("profile"))
+        .expand_components(&field_registry)
+        .expect("duplicate field UI expands");
+
+    assert!(matches!(
+        duplicate_fields.build_tracked(),
+        Err(UiSpecError::InvalidRuntimeBindings {
+            source: MountedUiError::DuplicateFieldKey { .. }
+        })
+    ));
+
+    let action_registry =
+        UiComponentRegistry::from_components([action_component]).expect("registry builds");
+    let duplicate_actions = ui()
+        .component(component_instance("ActionOnly").key("profile"))
+        .component(component_instance("ActionOnly").key("profile"))
+        .expand_components(&action_registry)
+        .expect("duplicate action UI expands");
+
+    assert!(matches!(
+        duplicate_actions.build_tracked(),
+        Err(UiSpecError::InvalidRuntimeBindings {
+            source: MountedUiError::DuplicateActionKey { .. }
+        })
+    ));
 }
 
 #[test]
@@ -3832,6 +4026,39 @@ fn text_ui_spec_parser_builds_component_instance_nodes() {
             name: "ProfileView".to_string()
         }
     );
+}
+
+#[test]
+fn text_ui_spec_parser_builds_scoped_component_instance_nodes() {
+    let spec = parse_ui_spec(
+        r#"
+            ui {
+                component profile: ProfileView {
+                    name: "Ada";
+                }
+                component ProfileView {
+                    name: "Grace";
+                }
+            }
+            "#,
+    )
+    .expect("scoped component instance UI spec parses");
+
+    let scoped = spec
+        .schema()
+        .component_schema(0)
+        .expect("scoped component node exists");
+    let unscoped = spec
+        .schema()
+        .component_schema(1)
+        .expect("unscoped component node exists");
+
+    assert_eq!(scoped.name(), "ProfileView");
+    assert_eq!(scoped.binding_scope(), Some("profile"));
+    assert_eq!(scoped.property("name").unwrap().value_text(), "Ada");
+    assert_eq!(unscoped.name(), "ProfileView");
+    assert_eq!(unscoped.binding_scope(), None);
+    assert_eq!(unscoped.property("name").unwrap().value_text(), "Grace");
 }
 
 #[test]

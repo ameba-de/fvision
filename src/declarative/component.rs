@@ -421,6 +421,7 @@ impl UiPropertyAssignmentSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiComponentInstanceSpec {
     name: String,
+    binding_scope: Option<String>,
     properties: Vec<UiPropertyAssignmentSpec>,
 }
 
@@ -429,8 +430,20 @@ impl UiComponentInstanceSpec {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            binding_scope: None,
             properties: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.binding_scope = Some(key.into());
+        self
+    }
+
+    #[must_use]
+    pub fn scope(self, scope: impl Into<String>) -> Self {
+        self.key(scope)
     }
 
     #[must_use]
@@ -451,6 +464,16 @@ impl UiComponentInstanceSpec {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    #[must_use]
+    pub fn binding_scope(&self) -> Option<&str> {
+        self.binding_scope.as_deref()
+    }
+
+    #[must_use]
+    pub fn scope_value(&self) -> Option<&str> {
+        self.binding_scope()
     }
 
     #[must_use]
@@ -477,6 +500,16 @@ impl UiComponentInstanceSpec {
     pub fn validate(&self) -> Result<(), UiComponentInstanceError> {
         if self.name.is_empty() {
             return Err(UiComponentInstanceError::EmptyComponentName);
+        }
+        if let Some(scope) = self.binding_scope() {
+            if scope.is_empty() {
+                return Err(UiComponentInstanceError::EmptyBindingScope);
+            }
+            if !is_component_scope_segment(scope) {
+                return Err(UiComponentInstanceError::InvalidBindingScope {
+                    scope: scope.to_string(),
+                });
+            }
         }
         let mut names = BTreeSet::new();
         for (index, property) in self.properties.iter().enumerate() {
@@ -554,8 +587,9 @@ impl UiComponentRegistry {
 
     pub fn expand_ui(&self, ui: &UiSpec) -> Result<UiSpec, UiComponentRegistryError> {
         let mut stack = Vec::new();
+        let mut scope = Vec::new();
         Ok(UiSpec {
-            nodes: self.expand_nodes(ui.node_specs(), &mut stack)?,
+            nodes: self.expand_nodes(ui.node_specs(), &mut stack, &mut scope)?,
         })
     }
 
@@ -565,9 +599,10 @@ impl UiComponentRegistry {
     ) -> Result<UiSpec, UiComponentRegistryError> {
         validate_component_definition(component)?;
         let mut stack = vec![component.name().to_string()];
+        let mut scope = Vec::new();
         let bound = component.ui_spec().clone().bind(&component.initial_state());
         Ok(UiSpec {
-            nodes: self.expand_nodes(bound.node_specs(), &mut stack)?,
+            nodes: self.expand_nodes(bound.node_specs(), &mut stack, &mut scope)?,
         })
     }
 
@@ -575,10 +610,11 @@ impl UiComponentRegistry {
         &self,
         nodes: &[UiNodeSpec],
         stack: &mut Vec<String>,
+        scope: &mut Vec<String>,
     ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
         let mut expanded = Vec::new();
         for node in nodes {
-            expanded.extend(self.expand_node(node, stack)?);
+            expanded.extend(self.expand_node(node, stack, scope)?);
         }
         Ok(expanded)
     }
@@ -587,22 +623,23 @@ impl UiComponentRegistry {
         &self,
         node: &UiNodeSpec,
         stack: &mut Vec<String>,
+        scope: &mut Vec<String>,
     ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
         match node {
-            UiNodeSpec::Component(component) => self.expand_instance(component, stack),
-            UiNodeSpec::Form(form) => Ok(vec![UiNodeSpec::Form(form.clone())]),
+            UiNodeSpec::Component(component) => self.expand_instance(component, stack, scope),
+            UiNodeSpec::Form(form) => Ok(vec![UiNodeSpec::Form(scoped_form(form, scope))]),
             UiNodeSpec::Layout(layout) => Ok(vec![UiNodeSpec::Layout(UiLayoutSpec {
                 direction: layout.direction,
                 id: layout.id,
                 gap: layout.gap,
                 padding: layout.padding,
                 alignment: layout.alignment,
-                nodes: self.expand_nodes(layout.node_specs(), stack)?,
+                nodes: self.expand_nodes(layout.node_specs(), stack, scope)?,
             })]),
             UiNodeSpec::Section(section) => Ok(vec![UiNodeSpec::Section(UiSectionSpec {
                 title: section.title.clone(),
                 id: section.id,
-                nodes: self.expand_nodes(section.node_specs(), stack)?,
+                nodes: self.expand_nodes(section.node_specs(), stack, scope)?,
             })]),
             UiNodeSpec::Tabs(tabs) => {
                 let mut pages = Vec::with_capacity(tabs.pages.len());
@@ -612,7 +649,7 @@ impl UiComponentRegistry {
                         disabled: page.disabled,
                         shortcut: page.shortcut,
                         default_focus: page.default_focus,
-                        nodes: self.expand_nodes(page.node_specs(), stack)?,
+                        nodes: self.expand_nodes(page.node_specs(), stack, scope)?,
                     });
                 }
                 Ok(vec![UiNodeSpec::Tabs(UiTabsSpec {
@@ -629,7 +666,7 @@ impl UiComponentRegistry {
                 id: window.id,
                 bounds: window.bounds,
                 help_ctx: window.help_ctx,
-                nodes: self.expand_nodes(window.node_specs(), stack)?,
+                nodes: self.expand_nodes(window.node_specs(), stack, scope)?,
             })]),
         }
     }
@@ -638,6 +675,7 @@ impl UiComponentRegistry {
         &self,
         instance: &UiComponentInstanceSpec,
         stack: &mut Vec<String>,
+        scope: &mut Vec<String>,
     ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
         instance
             .validate()
@@ -670,10 +708,30 @@ impl UiComponentRegistry {
         }
 
         stack.push(component.name().to_string());
+        let previous_scope_len = scope.len();
+        if let Some(segment) = instance.binding_scope() {
+            scope.push(segment.to_string());
+        }
         let bound = component.ui_spec().clone().bind(&state);
-        let expanded = self.expand_nodes(bound.node_specs(), stack);
+        let expanded = self.expand_nodes(bound.node_specs(), stack, scope);
+        scope.truncate(previous_scope_len);
         stack.pop();
         expanded
+    }
+}
+
+fn scoped_form(form: &FormSpec, scope: &[String]) -> FormSpec {
+    match binding_scope_prefix(scope) {
+        Some(prefix) => form.clone().with_key_prefix(&prefix),
+        None => form.clone(),
+    }
+}
+
+fn binding_scope_prefix(scope: &[String]) -> Option<String> {
+    if scope.is_empty() {
+        None
+    } else {
+        Some(scope.join("."))
     }
 }
 
@@ -910,6 +968,15 @@ fn validate_property_assignment(
             value: value.value().to_string(),
         })
     }
+}
+
+fn is_component_scope_segment(scope: &str) -> bool {
+    let mut chars = scope.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
 }
 
 /// A full declarative UI document: component declarations plus one root UI.
