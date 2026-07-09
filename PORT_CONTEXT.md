@@ -5869,3 +5869,29 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `cargo test`
       - `openspec validate add-component-binding-scopes --strict`
       - `openspec validate declarative-ui --strict`
+
+2026-07-09: Restart point after audit follow-ups and declarative sidetrack
+    - The deep quality audit itself is complete, archived, and committed. It
+      applied four local fixes during the audit: two invariant-only `expect`
+      removals, the top-level close/render-cache cleanup, and the editor draw
+      hot-path improvement.
+    - Three audit follow-ups are also complete and archived:
+      - unsafe/FFI boundary `SAFETY:` documentation
+      - Windows native-console non-BMP fallback policy and implementation
+      - the primary public API direction for documentation and future ports
+    - The `WidgetNode` dispatch-hub finding remains intentionally deferred;
+      the audit found no measured performance problem and recommends revisiting
+      it only when a concrete feature or profile justifies the churn.
+    - Real-host validation remains open rather than an implementation finding:
+      - Windows Terminal and native console, including the Windows-only
+        `CHAR_INFO` fallback tests and visual Unicode/palette/input smoke tests
+      - Linux console plus GPM on a host with a working mouse daemon
+      - FreeBSD console plus sysmouse on a host with working mouse setup
+    - Work then took a productive declarative-UI sidetrack, all archived and
+      committed: semantic row/column layout, tracked mounted UI bindings,
+      mounted action results, action data adapters, and component binding
+      scopes.
+    - Current repository/OpenSpec state at this restart point is clean with no
+      active OpenSpec change. The recommended next decision is either to define
+      a final platform-validation/port-readiness checklist or to continue the
+      declarative layer; there is no unprocessed audit code-fix queue.
