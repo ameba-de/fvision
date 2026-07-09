@@ -936,11 +936,16 @@ impl Application {
             UiSource::DocumentFile(path) => load_ui_document(path)?
                 .expand_ui()
                 .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
-            UiSource::Component(component) => Ok(component.into_ui_spec()),
-            UiSource::ComponentText(source) => Ok(parse_component_spec(&source)
+            UiSource::Component(component) => component
+                .into_root_ui_spec()
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
+            UiSource::ComponentText(source) => parse_component_spec(&source)
                 .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?
-                .into_ui_spec()),
-            UiSource::ComponentFile(path) => Ok(load_component_spec(path)?.into_ui_spec()),
+                .into_root_ui_spec()
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
+            UiSource::ComponentFile(path) => load_component_spec(path)?
+                .into_root_ui_spec()
+                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
         }
     }
 

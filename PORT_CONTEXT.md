@@ -5895,3 +5895,47 @@ That will turn the current analysis into a concrete, reviewable code structure.
       active OpenSpec change. The recommended next decision is either to define
       a final platform-validation/port-readiness checklist or to continue the
       declarative layer; there is no unprocessed audit code-fix queue.
+
+2026-07-09: Declarative component child projection
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-09-add-component-child-projection`.
+    - Declarative components can now act as container/wrapper components with
+      one explicit default child slot:
+      - text DSL component templates place the slot with Slint-like
+        `@children` syntax
+      - builder code uses `children_slot()` / `UiNodeSpec::children_slot()`
+      - component instances accept ordered caller content through `node` and
+        `nodes`; text DSL instances accept normal semantic child statements
+        alongside `name: value;` property assignments
+    - Projection is resolved during component expansion by splicing supplied
+      semantic nodes into the slot. No slot object reaches retained widget
+      construction, mounting, event routing, drawing, or a backend.
+    - Empty projected content removes the slot without creating a phantom
+      layout item or extra gap. Supplying content to a component without a
+      slot is an explicit expansion error, and multiple slots in one template
+      are rejected.
+    - Binding ownership is deliberate:
+      - component-local property binding applies to template-owned nodes before
+        projection
+      - caller-supplied nodes are not captured by component properties with the
+        same key
+      - normal application state binding still applies after expansion
+      - the enclosing component instance scope does apply across the projection
+        boundary, so projected mounted keys remain namespaced and nested scopes
+        compose normally
+    - Projection can be nested inside layouts, sections, tab pages, windows,
+      and child content forwarded through another component instance.
+    - Recursion validation now follows component-definition dependencies. This
+      keeps direct/indirect definition cycles invalid while allowing a finite
+      caller-authored instance of a wrapper inside another instance of the same
+      wrapper.
+    - Named slots, implicit child placement, fallback slot content, macro DSL
+      component declarations, and live reconciliation remain out of scope.
+    - Validation passed after implementation:
+      - 144 targeted declarative tests
+      - full `cargo test`: 919 unit tests plus 2 doctests
+      - `cargo fmt --all --check`
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
+      - `openspec validate add-component-child-projection --strict`
+      - `openspec validate --all --strict`: 12 items passed

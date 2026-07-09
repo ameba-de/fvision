@@ -48,6 +48,7 @@ enum FormSpecTokenKind {
     Equal,
     Comma,
     Semicolon,
+    At,
     DotDot,
     Eof,
 }
@@ -69,6 +70,7 @@ impl FormSpecTokenKind {
             Self::Equal => "`=`",
             Self::Comma => "`,`",
             Self::Semicolon => "`;`",
+            Self::At => "`@`",
             Self::DotDot => "`..`",
             Self::Eof => "end of input",
         }
@@ -111,6 +113,7 @@ impl FormSpecTextLexer {
                 '=' => tokens.push(self.symbol(FormSpecTokenKind::Equal)),
                 ',' => tokens.push(self.symbol(FormSpecTokenKind::Comma)),
                 ';' => tokens.push(self.symbol(FormSpecTokenKind::Semicolon)),
+                '@' => tokens.push(self.symbol(FormSpecTokenKind::At)),
                 '.' if self.peek_next() == Some('.') => {
                     let line = self.line;
                     let column = self.column;
@@ -281,6 +284,7 @@ impl FormSpecTextLexer {
 pub(super) struct FormSpecTextParser {
     tokens: Vec<FormSpecToken>,
     position: usize,
+    in_component_template: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -294,6 +298,7 @@ impl FormSpecTextParser {
         Ok(Self {
             tokens: FormSpecTextLexer::new(source).lex()?,
             position: 0,
+            in_component_template: false,
         })
     }
 
@@ -358,8 +363,7 @@ impl FormSpecTextParser {
             if self.peek_is(&FormSpecTokenKind::Eof) {
                 return self.error("expected UI node or `}`");
             }
-            let keyword = self.expect_identifier()?;
-            spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
+            spec = spec.node(self.parse_ui_node()?);
         }
         Ok(spec)
     }
@@ -369,22 +373,39 @@ impl FormSpecTextParser {
         name: String,
     ) -> Result<UiComponentSpec, FormSpecParseError> {
         let mut component = UiComponentSpec::new(name);
+        let previous_component_template = self.in_component_template;
+        self.in_component_template = true;
         self.expect_symbol(FormSpecTokenKind::LBrace)?;
         while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
             if self.peek_is(&FormSpecTokenKind::Eof) {
                 return self.error("expected component statement or `}`");
             }
+            if self.peek_is(&FormSpecTokenKind::At) {
+                component = component.node(self.parse_ui_node()?);
+                continue;
+            }
             let keyword = self.expect_identifier()?;
-            match keyword.as_str() {
-                "property" => {
-                    component = component.property(self.parse_property_after_keyword()?);
-                }
-                _ => {
-                    component = component.node(self.parse_ui_node_after_keyword(&keyword)?);
-                }
+            if keyword == "property" {
+                component = component.property(self.parse_property_after_keyword()?);
+            } else {
+                component = component.node(self.parse_ui_node_after_keyword(&keyword)?);
             }
         }
+        self.in_component_template = previous_component_template;
         Ok(component)
+    }
+
+    fn parse_ui_node(&mut self) -> Result<UiNodeSpec, FormSpecParseError> {
+        if self.consume_symbol(&FormSpecTokenKind::At) {
+            if !self.in_component_template {
+                return self.error_at_previous("`@children` is only valid in a component template");
+            }
+            self.expect_keyword("children")?;
+            self.consume_symbol(&FormSpecTokenKind::Semicolon);
+            return Ok(UiNodeSpec::children_slot());
+        }
+        let keyword = self.expect_identifier()?;
+        self.parse_ui_node_after_keyword(&keyword)
     }
 
     fn validate_ui_spec(&self, spec: UiSpec) -> Result<UiSpec, FormSpecParseError> {
@@ -495,11 +516,22 @@ impl FormSpecTextParser {
             if self.peek_is(&FormSpecTokenKind::Eof) {
                 return self.error("expected component property assignment or `}`");
             }
+            if self.peek_is(&FormSpecTokenKind::At) {
+                component = component.node(self.parse_ui_node()?);
+                continue;
+            }
             let name = self.expect_identifier()?;
-            self.expect_symbol(FormSpecTokenKind::Colon)?;
-            let value = self.expect_property_value()?;
-            self.expect_symbol(FormSpecTokenKind::Semicolon)?;
-            component = component.property(UiPropertyAssignmentSpec::new(name, value));
+            if self.consume_symbol(&FormSpecTokenKind::Colon) {
+                let value = self.expect_property_value()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                component = component.property(UiPropertyAssignmentSpec::new(name, value));
+            } else if is_ui_node_keyword(&name) {
+                component = component.node(self.parse_ui_node_after_keyword(&name)?);
+            } else {
+                return self.error_at_previous(format!(
+                    "expected component property assignment or child node, found `{name}`"
+                ));
+            }
         }
         Ok(component)
     }
@@ -513,6 +545,10 @@ impl FormSpecTextParser {
         while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
             if self.peek_is(&FormSpecTokenKind::Eof) {
                 return self.error("expected layout statement or `}`");
+            }
+            if self.peek_is(&FormSpecTokenKind::At) {
+                spec = spec.node(self.parse_ui_node()?);
+                continue;
             }
             let keyword = self.expect_identifier()?;
             match keyword.as_str() {
@@ -597,6 +633,10 @@ impl FormSpecTextParser {
             if self.peek_is(&FormSpecTokenKind::Eof) {
                 return self.error("expected section statement or `}`");
             }
+            if self.peek_is(&FormSpecTokenKind::At) {
+                spec = spec.node(self.parse_ui_node()?);
+                continue;
+            }
             let keyword = self.expect_identifier()?;
             match keyword.as_str() {
                 "id" => {
@@ -658,6 +698,10 @@ impl FormSpecTextParser {
             if self.peek_is(&FormSpecTokenKind::Eof) {
                 return self.error("expected tab page statement or `}`");
             }
+            if self.peek_is(&FormSpecTokenKind::At) {
+                page = page.node(self.parse_ui_node()?);
+                continue;
+            }
             let keyword = self.expect_identifier()?;
             match keyword.as_str() {
                 "disabled" => {
@@ -694,6 +738,10 @@ impl FormSpecTextParser {
         while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
             if self.peek_is(&FormSpecTokenKind::Eof) {
                 return self.error("expected window statement or `}`");
+            }
+            if self.peek_is(&FormSpecTokenKind::At) {
+                spec = spec.node(self.parse_ui_node()?);
+                continue;
             }
             let keyword = self.expect_identifier()?;
             match keyword.as_str() {

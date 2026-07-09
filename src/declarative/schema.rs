@@ -138,6 +138,19 @@ impl<'a> UiComponentInstanceSpecSchema<'a> {
         self.component.property_assignments()
     }
 
+    #[must_use]
+    pub fn node_specs(&self) -> &'a [UiNodeSpec] {
+        self.component.node_specs()
+    }
+
+    pub fn node_schema(&self) -> impl Iterator<Item = UiNodeSchema<'a>> {
+        self.component
+            .node_specs()
+            .iter()
+            .enumerate()
+            .map(|(index, node)| UiNodeSchema::new(index, node))
+    }
+
     pub fn property_schema(&self) -> impl Iterator<Item = UiPropertyAssignmentSpecSchema<'a>> {
         self.component
             .property_assignments()
@@ -326,7 +339,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn form_schema(&self) -> Option<FormSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Form(form) => Some(FormSpecSchema::from_spec(form)),
-            UiNodeSpec::Component(_)
+            UiNodeSpec::ChildrenSlot
+            | UiNodeSpec::Component(_)
             | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
@@ -341,7 +355,8 @@ impl<'a> UiNodeSchema<'a> {
             UiNodeSpec::Component(component) => {
                 Some(UiComponentInstanceSpecSchema::from_spec(component))
             }
-            UiNodeSpec::Section(_)
+            UiNodeSpec::ChildrenSlot
+            | UiNodeSpec::Section(_)
             | UiNodeSpec::Layout(_)
             | UiNodeSpec::Tabs(_)
             | UiNodeSpec::Text(_)
@@ -354,7 +369,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn layout_schema(&self) -> Option<UiLayoutSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Layout(layout) => Some(UiLayoutSpecSchema::from_spec(layout)),
-            UiNodeSpec::Component(_)
+            UiNodeSpec::ChildrenSlot
+            | UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
             | UiNodeSpec::Section(_)
             | UiNodeSpec::Tabs(_)
@@ -367,7 +383,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn section_schema(&self) -> Option<UiSectionSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Section(section) => Some(UiSectionSpecSchema::from_spec(section)),
-            UiNodeSpec::Component(_)
+            UiNodeSpec::ChildrenSlot
+            | UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
             | UiNodeSpec::Layout(_)
             | UiNodeSpec::Tabs(_)
@@ -380,7 +397,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn tabs_schema(&self) -> Option<UiTabsSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Tabs(tabs) => Some(UiTabsSpecSchema::from_spec(tabs)),
-            UiNodeSpec::Component(_)
+            UiNodeSpec::ChildrenSlot
+            | UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
             | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
@@ -393,7 +411,8 @@ impl<'a> UiNodeSchema<'a> {
     pub fn text_schema(&self) -> Option<UiTextSpecSchema<'a>> {
         match self.node {
             UiNodeSpec::Text(text) => Some(UiTextSpecSchema::from_spec(text)),
-            UiNodeSpec::Component(_)
+            UiNodeSpec::ChildrenSlot
+            | UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
             | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
@@ -405,7 +424,8 @@ impl<'a> UiNodeSchema<'a> {
     #[must_use]
     pub fn window_schema(&self) -> Option<UiWindowSpecSchema<'a>> {
         match self.node {
-            UiNodeSpec::Component(_)
+            UiNodeSpec::ChildrenSlot
+            | UiNodeSpec::Component(_)
             | UiNodeSpec::Form(_)
             | UiNodeSpec::Layout(_)
             | UiNodeSpec::Section(_)
@@ -417,7 +437,7 @@ impl<'a> UiNodeSchema<'a> {
 
     pub fn state_schema(self) -> std::vec::IntoIter<UiStateField<'a>> {
         let fields = match self.node {
-            UiNodeSpec::Component(_) => Vec::new(),
+            UiNodeSpec::ChildrenSlot | UiNodeSpec::Component(_) => Vec::new(),
             UiNodeSpec::Form(form) => form
                 .state_schema()
                 .map(move |field| UiStateField::new(self.index, self.kind(), form.title(), field))
@@ -453,7 +473,7 @@ impl<'a> UiNodeSchema<'a> {
 
     pub fn action_schema(self) -> std::vec::IntoIter<UiActionBinding<'a>> {
         let actions = match self.node {
-            UiNodeSpec::Component(_) => Vec::new(),
+            UiNodeSpec::ChildrenSlot | UiNodeSpec::Component(_) => Vec::new(),
             UiNodeSpec::Form(form) => form
                 .action_schema()
                 .map(move |action| {

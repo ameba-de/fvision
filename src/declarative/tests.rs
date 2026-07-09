@@ -2428,6 +2428,386 @@ fn component_registry_expands_nested_instances() {
 }
 
 #[test]
+fn component_child_projection_model_and_schema_are_explicit() {
+    let instance = component_instance("Wrapper")
+        .property(UiPropertyAssignmentSpec::string("title", "Account"))
+        .nodes([
+            UiNodeSpec::text(UiTextSpec::new("First")),
+            UiNodeSpec::form(form_spec("Body")),
+        ]);
+    let schema = instance.schema();
+
+    assert_eq!(
+        instance
+            .node_specs()
+            .iter()
+            .map(UiNodeSpec::kind)
+            .collect::<Vec<_>>(),
+        vec![UiNodeKind::Text, UiNodeKind::Form]
+    );
+    assert_eq!(
+        schema
+            .node_schema()
+            .map(|node| (node.index(), node.kind()))
+            .collect::<Vec<_>>(),
+        vec![(0, UiNodeKind::Text), (1, UiNodeKind::Form)]
+    );
+    assert_eq!(schema.property_assignments().len(), 1);
+
+    let wrapper = component("Wrapper").column(
+        column()
+            .text(UiTextSpec::new("Before"))
+            .node(children_slot())
+            .text(UiTextSpec::new("After")),
+    );
+    assert_eq!(children_slot().kind(), UiNodeKind::ChildrenSlot);
+    assert!(wrapper.validate().is_ok());
+    let layout = wrapper
+        .node_schema()
+        .next()
+        .and_then(|node| node.layout_schema())
+        .expect("wrapper layout");
+    assert_eq!(
+        layout
+            .node_schema()
+            .map(|node| node.kind())
+            .collect::<Vec<_>>(),
+        vec![UiNodeKind::Text, UiNodeKind::ChildrenSlot, UiNodeKind::Text]
+    );
+    assert_eq!(
+        ui().node(children_slot()).validate(),
+        Err(UiSpecError::UnresolvedChildrenSlot { index: 0 })
+    );
+}
+
+#[test]
+fn text_component_children_project_in_order_and_empty_slots_disappear() {
+    let document = parse_ui_document(
+        r#"
+            component Wrapper {
+                property string title = "Default";
+                column {
+                    text "Before";
+                    @children
+                    text "After";
+                }
+            }
+            ui {
+                component panel: Wrapper {
+                    title: "Account";
+                    text "First";
+                    form "Body" {
+                        text name: "~N~ame" = "Ada";
+                    }
+                }
+                component Wrapper {
+                    title: "Empty";
+                }
+            }
+            "#,
+    )
+    .expect("container component document parses");
+
+    let authored = document
+        .ui_spec()
+        .schema()
+        .component_schema(0)
+        .expect("first wrapper instance");
+    assert_eq!(authored.binding_scope(), Some("panel"));
+    assert_eq!(authored.property("title").unwrap().value_text(), "Account");
+    assert_eq!(
+        authored
+            .node_schema()
+            .map(|node| node.kind())
+            .collect::<Vec<_>>(),
+        vec![UiNodeKind::Text, UiNodeKind::Form]
+    );
+
+    let expanded = document.expand_ui().expect("children project");
+    assert_eq!(expanded.len(), 2);
+    let populated = expanded.node_specs()[0]
+        .layout_spec()
+        .expect("populated wrapper layout");
+    assert_eq!(
+        populated
+            .node_specs()
+            .iter()
+            .map(UiNodeSpec::kind)
+            .collect::<Vec<_>>(),
+        vec![
+            UiNodeKind::Text,
+            UiNodeKind::Text,
+            UiNodeKind::Form,
+            UiNodeKind::Text
+        ]
+    );
+    assert_eq!(
+        populated.node_specs()[1].text_spec().unwrap().text(),
+        "First"
+    );
+    let empty = expanded.node_specs()[1]
+        .layout_spec()
+        .expect("empty wrapper layout");
+    assert_eq!(
+        empty
+            .node_specs()
+            .iter()
+            .map(UiNodeSpec::kind)
+            .collect::<Vec<_>>(),
+        vec![UiNodeKind::Text, UiNodeKind::Text]
+    );
+}
+
+#[test]
+fn projected_children_keep_caller_values_and_inherit_component_scope() {
+    let wrapper = component("Wrapper")
+        .property(UiPropertySpec::string("name").default_string("Template"))
+        .form(form_spec("Template").field(FormFieldSpec::text("name", "~N~ame", "")))
+        .node(children_slot());
+    let nested = component("Nested").form(
+        form_spec("Nested")
+            .field(FormFieldSpec::text("value", "~V~alue", "nested"))
+            .action(FormActionSpec::action("apply", "~A~pply")),
+    );
+    let registry =
+        UiComponentRegistry::from_components([wrapper, nested]).expect("component registry");
+    let spec = ui().component(
+        component_instance("Wrapper")
+            .key("panel")
+            .node(UiNodeSpec::form(
+                form_spec("Caller")
+                    .field(FormFieldSpec::text("name", "~N~ame", "Caller"))
+                    .action(FormActionSpec::action("save", "~S~ave")),
+            ))
+            .node(UiNodeSpec::component(
+                component_instance("Nested").key("editor"),
+            )),
+    );
+
+    let expanded = spec.expand_components(&registry).expect("wrapper expands");
+    let forms = expanded
+        .node_specs()
+        .iter()
+        .filter_map(UiNodeSpec::form_spec)
+        .collect::<Vec<_>>();
+    assert_eq!(forms[0].initial_state().get("panel.name"), Some("Template"));
+    assert_eq!(forms[1].initial_state().get("panel.name"), Some("Caller"));
+    assert_eq!(
+        expanded
+            .state_schema()
+            .map(|field| field.key().to_string())
+            .collect::<Vec<_>>(),
+        vec!["panel.name", "panel.name", "panel.editor.value"]
+    );
+    assert_eq!(
+        expanded
+            .action_schema()
+            .map(|action| action.key().to_string())
+            .collect::<Vec<_>>(),
+        vec!["panel.save", "panel.editor.apply"]
+    );
+
+    let mut app_state = FormState::new();
+    app_state.set("panel.name", "Application");
+    let rebound = expanded.bind(&app_state);
+    let rebound_forms = rebound
+        .node_specs()
+        .iter()
+        .filter_map(UiNodeSpec::form_spec)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        rebound_forms[1].initial_state().get("panel.name"),
+        Some("Application")
+    );
+}
+
+#[test]
+fn component_children_forward_through_nested_container_slots() {
+    let inner = component("Inner").column(
+        column()
+            .text(UiTextSpec::new("Inner before"))
+            .node(children_slot())
+            .text(UiTextSpec::new("Inner after")),
+    );
+    let outer = component("Outer").component(
+        component_instance("Inner")
+            .node(UiNodeSpec::text(UiTextSpec::new("Outer fixed")))
+            .node(children_slot()),
+    );
+    let registry = UiComponentRegistry::from_components([inner, outer]).expect("registry");
+    let expanded = ui()
+        .component(
+            component_instance("Outer").node(UiNodeSpec::text(UiTextSpec::new("Caller body"))),
+        )
+        .expand_components(&registry)
+        .expect("forwarded projection expands");
+    let layout = expanded.node_specs()[0]
+        .layout_spec()
+        .expect("inner layout remains");
+    assert_eq!(
+        layout
+            .node_specs()
+            .iter()
+            .filter_map(UiNodeSpec::text_spec)
+            .map(UiTextSpec::text)
+            .collect::<Vec<_>>(),
+        vec!["Inner before", "Outer fixed", "Caller body", "Inner after"]
+    );
+}
+
+#[test]
+fn projected_slot_can_live_inside_window_tabs_and_section() {
+    let deep = component("Deep").window(UiWindowSpec::new("Shell").tabs(UiTabsSpec::new().page(
+        UiTabPageSpec::new("Page").section(UiSectionSpec::new("Section").node(children_slot())),
+    )));
+    let registry = UiComponentRegistry::from_components([deep]).expect("registry");
+    let expanded = ui()
+        .component(
+            component_instance("Deep")
+                .node(UiNodeSpec::text(UiTextSpec::new("Deep caller content"))),
+        )
+        .expand_components(&registry)
+        .expect("deep projection expands");
+
+    let window = expanded.node_specs()[0].window_spec().expect("window");
+    let tabs = window.node_specs()[0].tabs_spec().expect("tabs");
+    let section = tabs.page_specs()[0].node_specs()[0]
+        .section_spec()
+        .expect("section");
+    assert_eq!(
+        section.node_specs()[0].text_spec().unwrap().text(),
+        "Deep caller content"
+    );
+}
+
+#[test]
+fn projected_scoped_bindings_mount_and_reject_duplicates() {
+    let wrapper = component("Wrapper").node(children_slot());
+    let registry = UiComponentRegistry::from_components([wrapper]).expect("registry");
+    let projected = ui()
+        .component(
+            component_instance("Wrapper")
+                .key("panel")
+                .node(UiNodeSpec::form(
+                    form_spec("Body")
+                        .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                        .action(FormActionSpec::action("save", "~S~ave")),
+                )),
+        )
+        .expand_components(&registry)
+        .expect("scoped projection expands");
+    let result = projected.build_tracked().expect("projected bindings mount");
+    let (_, mounted) = result.into_parts();
+    assert!(mounted.field("panel.name").is_some());
+    assert!(mounted.action("panel.save").is_some());
+
+    let duplicates = ui()
+        .component(component_instance("Wrapper").key("panel").nodes([
+            UiNodeSpec::form(
+                form_spec("First").field(FormFieldSpec::text("name", "~N~ame", "Ada")),
+            ),
+            UiNodeSpec::form(
+                form_spec("Second").field(FormFieldSpec::text("name", "~N~ame", "Grace")),
+            ),
+        ]))
+        .expand_components(&registry)
+        .expect("duplicate projection expands before mounting");
+    assert!(matches!(
+        duplicates.build_tracked(),
+        Err(UiSpecError::InvalidRuntimeBindings {
+            source: MountedUiError::DuplicateFieldKey { .. }
+        })
+    ));
+}
+
+#[test]
+fn finite_same_wrapper_nesting_is_not_a_definition_cycle() {
+    let wrapper = component("Wrapper").column(
+        column()
+            .text(UiTextSpec::new("Frame"))
+            .node(children_slot()),
+    );
+    let registry = UiComponentRegistry::from_components([wrapper]).expect("registry");
+    let expanded = ui()
+        .component(component_instance("Wrapper").node(UiNodeSpec::component(
+            component_instance("Wrapper").node(UiNodeSpec::text(UiTextSpec::new("Nested body"))),
+        )))
+        .expand_components(&registry)
+        .expect("finite wrapper nesting expands");
+
+    let outer = expanded.node_specs()[0]
+        .layout_spec()
+        .expect("outer wrapper layout");
+    let inner = outer.node_specs()[1]
+        .layout_spec()
+        .expect("inner wrapper layout");
+    assert_eq!(
+        inner.node_specs()[1].text_spec().unwrap().text(),
+        "Nested body"
+    );
+}
+
+#[test]
+fn component_child_projection_rejects_invalid_slot_contracts() {
+    let duplicate = component("Duplicate")
+        .node(children_slot())
+        .column(column().node(children_slot()));
+    assert_eq!(
+        duplicate.validate(),
+        Err(UiSpecError::MultipleChildrenSlots { count: 2 })
+    );
+
+    let leaf_registry =
+        UiComponentRegistry::from_components([component("Leaf").text(UiTextSpec::new("Leaf"))])
+            .expect("leaf registry");
+    assert_eq!(
+        ui().component(
+            component_instance("Leaf").node(UiNodeSpec::text(UiTextSpec::new("Unexpected")))
+        )
+        .expand_components(&leaf_registry),
+        Err(UiComponentRegistryError::ComponentDoesNotAcceptChildren {
+            component: "Leaf".to_string()
+        })
+    );
+
+    let root_slot_error = parse_ui_spec("ui { @children }").expect_err("root slot is invalid");
+    assert!(
+        root_slot_error
+            .message()
+            .contains("only valid in a component template")
+    );
+    let duplicate_error =
+        parse_component_spec("component Duplicate { @children column { @children } }")
+            .expect_err("duplicate slots are invalid");
+    assert!(duplicate_error.message().contains("declares 2 child slots"));
+
+    let direct = component("Direct")
+        .text(UiTextSpec::new("Fixed"))
+        .node(children_slot());
+    assert_eq!(
+        direct.build().expect("empty direct slot disappears").len(),
+        1
+    );
+}
+
+#[test]
+fn indirect_component_definition_cycles_remain_invalid() {
+    let registry = UiComponentRegistry::from_components([
+        component("A").component(component_instance("B")),
+        component("B").component(component_instance("A")),
+    ])
+    .expect("definitions register before reachable cycle analysis");
+
+    assert_eq!(
+        ui().component(component_instance("A"))
+            .expand_components(&registry),
+        Err(UiComponentRegistryError::RecursiveComponent {
+            name: "A".to_string()
+        })
+    );
+}
+
+#[test]
 fn semantic_window_children_lower_sections_tabs_text_and_nested_windows() {
     let spec = ui().window(
         UiWindowSpec::new("Workspace")

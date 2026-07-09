@@ -223,6 +223,10 @@ impl UiSpec {
 /// One semantic node in a [`UiSpec`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiNodeSpec {
+    /// Default caller-content slot in a component template.
+    ///
+    /// Component expansion replaces this node before retained widget lowering.
+    ChildrenSlot,
     Component(UiComponentInstanceSpec),
     Form(FormSpec),
     Layout(UiLayoutSpec),
@@ -233,6 +237,11 @@ pub enum UiNodeSpec {
 }
 
 impl UiNodeSpec {
+    #[must_use]
+    pub const fn children_slot() -> Self {
+        Self::ChildrenSlot
+    }
+
     #[must_use]
     pub const fn component(component: UiComponentInstanceSpec) -> Self {
         Self::Component(component)
@@ -271,6 +280,7 @@ impl UiNodeSpec {
     #[must_use]
     pub const fn kind(&self) -> UiNodeKind {
         match self {
+            Self::ChildrenSlot => UiNodeKind::ChildrenSlot,
             Self::Component(_) => UiNodeKind::Component,
             Self::Form(_) => UiNodeKind::Form,
             Self::Layout(_) => UiNodeKind::Layout,
@@ -285,7 +295,8 @@ impl UiNodeSpec {
     pub const fn component_spec(&self) -> Option<&UiComponentInstanceSpec> {
         match self {
             Self::Component(component) => Some(component),
-            Self::Form(_)
+            Self::ChildrenSlot
+            | Self::Form(_)
             | Self::Layout(_)
             | Self::Section(_)
             | Self::Tabs(_)
@@ -298,7 +309,8 @@ impl UiNodeSpec {
     pub const fn form_spec(&self) -> Option<&FormSpec> {
         match self {
             Self::Form(form) => Some(form),
-            Self::Component(_)
+            Self::ChildrenSlot
+            | Self::Component(_)
             | Self::Layout(_)
             | Self::Section(_)
             | Self::Tabs(_)
@@ -311,7 +323,8 @@ impl UiNodeSpec {
     pub const fn layout_spec(&self) -> Option<&UiLayoutSpec> {
         match self {
             Self::Layout(layout) => Some(layout),
-            Self::Component(_)
+            Self::ChildrenSlot
+            | Self::Component(_)
             | Self::Form(_)
             | Self::Section(_)
             | Self::Tabs(_)
@@ -324,7 +337,8 @@ impl UiNodeSpec {
     pub const fn section_spec(&self) -> Option<&UiSectionSpec> {
         match self {
             Self::Section(section) => Some(section),
-            Self::Component(_)
+            Self::ChildrenSlot
+            | Self::Component(_)
             | Self::Form(_)
             | Self::Layout(_)
             | Self::Tabs(_)
@@ -337,7 +351,8 @@ impl UiNodeSpec {
     pub const fn tabs_spec(&self) -> Option<&UiTabsSpec> {
         match self {
             Self::Tabs(tabs) => Some(tabs),
-            Self::Component(_)
+            Self::ChildrenSlot
+            | Self::Component(_)
             | Self::Form(_)
             | Self::Layout(_)
             | Self::Section(_)
@@ -350,7 +365,8 @@ impl UiNodeSpec {
     pub const fn text_spec(&self) -> Option<&UiTextSpec> {
         match self {
             Self::Text(text) => Some(text),
-            Self::Component(_)
+            Self::ChildrenSlot
+            | Self::Component(_)
             | Self::Form(_)
             | Self::Layout(_)
             | Self::Section(_)
@@ -363,7 +379,8 @@ impl UiNodeSpec {
     pub const fn window_spec(&self) -> Option<&UiWindowSpec> {
         match self {
             Self::Window(window) => Some(window),
-            Self::Component(_)
+            Self::ChildrenSlot
+            | Self::Component(_)
             | Self::Form(_)
             | Self::Layout(_)
             | Self::Section(_)
@@ -375,7 +392,8 @@ impl UiNodeSpec {
     #[must_use]
     pub fn bind(self, state: &FormState) -> Self {
         match self {
-            Self::Component(component) => Self::Component(component),
+            Self::ChildrenSlot => Self::ChildrenSlot,
+            Self::Component(component) => Self::Component(component.bind_nodes(state)),
             Self::Form(form) => Self::Form(form.bind(state)),
             Self::Layout(layout) => Self::Layout(layout.bind(state)),
             Self::Section(section) => Self::Section(section.bind(state)),
@@ -387,7 +405,8 @@ impl UiNodeSpec {
 
     pub fn bind_checked(self, state: &FormState) -> Result<Self, FormDataError> {
         match self {
-            Self::Component(component) => Ok(Self::Component(component)),
+            Self::ChildrenSlot => Ok(Self::ChildrenSlot),
+            Self::Component(component) => Ok(Self::Component(component.bind_nodes_checked(state)?)),
             Self::Form(form) => Ok(Self::Form(form.bind_checked(state)?)),
             Self::Layout(layout) => Ok(Self::Layout(layout.bind_checked(state)?)),
             Self::Section(section) => Ok(Self::Section(section.bind_checked(state)?)),
@@ -399,7 +418,8 @@ impl UiNodeSpec {
 
     pub fn validate_state(&self, state: &FormState) -> Result<(), FormDataError> {
         match self {
-            Self::Component(_) => Ok(()),
+            Self::ChildrenSlot => Ok(()),
+            Self::Component(component) => component.validate_node_state(state),
             Self::Form(form) => form.validate_state(state),
             Self::Layout(layout) => layout.validate_state(state),
             Self::Section(section) => section.validate_state(state),
@@ -409,8 +429,9 @@ impl UiNodeSpec {
         }
     }
 
-    fn validate_at(&self, index: usize) -> Result<(), UiSpecError> {
+    pub(super) fn validate_at(&self, index: usize) -> Result<(), UiSpecError> {
         match self {
+            Self::ChildrenSlot => Err(UiSpecError::UnresolvedChildrenSlot { index }),
             Self::Component(component) => component
                 .validate()
                 .map_err(|source| UiSpecError::InvalidComponent { index, source }),
@@ -451,6 +472,7 @@ impl UiNodeSpec {
 
     pub fn build(self) -> Result<WidgetNode, UiSpecError> {
         match self {
+            Self::ChildrenSlot => Err(UiSpecError::UnresolvedChildrenSlot { index: 0 }),
             Self::Component(component) => Err(UiSpecError::UnresolvedComponent {
                 index: 0,
                 name: component.name().to_string(),
@@ -473,6 +495,7 @@ impl UiNodeSpec {
 
     fn build_at(self, index: usize) -> Result<WidgetNode, UiSpecError> {
         match self {
+            Self::ChildrenSlot => Err(UiSpecError::UnresolvedChildrenSlot { index }),
             Self::Component(component) => Err(UiSpecError::UnresolvedComponent {
                 index,
                 name: component.name().to_string(),
@@ -520,6 +543,7 @@ impl UiNodeSpec {
 
     fn with_tracked_action_commands_at(self, index: usize) -> Result<Self, UiSpecError> {
         match self {
+            Self::ChildrenSlot => Err(UiSpecError::UnresolvedChildrenSlot { index }),
             Self::Component(component) => Ok(Self::Component(component)),
             Self::Form(form) => Ok(Self::Form(
                 form.with_action_command_policy(ActionCommandPolicy::TrackedModeless),
@@ -564,6 +588,7 @@ impl UiNodeSpec {
         index: usize,
     ) -> Result<(), UiSpecError> {
         match self {
+            Self::ChildrenSlot => Err(UiSpecError::UnresolvedChildrenSlot { index }),
             Self::Component(component) => Err(UiSpecError::UnresolvedComponent {
                 index,
                 name: component.name().to_string(),
@@ -629,6 +654,7 @@ impl From<UiWindowSpec> for UiNodeSpec {
 /// Semantic node kinds supported by [`UiSpec`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiNodeKind {
+    ChildrenSlot,
     Component,
     Form,
     Layout,
@@ -2008,9 +2034,19 @@ impl UiWindowSpec {
 pub enum UiComponentInstanceError {
     EmptyComponentName,
     EmptyBindingScope,
-    InvalidBindingScope { scope: String },
-    EmptyPropertyName { index: usize },
-    DuplicateProperty { name: String },
+    InvalidBindingScope {
+        scope: String,
+    },
+    EmptyPropertyName {
+        index: usize,
+    },
+    DuplicateProperty {
+        name: String,
+    },
+    InvalidChild {
+        index: usize,
+        source: Box<UiSpecError>,
+    },
 }
 
 impl fmt::Display for UiComponentInstanceError {
@@ -2027,15 +2063,35 @@ impl fmt::Display for UiComponentInstanceError {
             Self::DuplicateProperty { name } => {
                 write!(f, "duplicate component property assignment `{name}`")
             }
+            Self::InvalidChild { index, source } => {
+                write!(f, "invalid component child at index {index}: {source}")
+            }
         }
     }
 }
 
-impl Error for UiComponentInstanceError {}
+impl Error for UiComponentInstanceError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::InvalidChild { source, .. } => Some(source),
+            Self::EmptyComponentName
+            | Self::EmptyBindingScope
+            | Self::InvalidBindingScope { .. }
+            | Self::EmptyPropertyName { .. }
+            | Self::DuplicateProperty { .. } => None,
+        }
+    }
+}
 
 /// Validation/build error for a semantic declarative UI specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiSpecError {
+    UnresolvedChildrenSlot {
+        index: usize,
+    },
+    MultipleChildrenSlots {
+        count: usize,
+    },
     InvalidComponent {
         index: usize,
         source: UiComponentInstanceError,
@@ -2076,6 +2132,15 @@ pub enum UiSpecError {
 impl fmt::Display for UiSpecError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnresolvedChildrenSlot { index } => {
+                write!(f, "unresolved component child slot at index {index}")
+            }
+            Self::MultipleChildrenSlots { count } => {
+                write!(
+                    f,
+                    "component template declares {count} child slots; expected at most one"
+                )
+            }
             Self::InvalidComponent { index, source } => {
                 write!(f, "invalid component node at index {index}: {source}")
             }
@@ -2113,6 +2178,7 @@ impl fmt::Display for UiSpecError {
 impl Error for UiSpecError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
+            Self::UnresolvedChildrenSlot { .. } | Self::MultipleChildrenSlots { .. } => None,
             Self::InvalidComponent { source, .. } => Some(source),
             Self::InvalidForm { source, .. } => Some(source),
             Self::InvalidLayout { source, .. } => Some(source),

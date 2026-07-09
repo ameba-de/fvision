@@ -100,6 +100,15 @@ pub fn component_instance(name: impl Into<String>) -> UiComponentInstanceSpec {
     UiComponentInstanceSpec::new(name)
 }
 
+/// Creates the default caller-content slot for a declarative component.
+///
+/// The slot is valid only inside a component definition and is eliminated
+/// during component expansion before retained widgets are built.
+#[must_use]
+pub const fn children_slot() -> UiNodeSpec {
+    UiNodeSpec::children_slot()
+}
+
 /// Creates a semantic vertical layout container.
 #[must_use]
 pub const fn column() -> UiLayoutSpec {
@@ -134,8 +143,9 @@ pub fn parse_ui_spec(source: &str) -> Result<UiSpec, FormSpecParseError> {
 /// Parses a named component in the text declarative UI DSL.
 ///
 /// Components are named [`UiSpec`] roots. They do not introduce a second
-/// runtime; they provide a stable declaration boundary for future properties,
-/// generated adapters, callbacks, and reusable DSL files.
+/// runtime; they provide a stable declaration boundary for properties and
+/// reusable DSL files. Container components may place `@children` in their
+/// template to project semantic child nodes supplied by an instance.
 pub fn parse_component_spec(source: &str) -> Result<UiComponentSpec, FormSpecParseError> {
     FormSpecTextParser::new(source)?.parse_component()
 }
@@ -446,6 +456,9 @@ fn build_semantic_nodes_into_window_at(
             next_y += i32::from(gap);
         }
         match node {
+            UiNodeSpec::ChildrenSlot => {
+                return Err(UiSpecError::UnresolvedChildrenSlot { index });
+            }
             UiNodeSpec::Component(component) => {
                 return Err(UiSpecError::UnresolvedComponent {
                     index,
@@ -563,6 +576,9 @@ fn build_semantic_nodes_into_children_at(
             next_y += i32::from(gap);
         }
         match node {
+            UiNodeSpec::ChildrenSlot => {
+                return Err(UiSpecError::UnresolvedChildrenSlot { index });
+            }
             UiNodeSpec::Component(component) => {
                 return Err(UiSpecError::UnresolvedComponent {
                     index,
@@ -691,6 +707,7 @@ fn preferred_semantic_nodes_height_with_gap(nodes: &[UiNodeSpec], width: u16, ga
 
 fn preferred_semantic_node_height(node: &UiNodeSpec, width: u16) -> u16 {
     match node {
+        UiNodeSpec::ChildrenSlot => 0,
         UiNodeSpec::Component(_) => 1,
         UiNodeSpec::Form(form) => form.preferred_body_height(),
         UiNodeSpec::Layout(layout) => layout.preferred_height(width),

@@ -134,15 +134,30 @@ impl UiComponentSpec {
     }
 
     pub fn validate(&self) -> Result<(), UiSpecError> {
-        self.ui.validate()
+        let slot_count = component_slot_count(self);
+        if slot_count > 1 {
+            return Err(UiSpecError::MultipleChildrenSlots { count: slot_count });
+        }
+        UiSpec {
+            nodes: project_nodes(self.node_specs(), &[]),
+        }
+        .validate()
     }
 
     pub fn build(self) -> Result<Vec<WidgetNode>, UiSpecError> {
-        self.ui.build()
+        self.validate()?;
+        UiSpec {
+            nodes: project_nodes(self.node_specs(), &[]),
+        }
+        .build()
     }
 
     pub fn build_into_root(self, root: &mut Root) -> Result<(), UiSpecError> {
-        self.ui.build_into_root(root)
+        self.validate()?;
+        UiSpec {
+            nodes: project_nodes(self.node_specs(), &[]),
+        }
+        .build_into_root(root)
     }
 
     pub fn expand_components(
@@ -188,6 +203,13 @@ impl UiComponentSpec {
     #[must_use]
     pub fn into_ui_spec(self) -> UiSpec {
         self.ui
+    }
+
+    pub(crate) fn into_root_ui_spec(self) -> Result<UiSpec, UiSpecError> {
+        self.validate()?;
+        Ok(UiSpec {
+            nodes: project_nodes(self.node_specs(), &[]),
+        })
     }
 
     #[must_use]
@@ -418,11 +440,16 @@ impl UiPropertyAssignmentSpec {
 }
 
 /// A semantic node that instantiates a named UI component.
+///
+/// Property assignments bind the component's own template. Nodes added with
+/// [`Self::node`] or [`Self::nodes`] remain caller-owned and are projected at
+/// the component's [`children_slot`] during registry expansion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiComponentInstanceSpec {
     name: String,
     binding_scope: Option<String>,
     properties: Vec<UiPropertyAssignmentSpec>,
+    nodes: Vec<UiNodeSpec>,
 }
 
 impl UiComponentInstanceSpec {
@@ -432,6 +459,7 @@ impl UiComponentInstanceSpec {
             name: name.into(),
             binding_scope: None,
             properties: Vec::new(),
+            nodes: Vec::new(),
         }
     }
 
@@ -461,6 +489,20 @@ impl UiComponentInstanceSpec {
         self
     }
 
+    /// Adds one caller-owned semantic child to project into this component.
+    #[must_use]
+    pub fn node(mut self, node: UiNodeSpec) -> Self {
+        self.nodes.push(node);
+        self
+    }
+
+    /// Adds caller-owned semantic children in projection order.
+    #[must_use]
+    pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
+        self.nodes.extend(nodes);
+        self
+    }
+
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
@@ -479,6 +521,42 @@ impl UiComponentInstanceSpec {
     #[must_use]
     pub fn property_assignments(&self) -> &[UiPropertyAssignmentSpec] {
         &self.properties
+    }
+
+    /// Returns caller-owned semantic children in projection order.
+    #[must_use]
+    pub fn node_specs(&self) -> &[UiNodeSpec] {
+        &self.nodes
+    }
+
+    #[must_use]
+    pub fn schema(&self) -> UiComponentInstanceSpecSchema<'_> {
+        UiComponentInstanceSpecSchema::from_spec(self)
+    }
+
+    pub(super) fn bind_nodes(mut self, state: &FormState) -> Self {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind(state))
+            .collect();
+        self
+    }
+
+    pub(super) fn bind_nodes_checked(mut self, state: &FormState) -> Result<Self, FormDataError> {
+        self.nodes = self
+            .nodes
+            .into_iter()
+            .map(|node| node.bind_checked(state))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self)
+    }
+
+    pub(super) fn validate_node_state(&self, state: &FormState) -> Result<(), FormDataError> {
+        for node in &self.nodes {
+            node.validate_state(state)?;
+        }
+        Ok(())
     }
 
     #[must_use]
@@ -521,6 +599,13 @@ impl UiComponentInstanceSpec {
                     name: property.name().to_string(),
                 });
             }
+        }
+        for (index, node) in self.nodes.iter().enumerate() {
+            node.validate_at(index)
+                .map_err(|source| UiComponentInstanceError::InvalidChild {
+                    index,
+                    source: Box::new(source),
+                })?;
         }
         Ok(())
     }
@@ -586,10 +671,9 @@ impl UiComponentRegistry {
     }
 
     pub fn expand_ui(&self, ui: &UiSpec) -> Result<UiSpec, UiComponentRegistryError> {
-        let mut stack = Vec::new();
         let mut scope = Vec::new();
         Ok(UiSpec {
-            nodes: self.expand_nodes(ui.node_specs(), &mut stack, &mut scope)?,
+            nodes: self.expand_nodes(ui.node_specs(), &mut scope)?,
         })
     }
 
@@ -598,23 +682,23 @@ impl UiComponentRegistry {
         component: &UiComponentSpec,
     ) -> Result<UiSpec, UiComponentRegistryError> {
         validate_component_definition(component)?;
-        let mut stack = vec![component.name().to_string()];
+        self.validate_component_dependencies(component, &mut Vec::new())?;
         let mut scope = Vec::new();
         let bound = component.ui_spec().clone().bind(&component.initial_state());
+        let projected = project_nodes(bound.node_specs(), &[]);
         Ok(UiSpec {
-            nodes: self.expand_nodes(bound.node_specs(), &mut stack, &mut scope)?,
+            nodes: self.expand_nodes(&projected, &mut scope)?,
         })
     }
 
     fn expand_nodes(
         &self,
         nodes: &[UiNodeSpec],
-        stack: &mut Vec<String>,
         scope: &mut Vec<String>,
     ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
         let mut expanded = Vec::new();
         for node in nodes {
-            expanded.extend(self.expand_node(node, stack, scope)?);
+            expanded.extend(self.expand_node(node, scope)?);
         }
         Ok(expanded)
     }
@@ -622,11 +706,11 @@ impl UiComponentRegistry {
     fn expand_node(
         &self,
         node: &UiNodeSpec,
-        stack: &mut Vec<String>,
         scope: &mut Vec<String>,
     ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
         match node {
-            UiNodeSpec::Component(component) => self.expand_instance(component, stack, scope),
+            UiNodeSpec::ChildrenSlot => Err(UiComponentRegistryError::UnexpectedChildrenSlot),
+            UiNodeSpec::Component(component) => self.expand_instance(component, scope),
             UiNodeSpec::Form(form) => Ok(vec![UiNodeSpec::Form(scoped_form(form, scope))]),
             UiNodeSpec::Layout(layout) => Ok(vec![UiNodeSpec::Layout(UiLayoutSpec {
                 direction: layout.direction,
@@ -634,12 +718,12 @@ impl UiComponentRegistry {
                 gap: layout.gap,
                 padding: layout.padding,
                 alignment: layout.alignment,
-                nodes: self.expand_nodes(layout.node_specs(), stack, scope)?,
+                nodes: self.expand_nodes(layout.node_specs(), scope)?,
             })]),
             UiNodeSpec::Section(section) => Ok(vec![UiNodeSpec::Section(UiSectionSpec {
                 title: section.title.clone(),
                 id: section.id,
-                nodes: self.expand_nodes(section.node_specs(), stack, scope)?,
+                nodes: self.expand_nodes(section.node_specs(), scope)?,
             })]),
             UiNodeSpec::Tabs(tabs) => {
                 let mut pages = Vec::with_capacity(tabs.pages.len());
@@ -649,7 +733,7 @@ impl UiComponentRegistry {
                         disabled: page.disabled,
                         shortcut: page.shortcut,
                         default_focus: page.default_focus,
-                        nodes: self.expand_nodes(page.node_specs(), stack, scope)?,
+                        nodes: self.expand_nodes(page.node_specs(), scope)?,
                     });
                 }
                 Ok(vec![UiNodeSpec::Tabs(UiTabsSpec {
@@ -666,7 +750,7 @@ impl UiComponentRegistry {
                 id: window.id,
                 bounds: window.bounds,
                 help_ctx: window.help_ctx,
-                nodes: self.expand_nodes(window.node_specs(), stack, scope)?,
+                nodes: self.expand_nodes(window.node_specs(), scope)?,
             })]),
         }
     }
@@ -674,7 +758,6 @@ impl UiComponentRegistry {
     fn expand_instance(
         &self,
         instance: &UiComponentInstanceSpec,
-        stack: &mut Vec<String>,
         scope: &mut Vec<String>,
     ) -> Result<Vec<UiNodeSpec>, UiComponentRegistryError> {
         instance
@@ -689,9 +772,11 @@ impl UiComponentRegistry {
             }
         })?;
         validate_component_definition(component)?;
-        if stack.iter().any(|name| name == component.name()) {
-            return Err(UiComponentRegistryError::RecursiveComponent {
-                name: component.name().to_string(),
+        self.validate_component_dependencies(component, &mut Vec::new())?;
+        let slot_count = component_slot_count(component);
+        if slot_count == 0 && !instance.node_specs().is_empty() {
+            return Err(UiComponentRegistryError::ComponentDoesNotAcceptChildren {
+                component: component.name().to_string(),
             });
         }
 
@@ -707,17 +792,145 @@ impl UiComponentRegistry {
             state.set(assignment.name(), assignment.value().value());
         }
 
-        stack.push(component.name().to_string());
         let previous_scope_len = scope.len();
         if let Some(segment) = instance.binding_scope() {
             scope.push(segment.to_string());
         }
         let bound = component.ui_spec().clone().bind(&state);
-        let expanded = self.expand_nodes(bound.node_specs(), stack, scope);
+        let projected = project_nodes(bound.node_specs(), instance.node_specs());
+        let expanded = self.expand_nodes(&projected, scope);
         scope.truncate(previous_scope_len);
-        stack.pop();
         expanded
     }
+
+    fn validate_component_dependencies(
+        &self,
+        component: &UiComponentSpec,
+        stack: &mut Vec<String>,
+    ) -> Result<(), UiComponentRegistryError> {
+        if stack.iter().any(|name| name == component.name()) {
+            return Err(UiComponentRegistryError::RecursiveComponent {
+                name: component.name().to_string(),
+            });
+        }
+        stack.push(component.name().to_string());
+        let result = self.validate_node_dependencies(component.node_specs(), stack);
+        stack.pop();
+        result
+    }
+
+    fn validate_node_dependencies(
+        &self,
+        nodes: &[UiNodeSpec],
+        stack: &mut Vec<String>,
+    ) -> Result<(), UiComponentRegistryError> {
+        for node in nodes {
+            match node {
+                UiNodeSpec::ChildrenSlot | UiNodeSpec::Form(_) | UiNodeSpec::Text(_) => {}
+                UiNodeSpec::Component(instance) => {
+                    let dependency = self.component(instance.name()).ok_or_else(|| {
+                        UiComponentRegistryError::MissingComponent {
+                            name: instance.name().to_string(),
+                        }
+                    })?;
+                    self.validate_component_dependencies(dependency, stack)?;
+                    self.validate_node_dependencies(instance.node_specs(), stack)?;
+                }
+                UiNodeSpec::Layout(layout) => {
+                    self.validate_node_dependencies(layout.node_specs(), stack)?;
+                }
+                UiNodeSpec::Section(section) => {
+                    self.validate_node_dependencies(section.node_specs(), stack)?;
+                }
+                UiNodeSpec::Tabs(tabs) => {
+                    for page in &tabs.pages {
+                        self.validate_node_dependencies(page.node_specs(), stack)?;
+                    }
+                }
+                UiNodeSpec::Window(window) => {
+                    self.validate_node_dependencies(window.node_specs(), stack)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn project_nodes(nodes: &[UiNodeSpec], supplied: &[UiNodeSpec]) -> Vec<UiNodeSpec> {
+    let mut projected = Vec::new();
+    for node in nodes {
+        match node {
+            UiNodeSpec::ChildrenSlot => projected.extend_from_slice(supplied),
+            UiNodeSpec::Component(instance) => {
+                let mut instance = instance.clone();
+                instance.nodes = project_nodes(instance.node_specs(), supplied);
+                projected.push(UiNodeSpec::Component(instance));
+            }
+            UiNodeSpec::Form(form) => projected.push(UiNodeSpec::Form(form.clone())),
+            UiNodeSpec::Layout(layout) => projected.push(UiNodeSpec::Layout(UiLayoutSpec {
+                direction: layout.direction,
+                id: layout.id,
+                gap: layout.gap,
+                padding: layout.padding,
+                alignment: layout.alignment,
+                nodes: project_nodes(layout.node_specs(), supplied),
+            })),
+            UiNodeSpec::Section(section) => projected.push(UiNodeSpec::Section(UiSectionSpec {
+                title: section.title.clone(),
+                id: section.id,
+                nodes: project_nodes(section.node_specs(), supplied),
+            })),
+            UiNodeSpec::Tabs(tabs) => projected.push(UiNodeSpec::Tabs(UiTabsSpec {
+                id: tabs.id,
+                bounds: tabs.bounds,
+                help_ctx: tabs.help_ctx,
+                render_mode: tabs.render_mode,
+                pages: tabs
+                    .pages
+                    .iter()
+                    .map(|page| UiTabPageSpec {
+                        title: page.title.clone(),
+                        disabled: page.disabled,
+                        shortcut: page.shortcut,
+                        default_focus: page.default_focus,
+                        nodes: project_nodes(page.node_specs(), supplied),
+                    })
+                    .collect(),
+            })),
+            UiNodeSpec::Text(text) => projected.push(UiNodeSpec::Text(text.clone())),
+            UiNodeSpec::Window(window) => projected.push(UiNodeSpec::Window(UiWindowSpec {
+                title: window.title.clone(),
+                id: window.id,
+                bounds: window.bounds,
+                help_ctx: window.help_ctx,
+                nodes: project_nodes(window.node_specs(), supplied),
+            })),
+        }
+    }
+    projected
+}
+
+fn component_slot_count(component: &UiComponentSpec) -> usize {
+    count_children_slots(component.node_specs())
+}
+
+fn count_children_slots(nodes: &[UiNodeSpec]) -> usize {
+    nodes
+        .iter()
+        .map(|node| match node {
+            UiNodeSpec::ChildrenSlot => 1,
+            UiNodeSpec::Component(instance) => count_children_slots(instance.node_specs()),
+            UiNodeSpec::Form(_) | UiNodeSpec::Text(_) => 0,
+            UiNodeSpec::Layout(layout) => count_children_slots(layout.node_specs()),
+            UiNodeSpec::Section(section) => count_children_slots(section.node_specs()),
+            UiNodeSpec::Tabs(tabs) => tabs
+                .pages
+                .iter()
+                .map(|page| count_children_slots(page.node_specs()))
+                .sum(),
+            UiNodeSpec::Window(window) => count_children_slots(window.node_specs()),
+        })
+        .sum()
 }
 
 fn scoped_form(form: &FormSpec, scope: &[String]) -> FormSpec {
@@ -766,6 +979,14 @@ pub enum UiComponentRegistryError {
     RecursiveComponent {
         name: String,
     },
+    InvalidComponentTemplate {
+        component: String,
+        source: Box<UiSpecError>,
+    },
+    ComponentDoesNotAcceptChildren {
+        component: String,
+    },
+    UnexpectedChildrenSlot,
     UnknownProperty {
         component: String,
         property: String,
@@ -826,6 +1047,18 @@ impl fmt::Display for UiComponentRegistryError {
             Self::RecursiveComponent { name } => {
                 write!(f, "recursive component expansion through `{name}`")
             }
+            Self::InvalidComponentTemplate { component, source } => {
+                write!(f, "invalid template for component `{component}`: {source}")
+            }
+            Self::ComponentDoesNotAcceptChildren { component } => {
+                write!(f, "component `{component}` does not declare `@children`")
+            }
+            Self::UnexpectedChildrenSlot => {
+                write!(
+                    f,
+                    "component child slot appears outside a component template"
+                )
+            }
             Self::UnknownProperty {
                 component,
                 property,
@@ -865,6 +1098,7 @@ impl Error for UiComponentRegistryError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         match self {
             Self::InvalidInstance { source, .. } => Some(source),
+            Self::InvalidComponentTemplate { source, .. } => Some(source),
             Self::EmptyComponentName
             | Self::DuplicateComponent { .. }
             | Self::EmptyComponentProperty { .. }
@@ -872,6 +1106,8 @@ impl Error for UiComponentRegistryError {
             | Self::InvalidComponentPropertyDefault { .. }
             | Self::MissingComponent { .. }
             | Self::RecursiveComponent { .. }
+            | Self::ComponentDoesNotAcceptChildren { .. }
+            | Self::UnexpectedChildrenSlot
             | Self::UnknownProperty { .. }
             | Self::InvalidPropertyType { .. }
             | Self::InvalidPropertyValue { .. } => None,
@@ -903,6 +1139,12 @@ fn validate_component_definition(
             validate_component_property_default(component.name(), property, value)?;
         }
     }
+    component.validate().map_err(
+        |source| UiComponentRegistryError::InvalidComponentTemplate {
+            component: component.name().to_string(),
+            source: Box::new(source),
+        },
+    )?;
     Ok(())
 }
 
