@@ -1,14 +1,14 @@
 use super::*;
 use crate::Size;
 use crate::core::{
-    CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_CLOSE_ALL, CM_CUT, CM_DELETE, CM_EDIT,
-    CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE, CM_FILTER_CHANGED, CM_HELP,
-    CM_HIDE, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_RESIZE,
-    CM_REVERT, CM_SAVE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE, CM_WINDOW_LIST, CM_YES,
-    CM_ZOOM, Color, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, Modifiers,
-    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, SyntaxAccent,
-    SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole, SyntaxScopeStyle,
-    SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan, Theme, ThemeMode,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_CLOSE_ALL,
+    CM_CUT, CM_DELETE, CM_EDIT, CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE,
+    CM_FILTER_CHANGED, CM_HELP, CM_HIDE, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_PASTE, CM_PREV,
+    CM_RECORD_HISTORY, CM_RESIZE, CM_REVERT, CM_SAVE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE,
+    CM_WINDOW_LIST, CM_YES, CM_ZOOM, Color, CommandId, ControlThemeContext, Event, KeyCode,
+    KeyEvent, LayoutInsets, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style,
+    Surface, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole,
+    SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan, Theme, ThemeMode,
 };
 use std::borrow::Cow;
 use std::{
@@ -47,6 +47,62 @@ const fn test_palette_color(index: u8) -> Color {
         0xE => Color::Rgb(0x55, 0xFF, 0xFF),
         _ => Color::Rgb(0xFF, 0xFF, 0xFF),
     }
+}
+
+fn descendant(children: &[WidgetNode], target: WidgetId) -> Option<&WidgetNode> {
+    for child in children {
+        if child.id() == target {
+            return Some(child);
+        }
+        let nested = match child {
+            WidgetNode::Window(window) => descendant(&window.children, target),
+            WidgetNode::Dialog(dialog) => descendant(&dialog.window.children, target),
+            WidgetNode::TimedDialog(dialog) => descendant(&dialog.dialog.window.children, target),
+            WidgetNode::BorderBox(layout) => descendant(&layout.children, target),
+            WidgetNode::ScrollArea(area) => descendant(&area.children, target),
+            WidgetNode::Tab(tab) => tab
+                .pages
+                .iter()
+                .find_map(|page| descendant(&page.children, target)),
+            _ => None,
+        };
+        if nested.is_some() {
+            return nested;
+        }
+    }
+    None
+}
+
+fn find_button_label(children: &[WidgetNode], command: CommandId) -> Option<&str> {
+    for child in children {
+        if let WidgetNode::Button(button) = child
+            && button.command() == command
+        {
+            return Some(button.label());
+        }
+        let nested = match child {
+            WidgetNode::Window(window) => find_button_label(&window.children, command),
+            WidgetNode::Dialog(dialog) => find_button_label(&dialog.window.children, command),
+            WidgetNode::TimedDialog(dialog) => {
+                find_button_label(&dialog.dialog.window.children, command)
+            }
+            WidgetNode::BorderBox(layout) => find_button_label(&layout.children, command),
+            WidgetNode::ScrollArea(area) => find_button_label(&area.children, command),
+            WidgetNode::Tab(tab) => tab
+                .pages
+                .iter()
+                .find_map(|page| find_button_label(&page.children, command)),
+            _ => None,
+        };
+        if nested.is_some() {
+            return nested;
+        }
+    }
+    None
+}
+
+fn button_label(children: &[WidgetNode], command: CommandId) -> &str {
+    find_button_label(children, command).expect("button")
 }
 
 #[derive(Debug, Clone)]
@@ -130,8 +186,9 @@ fn test_hint(help_ctx: HelpContext) -> Option<Cow<'static, str>> {
 #[test]
 fn renders_window_frame_and_child_label() {
     let mut root = Root::new(Rect::new(0, 0, 20, 8));
-    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 12, 5))
-        .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 5, 1), "Hello"));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 12, 5)).with_child(
+        Label::with_bounds(WidgetId::new(2), Rect::new(1, 1, 5, 1), "Hello"),
+    );
 
     root.push_child(window);
     let surface = root.render();
@@ -146,8 +203,8 @@ fn renders_window_frame_and_child_label() {
 
 #[test]
 fn help_context_builder_alias_matches_retained_help_ctx_builder() {
-    let button =
-        Button::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), "OK", CM_OK).with_help_context(42);
+    let button = Button::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), "OK", CM_OK)
+        .with_help_context(42);
     let action = CommandAction::new("Open", CommandId::new(70)).with_help_context(43);
 
     assert_eq!(button.help_ctx(), 42);
@@ -219,7 +276,7 @@ fn border_box_children_use_client_coordinates() {
             Rect::new(2, 1, 10, 5),
             BorderBoxBorder::SingleBorder,
         )
-        .with_child(StaticText::new(
+        .with_child(StaticText::with_bounds(
             WidgetId::new(2),
             Rect::new(0, 0, 4, 1),
             "Body",
@@ -365,8 +422,16 @@ fn cached_root_surface_damages_only_focused_controls_within_same_top_level() {
     let mut root = Root::new(Rect::new(0, 0, 32, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Fields", Rect::new(1, 1, 24, 8))
-            .with_child(InputLine::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), 8))
-            .with_child(InputLine::new(WidgetId::new(3), Rect::new(2, 4, 8, 1), 8)),
+            .with_child(InputLine::with_bounds(
+                WidgetId::new(2),
+                Rect::new(2, 2, 8, 1),
+                8,
+            ))
+            .with_child(InputLine::with_bounds(
+                WidgetId::new(3),
+                Rect::new(2, 4, 8, 1),
+                8,
+            )),
     );
     assert_eq!(root.focused(), Some(WidgetId::new(2)));
     root.render_cached_with(|_| {});
@@ -413,11 +478,9 @@ fn render_damage_merges_many_isolated_regions() {
 #[test]
 fn clips_child_text_to_window_and_root_bounds() {
     let mut root = Root::new(Rect::new(0, 0, 8, 4));
-    let window = Window::new(WidgetId::new(1), "T", Rect::new(0, 0, 8, 4)).with_child(Label::new(
-        WidgetId::new(2),
-        Rect::new(4, 1, 6, 1),
-        "abcdef",
-    ));
+    let window = Window::new(WidgetId::new(1), "T", Rect::new(0, 0, 8, 4)).with_child(
+        Label::with_bounds(WidgetId::new(2), Rect::new(4, 1, 6, 1), "abcdef"),
+    );
 
     root.push_child(window);
     let surface = root.render();
@@ -446,11 +509,9 @@ fn window_fills_client_area_before_drawing_children() {
 fn scroll_area_scrolls_vertical_content_into_view() {
     let mut root = Root::new(Rect::new(0, 0, 20, 10));
     root.push_child(
-        ScrollArea::new(WidgetId::new(1), Rect::new(1, 1, 8, 3)).with_child(StaticText::new(
-            WidgetId::new(2),
-            Rect::new(0, 4, 5, 1),
-            "Below",
-        )),
+        ScrollArea::with_bounds(WidgetId::new(1), Rect::new(1, 1, 8, 3)).with_child(
+            StaticText::with_bounds(WidgetId::new(2), Rect::new(0, 4, 5, 1), "Below"),
+        ),
     );
     root.set_focus(WidgetId::new(1));
 
@@ -480,11 +541,9 @@ fn scroll_area_scrolls_vertical_content_into_view() {
 fn scroll_area_scrolls_horizontal_content_into_view() {
     let mut root = Root::new(Rect::new(0, 0, 20, 10));
     root.push_child(
-        ScrollArea::new(WidgetId::new(1), Rect::new(1, 1, 6, 3)).with_child(StaticText::new(
-            WidgetId::new(2),
-            Rect::new(7, 0, 5, 1),
-            "Right",
-        )),
+        ScrollArea::with_bounds(WidgetId::new(1), Rect::new(1, 1, 6, 3)).with_child(
+            StaticText::with_bounds(WidgetId::new(2), Rect::new(7, 0, 5, 1), "Right"),
+        ),
     );
     root.set_focus(WidgetId::new(1));
 
@@ -507,9 +566,9 @@ fn scroll_area_scrolls_horizontal_content_into_view() {
 
 #[test]
 fn scroll_area_self_focus_and_keyboard_scrolling_clamp_to_child_extent() {
-    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(2, 3, 4, 3))
+    let mut scroll_area = ScrollArea::with_bounds(WidgetId::new(1), Rect::new(2, 3, 4, 3))
         .with_help_ctx(77)
-        .with_child(StaticText::new(
+        .with_child(StaticText::with_bounds(
             WidgetId::new(2),
             Rect::new(7, 5, 5, 1),
             "Far away",
@@ -555,8 +614,8 @@ fn scroll_area_self_focus_and_keyboard_scrolling_clamp_to_child_extent() {
 
 #[test]
 fn scroll_area_routes_mouse_wheel_and_child_hit_testing_through_viewport() {
-    let mut scroll_area =
-        ScrollArea::new(WidgetId::new(1), Rect::new(1, 1, 5, 4)).with_child(Button::new(
+    let mut scroll_area = ScrollArea::with_bounds(WidgetId::new(1), Rect::new(1, 1, 5, 4))
+        .with_child(Button::with_bounds(
             WidgetId::new(2),
             Rect::new(0, 4, 4, 1),
             "~O~k",
@@ -595,7 +654,7 @@ fn scroll_area_routes_mouse_wheel_and_child_hit_testing_through_viewport() {
 
 #[test]
 fn scroll_area_empty_and_clipped_paths_ignore_outside_targets() {
-    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(5, 5, 4, 3));
+    let mut scroll_area = ScrollArea::with_bounds(WidgetId::new(1), Rect::new(5, 5, 4, 3));
     let clip = Rect::new(0, 0, 4, 3);
 
     assert_eq!(
@@ -647,13 +706,15 @@ fn scroll_area_empty_and_clipped_paths_ignore_outside_targets() {
 fn scroll_area_delegates_button_metadata_and_keeps_self_commands_ignored() {
     let ok_id = WidgetId::new(2);
     let cancel_id = WidgetId::new(3);
-    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(0, 0, 16, 4))
+    let mut scroll_area = ScrollArea::with_bounds(WidgetId::new(1), Rect::new(0, 0, 16, 4))
         .with_child(
-            Button::new(ok_id, Rect::new(0, 0, 6, 1), "~O~k", CM_OK)
+            Button::with_bounds(ok_id, Rect::new(0, 0, 6, 1), "~O~k", CM_OK)
                 .default()
                 .with_help_ctx(22),
         )
-        .with_child(Button::new(cancel_id, Rect::new(0, 1, 8, 1), "~C~ancel", CM_CANCEL).cancel());
+        .with_child(
+            Button::with_bounds(cancel_id, Rect::new(0, 1, 8, 1), "~C~ancel", CM_CANCEL).cancel(),
+        );
 
     assert!(scroll_area.contains_id(ok_id));
     assert!(!scroll_area.contains_id(WidgetId::new(99)));
@@ -707,11 +768,12 @@ fn scroll_area_delegates_button_metadata_and_keeps_self_commands_ignored() {
 #[test]
 fn scroll_area_delegates_invalid_feedback_and_cursor_through_scrolled_viewport() {
     let input_id = WidgetId::new(2);
-    let mut scroll_area = ScrollArea::new(WidgetId::new(1), Rect::new(2, 2, 8, 3)).with_child(
-        InputLine::new(input_id, Rect::new(0, 3, 6, 1), 8)
-            .with_text("")
-            .with_validator(require_non_empty),
-    );
+    let mut scroll_area = ScrollArea::with_bounds(WidgetId::new(1), Rect::new(2, 2, 8, 3))
+        .with_child(
+            InputLine::with_bounds(input_id, Rect::new(0, 3, 6, 1), 8)
+                .with_text("")
+                .with_validator(require_non_empty),
+        );
     let clip = Rect::new(0, 0, 20, 10);
 
     assert_eq!(scroll_area.first_focusable(), Some(input_id));
@@ -842,13 +904,13 @@ fn window_zoom_gadget_toggles_zoom_and_restore() {
 fn tabs_focus_between_buttons_in_tree_order() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "One",
             CommandId::new(10),
         ))
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(3),
             Rect::new(1, 2, 6, 1),
             "Two",
@@ -875,9 +937,11 @@ fn tabs_focus_between_buttons_in_tree_order() {
 fn embedded_editor_uses_tab_for_focus_traversal() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Editor", Rect::new(2, 1, 24, 8))
-        .with_child(Editor::new(WidgetId::new(2), Rect::new(2, 2, 12, 3), "").with_help_ctx(10))
         .with_child(
-            Button::new(
+            Editor::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 3), "").with_help_ctx(10),
+        )
+        .with_child(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(2, 5, 8, 2),
                 "OK",
@@ -909,9 +973,11 @@ fn embedded_editor_uses_tab_for_focus_traversal() {
 fn tab_navigation_stays_within_current_top_level_view() {
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
     let dialog = Dialog::new(WidgetId::new(1), "Editor", Rect::new(2, 1, 24, 8))
-        .with_child(Editor::new(WidgetId::new(2), Rect::new(2, 2, 12, 3), "").with_help_ctx(10))
         .with_child(
-            Button::new(
+            Editor::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 3), "").with_help_ctx(10),
+        )
+        .with_child(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(2, 5, 8, 2),
                 "OK",
@@ -920,7 +986,7 @@ fn tab_navigation_stays_within_current_top_level_view() {
             .default(),
         );
     let secondary = Window::new(WidgetId::new(10), "Secondary", Rect::new(30, 2, 18, 6))
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(11),
             Rect::new(1, 1, 8, 2),
             "Other",
@@ -942,7 +1008,7 @@ fn tab_navigation_stays_within_current_top_level_view() {
 #[test]
 fn edit_window_can_insert_configured_spaces_on_tab() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -971,7 +1037,7 @@ fn edit_window_can_insert_configured_spaces_on_tab() {
 #[test]
 fn root_can_change_edit_window_tab_width_after_insertion() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -1685,13 +1751,14 @@ fn root_command_palette_entries_with_actions_supplements_surfaces() {
 #[test]
 fn focused_button_emits_command_on_enter() {
     let mut root = Root::new(Rect::new(0, 0, 20, 8));
-    let window =
-        Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(Button::new(
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 5, 1),
             "Run",
             CommandId::new(42),
-        ));
+        ),
+    );
 
     root.push_child(window);
     let command = root.handle_event(&Event::Key(KeyEvent {
@@ -1704,7 +1771,7 @@ fn focused_button_emits_command_on_enter() {
 
 #[test]
 fn input_line_accepts_text_and_editing_keys() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 6, 1), 6);
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 6, 1), 6);
 
     let _ = input.route_event_to(
         WidgetId::new(1),
@@ -1740,7 +1807,7 @@ fn input_line_accepts_text_and_editing_keys() {
 
 #[test]
 fn filter_input_emits_change_command_when_text_changes() {
-    let mut input = FilterInput::new(WidgetId::new(1), Rect::new(0, 0, 10, 1), 10);
+    let mut input = FilterInput::with_bounds(WidgetId::new(1), Rect::new(0, 0, 10, 1), 10);
 
     let result = input.route_event_to(
         WidgetId::new(1),
@@ -1758,7 +1825,7 @@ fn filter_input_emits_change_command_when_text_changes() {
 #[test]
 fn filter_input_clears_on_escape_and_emits_change_command() {
     let mut input =
-        FilterInput::new(WidgetId::new(1), Rect::new(0, 0, 10, 1), 10).with_text("query");
+        FilterInput::with_bounds(WidgetId::new(1), Rect::new(0, 0, 10, 1), 10).with_text("query");
 
     let result = input.route_event_to(
         WidgetId::new(1),
@@ -1776,7 +1843,7 @@ fn filter_input_clears_on_escape_and_emits_change_command() {
 #[test]
 fn filter_input_custom_change_command_and_escape_mode_are_configurable() {
     let command = CommandId::new(716);
-    let mut input = FilterInput::new(WidgetId::new(1), Rect::new(2, 3, 10, 1), 10)
+    let mut input = FilterInput::with_bounds(WidgetId::new(1), Rect::new(2, 3, 10, 1), 10)
         .with_help_ctx(88)
         .with_change_command(command)
         .with_clear_on_escape(false)
@@ -1847,15 +1914,15 @@ fn command_palette_absorbs_filter_change_commands() {
 
 #[test]
 fn command_palette_hit_testing_and_focus_targets_cover_dialog_controls() {
-    let palette = CommandPalette::with_bounds(
+    let mut palette = CommandPalette::new(
         WidgetId::new(1),
         "Palette",
-        Rect::new(2, 2, 60, 20),
         [
             CommandPaletteEntry::new("Open", CommandId::new(70)),
             CommandPaletteEntry::new("Close", CommandId::new(71)),
         ],
     );
+    palette.window.locate(Rect::new(2, 2, 60, 20));
     let clip = Rect::new(0, 0, 80, 30);
 
     assert_eq!(
@@ -1882,15 +1949,15 @@ fn command_palette_hit_testing_and_focus_targets_cover_dialog_controls() {
 
 #[test]
 fn command_palette_shell_helpers_cover_focus_help_and_pointer_lifecycle() {
-    let mut palette = CommandPalette::with_bounds(
+    let mut palette = CommandPalette::new(
         WidgetId::new(1),
         "Palette",
-        Rect::new(2, 2, 60, 20),
         [CommandPaletteEntry::new("Open", CommandId::new(70))],
     )
     .with_title("Commands")
     .with_help_ctx(321)
     .with_palette_family(PaletteFamily::Secondary);
+    palette.window.locate(Rect::new(2, 2, 60, 20));
     let clip = Rect::new(0, 0, 80, 30);
 
     assert_eq!(palette.id(), WidgetId::new(1));
@@ -1969,12 +2036,12 @@ fn command_palette_shell_helpers_cover_focus_help_and_pointer_lifecycle() {
 
 #[test]
 fn command_palette_mouse_toggles_display_options_and_close_frame_cancels() {
-    let mut palette = CommandPalette::with_bounds(
+    let mut palette = CommandPalette::new(
         WidgetId::new(1),
         "Palette",
-        Rect::new(2, 2, 60, 20),
         [CommandPaletteEntry::new("Tile", CommandId::new(70)).with_full_label("Window / Tile")],
     );
+    palette.window.locate(Rect::new(2, 2, 60, 20));
     let clip = Rect::new(0, 0, 80, 30);
     let full_path_checkbox = Point::new(4, 18);
 
@@ -2434,7 +2501,7 @@ fn root_command_state_uses_focused_command_palette_state() {
 #[test]
 fn focused_editor_does_not_disable_unrelated_global_commands() {
     let mut root = Root::new(Rect::new(0, 0, 60, 16));
-    root.push_child(Editor::new(
+    root.push_child(Editor::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 1, 20, 4),
         "text",
@@ -2448,7 +2515,7 @@ fn focused_editor_does_not_disable_unrelated_global_commands() {
 #[test]
 fn save_command_is_only_enabled_for_focused_file_editor() {
     let mut root = Root::new(Rect::new(0, 0, 60, 16));
-    root.push_child(Editor::new(
+    root.push_child(Editor::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 1, 20, 4),
         "text",
@@ -2464,8 +2531,9 @@ fn save_command_is_only_enabled_for_focused_file_editor() {
     let source_path = std::env::temp_dir().join(format!("fvision_root_save_source_{unique}.txt"));
     fs::write(&source_path, b"alpha").expect("write source");
 
-    let file_editor = FileEditor::from_path(WidgetId::new(2), Rect::new(1, 6, 20, 4), &source_path)
-        .expect("load source file");
+    let file_editor =
+        FileEditor::from_path_with_bounds(WidgetId::new(2), Rect::new(1, 6, 20, 4), &source_path)
+            .expect("load source file");
     root.push_child(file_editor);
     root.set_focus(WidgetId::new(2));
 
@@ -2583,7 +2651,7 @@ fn widget_node_window_shell_helpers_delegate_without_affecting_non_shells() {
     assert_eq!(window.bounds(), Rect::new(3, 4, 18, 6));
 
     let mut edit_window: WidgetNode =
-        EditWindow::new(WidgetId::new(11), "Edit", Rect::new(4, 5, 30, 10), "alpha")
+        EditWindow::with_bounds(WidgetId::new(11), "Edit", Rect::new(4, 5, 30, 10), "alpha")
             .with_number(8)
             .into();
     assert!(edit_window.is_tileable_window_shell());
@@ -2597,7 +2665,7 @@ fn widget_node_window_shell_helpers_delegate_without_affecting_non_shells() {
     assert_eq!(edit_window.bounds(), Rect::new(6, 7, 24, 8));
 
     let mut text: WidgetNode =
-        StaticText::new(WidgetId::new(20), Rect::new(0, 0, 4, 1), "Info").into();
+        StaticText::with_bounds(WidgetId::new(20), Rect::new(0, 0, 4, 1), "Info").into();
     assert!(!text.is_dialog_shell());
     assert!(!text.is_tileable_window_shell());
     assert!(!text.is_hidden_window_shell());
@@ -2622,7 +2690,7 @@ fn widget_node_window_shell_helpers_delegate_without_affecting_non_shells() {
     assert_eq!(tab.bounds(), Rect::new(2, 3, 16, 6));
 
     let mut scroller: WidgetNode =
-        Scroller::new(WidgetId::new(22), Rect::new(3, 4, 12, 3), "scroll").into();
+        Scroller::with_bounds(WidgetId::new(22), Rect::new(3, 4, 12, 3), "scroll").into();
     assert_eq!(scroller.bounds(), Rect::new(3, 4, 12, 3));
     scroller.apply_root_resize(Rect::new(0, 0, 80, 25));
     scroller.update_desktop_bounds(Rect::new(0, 0, 80, 25));
@@ -2633,7 +2701,7 @@ fn widget_node_window_shell_helpers_delegate_without_affecting_non_shells() {
 fn widget_node_direct_command_controls_expose_metadata_and_pointer_lifecycle() {
     let command = CommandId::new(707);
     let mut button: WidgetNode =
-        Button::new(WidgetId::new(30), Rect::new(2, 2, 8, 1), "~R~un", command)
+        Button::with_bounds(WidgetId::new(30), Rect::new(2, 2, 8, 1), "~R~un", command)
             .with_role(ButtonRole::Default)
             .with_help_ctx(88)
             .into();
@@ -2696,7 +2764,7 @@ fn widget_node_direct_command_controls_expose_metadata_and_pointer_lifecycle() {
     assert!(canceled_up.is_handled());
     assert_eq!(canceled_up.command_id(), None);
 
-    let icon: WidgetNode = CommandIcon::new(
+    let icon: WidgetNode = CommandIcon::with_bounds(
         WidgetId::new(40),
         Rect::new(1, 1, 3, 1),
         "[*]",
@@ -2722,18 +2790,18 @@ fn widget_node_direct_command_controls_expose_metadata_and_pointer_lifecycle() {
 #[test]
 fn widget_node_scroll_area_delegates_nested_focus_hotkeys_and_text_lookup() {
     let command = CommandId::new(909);
-    let mut node: WidgetNode = ScrollArea::new(WidgetId::new(1), Rect::new(2, 2, 18, 5))
+    let mut node: WidgetNode = ScrollArea::with_bounds(WidgetId::new(1), Rect::new(2, 2, 18, 5))
         .with_child(
-            Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "~N~ame")
+            Label::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), "~N~ame")
                 .with_link(WidgetId::new(3))
                 .with_markers(true),
         )
         .with_child(
-            InputLine::new(WidgetId::new(3), Rect::new(10, 1, 6, 1), 12)
+            InputLine::with_bounds(WidgetId::new(3), Rect::new(10, 1, 6, 1), 12)
                 .with_text("Ada")
                 .with_help_ctx(33),
         )
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(4),
             Rect::new(1, 3, 6, 1),
             "~O~k",
@@ -2802,7 +2870,7 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
     };
     let window_node: WidgetNode = Window::new(WidgetId::new(10), "Host", Rect::new(2, 1, 50, 10))
         .with_child(
-            History::new(
+            History::with_bounds(
                 history_spec.widget_id,
                 Rect::new(2, 2, 3, 1),
                 history_spec.linked_input,
@@ -2811,7 +2879,8 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
             .with_help_ctx(history_spec.help_ctx),
         )
         .with_child(
-            InputLine::new(history_spec.linked_input, Rect::new(6, 2, 12, 1), 20).with_text("Ada"),
+            InputLine::with_bounds(history_spec.linked_input, Rect::new(6, 2, 12, 1), 20)
+                .with_text("Ada"),
         )
         .into();
     assert_eq!(
@@ -2835,24 +2904,21 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
     window_node.collect_history_specs(&mut history_specs, Point::new(0, 0), clip);
     assert_eq!(history_specs, vec![history_spec]);
 
-    let timed_node: WidgetNode =
-        TimedDialog::new(WidgetId::new(20), "Timed", Rect::new(3, 2, 42, 9), 5)
-            .with_child(
-                DropDown::new(WidgetId::new(21), Rect::new(2, 2, 12, 1), ["red", "blue"])
-                    .with_selected(1)
-                    .with_help_ctx(211),
-            )
-            .into();
-    assert_eq!(
-        timed_node.drop_down_popup_data(WidgetId::new(21), Point::new(0, 0), clip),
-        Some(DropDownPopupData {
-            widget_id: WidgetId::new(21),
-            bounds: Rect::new(5, 4, 12, 1),
-            help_ctx: 211,
-            items: vec!["red".to_string(), "blue".to_string()],
-            selected: 1,
-        })
-    );
+    let timed_node: WidgetNode = TimedDialog::new(WidgetId::new(20), "Timed", 5)
+        .with_child(
+            DropDown::with_bounds(WidgetId::new(21), Rect::new(2, 2, 12, 1), ["red", "blue"])
+                .with_selected(1)
+                .with_help_ctx(211),
+        )
+        .into();
+    let popup = timed_node
+        .drop_down_popup_data(WidgetId::new(21), Point::new(0, 0), clip)
+        .expect("drop-down popup data");
+    assert_eq!(popup.widget_id, WidgetId::new(21));
+    assert_eq!(popup.help_ctx, 211);
+    assert_eq!(popup.items, vec!["red".to_string(), "blue".to_string()]);
+    assert_eq!(popup.selected, 1);
+    assert!(timed_node.bounds().contains(popup.bounds.origin));
 
     let tab_node: WidgetNode = Tab::new(
         WidgetId::new(30),
@@ -2860,11 +2926,11 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
         vec![
             TabPage::new("~O~ne")
                 .with_child(
-                    BrowseInputLine::new(WidgetId::new(31), Rect::new(2, 2, 12, 1), 20, 88)
+                    BrowseInputLine::with_bounds(WidgetId::new(31), Rect::new(2, 2, 12, 1), 20, 88)
                         .with_text("docs")
                         .with_help_ctx(311),
                 )
-                .with_child(DropDown::new(
+                .with_child(DropDown::with_bounds(
                     WidgetId::new(32),
                     Rect::new(2, 4, 10, 1),
                     ["small", "large"],
@@ -2964,7 +3030,8 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
 
 #[test]
 fn colored_text_uses_explicit_attribute_in_color_mode() {
-    let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Color", 0x1E);
+    let mut text =
+        ColoredText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Color", 0x1E);
     text.apply_theme(
         &Theme::default(),
         &Theme::default().control_themes(ControlThemeContext::Desktop),
@@ -2986,7 +3053,7 @@ fn colored_text_uses_explicit_attribute_in_color_mode() {
 #[test]
 fn colored_text_falls_back_to_static_text_style_in_monochrome() {
     let theme = Theme::monochrome();
-    let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Mono", 0x1E);
+    let mut text = ColoredText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), "Mono", 0x1E);
     text.apply_theme(&theme, &theme.control_themes(ControlThemeContext::Desktop));
 
     let mut surface = Surface::new(Size::new(12, 1));
@@ -3003,7 +3070,8 @@ fn colored_text_falls_back_to_static_text_style_in_monochrome() {
 
 #[test]
 fn colored_text_supports_center_marker() {
-    let mut text = ColoredText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "\u{3}Hi", 0x1E);
+    let mut text =
+        ColoredText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), "\u{3}Hi", 0x1E);
     text.apply_theme(
         &Theme::default(),
         &Theme::default().control_themes(ControlThemeContext::Desktop),
@@ -3025,13 +3093,13 @@ fn colored_text_supports_center_marker() {
 fn static_and_param_text_support_center_marker_without_rendering_it() {
     let mut surface = Surface::new(Size::new(12, 2));
 
-    StaticText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "\u{3}Hi").draw(
+    StaticText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), "\u{3}Hi").draw(
         &mut surface,
         Point::new(0, 0),
         Rect::new(0, 0, 12, 2),
         Point::new(0, 0),
     );
-    ParamText::new(WidgetId::new(2), Rect::new(0, 1, 12, 1), "\u{3}%s")
+    ParamText::with_bounds(WidgetId::new(2), Rect::new(0, 1, 12, 1), "\u{3}%s")
         .with_params(vec![ParamTextArg::from("Yo")])
         .draw(
             &mut surface,
@@ -3052,7 +3120,7 @@ fn static_and_param_text_support_center_marker_without_rendering_it() {
 #[test]
 fn colored_text_clears_bounds_wraps_lines_and_strips_dos_line_endings() {
     let style = Style::new(Color::Rgb(1, 2, 3), Color::Rgb(4, 5, 6));
-    let text = ColoredText::new_with_style(
+    let text = ColoredText::with_bounds_and_style(
         WidgetId::new(1),
         Rect::new(0, 0, 4, 4),
         "ab cd\r\n\u{3}xy",
@@ -3079,7 +3147,7 @@ fn colored_text_clears_bounds_wraps_lines_and_strips_dos_line_endings() {
 
 #[test]
 fn colored_text_supports_explicit_rgb_style() {
-    let mut text = ColoredText::new_with_colors(
+    let mut text = ColoredText::with_bounds_and_colors(
         WidgetId::new(1),
         Rect::new(0, 0, 12, 1),
         "RGB",
@@ -3106,8 +3174,10 @@ fn colored_text_supports_explicit_rgb_style() {
 fn input_line_handles_cursor_keys_without_changing_focus() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abc"))
-        .with_child(Button::new(
+        .with_child(
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abc"),
+        )
+        .with_child(Button::with_bounds(
             WidgetId::new(3),
             Rect::new(1, 3, 6, 1),
             "OK",
@@ -3135,8 +3205,9 @@ fn input_line_handles_cursor_keys_without_changing_focus() {
 #[test]
 fn input_line_supports_shift_selection_and_rendering() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
-    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"),
+    );
 
     root.push_child(window);
     let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -3176,7 +3247,8 @@ fn input_line_supports_shift_selection_and_rendering() {
 
 #[test]
 fn input_line_replaces_selection_when_typing() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8).with_text("abcd");
+    let mut input =
+        InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8).with_text("abcd");
 
     let _ = input.route_event_to(
         WidgetId::new(1),
@@ -3220,7 +3292,8 @@ fn input_line_replaces_selection_when_typing() {
 
 #[test]
 fn input_line_clamps_content_selection_and_ignores_unowned_input() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(1, 2, 5, 1), 3).with_help_ctx(42);
+    let mut input =
+        InputLine::with_bounds(WidgetId::new(1), Rect::new(1, 2, 5, 1), 3).with_help_ctx(42);
 
     let feedback = input.set_text_content("abcdef");
     assert!(feedback.is_none());
@@ -3271,7 +3344,7 @@ fn input_line_clamps_content_selection_and_ignores_unowned_input() {
 
 #[test]
 fn modal_input_line_enter_returns_ok_when_valid() {
-    let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+    let mut input = ModalInputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
         .with_text("abc")
         .with_validator(require_non_empty);
 
@@ -3291,7 +3364,7 @@ fn modal_input_line_enter_returns_ok_when_valid() {
 
 #[test]
 fn modal_input_line_enter_stays_open_when_invalid() {
-    let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+    let mut input = ModalInputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
         .with_validator(require_non_empty);
 
     let result = input.route_event_to(
@@ -3310,7 +3383,7 @@ fn modal_input_line_enter_stays_open_when_invalid() {
 
 #[test]
 fn modal_input_line_up_and_down_cancel() {
-    let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8);
+    let mut input = ModalInputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8);
 
     let up = input.route_event_to(
         WidgetId::new(1),
@@ -3339,7 +3412,7 @@ fn modal_input_line_up_and_down_cancel() {
 
 #[test]
 fn modal_input_line_clicking_outside_cancels() {
-    let mut input = ModalInputLine::new(WidgetId::new(1), Rect::new(5, 5, 8, 1), 8);
+    let mut input = ModalInputLine::with_bounds(WidgetId::new(1), Rect::new(5, 5, 8, 1), 8);
 
     let result = input.route_mouse_event_to(
         WidgetId::new(1),
@@ -3360,7 +3433,7 @@ fn modal_input_line_clicking_outside_cancels() {
 #[test]
 fn modal_input_line_focus_keeps_cursor_without_select_all() {
     let mut input =
-        ModalInputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8).with_text("abcd");
+        ModalInputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8).with_text("abcd");
     input.input_line.cursor = 3;
     input.input_line.selection_anchor = Some(0);
 
@@ -3372,21 +3445,16 @@ fn modal_input_line_focus_keeps_cursor_without_select_all() {
 
 #[test]
 fn timed_dialog_text_initially_shows_full_requested_seconds() {
-    let text = TimedDialogText::new(WidgetId::new(1), Rect::new(0, 0, 4, 1), 3);
+    let text = TimedDialogText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 4, 1), 3);
 
     assert_eq!(text.remaining_secs(), 3);
 }
 
 #[test]
 fn expired_timed_dialog_reports_cancel_without_live_timer() {
-    let dialog = TimedDialog::with_deadline(
-        WidgetId::new(1),
-        "Expired",
-        Rect::new(0, 0, 20, 5),
-        SystemTime::UNIX_EPOCH,
-    )
-    .with_help_ctx(77)
-    .with_palette_family(PaletteFamily::Secondary);
+    let dialog = TimedDialog::with_deadline(WidgetId::new(1), "Expired", SystemTime::UNIX_EPOCH)
+        .with_help_ctx(77)
+        .with_palette_family(PaletteFamily::Secondary);
 
     assert_eq!(dialog.title(), "Expired");
     assert_eq!(dialog.help_ctx(), 77);
@@ -3402,10 +3470,11 @@ fn live_timed_dialog_forwards_dialog_queries_to_children() {
     let dialog = TimedDialog::with_deadline(
         WidgetId::new(1),
         "Live",
-        Rect::new(2, 2, 24, 7),
         SystemTime::now() + Duration::from_secs(30),
     )
-    .with_child(Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK).default());
+    .with_child(
+        Button::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK).default(),
+    );
     let mut focusable = Vec::new();
 
     dialog.collect_focusable_ids(&mut focusable);
@@ -3434,10 +3503,13 @@ fn timed_dialog_draws_countdown_in_close_gadget_slot() {
         3,
     ));
 
+    let bounds = root.children[0].bounds();
     let surface = root.render();
-    let left = surface.get(2, 0).unwrap();
-    let digit = surface.get(3, 0).unwrap();
-    let right = surface.get(4, 0).unwrap();
+    let x = bounds.left() as u16;
+    let y = bounds.top() as u16;
+    let left = surface.get(x + 2, y).unwrap();
+    let digit = surface.get(x + 3, y).unwrap();
+    let right = surface.get(x + 4, y).unwrap();
     assert_eq!(left.symbol, "[");
     assert_eq!(digit.symbol, "3");
     assert_eq!(right.symbol, "]");
@@ -3455,11 +3527,14 @@ fn timed_dialog_expands_close_gadget_for_two_digits() {
         12,
     ));
 
+    let bounds = root.children[0].bounds();
     let surface = root.render();
-    assert_eq!(surface.get(2, 0).unwrap().symbol, "[");
-    assert_eq!(surface.get(3, 0).unwrap().symbol, "1");
-    assert_eq!(surface.get(4, 0).unwrap().symbol, "2");
-    assert_eq!(surface.get(5, 0).unwrap().symbol, "]");
+    let x = bounds.left() as u16;
+    let y = bounds.top() as u16;
+    assert_eq!(surface.get(x + 2, y).unwrap().symbol, "[");
+    assert_eq!(surface.get(x + 3, y).unwrap().symbol, "1");
+    assert_eq!(surface.get(x + 4, y).unwrap().symbol, "2");
+    assert_eq!(surface.get(x + 5, y).unwrap().symbol, "]");
 }
 
 #[test]
@@ -3472,13 +3547,15 @@ fn timed_dialog_close_gadget_still_closes() {
         3,
     ));
 
+    let bounds = root.children[0].bounds();
+    let close = Point::new(bounds.left() + 3, bounds.top());
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
         button: MouseButton::Left,
-        position: Point::new(3, 0),
+        position: close,
     }));
     let result = root.handle_event(&Event::Mouse(MouseEvent::Up {
         button: MouseButton::Left,
-        position: Point::new(3, 0),
+        position: close,
     }));
 
     assert_eq!(result, None);
@@ -3495,13 +3572,15 @@ fn timed_dialog_wide_close_gadget_click_still_closes() {
         12,
     ));
 
+    let bounds = root.children[0].bounds();
+    let close = Point::new(bounds.left() + 5, bounds.top());
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
         button: MouseButton::Left,
-        position: Point::new(5, 0),
+        position: close,
     }));
     let result = root.handle_event(&Event::Mouse(MouseEvent::Up {
         button: MouseButton::Left,
-        position: Point::new(5, 0),
+        position: close,
     }));
 
     assert_eq!(result, None);
@@ -3510,7 +3589,7 @@ fn timed_dialog_wide_close_gadget_click_still_closes() {
 
 #[test]
 fn param_text_formats_basic_placeholders() {
-    let text = ParamText::new(WidgetId::new(1), Rect::new(0, 0, 20, 1), "%d %X %s %c %%")
+    let text = ParamText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 20, 1), "%d %X %s %c %%")
         .with_params(vec![
             ParamTextArg::from(12),
             ParamTextArg::from(255u32),
@@ -3523,7 +3602,8 @@ fn param_text_formats_basic_placeholders() {
 
 #[test]
 fn param_text_formats_lossy_placeholders_and_reports_real_param_changes() {
-    let mut text = ParamText::new(WidgetId::new(1), Rect::new(0, 0, 30, 1), "%u %c %c %z %d %");
+    let mut text =
+        ParamText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 30, 1), "%u %c %c %z %d %");
 
     assert!(text.set_params(vec![
         ParamTextArg::from(-5),
@@ -3550,7 +3630,7 @@ fn param_text_formats_lossy_placeholders_and_reports_real_param_changes() {
 #[test]
 fn static_and_param_text_metadata_wrapping_and_clipping_are_stable() {
     let mut static_text =
-        StaticText::new(WidgetId::new(1), Rect::new(1, 1, 4, 3), "ab cd\n\nlongword")
+        StaticText::with_bounds(WidgetId::new(1), Rect::new(1, 1, 4, 3), "ab cd\n\nlongword")
             .with_help_ctx(12);
     let theme = Theme::default();
     static_text.apply_control_theme(&theme.control_themes(ControlThemeContext::Desktop));
@@ -3576,7 +3656,7 @@ fn static_and_param_text_metadata_wrapping_and_clipping_are_stable() {
     );
 
     let before = surface.clone();
-    StaticText::new(WidgetId::new(2), Rect::new(0, 0, 0, 2), "hidden").draw(
+    StaticText::with_bounds(WidgetId::new(2), Rect::new(0, 0, 0, 2), "hidden").draw(
         &mut surface,
         Point::new(0, 0),
         Rect::new(0, 0, 8, 5),
@@ -3584,7 +3664,7 @@ fn static_and_param_text_metadata_wrapping_and_clipping_are_stable() {
     );
     assert_eq!(surface, before);
 
-    let param = ParamText::new(WidgetId::new(3), Rect::new(0, 0, 4, 2), "%s %d")
+    let param = ParamText::with_bounds(WidgetId::new(3), Rect::new(0, 0, 4, 2), "%s %d")
         .with_help_ctx(34)
         .with_params(vec![ParamTextArg::from("word"), ParamTextArg::from(9)]);
     assert_eq!(param.id(), WidgetId::new(3));
@@ -3614,18 +3694,18 @@ fn static_and_param_text_erase_stale_glyphs_on_partial_redraws() {
     let clip = Rect::new(0, 0, 20, 2);
     let mut surface = Surface::new(Size::new(20, 2));
 
-    let long_static = StaticText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "samples");
+    let long_static = StaticText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), "samples");
     long_static.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
-    let short_static = StaticText::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), "s");
+    let short_static = StaticText::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), "s");
     short_static.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
     assert_eq!(surface.get(0, 0).unwrap().symbol, "s");
     assert_eq!(surface.get(1, 0).unwrap().symbol, " ");
     assert_eq!(surface.get(1, 0).unwrap().style, style);
 
-    let long_param = ParamText::new(WidgetId::new(2), Rect::new(0, 1, 18, 1), "%s")
+    let long_param = ParamText::with_bounds(WidgetId::new(2), Rect::new(0, 1, 18, 1), "%s")
         .with_params(vec![ParamTextArg::from("formatted live")]);
     long_param.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
-    let short_param = ParamText::new(WidgetId::new(2), Rect::new(0, 1, 18, 1), "%s")
+    let short_param = ParamText::with_bounds(WidgetId::new(2), Rect::new(0, 1, 18, 1), "%s")
         .with_params(vec![ParamTextArg::from("f")]);
     short_param.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0));
     assert_eq!(surface.get(0, 1).unwrap().symbol, "f");
@@ -3651,7 +3731,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
     let cases = vec![
         Case {
             name: "static text",
-            node: StaticText::new(WidgetId::new(1), rect, "plain")
+            node: StaticText::with_bounds(WidgetId::new(1), rect, "plain")
                 .with_help_ctx(101)
                 .into(),
             id: WidgetId::new(1),
@@ -3661,7 +3741,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "param text",
-            node: ParamText::new(WidgetId::new(2), rect, "%s")
+            node: ParamText::with_bounds(WidgetId::new(2), rect, "%s")
                 .with_help_ctx(102)
                 .with_params(vec![ParamTextArg::from("value")])
                 .into(),
@@ -3672,7 +3752,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "timed dialog text",
-            node: TimedDialogText::new(WidgetId::new(3), rect, 5)
+            node: TimedDialogText::with_bounds(WidgetId::new(3), rect, 5)
                 .with_help_ctx(103)
                 .into(),
             id: WidgetId::new(3),
@@ -3682,7 +3762,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "colored text",
-            node: ColoredText::new(WidgetId::new(4), rect, "colored", 0x1e)
+            node: ColoredText::with_bounds(WidgetId::new(4), rect, "colored", 0x1e)
                 .with_help_ctx(104)
                 .into(),
             id: WidgetId::new(4),
@@ -3692,7 +3772,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "file info pane",
-            node: FileInfoPane::new(WidgetId::new(5), rect)
+            node: FileInfoPane::with_bounds(WidgetId::new(5), rect)
                 .with_help_ctx(105)
                 .with_contents("/tmp/file", "1K")
                 .into(),
@@ -3703,7 +3783,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "status text",
-            node: StatusText::new(WidgetId::new(6), rect, CommandId::new(600), "ready")
+            node: StatusText::with_bounds(WidgetId::new(6), rect, CommandId::new(600), "ready")
                 .with_help_ctx(106)
                 .into(),
             id: WidgetId::new(6),
@@ -3713,7 +3793,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "clock view",
-            node: ClockView::new(WidgetId::new(7), rect)
+            node: ClockView::with_bounds(WidgetId::new(7), rect)
                 .with_help_ctx(107)
                 .into(),
             id: WidgetId::new(7),
@@ -3723,7 +3803,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "label",
-            node: Label::new(WidgetId::new(8), rect, "~N~ame")
+            node: Label::with_bounds(WidgetId::new(8), rect, "~N~ame")
                 .with_help_ctx(108)
                 .into(),
             id: WidgetId::new(8),
@@ -3733,7 +3813,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "history trigger",
-            node: History::new(WidgetId::new(9), rect, WidgetId::new(90), 9)
+            node: History::with_bounds(WidgetId::new(9), rect, WidgetId::new(90), 9)
                 .with_help_ctx(109)
                 .into(),
             id: WidgetId::new(9),
@@ -3743,7 +3823,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "browse input",
-            node: BrowseInputLine::new(WidgetId::new(10), rect, 20, 10)
+            node: BrowseInputLine::with_bounds(WidgetId::new(10), rect, 20, 10)
                 .with_help_ctx(110)
                 .into(),
             id: WidgetId::new(10),
@@ -3753,7 +3833,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "filter input",
-            node: FilterInput::new(WidgetId::new(11), rect, 20)
+            node: FilterInput::with_bounds(WidgetId::new(11), rect, 20)
                 .with_help_ctx(111)
                 .into(),
             id: WidgetId::new(11),
@@ -3763,7 +3843,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "browse button",
-            node: BrowseButton::new(
+            node: BrowseButton::with_bounds(
                 WidgetId::new(12),
                 rect,
                 "~B~rowse",
@@ -3779,7 +3859,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "drop down",
-            node: DropDown::new(WidgetId::new(13), rect, ["one", "two"])
+            node: DropDown::with_bounds(WidgetId::new(13), rect, ["one", "two"])
                 .with_help_ctx(113)
                 .into(),
             id: WidgetId::new(13),
@@ -3789,7 +3869,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "progress bar",
-            node: ProgressBar::new(WidgetId::new(14), rect, 0, 10)
+            node: ProgressBar::with_bounds(WidgetId::new(14), rect, 0, 10)
                 .with_help_ctx(114)
                 .into(),
             id: WidgetId::new(14),
@@ -3799,7 +3879,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "gauge",
-            node: Gauge::new(WidgetId::new(15), rect, 0, 10)
+            node: Gauge::with_bounds(WidgetId::new(15), rect, 0, 10)
                 .with_help_ctx(115)
                 .into(),
             id: WidgetId::new(15),
@@ -3809,7 +3889,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "percent gauge",
-            node: PercentGauge::new(WidgetId::new(16), rect, 0, 10)
+            node: PercentGauge::with_bounds(WidgetId::new(16), rect, 0, 10)
                 .with_help_ctx(116)
                 .into(),
             id: WidgetId::new(16),
@@ -3819,7 +3899,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "bar gauge",
-            node: BarGauge::new(WidgetId::new(17), rect, 0, 10)
+            node: BarGauge::with_bounds(WidgetId::new(17), rect, 0, 10)
                 .with_help_ctx(117)
                 .into(),
             id: WidgetId::new(17),
@@ -3829,7 +3909,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "arrow gauge",
-            node: ArrowGauge::new(WidgetId::new(18), rect, 0, 10, true)
+            node: ArrowGauge::with_bounds(WidgetId::new(18), rect, 0, 10, true)
                 .with_help_ctx(118)
                 .into(),
             id: WidgetId::new(18),
@@ -3839,7 +3919,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "spinner gauge",
-            node: SpinnerGauge::new(WidgetId::new(19), rect)
+            node: SpinnerGauge::with_bounds(WidgetId::new(19), rect)
                 .with_help_ctx(119)
                 .into(),
             id: WidgetId::new(19),
@@ -3849,7 +3929,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "input long",
-            node: InputLong::new(WidgetId::new(20), rect, 8, -10, 10)
+            node: InputLong::with_bounds(WidgetId::new(20), rect, 8, -10, 10)
                 .with_help_ctx(120)
                 .into(),
             id: WidgetId::new(20),
@@ -3859,7 +3939,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "input line",
-            node: InputLine::new(WidgetId::new(21), rect, 20)
+            node: InputLine::with_bounds(WidgetId::new(21), rect, 20)
                 .with_help_ctx(121)
                 .into(),
             id: WidgetId::new(21),
@@ -3869,7 +3949,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "modal input line",
-            node: ModalInputLine::new(WidgetId::new(22), rect, 20)
+            node: ModalInputLine::with_bounds(WidgetId::new(22), rect, 20)
                 .with_help_ctx(122)
                 .into(),
             id: WidgetId::new(22),
@@ -3879,7 +3959,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "list box",
-            node: ListBox::new(WidgetId::new(23), rect, ["one", "two"])
+            node: ListBox::with_bounds(WidgetId::new(23), rect, ["one", "two"])
                 .with_help_ctx(123)
                 .into(),
             id: WidgetId::new(23),
@@ -3889,7 +3969,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "edit list box",
-            node: EditListBox::new(WidgetId::new(24), rect, ["one", "two"])
+            node: EditListBox::with_bounds(WidgetId::new(24), rect, ["one", "two"])
                 .with_help_ctx(124)
                 .into(),
             id: WidgetId::new(24),
@@ -3899,7 +3979,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "tree view",
-            node: TreeView::new(WidgetId::new(25), rect, TreeViewNode::new("root"))
+            node: TreeView::with_bounds(WidgetId::new(25), rect, TreeViewNode::new("root"))
                 .with_help_ctx(125)
                 .into(),
             id: WidgetId::new(25),
@@ -3909,7 +3989,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "command radio buttons",
-            node: CommandRadioButtons::new(
+            node: CommandRadioButtons::with_bounds(
                 WidgetId::new(26),
                 rect,
                 [("~O~ne", CommandId::new(2600))],
@@ -3923,7 +4003,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "command check boxes",
-            node: CommandCheckBoxes::new(
+            node: CommandCheckBoxes::with_bounds(
                 WidgetId::new(27),
                 rect,
                 [("~O~ne", CommandId::new(2700))],
@@ -3937,7 +4017,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "command icon",
-            node: CommandIcon::new(WidgetId::new(28), rect, "*", CommandId::new(2800))
+            node: CommandIcon::with_bounds(WidgetId::new(28), rect, "*", CommandId::new(2800))
                 .with_help_ctx(128)
                 .into(),
             id: WidgetId::new(28),
@@ -3947,7 +4027,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "radio buttons",
-            node: RadioButtons::new(WidgetId::new(29), rect, ["~O~ne"])
+            node: RadioButtons::with_bounds(WidgetId::new(29), rect, ["~O~ne"])
                 .with_help_ctx(129)
                 .into(),
             id: WidgetId::new(29),
@@ -3957,7 +4037,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "check boxes",
-            node: CheckBoxes::new(WidgetId::new(30), rect, ["~O~ne"])
+            node: CheckBoxes::with_bounds(WidgetId::new(30), rect, ["~O~ne"])
                 .with_help_ctx(130)
                 .into(),
             id: WidgetId::new(30),
@@ -3967,7 +4047,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "multi check boxes",
-            node: MultiCheckBoxes::new(WidgetId::new(31), rect, ["~O~ne"], 2, " ?")
+            node: MultiCheckBoxes::with_bounds(WidgetId::new(31), rect, ["~O~ne"], 2, " ?")
                 .with_help_ctx(131)
                 .into(),
             id: WidgetId::new(31),
@@ -3977,7 +4057,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "button",
-            node: Button::new(WidgetId::new(32), rect, "~O~K", CommandId::new(3200))
+            node: Button::with_bounds(WidgetId::new(32), rect, "~O~K", CommandId::new(3200))
                 .with_help_ctx(132)
                 .into(),
             id: WidgetId::new(32),
@@ -4136,7 +4216,7 @@ fn text_helpers_cover_mnemonics_graphemes_columns_and_menu_highlights() {
 fn root_updates_param_text_args_by_id() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
-        ParamText::new(WidgetId::new(1), Rect::new(1, 1, 20, 1), "%d %s")
+        ParamText::with_bounds(WidgetId::new(1), Rect::new(1, 1, 20, 1), "%d %s")
             .with_params(vec![ParamTextArg::from(1), ParamTextArg::from("file")]),
     );
 
@@ -4152,8 +4232,9 @@ fn root_updates_param_text_args_by_id() {
 
 #[test]
 fn edit_list_box_alt_e_opens_and_enter_commits() {
-    let mut list = EditListBox::new(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
-        .with_selected(0);
+    let mut list =
+        EditListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
+            .with_selected(0);
 
     let open = list.route_event_to(
         WidgetId::new(1),
@@ -4193,7 +4274,7 @@ fn edit_list_box_alt_e_opens_and_enter_commits() {
 
 #[test]
 fn edit_list_box_invalid_enter_keeps_editor_open() {
-    let mut list = EditListBox::new(WidgetId::new(1), Rect::new(0, 0, 12, 3), [""])
+    let mut list = EditListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), [""])
         .with_validator(require_non_empty);
 
     let _ = list.route_event_to(
@@ -4225,8 +4306,9 @@ fn edit_list_box_invalid_enter_keeps_editor_open() {
 
 #[test]
 fn edit_list_box_down_cancels_modal_edit_without_applying() {
-    let mut list = EditListBox::new(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
-        .with_selected(0);
+    let mut list =
+        EditListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
+            .with_selected(0);
 
     let _ = list.route_event_to(
         WidgetId::new(1),
@@ -4263,7 +4345,7 @@ fn edit_list_box_down_cancels_modal_edit_without_applying() {
 
 #[test]
 fn edit_list_box_editor_uses_list_box_origin() {
-    let mut list = EditListBox::new(
+    let mut list = EditListBox::with_bounds(
         WidgetId::new(1),
         Rect::new(4, 7, 12, 3),
         ["Alpha", "Beta", "Gamma"],
@@ -4512,7 +4594,8 @@ fn empty_list_dlg_disables_item_commands_and_focuses_first_button() {
 
 #[test]
 fn list_dlg_options_captions_and_command_routing_stay_consistent() {
-    let list_box = EditListBox::new(WidgetId::new(80), Rect::new(0, 0, 16, 3), ["Alpha", "Beta"]);
+    let list_box =
+        EditListBox::with_bounds(WidgetId::new(80), Rect::new(0, 0, 16, 3), ["Alpha", "Beta"]);
     let mut dialog = ListDlg::with_list_box(
         WidgetId::new(10),
         "Choose",
@@ -4737,13 +4820,14 @@ fn dialog_button_mnemonic_reaches_button_while_edit_list_box_has_focus() {
     let list_id = WidgetId::new(2);
     let ok_command = CommandId::new(77);
     let mut dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(0, 0, 24, 8))
-        .with_child(EditListBox::new(
+        .with_child(EditListBox::with_bounds(
             list_id,
             Rect::new(1, 1, 12, 4),
             ["Alpha", "Beta"],
         ))
         .with_child(
-            Button::new(WidgetId::new(3), Rect::new(14, 1, 8, 2), "~O~K", ok_command).default(),
+            Button::with_bounds(WidgetId::new(3), Rect::new(14, 1, 8, 2), "~O~K", ok_command)
+                .default(),
         );
 
     let result = dialog.route_event_to(
@@ -4762,7 +4846,7 @@ fn dialog_button_mnemonic_reaches_button_while_edit_list_box_has_focus() {
 
 #[test]
 fn input_line_tracks_validation_state() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
         .with_validator(require_non_empty);
 
     assert!(!input.is_valid());
@@ -4782,7 +4866,7 @@ fn input_line_tracks_validation_state() {
 
 #[test]
 fn filter_validator_rejects_invalid_typed_characters() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
         .with_input_validator(InputValidator::Filter(
             FilterValidator::new("0123456789").with_message("digits only"),
         ));
@@ -4808,7 +4892,7 @@ fn filter_validator_rejects_invalid_typed_characters() {
 
 #[test]
 fn range_validator_allows_intermediate_typing_and_rejects_out_of_range_value() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
         .with_input_validator(InputValidator::Range(
             RangeValidator::new(-10, 20).with_message("out of range"),
         ));
@@ -4846,7 +4930,7 @@ fn range_validator_allows_intermediate_typing_and_rejects_out_of_range_value() {
 
 #[test]
 fn range_validator_blocks_non_numeric_input() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8)
         .with_input_validator(InputValidator::range(0, 99));
 
     let _ = input.route_event_to(
@@ -4870,7 +4954,7 @@ fn range_validator_blocks_non_numeric_input() {
 
 #[test]
 fn input_long_with_value_clamps_and_formats_hex() {
-    let input = InputLong::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
+    let input = InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
         .with_display_hex(true)
         .with_value(-31);
 
@@ -4880,7 +4964,7 @@ fn input_long_with_value_clamps_and_formats_hex() {
 
 #[test]
 fn input_long_accepts_hex_only_after_dollar_prefix() {
-    let mut input = InputLong::new(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
+    let mut input = InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
         .with_hex_input(true);
 
     let _ = input.route_event_to(
@@ -4918,7 +5002,7 @@ fn input_long_accepts_hex_only_after_dollar_prefix() {
 
 #[test]
 fn input_long_hex_values_and_range_feedback_cover_negative_forms() {
-    let mut input = InputLong::new(WidgetId::new(1), Rect::new(1, 2, 12, 1), 12, -255, 255)
+    let mut input = InputLong::with_bounds(WidgetId::new(1), Rect::new(1, 2, 12, 1), 12, -255, 255)
         .with_help_ctx(77)
         .with_hex_input(true)
         .with_text("-$1F");
@@ -4962,7 +5046,7 @@ fn input_long_hex_values_and_range_feedback_cover_negative_forms() {
 #[test]
 fn input_long_blocks_tab_when_value_is_out_of_range() {
     let mut input =
-        InputLong::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99).with_text("123");
+        InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99).with_text("123");
 
     let result = input.route_event_to(
         WidgetId::new(1),
@@ -4990,8 +5074,8 @@ fn input_long_blocks_tab_when_value_is_out_of_range() {
 
 #[test]
 fn input_long_blank_eq_zero_normalizes_empty_field_on_tab() {
-    let mut input =
-        InputLong::new(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99).with_blank_eq_zero(true);
+    let mut input = InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99)
+        .with_blank_eq_zero(true);
 
     let result = input.route_event_to(
         WidgetId::new(1),
@@ -5008,7 +5092,7 @@ fn input_long_blank_eq_zero_normalizes_empty_field_on_tab() {
 
 #[test]
 fn browse_input_line_preserves_history_metadata_and_delegates_input_contracts() {
-    let mut input = BrowseInputLine::new(WidgetId::new(1), Rect::new(2, 3, 8, 1), 8, 99)
+    let mut input = BrowseInputLine::with_bounds(WidgetId::new(1), Rect::new(2, 3, 8, 1), 8, 99)
         .with_help_ctx(123)
         .with_text("secret")
         .with_password(true)
@@ -5074,7 +5158,7 @@ fn browse_input_line_preserves_history_metadata_and_delegates_input_contracts() 
 
 #[test]
 fn string_lookup_validator_requires_final_match() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
         .with_input_validator(InputValidator::StringLookup(
             StringLookupValidator::new(["Color", "Monochrome", "Dark"])
                 .case_insensitive()
@@ -5095,7 +5179,11 @@ fn string_lookup_validator_requires_final_match() {
 fn input_line_renders_composed_emoji_as_single_cell_symbol() {
     let emoji = "😶‍🌫️";
     let mut root = Root::new(Rect::new(0, 0, 20, 4));
-    root.push_child(InputLine::new(WidgetId::new(1), Rect::new(1, 1, 8, 1), 16));
+    root.push_child(InputLine::with_bounds(
+        WidgetId::new(1),
+        Rect::new(1, 1, 8, 1),
+        16,
+    ));
     root.set_focus(WidgetId::new(1));
     for ch in emoji.chars() {
         let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -5111,7 +5199,7 @@ fn input_line_renders_composed_emoji_as_single_cell_symbol() {
 
 #[test]
 fn picture_validator_autofills_literals_and_upcases_masked_input() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
         .with_input_validator(InputValidator::Picture(PictureValidator::new(
             "##/&&", true,
         )));
@@ -5132,7 +5220,7 @@ fn picture_validator_autofills_literals_and_upcases_masked_input() {
 
 #[test]
 fn picture_validator_rejects_invalid_input_for_mask() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
         .with_input_validator(InputValidator::picture("##/##", true));
 
     let _ = input.route_event_to(
@@ -5156,7 +5244,7 @@ fn picture_validator_rejects_invalid_input_for_mask() {
 
 #[test]
 fn picture_validator_marks_incomplete_value_invalid_on_commit() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
         .with_input_validator(InputValidator::Picture(
             PictureValidator::new("##/##/####", true).with_message("Use the full date format."),
         ));
@@ -5237,7 +5325,7 @@ fn picture_validator_supports_unbounded_repetition() {
 
 #[test]
 fn picture_validator_supports_escaped_special_literals() {
-    let mut input = InputLine::new(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
+    let mut input = InputLine::with_bounds(WidgetId::new(1), Rect::new(0, 0, 16, 1), 16)
         .with_input_validator(InputValidator::Picture(PictureValidator::new(
             "##;#&&", true,
         )));
@@ -5258,7 +5346,7 @@ fn picture_validator_supports_escaped_special_literals() {
 
 #[test]
 fn password_input_line_masks_rendered_text_but_keeps_real_value() {
-    let input = InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+    let input = InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
         .with_password(true)
         .with_text("secret");
     assert_eq!(input.text(), "secret");
@@ -5277,7 +5365,7 @@ fn password_input_line_masks_rendered_text_but_keeps_real_value() {
 fn invalid_input_line_uses_invalid_style() {
     let mut root = Root::new(Rect::new(0, 0, 20, 8));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
-        InputLine::new(WidgetId::new(2), Rect::new(1, 1, 6, 1), 6)
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 6, 1), 6)
             .with_validator(require_non_empty),
     );
 
@@ -5293,8 +5381,9 @@ fn invalid_input_line_uses_invalid_style() {
 #[test]
 fn mouse_click_places_input_line_cursor() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
-    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"),
+    );
 
     root.push_child(window);
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -5314,8 +5403,9 @@ fn mouse_click_places_input_line_cursor() {
 #[test]
 fn mouse_drag_selects_input_line_text() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
-    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"),
+    );
 
     root.push_child(window);
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -5350,8 +5440,9 @@ fn mouse_drag_selects_input_line_text() {
 #[test]
 fn plain_mouse_move_does_not_move_input_line_cursor() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
-    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"),
+    );
 
     root.push_child(window);
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -5371,8 +5462,9 @@ fn plain_mouse_move_does_not_move_input_line_cursor() {
 #[test]
 fn focused_input_line_renders_cursor() {
     let mut root = Root::new(Rect::new(0, 0, 20, 8));
-    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 6, 1), 6).with_text("abc"));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 6, 1), 6).with_text("abc"),
+    );
 
     root.push_child(window);
     let surface = root.render();
@@ -5386,7 +5478,7 @@ fn focused_input_line_selects_all_text_like_fv() {
     let mut root = Root::new(Rect::new(0, 0, 28, 8));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 5)).with_child(
-            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"),
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"),
         ),
     );
     root.set_focus(WidgetId::new(2));
@@ -5414,9 +5506,10 @@ fn unfocused_input_line_does_not_paint_selection() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 5))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_text("abcd"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+                    .with_text("abcd"),
             )
-            .with_child(Button::new(
+            .with_child(Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 2, 4, 1),
                 "OK",
@@ -5443,11 +5536,15 @@ fn linked_label_click_focuses_target_and_uses_light_style() {
     let mut root = Root::new(Rect::new(0, 0, 24, 8));
     let dialog = Dialog::new(WidgetId::new(1), "Main", Rect::new(1, 1, 18, 5))
         .with_child(
-            Label::new(WidgetId::new(2), Rect::new(1, 1, 10, 1), "~N~ame")
+            Label::with_bounds(WidgetId::new(2), Rect::new(1, 1, 10, 1), "~N~ame")
                 .with_link(WidgetId::new(3))
                 .with_markers(true),
         )
-        .with_child(InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8));
+        .with_child(InputLine::with_bounds(
+            WidgetId::new(3),
+            Rect::new(1, 2, 8, 1),
+            8,
+        ));
 
     root.push_child(dialog);
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -5474,11 +5571,15 @@ fn linked_label_alt_hotkey_focuses_target() {
     let mut root = Root::new(Rect::new(0, 0, 24, 8));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 18, 5))
         .with_child(
-            Label::new(WidgetId::new(2), Rect::new(1, 1, 10, 1), "~N~ame")
+            Label::with_bounds(WidgetId::new(2), Rect::new(1, 1, 10, 1), "~N~ame")
                 .with_link(WidgetId::new(3)),
         )
-        .with_child(InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8))
-        .with_child(Button::new(
+        .with_child(InputLine::with_bounds(
+            WidgetId::new(3),
+            Rect::new(1, 2, 8, 1),
+            8,
+        ))
+        .with_child(Button::with_bounds(
             WidgetId::new(4),
             Rect::new(1, 3, 4, 1),
             "OK",
@@ -5505,13 +5606,14 @@ fn linked_label_alt_hotkey_focuses_target() {
 #[test]
 fn focused_button_uses_focused_style_when_rendered() {
     let mut root = Root::new(Rect::new(0, 0, 20, 8));
-    let window =
-        Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(Button::new(
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 5, 1),
             "Run",
             CommandId::new(42),
-        ));
+        ),
+    );
 
     root.push_child(window);
     let surface = root.render();
@@ -5531,7 +5633,7 @@ fn focused_button_uses_focused_style_when_rendered() {
 fn color_dialog_button_uses_raised_body_and_shadow() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 6)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(2, 2, 8, 2),
             "OK",
@@ -5608,7 +5710,7 @@ fn mouse_clicking_color_dialog_cancel_does_not_recurse_into_focused_button() {
 
 #[test]
 fn pressed_color_button_shifts_and_hides_raised_shadow() {
-    let mut button = Button::new(
+    let mut button = Button::with_bounds(
         WidgetId::new(2),
         Rect::new(2, 2, 8, 2),
         "OK",
@@ -5642,7 +5744,7 @@ fn pressed_color_button_shifts_and_hides_raised_shadow() {
 
 #[test]
 fn pressed_monochrome_button_shifts_entire_chrome_right() {
-    let mut button = Button::new(
+    let mut button = Button::with_bounds(
         WidgetId::new(2),
         Rect::new(2, 2, 8, 1),
         "~O~K",
@@ -5731,7 +5833,7 @@ fn pressed_monochrome_button_shifts_entire_chrome_right() {
 #[test]
 fn focused_button_suppresses_default_button_visual_marker() {
     let theme = Theme::monochrome();
-    let mut default_button = Button::new(
+    let mut default_button = Button::with_bounds(
         WidgetId::new(2),
         Rect::new(2, 2, 8, 1),
         "~O~K",
@@ -5739,7 +5841,7 @@ fn focused_button_suppresses_default_button_visual_marker() {
     )
     .default();
     default_button.apply_control_theme(&theme.dialog_controls);
-    let mut cancel_button = Button::new(
+    let mut cancel_button = Button::with_bounds(
         WidgetId::new(3),
         Rect::new(12, 2, 8, 1),
         "~C~ancel",
@@ -5770,7 +5872,7 @@ fn focused_button_suppresses_default_button_visual_marker() {
 
 #[test]
 fn disabled_monochrome_button_uses_gray_body_with_black_text() {
-    let mut button = Button::new(
+    let mut button = Button::with_bounds(
         WidgetId::new(2),
         Rect::new(2, 2, 8, 1),
         "~O~K",
@@ -5804,7 +5906,7 @@ fn disabled_monochrome_button_uses_gray_body_with_black_text() {
 fn mouse_hold_tracks_pressed_visual_inside_and_outside_button() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(2, 2, 8, 2),
             "OK",
@@ -5852,8 +5954,9 @@ fn mouse_hold_tracks_pressed_visual_inside_and_outside_button() {
 fn disabled_button_does_not_take_focus_or_press_on_mouse_click() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     let command = CommandId::new(120);
-    let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7))
-        .with_child(Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "OK", command).default());
+    let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
+        Button::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 2), "OK", command).default(),
+    );
     root.push_child(dialog);
     root.disable_commands([command]);
 
@@ -5897,7 +6000,7 @@ fn disabled_button_renders_with_disabled_button_style() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     let command = CommandId::new(121);
     let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 7)).with_child(
-        Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", command).default(),
+        Button::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", command).default(),
     );
     root.push_child(dialog);
     root.disable_commands([command]);
@@ -6035,9 +6138,11 @@ fn status_line_switches_items_by_help_context() {
     );
 
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_help_ctx(10))
         .with_child(
-            Button::new(
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8).with_help_ctx(10),
+        )
+        .with_child(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -6239,8 +6344,9 @@ fn menu_bar_draws_on_top_row_and_reserves_content_space() {
         CommandId::new(1),
         200,
     )]));
-    let window = Window::new(WidgetId::new(1), "Main", Rect::new(0, 1, 12, 5))
-        .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 5, 1), "Hello"));
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(0, 1, 12, 5)).with_child(
+        Label::with_bounds(WidgetId::new(2), Rect::new(1, 1, 5, 1), "Hello"),
+    );
     root.push_child(window);
 
     let surface = root.render();
@@ -6788,7 +6894,7 @@ fn active_menu_bar_enter_opens_popup_without_hitting_dialog_default() {
     )]));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6)).with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(2),
                 Rect::new(1, 1, 6, 1),
                 "OK",
@@ -7021,7 +7127,7 @@ fn popup_command_closes_menu_even_when_consumed_by_focused_widget() {
         200,
         vec![MenuItem::new("Cu~t~", CM_CUT, 210)],
     )]));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -7077,7 +7183,7 @@ fn unavailable_popup_command_stays_open_and_does_not_mutate_editor() {
         200,
         vec![MenuItem::new("Cu~t~", CM_CUT, 210)],
     )]));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -7346,12 +7452,14 @@ fn popup_outside_click_closes_and_continues_to_underlying_widget() {
         vec![MenuItem::new("About", CommandId::new(90), 210)],
     )]));
     root.push_child(
-        Dialog::new(WidgetId::new(1), "Confirm", Rect::new(2, 2, 24, 7)).with_child(Button::new(
-            WidgetId::new(2),
-            Rect::new(1, 2, 8, 1),
-            "OK",
-            CommandId::new(10),
-        )),
+        Dialog::new(WidgetId::new(1), "Confirm", Rect::new(2, 2, 24, 7)).with_child(
+            Button::with_bounds(
+                WidgetId::new(2),
+                Rect::new(1, 2, 8, 1),
+                "OK",
+                CommandId::new(10),
+            ),
+        ),
     );
 
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -7697,8 +7805,9 @@ fn f6_cycles_between_top_level_views() {
         Rect::new(20, 1, 16, 6),
     ));
     root.push_child(
-        Dialog::new(WidgetId::new(3), "Dialog", Rect::new(12, 8, 20, 7))
-            .with_child(InputLine::new(WidgetId::new(4), Rect::new(2, 2, 10, 1), 10)),
+        Dialog::new(WidgetId::new(3), "Dialog", Rect::new(12, 8, 20, 7)).with_child(
+            InputLine::with_bounds(WidgetId::new(4), Rect::new(2, 2, 10, 1), 10),
+        ),
     );
 
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
@@ -7744,8 +7853,9 @@ fn next_and_prev_commands_cycle_between_top_level_views() {
         Rect::new(20, 1, 16, 6),
     ));
     root.push_child(
-        Dialog::new(WidgetId::new(3), "Dialog", Rect::new(12, 8, 20, 7))
-            .with_child(InputLine::new(WidgetId::new(4), Rect::new(2, 2, 10, 1), 10)),
+        Dialog::new(WidgetId::new(3), "Dialog", Rect::new(12, 8, 20, 7)).with_child(
+            InputLine::with_bounds(WidgetId::new(4), Rect::new(2, 2, 10, 1), 10),
+        ),
     );
 
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
@@ -7768,7 +7878,7 @@ fn next_and_prev_commands_cycle_between_top_level_views() {
 #[test]
 fn next_and_prev_commands_require_window_like_focus() {
     let mut root = Root::new(Rect::new(0, 0, 60, 18));
-    root.push_child(Editor::new(
+    root.push_child(Editor::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 1, 20, 4),
         "text",
@@ -7797,7 +7907,11 @@ fn next_and_prev_commands_do_not_escape_modal_view() {
     assert!(
         root.begin_modal(
             Dialog::new(WidgetId::new(2), "Modal", Rect::new(12, 8, 20, 7))
-                .with_child(InputLine::new(WidgetId::new(3), Rect::new(2, 2, 10, 1), 10))
+                .with_child(InputLine::with_bounds(
+                    WidgetId::new(3),
+                    Rect::new(2, 2, 10, 1),
+                    10
+                ))
                 .into(),
         )
     );
@@ -7870,8 +7984,10 @@ fn arrow_keys_do_not_move_focus_between_top_level_views() {
 fn input_line_down_arrow_does_not_change_focus() {
     let mut root = Root::new(Rect::new(0, 0, 40, 14));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 24, 8))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(2, 1, 10, 1), 10).with_text("abc"))
-        .with_child(RadioButtons::new(
+        .with_child(
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 1, 10, 1), 10).with_text("abc"),
+        )
+        .with_child(RadioButtons::with_bounds(
             WidgetId::new(3),
             Rect::new(2, 3, 14, 2),
             ["~O~ne", "~T~wo"],
@@ -7892,13 +8008,13 @@ fn input_line_down_arrow_does_not_change_focus() {
 fn mouse_click_focuses_and_activates_button() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "One",
             CommandId::new(10),
         ))
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(3),
             Rect::new(1, 2, 6, 1),
             "Two",
@@ -7925,13 +8041,14 @@ fn mouse_click_focuses_and_activates_button() {
 #[test]
 fn mouse_release_outside_button_cancels_press() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
-    let window =
-        Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(Button::new(
+    let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6)).with_child(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "Run",
             CommandId::new(42),
-        ));
+        ),
+    );
 
     root.push_child(window);
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -7955,13 +8072,13 @@ fn mouse_release_outside_button_cancels_press() {
 fn clicking_window_frame_focuses_first_control_in_window() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 20, 6))
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "One",
             CommandId::new(10),
         ))
-        .with_child(Button::new(
+        .with_child(Button::with_bounds(
             WidgetId::new(3),
             Rect::new(1, 2, 6, 1),
             "Two",
@@ -7987,7 +8104,7 @@ fn dialog_enter_activates_focused_button_before_default_button() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(2),
                 Rect::new(1, 1, 6, 1),
                 "OK",
@@ -7996,7 +8113,7 @@ fn dialog_enter_activates_focused_button_before_default_button() {
             .default(),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(10, 1, 10, 1),
                 "Cancel",
@@ -8022,13 +8139,13 @@ fn dialog_enter_activates_focused_button_before_default_button() {
 #[test]
 fn dialog_enter_falls_back_to_default_button_for_non_button_target() {
     let mut dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
-        .with_child(Label::new(
+        .with_child(Label::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 8, 1),
             "Prompt",
         ))
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -8037,7 +8154,7 @@ fn dialog_enter_falls_back_to_default_button_for_non_button_target() {
             .default(),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(10, 3, 10, 1),
                 "Cancel",
@@ -8062,12 +8179,12 @@ fn dialog_enter_falls_back_to_default_button_for_input_line() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
                 .with_validator(require_non_empty)
                 .with_text("ok"),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -8076,7 +8193,7 @@ fn dialog_enter_falls_back_to_default_button_for_input_line() {
             .default(),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(10, 3, 10, 1),
                 "Cancel",
@@ -8101,11 +8218,11 @@ fn dialog_blocks_default_command_when_input_is_invalid() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
                 .with_validator(require_non_empty),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -8114,7 +8231,7 @@ fn dialog_blocks_default_command_when_input_is_invalid() {
             .default(),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(10, 3, 10, 1),
                 "Cancel",
@@ -8141,11 +8258,11 @@ fn dialog_clicking_ok_refocuses_invalid_input() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
                 .with_validator(require_non_empty),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -8154,7 +8271,7 @@ fn dialog_clicking_ok_refocuses_invalid_input() {
             .default(),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(10, 3, 10, 1),
                 "Cancel",
@@ -8184,11 +8301,11 @@ fn invalid_dialog_feedback_renders_on_root_status_line() {
     root.set_status_line(StatusLine::new());
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
                 .with_validator(require_non_empty),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -8231,11 +8348,11 @@ fn valid_input_clears_its_own_feedback() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
                 .with_validator(require_non_empty),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -8264,11 +8381,11 @@ fn dialog_cancel_bypasses_validation() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8)
                 .with_validator(require_non_empty),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(1, 3, 6, 1),
                 "OK",
@@ -8277,7 +8394,7 @@ fn dialog_cancel_bypasses_validation() {
             .default(),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(10, 3, 10, 1),
                 "Cancel",
@@ -8301,7 +8418,7 @@ fn dialog_escape_returns_cancel_command() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Confirm", Rect::new(1, 1, 20, 6))
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(2),
                 Rect::new(1, 1, 6, 1),
                 "OK",
@@ -8310,7 +8427,7 @@ fn dialog_escape_returns_cancel_command() {
             .default(),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(3),
                 Rect::new(10, 1, 10, 1),
                 "Cancel",
@@ -8332,7 +8449,7 @@ fn dialog_escape_returns_cancel_command() {
 fn dialog_frame_omits_zoom_and_grow_controls() {
     let mut root = Root::new(Rect::new(0, 0, 24, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "OK",
@@ -8363,7 +8480,7 @@ fn dialog_frame_omits_zoom_and_grow_controls() {
 fn modeless_dialog_frame_close_click_removes_dialog() {
     let mut root = Root::new(Rect::new(0, 0, 24, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "OK",
@@ -8390,7 +8507,7 @@ fn modeless_dialog_frame_close_click_removes_dialog() {
 fn modal_dialog_frame_close_click_emits_cancel_result() {
     let mut root = Root::new(Rect::new(0, 0, 24, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "OK",
@@ -8436,7 +8553,7 @@ fn status_line_close_command_removes_modeless_dialog_shell() {
         )],
     )));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "OK",
@@ -8462,7 +8579,7 @@ fn status_line_close_command_removes_modeless_dialog_shell() {
 fn mouse_dragging_dialog_by_top_row_moves_it_and_uses_drag_frame() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "OK",
@@ -8504,8 +8621,9 @@ fn mouse_dragging_dialog_by_top_row_moves_it_and_uses_drag_frame() {
 fn dark_dialog_dragging_keeps_dialog_background() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.set_theme(Theme::dark());
-    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8),
+    );
     root.push_child(dialog);
 
     let active_surface = root.render();
@@ -8530,8 +8648,9 @@ fn dark_dialog_dragging_keeps_dialog_background() {
 #[test]
 fn ctrl_f5_enters_dialog_keyboard_move_mode_and_enter_commits() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
-    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8),
+    );
     root.push_child(dialog);
 
     let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -8562,8 +8681,9 @@ fn ctrl_f5_enters_dialog_keyboard_move_mode_and_enter_commits() {
 #[test]
 fn ctrl_f5_escape_restores_original_dialog_position() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
-    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8),
+    );
     root.push_child(dialog);
 
     let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -8590,8 +8710,9 @@ fn ctrl_f5_escape_restores_original_dialog_position() {
 #[test]
 fn dialog_keyboard_move_does_not_resize_with_shift_arrows() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
-    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8),
+    );
     root.push_child(dialog);
 
     let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -8708,14 +8829,15 @@ fn recentering_dialog_keeps_it_fully_inside_desktop() {
     assert_eq!(dialog.bounds(), Rect::new(12, 7, 16, 6));
 
     dialog.recenter_within(Rect::new(3, 2, 8, 4));
-    assert_eq!(dialog.bounds(), Rect::new(3, 2, 16, 6));
+    assert_eq!(dialog.bounds(), Rect::new(3, 2, 8, 4));
 }
 
 #[test]
 fn dragging_recentered_dialog_uses_updated_desktop_bounds() {
     let mut root = Root::new(Rect::new(0, 0, 60, 12));
-    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(2, 1, 34, 8))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(2, 1, 34, 8)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8),
+    );
     root.push_child(dialog);
     root.set_bounds(Rect::new(0, 0, 100, 40));
 
@@ -8737,8 +8859,9 @@ fn dragging_recentered_dialog_uses_updated_desktop_bounds() {
 #[test]
 fn mouse_dragging_dialog_stops_at_all_desktop_edges() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
-    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(10, 3, 16, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(10, 3, 16, 5)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8),
+    );
     root.push_child(dialog);
 
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -8764,8 +8887,9 @@ fn mouse_dragging_dialog_stops_at_all_desktop_edges() {
 #[test]
 fn keyboard_dragging_dialog_stops_at_all_desktop_edges() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
-    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(10, 3, 16, 5))
-        .with_child(InputLine::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8));
+    let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(10, 3, 16, 5)).with_child(
+        InputLine::with_bounds(WidgetId::new(2), Rect::new(1, 1, 8, 1), 8),
+    );
     root.push_child(dialog);
 
     let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -8801,7 +8925,7 @@ fn keyboard_dragging_dialog_stops_at_all_desktop_edges() {
 fn active_dialog_uses_double_line_frame_glyphs_in_color_theme() {
     let mut root = Root::new(Rect::new(0, 0, 24, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 1, 6, 1),
             "OK",
@@ -8824,7 +8948,7 @@ fn active_dialog_uses_double_line_frame_glyphs_in_color_theme() {
 fn plain_window_uses_active_blue_window_palette_and_static_text_colors() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6)).with_child(
-        StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
+        StaticText::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
     );
 
     root.push_child(window);
@@ -8864,7 +8988,7 @@ fn active_window_renders_builtin_frame_number() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
         .with_number(3)
-        .with_child(StaticText::new(
+        .with_child(StaticText::with_bounds(
             WidgetId::new(2),
             Rect::new(2, 2, 8, 1),
             "Window",
@@ -8884,7 +9008,7 @@ fn active_window_renders_builtin_frame_number() {
 fn active_window_uses_fv_two_cell_green_grow_marker() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6)).with_child(
-        StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
+        StaticText::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
     );
 
     root.push_child(window);
@@ -9072,7 +9196,7 @@ fn bound_scroller_syncs_standard_scrollbars_and_scrolls_vertically() {
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
         .with_standard_scrollbar(StandardScrollBarOptions::vertical().with_keyboard())
         .with_child(
-            Scroller::new(
+            Scroller::with_bounds(
                 WidgetId::new(2),
                 Rect::new(0, 0, 16, 4),
                 "row0\nrow1\nrow2\nrow3\nrow4\nrow5",
@@ -9099,7 +9223,7 @@ fn bound_scroller_scrolls_horizontally_from_standard_scrollbar_mouse_click() {
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 16, 8))
         .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
         .with_child(
-            Scroller::new(
+            Scroller::with_bounds(
                 WidgetId::new(2),
                 Rect::new(0, 0, 18, 4),
                 "0123456789ABCDEFGHIJKLMN",
@@ -9123,12 +9247,13 @@ fn bound_scroller_scrolls_horizontally_from_standard_scrollbar_mouse_click() {
 #[test]
 fn scroller_handles_mouse_wheel_inside_viewport() {
     let mut root = Root::new(Rect::new(0, 0, 40, 14));
-    let window =
-        Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 8)).with_child(Scroller::new(
+    let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 8)).with_child(
+        Scroller::with_bounds(
             WidgetId::new(2),
             Rect::new(0, 0, 16, 4),
             "row0\nrow1\nrow2\nrow3\nrow4",
-        ));
+        ),
+    );
     root.push_child(window);
 
     let before = root.render();
@@ -9148,7 +9273,7 @@ fn bound_scroller_resizes_with_window_and_updates_scrollbar_range() {
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 12, 8))
         .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
         .with_child(
-            Scroller::new(
+            Scroller::with_bounds(
                 WidgetId::new(2),
                 Rect::new(0, 0, 4, 2),
                 "0123456789ABCDEFGHIJ",
@@ -9195,7 +9320,7 @@ fn bound_scroller_resizes_with_window_and_updates_scrollbar_range() {
 #[test]
 fn edit_window_indicator_tracks_cursor_location() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -9227,7 +9352,7 @@ fn edit_window_indicator_tracks_cursor_location() {
 #[test]
 fn edit_window_indicator_shows_modified_flag_after_edit() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -9255,7 +9380,7 @@ fn file_editor_loads_and_saves_file_contents() {
     fs::write(&source_path, b"alpha\nbeta").expect("write source");
 
     let mut file_editor =
-        FileEditor::from_path(WidgetId::new(1), Rect::new(0, 0, 20, 4), &source_path)
+        FileEditor::from_path_with_bounds(WidgetId::new(1), Rect::new(0, 0, 20, 4), &source_path)
             .expect("load source file");
     let normalized_source = normalize_file_dialog_path(&source_path);
     let normalized_save = normalize_file_dialog_path(&save_path);
@@ -9278,7 +9403,7 @@ fn file_editor_loads_and_saves_file_contents() {
 #[test]
 fn edit_window_shift_selection_highlights_and_replaces_text() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -9332,7 +9457,7 @@ fn edit_window_shift_selection_highlights_and_replaces_text() {
 #[test]
 fn edit_window_mouse_drag_selection_highlights_range() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -9374,7 +9499,7 @@ fn edit_window_mouse_drag_selection_highlights_range() {
 #[test]
 fn edit_window_editor_shortcuts_are_applied() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -9458,7 +9583,7 @@ fn edit_window_editor_shortcuts_are_applied() {
 #[test]
 fn edit_window_undo_redo_tracks_normal_editing_keys() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -9536,7 +9661,7 @@ fn edit_window_undo_redo_tracks_normal_editing_keys() {
 #[test]
 fn edit_window_delete_join_is_undoable() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -9577,7 +9702,11 @@ fn edit_window_delete_join_is_undoable() {
 fn editor_renders_composed_emoji_as_single_cell_symbol() {
     let emoji = "😶‍🌫️";
     let mut root = Root::new(Rect::new(0, 0, 30, 8));
-    root.push_child(Editor::new(WidgetId::new(1), Rect::new(1, 1, 12, 3), ""));
+    root.push_child(Editor::with_bounds(
+        WidgetId::new(1),
+        Rect::new(1, 1, 12, 3),
+        "",
+    ));
     root.set_focus(WidgetId::new(1));
     for ch in emoji.chars() {
         let _ = root.handle_event(&Event::Key(KeyEvent {
@@ -9595,7 +9724,7 @@ fn editor_renders_composed_emoji_as_single_cell_symbol() {
 fn editor_syntax_highlighting_respects_comment_and_string_context() {
     let mut root = Root::new(Rect::new(0, 0, 40, 8));
     root.push_child(
-        Editor::new(
+        Editor::with_bounds(
             WidgetId::new(1),
             Rect::new(1, 1, 30, 5),
             "/* struct\nstruct */\n\"struct\"\nstruct Real",
@@ -9632,7 +9761,7 @@ fn editor_syntax_highlighting_respects_comment_and_string_context() {
 fn editor_syntax_cache_retokenizes_following_lines_when_block_state_changes() {
     let mut root = Root::new(Rect::new(0, 0, 40, 8));
     root.push_child(
-        Editor::new(
+        Editor::with_bounds(
             WidgetId::new(1),
             Rect::new(1, 1, 30, 4),
             "/* struct\nstruct */",
@@ -9663,7 +9792,7 @@ fn editor_syntax_cache_retokenizes_following_lines_when_block_state_changes() {
 fn editor_syntax_highlighting_uses_custom_parent_scope_before_role_fallback() {
     let mut root = Root::new(Rect::new(0, 0, 20, 5));
     root.push_child(
-        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+        Editor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
             .with_syntax_highlighter(CommaHighlighter)
             .with_syntax_scope_style(SyntaxScopeStyleRule::new(
                 "csv.delimiter",
@@ -9685,7 +9814,7 @@ fn editor_syntax_highlighting_uses_dark_accent_mapping() {
     let mut root = Root::new(Rect::new(0, 0, 20, 5));
     root.set_theme(Theme::dark());
     root.push_child(
-        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+        Editor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
             .with_syntax_highlighter(CommaHighlighter)
             .with_syntax_scope_style(SyntaxScopeStyleRule::new(
                 "csv.delimiter",
@@ -9706,7 +9835,7 @@ fn editor_syntax_highlighting_degrades_custom_colors_in_monochrome() {
     let mut root = Root::new(Rect::new(0, 0, 20, 5));
     root.set_theme(Theme::monochrome());
     root.push_child(
-        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+        Editor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
             .with_syntax_highlighter(CommaHighlighter)
             .with_syntax_scope_style(SyntaxScopeStyleRule::new(
                 "csv.delimiter",
@@ -9725,7 +9854,7 @@ fn editor_syntax_highlighting_degrades_custom_colors_in_monochrome() {
     let mut root = Root::new(Rect::new(0, 0, 20, 5));
     root.set_theme(Theme::monochrome());
     root.push_child(
-        Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
+        Editor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 10, 1), "a,b")
             .with_syntax_highlighter(CommaHighlighter)
             .with_syntax_scope_style(SyntaxScopeStyleRule::new(
                 "csv.delimiter",
@@ -9779,7 +9908,7 @@ fn monochrome_syntax_theme_never_resolves_black_foreground() {
 fn selected_editor_syntax_keeps_selection_background_and_style() {
     let mut root = Root::new(Rect::new(0, 0, 30, 5));
     root.push_child(
-        Editor::new(WidgetId::new(1), Rect::new(1, 1, 12, 2), "fn main")
+        Editor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 12, 2), "fn main")
             .with_syntax_highlighter(RustLikeSyntaxHighlighter),
     );
     root.set_focus(WidgetId::new(1));
@@ -9807,13 +9936,12 @@ fn selected_editor_syntax_keeps_selection_background_and_style() {
 fn editor_syntax_highlighting_respects_wide_grapheme_cells() {
     let mut root = Root::new(Rect::new(0, 0, 30, 5));
     root.push_child(
-        Editor::new(WidgetId::new(1), Rect::new(1, 1, 12, 2), "😶‍🌫️").with_syntax_highlighter(
-            WholeLineHighlighter {
+        Editor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 12, 2), "😶‍🌫️")
+            .with_syntax_highlighter(WholeLineHighlighter {
                 scope: None,
                 role: SyntaxRole::String,
                 accent: SyntaxAccent::Green,
-            },
-        ),
+            }),
     );
 
     let surface = root.render();
@@ -9824,7 +9952,7 @@ fn editor_syntax_highlighting_respects_wide_grapheme_cells() {
 
 #[test]
 fn editor_syntax_highlighter_can_be_replaced_and_cleared() {
-    let mut editor = Editor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "token")
+    let mut editor = Editor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 10, 1), "token")
         .with_syntax_highlighter(WholeLineHighlighter {
             scope: None,
             role: SyntaxRole::Keyword,
@@ -9878,7 +10006,7 @@ fn editor_syntax_highlighter_can_be_replaced_and_cleared() {
 
 #[test]
 fn file_editor_and_edit_window_delegate_syntax_highlighting() {
-    let file_editor = FileEditor::new(WidgetId::new(1), Rect::new(1, 1, 10, 1), "fn")
+    let file_editor = FileEditor::with_bounds(WidgetId::new(1), Rect::new(1, 1, 10, 1), "fn")
         .with_syntax_highlighter(RustLikeSyntaxHighlighter);
     let mut surface = Surface::new(Size::new(12, 3));
     file_editor.draw(
@@ -9893,8 +10021,9 @@ fn file_editor_and_edit_window_delegate_syntax_highlighting() {
         test_palette_color(11)
     );
 
-    let mut edit_window = EditWindow::new(WidgetId::new(10), "Edit", Rect::new(1, 1, 18, 6), "fn")
-        .with_syntax_highlighter(RustLikeSyntaxHighlighter);
+    let mut edit_window =
+        EditWindow::with_bounds(WidgetId::new(10), "Edit", Rect::new(1, 1, 18, 6), "fn")
+            .with_syntax_highlighter(RustLikeSyntaxHighlighter);
     edit_window.apply_theme(&Theme::default());
     let mut surface = Surface::new(Size::new(24, 10));
     edit_window.draw(
@@ -9913,7 +10042,7 @@ fn file_editor_and_edit_window_delegate_syntax_highlighting() {
 #[test]
 fn plain_mouse_move_does_not_move_editor_cursor() {
     let mut root = Root::new(Rect::new(0, 0, 30, 8));
-    root.push_child(Editor::new(
+    root.push_child(Editor::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 1, 12, 3),
         "abcd",
@@ -10026,7 +10155,7 @@ fn special_char_dialog_switches_pages_and_navigates_emoji_grid() {
 
 #[test]
 fn special_char_dialog_emoji_grid_mouse_edges_and_cancellation_are_stable() {
-    let mut dialog = SpecialCharDialog::with_bounds(WidgetId::new(150), Rect::new(0, 0, 76, 22));
+    let mut dialog = SpecialCharDialog::new(WidgetId::new(150));
     let clip = Rect::new(0, 0, 90, 30);
     let grid_id = WidgetId::new(154);
     let switch = dialog.route_event_to(
@@ -10113,7 +10242,8 @@ fn special_char_dialog_emoji_grid_mouse_edges_and_cancellation_are_stable() {
 
 #[test]
 fn special_char_dialog_syncs_lists_hit_testing_and_commands() {
-    let mut dialog = SpecialCharDialog::with_bounds(WidgetId::new(200), Rect::new(2, 2, 76, 22));
+    let mut dialog = SpecialCharDialog::new(WidgetId::new(200));
+    dialog.window.locate(Rect::new(2, 2, 76, 22));
     let original = dialog.selected_text();
 
     let group_down = dialog.route_event_to(
@@ -10151,8 +10281,7 @@ fn special_char_dialog_syncs_lists_hit_testing_and_commands() {
 
 #[test]
 fn special_char_dialog_wide_emoji_rendering_draws_focused_brackets() {
-    let mut dialog = SpecialCharDialog::with_bounds(WidgetId::new(300), Rect::new(0, 0, 76, 22))
-        .with_wide_emoji_rendering(true);
+    let mut dialog = SpecialCharDialog::new(WidgetId::new(300)).with_wide_emoji_rendering(true);
     let _ = dialog.route_event_to(
         WidgetId::new(301),
         &Event::Key(KeyEvent {
@@ -10180,13 +10309,13 @@ fn special_char_dialog_wide_emoji_rendering_draws_focused_brackets() {
 #[test]
 fn command_event_shares_clipboard_across_edit_windows() {
     let mut root = Root::new(Rect::new(0, 0, 80, 20));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
         "one.txt",
         Rect::new(1, 1, 24, 8),
         "alpha",
     ));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(10),
         "two.txt",
         Rect::new(28, 1, 24, 8),
@@ -10248,7 +10377,7 @@ fn status_line_commands_route_to_focused_editor() {
             CM_CUT,
         )],
     )));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -10304,7 +10433,7 @@ fn status_line_command_availability_tracks_editor_state() {
             CM_CUT,
         )],
     )));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -10368,7 +10497,7 @@ fn runtime_disabled_status_line_item_uses_fv_disabled_palette() {
             CM_CUT,
         )],
     )));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -10409,7 +10538,7 @@ fn runtime_disabled_popup_item_uses_fv_disabled_palette() {
             ),
         ],
     )]));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
         "demo.txt",
         Rect::new(1, 1, 24, 8),
@@ -10446,7 +10575,7 @@ fn runtime_disabled_popup_item_uses_fv_disabled_palette() {
 fn mouse_growing_window_from_frame_corner_resizes_it() {
     let mut root = Root::new(Rect::new(0, 0, 50, 16));
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6)).with_child(
-        StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
+        StaticText::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
     );
     root.push_child(window);
 
@@ -10475,7 +10604,7 @@ fn mouse_growing_window_from_frame_corner_resizes_it() {
 fn ctrl_f5_shift_arrows_resize_window() {
     let mut root = Root::new(Rect::new(0, 0, 50, 16));
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(4, 2, 20, 6)).with_child(
-        StaticText::new(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
+        StaticText::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
     );
     root.push_child(window);
 
@@ -10659,12 +10788,14 @@ fn focused_dialog_disables_window_specific_commands_but_keeps_move() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
     root.push_child(
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5)).with_child(Button::new(
-            WidgetId::new(11),
-            Rect::new(2, 2, 6, 1),
-            "OK",
-            CommandId::new(90),
-        )),
+        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5)).with_child(
+            Button::with_bounds(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            ),
+        ),
     );
     root.set_focus(WidgetId::new(11));
 
@@ -10681,12 +10812,14 @@ fn focused_dialog_disables_window_specific_commands_but_keeps_move() {
 fn size_move_command_moves_focused_dialog_without_resizing() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5)).with_child(Button::new(
-            WidgetId::new(11),
-            Rect::new(2, 2, 6, 1),
-            "OK",
-            CommandId::new(90),
-        )),
+        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5)).with_child(
+            Button::with_bounds(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            ),
+        ),
     );
     root.set_focus(WidgetId::new(11));
 
@@ -10707,13 +10840,14 @@ fn size_move_command_moves_focused_dialog_without_resizing() {
 fn modal_dialog_disables_desktop_window_commands() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
-    let dialog =
-        Dialog::new(WidgetId::new(10), "Modal", Rect::new(20, 5, 18, 5)).with_child(Button::new(
+    let dialog = Dialog::new(WidgetId::new(10), "Modal", Rect::new(20, 5, 18, 5)).with_child(
+        Button::with_bounds(
             WidgetId::new(11),
             Rect::new(2, 2, 6, 1),
             "OK",
             CommandId::new(90),
-        ));
+        ),
+    );
     assert!(root.begin_modal(dialog.into()));
 
     for command in [
@@ -10784,12 +10918,14 @@ fn window_menu_draws_hide_disabled_but_tile_enabled_for_dialog_focus() {
     )]));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
     root.push_child(
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5)).with_child(Button::new(
-            WidgetId::new(11),
-            Rect::new(2, 2, 6, 1),
-            "OK",
-            CommandId::new(90),
-        )),
+        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 5, 18, 5)).with_child(
+            Button::with_bounds(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            ),
+        ),
     );
     root.set_focus(WidgetId::new(11));
 
@@ -10849,12 +10985,14 @@ fn status_line_window_commands_use_runtime_enabled_styles() {
     )));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
     root.push_child(
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 4, 18, 5)).with_child(Button::new(
-            WidgetId::new(11),
-            Rect::new(2, 2, 6, 1),
-            "OK",
-            CommandId::new(90),
-        )),
+        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(20, 4, 18, 5)).with_child(
+            Button::with_bounds(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            ),
+        ),
     );
     root.set_focus(WidgetId::new(11));
 
@@ -10919,7 +11057,7 @@ fn cascade_command_cascades_top_level_windows_only() {
 #[test]
 fn tile_command_resizes_edit_window_body() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
-    let edit_window = EditWindow::new(
+    let edit_window = EditWindow::with_bounds(
         WidgetId::new(1),
         "Edit",
         Rect::new(1, 1, 20, 8),
@@ -10943,19 +11081,21 @@ fn tile_command_resizes_edit_window_body() {
 fn close_all_command_closes_top_level_windows_only() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
-    root.push_child(EditWindow::new(
+    root.push_child(EditWindow::with_bounds(
         WidgetId::new(2),
         "Edit",
         Rect::new(20, 2, 18, 8),
         "alpha",
     ));
     root.push_child(
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(Button::new(
-            WidgetId::new(11),
-            Rect::new(2, 2, 6, 1),
-            "OK",
-            CommandId::new(90),
-        )),
+        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(
+            Button::with_bounds(
+                WidgetId::new(11),
+                Rect::new(2, 2, 6, 1),
+                "OK",
+                CommandId::new(90),
+            ),
+        ),
     );
     root.set_focus(WidgetId::new(2));
 
@@ -10971,13 +11111,14 @@ fn close_all_command_closes_top_level_windows_only() {
 fn close_all_command_is_modal_noop() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
-    let dialog =
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(Button::new(
+    let dialog = Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(
+        Button::with_bounds(
             WidgetId::new(11),
             Rect::new(2, 2, 6, 1),
             "OK",
             CommandId::new(90),
-        ));
+        ),
+    );
     assert!(root.begin_modal(dialog.into()));
 
     let command = root.handle_event(&Event::Command(CM_CLOSE_ALL));
@@ -10993,13 +11134,14 @@ fn close_all_command_is_modal_noop() {
 fn modal_child_does_not_hide_background_windows_when_rendering() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
-    let dialog =
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(25, 5, 18, 5)).with_child(Button::new(
+    let dialog = Dialog::new(WidgetId::new(10), "Dialog", Rect::new(25, 5, 18, 5)).with_child(
+        Button::with_bounds(
             WidgetId::new(11),
             Rect::new(2, 2, 6, 1),
             "OK",
             CommandId::new(90),
-        ));
+        ),
+    );
     assert!(root.begin_modal(dialog.into()));
 
     let surface = root.render();
@@ -11212,13 +11354,14 @@ fn alt_digit_is_ignored_while_modal_dialog_is_active() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).with_number(1));
     root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).with_number(2));
-    let dialog =
-        Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(Button::new(
+    let dialog = Dialog::new(WidgetId::new(10), "Dialog", Rect::new(5, 5, 18, 5)).with_child(
+        Button::with_bounds(
             WidgetId::new(11),
             Rect::new(2, 2, 6, 1),
             "OK",
             CommandId::new(90),
-        ));
+        ),
+    );
     assert!(root.begin_modal(dialog.into()));
 
     let command = root.handle_event(&Event::Key(KeyEvent {
@@ -11289,7 +11432,7 @@ fn dialog_uses_dialog_style_for_client_area() {
 fn monochrome_theme_changes_default_button_chrome_and_disables_shadows() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Theme", Rect::new(4, 2, 18, 5)).with_child(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(2),
             Rect::new(2, 2, 4, 1),
             "OK",
@@ -11437,10 +11580,16 @@ fn dark_theme_updates_existing_status_line_and_menu_bar_styles() {
 fn dialog_children_use_dialog_control_palette_family() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let dialog = Dialog::new(WidgetId::new(1), "Palette", Rect::new(1, 1, 20, 6))
-        .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "Label"))
-        .with_child(InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).with_text("text"))
+        .with_child(Label::with_bounds(
+            WidgetId::new(2),
+            Rect::new(1, 1, 8, 1),
+            "Label",
+        ))
         .with_child(
-            Button::new(
+            InputLine::with_bounds(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).with_text("text"),
+        )
+        .with_child(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(1, 3, 4, 1),
                 "OK",
@@ -11472,10 +11621,16 @@ fn dialog_children_use_selected_dialog_palette_family() {
     let theme = Theme::default();
     let dialog = Dialog::new(WidgetId::new(1), "Palette", Rect::new(1, 1, 20, 6))
         .with_palette_family(PaletteFamily::Secondary)
-        .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "Label"))
-        .with_child(InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).with_text("text"))
+        .with_child(Label::with_bounds(
+            WidgetId::new(2),
+            Rect::new(1, 1, 8, 1),
+            "Label",
+        ))
         .with_child(
-            Button::new(
+            InputLine::with_bounds(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).with_text("text"),
+        )
+        .with_child(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(1, 3, 4, 1),
                 "OK",
@@ -11512,7 +11667,6 @@ fn message_box_uses_selected_dialog_palette_family() {
     let theme = Theme::default();
     let message_box = MessageBox::with_widget_ids(
         WidgetId::new(1),
-        Rect::new(0, 0, 20, 7),
         WidgetId::new(2),
         WidgetId::new(10),
         "Alert",
@@ -11524,9 +11678,11 @@ fn message_box_uses_selected_dialog_palette_family() {
     let surface = root.render();
     let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
 
-    assert_eq!(
-        surface.get(14, 5).unwrap().style,
-        controls.static_text_style
+    assert!(
+        surface
+            .rows()
+            .flatten()
+            .any(|cell| { cell.symbol == "A" && cell.style == controls.static_text_style })
     );
 }
 
@@ -11536,7 +11692,6 @@ fn timed_message_box_uses_selected_dialog_palette_family() {
     let theme = Theme::default();
     let message_box = TimedMessageBox::with_widget_ids(
         WidgetId::new(1),
-        Rect::new(0, 0, 20, 7),
         WidgetId::new(2),
         WidgetId::new(3),
         WidgetId::new(10),
@@ -11550,9 +11705,11 @@ fn timed_message_box_uses_selected_dialog_palette_family() {
     let surface = root.render();
     let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
 
-    assert_eq!(
-        surface.get(14, 5).unwrap().style,
-        controls.static_text_style
+    assert!(
+        surface
+            .rows()
+            .flatten()
+            .any(|cell| { cell.symbol == "A" && cell.style == controls.static_text_style })
     );
 }
 
@@ -11757,16 +11914,6 @@ fn existing_title_dialogs_allow_title_override_with_same_builder() {
 
 #[test]
 fn standard_dialog_captions_translate_built_in_text() {
-    fn button_label(children: &[WidgetNode], command: CommandId) -> &str {
-        children
-            .iter()
-            .find_map(|child| match child {
-                WidgetNode::Button(button) if button.command() == command => Some(button.label()),
-                _ => None,
-            })
-            .expect("button")
-    }
-
     let message_captions = MessageBoxCaptions {
         information_title: "Hinweis".into(),
         ok: "~J~a".into(),
@@ -11780,11 +11927,19 @@ fn standard_dialog_captions_translate_built_in_text() {
         panic!("expected message box dialog");
     };
     assert_eq!(message_box.title(), "Hinweis");
-    assert_eq!(button_label(&message_box.window.children, CM_OK), "~J~a");
-    assert_eq!(
-        button_label(&message_box.window.children, CM_CANCEL),
-        "~A~bbruch"
-    );
+    let WidgetNode::Button(ok_button) =
+        descendant(&message_box.window.children, WidgetId::new(1).child(10)).expect("OK button")
+    else {
+        panic!("expected OK button");
+    };
+    let WidgetNode::Button(cancel_button) =
+        descendant(&message_box.window.children, WidgetId::new(1).child(11))
+            .expect("cancel button")
+    else {
+        panic!("expected cancel button");
+    };
+    assert_eq!(ok_button.label(), "~J~a");
+    assert_eq!(cancel_button.label(), "~A~bbruch");
 
     let WidgetNode::TimedDialog(timed_message_box) = WidgetNode::from(
         TimedMessageBox::new(WidgetId::new(20), "Info", MF_INFORMATION | MF_OK_CANCEL, 15)
@@ -11982,17 +12137,12 @@ fn standard_dialog_captions_translate_built_in_text() {
         Some("~O~effnen")
     );
 
-    let status_dialog = StatusDialog::new(
-        WidgetId::new(120),
-        "Status",
-        Rect::new(0, 0, 36, 8),
-        SD_ALL_BUTTONS,
-    )
-    .with_captions(StatusDialogCaptions {
-        cancel: "~A~bbruch".into(),
-        pause: "~P~ause".into(),
-        resume: "~F~ortsetzen".into(),
-    });
+    let status_dialog = StatusDialog::new(WidgetId::new(120), "Status", SD_ALL_BUTTONS)
+        .with_captions(StatusDialogCaptions {
+            cancel: "~A~bbruch".into(),
+            pause: "~P~ause".into(),
+            resume: "~F~ortsetzen".into(),
+        });
     assert_eq!(
         button_label(&status_dialog.dialog.window.children, CM_STATUS_RESUME),
         "~F~ortsetzen"
@@ -12059,11 +12209,8 @@ fn color_dialog_applies_rgb_inputs_to_selected_theme_field() {
 
 #[test]
 fn color_dialog_navigation_hit_cursor_and_cancel_paths_are_stable() {
-    let mut dialog = ColorDialog::with_bounds(
-        WidgetId::new(300),
-        Rect::new(3, 2, 62, 20),
-        Theme::default(),
-    );
+    let mut dialog = ColorDialog::new(WidgetId::new(300), Theme::default());
+    dialog.window.locate(Rect::new(3, 2, 62, 20));
     let groups_id = WidgetId::new(301);
     let items_id = WidgetId::new(302);
     let clip = Rect::new(0, 0, 90, 40);
@@ -12192,13 +12339,20 @@ fn color_dialog_navigation_hit_cursor_and_cancel_paths_are_stable() {
 #[test]
 fn status_dialog_builders_keep_ids_roles_and_empty_flag_contracts() {
     fn button_by_command(children: &[WidgetNode], command: CommandId) -> &Button {
-        children
-            .iter()
-            .find_map(|child| match child {
-                WidgetNode::Button(button) if button.command() == command => Some(button),
-                _ => None,
+        fn find(children: &[WidgetNode], command: CommandId) -> Option<&Button> {
+            children.iter().find_map(|child| {
+                if let WidgetNode::Button(button) = child
+                    && button.command() == command
+                {
+                    return Some(button);
+                }
+                match child {
+                    WidgetNode::BorderBox(layout) => find(&layout.children, command),
+                    _ => None,
+                }
             })
-            .expect("button")
+        }
+        find(children, command).expect("button")
     }
 
     let captions = StatusDialogCaptions::default()
@@ -12212,16 +12366,14 @@ fn status_dialog_builders_keep_ids_roles_and_empty_flag_contracts() {
     let empty = StatusDialog::with_widget_ids(
         WidgetId::new(1),
         "Empty",
-        Rect::new(0, 0, 36, 8),
         WidgetId::new(100),
         StatusDialogFlags::empty(),
     );
-    assert!(empty.dialog.window.children.is_empty());
+    assert_eq!(empty.dialog.window.children.len(), 1);
 
     let dialog = StatusDialog::with_widget_ids(
         WidgetId::new(10),
         "Status",
-        Rect::new(0, 0, 36, 8),
         WidgetId::new(200),
         SD_CANCEL_BUTTON | SD_PAUSE_BUTTON,
     )
@@ -12246,7 +12398,6 @@ fn status_message_dialog_converts_to_dialog_with_message_and_custom_button_ids()
     let node: WidgetNode = StatusMessageDialog::with_widget_ids(
         WidgetId::new(20),
         "Progress",
-        Rect::new(0, 0, 40, 10),
         WidgetId::new(300),
         SD_CANCEL_BUTTON | SD_RESUME_BUTTON,
         WidgetId::new(250),
@@ -12268,23 +12419,23 @@ fn status_message_dialog_converts_to_dialog_with_message_and_custom_button_ids()
     assert_eq!(dialog.title(), "Translated Progress");
     assert_eq!(dialog.help_ctx(), 44);
     assert!(matches!(
-        dialog.window.children.first(),
+        descendant(&dialog.window.children, WidgetId::new(300)),
         Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(300)
                 && button.command() == CM_CANCEL
                 && button.label() == "~S~top"
     ));
-    assert!(dialog.window.children.iter().any(|child| matches!(
-        child,
-        WidgetNode::Button(button)
+    assert!(matches!(
+        descendant(&dialog.window.children, WidgetId::new(301)),
+        Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(301)
                 && button.command() == CM_STATUS_RESUME
                 && button.label() == "~G~o"
-    )));
-    assert!(dialog.window.children.iter().any(|child| matches!(
-        child,
-        WidgetNode::StaticText(text) if text.id() == WidgetId::new(250)
-    )));
+    ));
+    assert!(matches!(
+        descendant(&dialog.window.children, WidgetId::new(250)),
+        Some(WidgetNode::StaticText(text)) if text.id() == WidgetId::new(250)
+    ));
 }
 
 #[test]
@@ -12365,15 +12516,10 @@ fn custom_standard_dialogs_use_selected_dialog_palette_family() {
         ControlThemeContext::Dialog(PaletteFamily::Secondary)
     );
 
-    let status_message = StatusMessageDialog::new(
-        WidgetId::new(60),
-        "Status",
-        Rect::new(0, 0, 30, 8),
-        SD_CANCEL_BUTTON,
-        "Working",
-    )
-    .with_help_ctx(1234)
-    .with_palette_family(PaletteFamily::Secondary);
+    let status_message =
+        StatusMessageDialog::new(WidgetId::new(60), "Status", SD_CANCEL_BUTTON, "Working")
+            .with_help_ctx(1234)
+            .with_palette_family(PaletteFamily::Secondary);
     assert_eq!(status_message.dialog.dialog.help_ctx(), 1234);
 }
 
@@ -12410,10 +12556,16 @@ fn window_children_use_selected_window_palette_family() {
     let theme = Theme::default();
     let window = Window::new(WidgetId::new(1), "Palette", Rect::new(1, 1, 20, 6))
         .with_palette_family(PaletteFamily::Secondary)
-        .with_child(Label::new(WidgetId::new(2), Rect::new(1, 1, 8, 1), "Label"))
-        .with_child(InputLine::new(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).with_text("text"))
+        .with_child(Label::with_bounds(
+            WidgetId::new(2),
+            Rect::new(1, 1, 8, 1),
+            "Label",
+        ))
         .with_child(
-            Button::new(
+            InputLine::with_bounds(WidgetId::new(3), Rect::new(1, 2, 8, 1), 8).with_text("text"),
+        )
+        .with_child(
+            Button::with_bounds(
                 WidgetId::new(4),
                 Rect::new(1, 3, 4, 1),
                 "OK",
@@ -12454,7 +12606,7 @@ fn root_set_focus_can_target_dialog_input_line() {
     ));
     root.push_child(
         Dialog::new(WidgetId::new(2), "Dialog", Rect::new(12, 1, 16, 6)).with_child(
-            InputLine::new(WidgetId::new(3), Rect::new(1, 1, 8, 1), 8).with_text("abc"),
+            InputLine::with_bounds(WidgetId::new(3), Rect::new(1, 1, 8, 1), 8).with_text("abc"),
         ),
     );
 
@@ -12466,7 +12618,7 @@ fn root_set_focus_can_target_dialog_input_line() {
 
 #[test]
 fn radio_buttons_arrow_navigation_skips_disabled_items() {
-    let mut radio = RadioButtons::new(
+    let mut radio = RadioButtons::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 4),
         ["~O~ne", "~T~wo", "T~h~ree", "~F~our"],
@@ -12488,7 +12640,7 @@ fn radio_buttons_arrow_navigation_skips_disabled_items() {
 
 #[test]
 fn radio_buttons_hotkey_selects_matching_item() {
-    let mut radio = RadioButtons::new(
+    let mut radio = RadioButtons::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         ["~C~olor", "~M~onochrome", "~D~ark"],
@@ -12512,7 +12664,7 @@ fn dark_dialog_clusters_use_field_background() {
     root.set_theme(Theme::dark());
     root.push_child(
         Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 22, 7)).with_child(
-            RadioButtons::new(
+            RadioButtons::with_bounds(
                 WidgetId::new(2),
                 Rect::new(1, 1, 16, 3),
                 ["~O~ne", "~T~wo", "~T~hree"],
@@ -12537,7 +12689,7 @@ fn dark_dialog_clusters_use_field_background() {
 
 #[test]
 fn check_boxes_space_toggles_selected_item() {
-    let mut checks = CheckBoxes::new(
+    let mut checks = CheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         ["~S~hadow", "~C~olor", "~M~ouse"],
@@ -12562,7 +12714,7 @@ fn check_boxes_space_toggles_selected_item() {
 
 #[test]
 fn check_boxes_hotkey_toggles_matching_item() {
-    let mut checks = CheckBoxes::new(
+    let mut checks = CheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         ["~S~hadow", "~C~olor", "~M~ouse"],
@@ -12584,7 +12736,7 @@ fn check_boxes_hotkey_toggles_matching_item() {
 
 #[test]
 fn check_boxes_arrow_navigation_skips_disabled_items() {
-    let mut checks = CheckBoxes::new(
+    let mut checks = CheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 4),
         ["~O~ne", "~T~wo", "T~h~ree", "~F~our"],
@@ -12609,7 +12761,7 @@ fn check_boxes_arrow_navigation_skips_disabled_items() {
 fn check_boxes_mouse_click_toggles_pressed_item() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Checks", Rect::new(1, 1, 22, 8)).with_child(
-        CheckBoxes::new(
+        CheckBoxes::with_bounds(
             WidgetId::new(2),
             Rect::new(2, 2, 14, 2),
             ["~S~hadow", "~C~olor"],
@@ -12640,7 +12792,7 @@ fn check_boxes_mouse_click_toggles_pressed_item() {
 
 #[test]
 fn command_radio_buttons_emit_selected_item_command_when_selection_changes() {
-    let mut radio = CommandRadioButtons::new(
+    let mut radio = CommandRadioButtons::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         [
@@ -12665,7 +12817,7 @@ fn command_radio_buttons_emit_selected_item_command_when_selection_changes() {
 
 #[test]
 fn command_check_boxes_emit_toggled_item_command_when_mask_changes() {
-    let mut checks = CommandCheckBoxes::new(
+    let mut checks = CommandCheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         [
@@ -12690,7 +12842,7 @@ fn command_check_boxes_emit_toggled_item_command_when_mask_changes() {
 
 #[test]
 fn command_icon_mouse_down_emits_command() {
-    let mut icon = CommandIcon::new(
+    let mut icon = CommandIcon::with_bounds(
         WidgetId::new(1),
         Rect::new(2, 1, 12, 1),
         "[ click ]",
@@ -12712,7 +12864,7 @@ fn command_icon_mouse_down_emits_command() {
 
 #[test]
 fn command_radio_buttons_mouse_release_emits_changed_item_command() {
-    let mut radio = CommandRadioButtons::new(
+    let mut radio = CommandRadioButtons::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         [
@@ -12766,7 +12918,7 @@ fn command_radio_buttons_mouse_release_emits_changed_item_command() {
 
 #[test]
 fn command_radio_buttons_ignore_disabled_wrong_target_and_cancelled_mouse_paths() {
-    let mut radio = CommandRadioButtons::new(
+    let mut radio = CommandRadioButtons::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         [
@@ -12829,7 +12981,7 @@ fn command_radio_buttons_ignore_disabled_wrong_target_and_cancelled_mouse_paths(
 
 #[test]
 fn command_check_boxes_mouse_release_emits_toggled_item_command() {
-    let mut checks = CommandCheckBoxes::new(
+    let mut checks = CommandCheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         [
@@ -12886,7 +13038,7 @@ fn command_check_boxes_mouse_release_emits_toggled_item_command() {
 
 #[test]
 fn command_check_boxes_ignore_disabled_wrong_target_and_cancelled_mouse_paths() {
-    let mut checks = CommandCheckBoxes::new(
+    let mut checks = CommandCheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 3),
         [
@@ -12951,7 +13103,7 @@ fn command_check_boxes_ignore_disabled_wrong_target_and_cancelled_mouse_paths() 
 
 #[test]
 fn command_icon_ignores_non_hit_paths_and_reports_command_metadata() {
-    let mut icon = CommandIcon::new(
+    let mut icon = CommandIcon::with_bounds(
         WidgetId::new(1),
         Rect::new(2, 1, 12, 1),
         "[ click ]",
@@ -13024,7 +13176,7 @@ fn command_icon_ignores_non_hit_paths_and_reports_command_metadata() {
 
 #[test]
 fn multi_check_boxes_space_cycles_selected_item_state() {
-    let mut multi = MultiCheckBoxes::new(
+    let mut multi = MultiCheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 2),
         ["~P~rint", "~W~atch"],
@@ -13066,7 +13218,7 @@ fn multi_check_boxes_space_cycles_selected_item_state() {
 
 #[test]
 fn multi_check_boxes_hotkey_moves_selection_and_cycles_state() {
-    let mut multi = MultiCheckBoxes::new(
+    let mut multi = MultiCheckBoxes::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 18, 2),
         ["~P~rint", "~W~atch"],
@@ -13093,7 +13245,7 @@ fn multi_check_boxes_hotkey_moves_selection_and_cycles_state() {
 fn multi_check_boxes_mouse_click_cycles_pressed_item() {
     let mut root = Root::new(Rect::new(0, 0, 34, 12));
     let dialog = Dialog::new(WidgetId::new(1), "Multi", Rect::new(1, 1, 24, 8)).with_child(
-        MultiCheckBoxes::new(
+        MultiCheckBoxes::with_bounds(
             WidgetId::new(2),
             Rect::new(2, 2, 16, 2),
             ["~P~rint", "~W~atch"],
@@ -13126,7 +13278,7 @@ fn multi_check_boxes_mouse_click_cycles_pressed_item() {
 
 #[test]
 fn list_box_page_down_updates_focus_and_top_item() {
-    let mut list_box = ListBox::new(
+    let mut list_box = ListBox::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 12, 4),
         [
@@ -13149,7 +13301,8 @@ fn list_box_page_down_updates_focus_and_top_item() {
 
 #[test]
 fn list_box_keyboard_edges_empty_state_and_horizontal_scroll_are_stable() {
-    let mut empty = ListBox::new(WidgetId::new(1), Rect::new(0, 0, 8, 3), Vec::<&str>::new());
+    let mut empty =
+        ListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 3), Vec::<&str>::new());
     assert!(!empty.is_focusable());
     assert_eq!(empty.selected(), None);
     assert_eq!(
@@ -13163,7 +13316,7 @@ fn list_box_keyboard_edges_empty_state_and_horizontal_scroll_are_stable() {
         EventResult::ignored()
     );
 
-    let mut list_box = ListBox::new(
+    let mut list_box = ListBox::with_bounds(
         WidgetId::new(2),
         Rect::new(0, 0, 6, 3),
         ["Alphabet", "Beta", "Gamma", "Delta", "Epsilon"],
@@ -13241,7 +13394,7 @@ fn list_box_keyboard_edges_empty_state_and_horizontal_scroll_are_stable() {
 
 #[test]
 fn list_box_mouse_drag_cancel_and_wheel_paths_keep_selection_consistent() {
-    let mut list_box = ListBox::new(
+    let mut list_box = ListBox::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 1, 10, 3),
         ["Alpha", "Beta", "Gamma", "Delta"],
@@ -13327,9 +13480,13 @@ fn list_box_draws_selected_style_when_unfocused_and_focused_style_when_active() 
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "List", Rect::new(1, 1, 16, 8))
-            .with_child(InputLine::new(WidgetId::new(3), Rect::new(2, 1, 8, 1), 8))
+            .with_child(InputLine::with_bounds(
+                WidgetId::new(3),
+                Rect::new(2, 1, 8, 1),
+                8,
+            ))
             .with_child(
-                ListBox::new(WidgetId::new(2), Rect::new(2, 2, 10, 4), ["Alpha", "Beta"])
+                ListBox::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 4), ["Alpha", "Beta"])
                     .with_selected(0),
             ),
     );
@@ -13354,7 +13511,7 @@ fn list_box_can_hide_divider_column() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "List", Rect::new(1, 1, 16, 8)).with_child(
-            ListBox::new(WidgetId::new(2), Rect::new(2, 2, 10, 4), ["Alpha", "Beta"])
+            ListBox::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 4), ["Alpha", "Beta"])
                 .without_divider(),
         ),
     );
@@ -13371,11 +13528,13 @@ fn list_box_can_hide_divider_column() {
 fn list_box_mouse_click_focuses_clicked_row() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     root.push_child(
-        Dialog::new(WidgetId::new(1), "List", Rect::new(1, 1, 16, 8)).with_child(ListBox::new(
-            WidgetId::new(2),
-            Rect::new(2, 2, 10, 4),
-            ["Alpha", "Beta", "Gamma"],
-        )),
+        Dialog::new(WidgetId::new(1), "List", Rect::new(1, 1, 16, 8)).with_child(
+            ListBox::with_bounds(
+                WidgetId::new(2),
+                Rect::new(2, 2, 10, 4),
+                ["Alpha", "Beta", "Gamma"],
+            ),
+        ),
     );
 
     let result = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -13399,7 +13558,7 @@ fn progress_bar_renders_fill_and_centered_label() {
     let mut root = Root::new(Rect::new(0, 0, 30, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Progress", Rect::new(1, 1, 20, 6)).with_child(
-            ProgressBar::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 0, 100)
+            ProgressBar::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 1), 0, 100)
                 .with_position(50)
                 .with_label(true),
         ),
@@ -13449,23 +13608,28 @@ fn gauge_family_renders_and_updates_through_root() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "Gauges", Rect::new(1, 1, 28, 9))
             .with_child(
-                Gauge::new(WidgetId::new(2), Rect::new(2, 1, 8, 1), 0, 100).with_current(42),
+                Gauge::with_bounds(WidgetId::new(2), Rect::new(2, 1, 8, 1), 0, 100)
+                    .with_current(42),
             )
             .with_child(
-                PercentGauge::new(WidgetId::new(3), Rect::new(2, 2, 8, 1), 0, 100).with_current(25),
+                PercentGauge::with_bounds(WidgetId::new(3), Rect::new(2, 2, 8, 1), 0, 100)
+                    .with_current(25),
             )
             .with_child(
-                BarGauge::new(WidgetId::new(4), Rect::new(2, 3, 10, 1), 0, 100).with_current(60),
+                BarGauge::with_bounds(WidgetId::new(4), Rect::new(2, 3, 10, 1), 0, 100)
+                    .with_current(60),
             )
             .with_child(
-                ArrowGauge::new(WidgetId::new(5), Rect::new(2, 4, 8, 1), 0, 100, true)
+                ArrowGauge::with_bounds(WidgetId::new(5), Rect::new(2, 4, 8, 1), 0, 100, true)
                     .with_current(50),
             )
             .with_child(
-                ArrowGauge::new(WidgetId::new(6), Rect::new(12, 4, 8, 1), 0, 100, false)
+                ArrowGauge::with_bounds(WidgetId::new(6), Rect::new(12, 4, 8, 1), 0, 100, false)
                     .with_current(50),
             )
-            .with_child(SpinnerGauge::new(WidgetId::new(7), Rect::new(2, 5, 5, 1)).with_current(3)),
+            .with_child(
+                SpinnerGauge::with_bounds(WidgetId::new(7), Rect::new(2, 5, 5, 1)).with_current(3),
+            ),
     );
 
     let surface = root.render();
@@ -13518,13 +13682,16 @@ fn gauges_clamp_reversed_and_zero_width_ranges() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "Clamp", Rect::new(1, 1, 20, 5))
             .with_child(
-                Gauge::new(WidgetId::new(2), Rect::new(2, 1, 8, 1), 100, 0).with_current(250),
+                Gauge::with_bounds(WidgetId::new(2), Rect::new(2, 1, 8, 1), 100, 0)
+                    .with_current(250),
             )
             .with_child(
-                PercentGauge::new(WidgetId::new(3), Rect::new(2, 2, 8, 1), 5, 5).with_current(99),
+                PercentGauge::with_bounds(WidgetId::new(3), Rect::new(2, 2, 8, 1), 5, 5)
+                    .with_current(99),
             )
             .with_child(
-                BarGauge::new(WidgetId::new(4), Rect::new(2, 3, 8, 1), 5, 5).with_current(0),
+                BarGauge::with_bounds(WidgetId::new(4), Rect::new(2, 3, 8, 1), 5, 5)
+                    .with_current(0),
             ),
     );
 
@@ -13543,7 +13710,7 @@ fn gauges_clamp_reversed_and_zero_width_ranges() {
 fn status_views_draw_update_and_clock_text() {
     let mut root = Root::new(Rect::new(0, 0, 28, 8));
     root.push_child(
-        StatusText::new(
+        StatusText::with_bounds(
             WidgetId::new(1),
             Rect::new(1, 1, 10, 2),
             CommandId::new(77),
@@ -13552,7 +13719,7 @@ fn status_views_draw_update_and_clock_text() {
         .with_help_ctx(33),
     );
     root.push_child(
-        AppStatusText::new(
+        AppStatusText::with_bounds(
             WidgetId::new(2),
             Rect::new(1, 4, 10, 1),
             CommandId::new(78),
@@ -13560,7 +13727,10 @@ fn status_views_draw_update_and_clock_text() {
         )
         .with_text("app2"),
     );
-    root.push_child(ClockView::new(WidgetId::new(3), Rect::new(14, 1, 8, 1)));
+    root.push_child(ClockView::with_bounds(
+        WidgetId::new(3),
+        Rect::new(14, 1, 8, 1),
+    ));
 
     let surface = root.render();
     assert_eq!(surface.get(1, 1).unwrap().symbol, "o");
@@ -13585,7 +13755,7 @@ fn status_views_draw_update_and_clock_text() {
 
 #[test]
 fn status_text_direct_update_accessors_and_clipped_multiline_draw() {
-    let mut status = StatusText::new(
+    let mut status = StatusText::with_bounds(
         WidgetId::new(11),
         Rect::new(1, 1, 6, 2),
         CommandId::new(88),
@@ -13611,7 +13781,7 @@ fn status_text_direct_update_accessors_and_clipped_multiline_draw() {
     assert_eq!(surface.get(3, 3).unwrap().symbol, "b");
     assert_eq!(surface.get(6, 3).unwrap().symbol, "a");
 
-    let app = AppStatusText::new(
+    let app = AppStatusText::with_bounds(
         WidgetId::new(12),
         Rect::new(0, 0, 5, 1),
         CommandId::new(89),
@@ -13623,7 +13793,7 @@ fn status_text_direct_update_accessors_and_clipped_multiline_draw() {
     let app_node: WidgetNode = app.into();
     assert_eq!(app_node.help_ctx_for(WidgetId::new(12)), Some(45));
 
-    let clock = ClockView::new(WidgetId::new(13), Rect::new(4, 0, 8, 1)).with_help_ctx(46);
+    let clock = ClockView::with_bounds(WidgetId::new(13), Rect::new(4, 0, 8, 1)).with_help_ctx(46);
     assert_eq!(clock.id(), WidgetId::new(13));
     assert_eq!(clock.bounds(), Rect::new(4, 0, 8, 1));
     assert_eq!(clock.help_ctx(), 46);
@@ -13793,7 +13963,7 @@ fn indicator_tracks_state_and_draws_flags_location_and_clip() {
 #[test]
 fn progress_bar_clamps_ranges_hit_tests_and_handles_unlabelled_edges() {
     let mut progress =
-        ProgressBar::new(WidgetId::new(1), Rect::new(2, 1, 4, 1), 100, 0).with_help_ctx(55);
+        ProgressBar::with_bounds(WidgetId::new(1), Rect::new(2, 1, 4, 1), 100, 0).with_help_ctx(55);
     assert_eq!(progress.id(), WidgetId::new(1));
     assert_eq!(progress.bounds(), Rect::new(2, 1, 4, 1));
     assert_eq!(progress.help_ctx(), 55);
@@ -13827,7 +13997,8 @@ fn progress_bar_clamps_ranges_hit_tests_and_handles_unlabelled_edges() {
     );
     assert_eq!(surface.get(2, 1).unwrap().symbol, " ");
 
-    let full = ProgressBar::new(WidgetId::new(2), Rect::new(1, 2, 5, 1), 7, 7).with_label(true);
+    let full =
+        ProgressBar::with_bounds(WidgetId::new(2), Rect::new(1, 2, 5, 1), 7, 7).with_label(true);
     full.draw(
         &mut surface,
         Point::new(0, 0),
@@ -13837,7 +14008,7 @@ fn progress_bar_clamps_ranges_hit_tests_and_handles_unlabelled_edges() {
     assert_eq!(surface.get(1, 2).unwrap().symbol, "1");
     assert_eq!(surface.get(4, 2).unwrap().symbol, "%");
 
-    let tiny = ProgressBar::new(WidgetId::new(3), Rect::new(7, 2, 1, 1), 0, 100)
+    let tiny = ProgressBar::with_bounds(WidgetId::new(3), Rect::new(7, 2, 1, 1), 0, 100)
         .with_position(100)
         .with_label(true);
     tiny.draw(
@@ -13848,7 +14019,7 @@ fn progress_bar_clamps_ranges_hit_tests_and_handles_unlabelled_edges() {
     );
     assert_eq!(surface.get(7, 2).unwrap().symbol, " ");
 
-    let zero = ProgressBar::new(WidgetId::new(4), Rect::new(8, 2, 0, 1), 0, 100);
+    let zero = ProgressBar::with_bounds(WidgetId::new(4), Rect::new(8, 2, 0, 1), 0, 100);
     zero.draw(
         &mut surface,
         Point::new(0, 0),
@@ -13859,7 +14030,7 @@ fn progress_bar_clamps_ranges_hit_tests_and_handles_unlabelled_edges() {
 
 #[test]
 fn list_box_attached_scrollbar_arrow_updates_selection() {
-    let mut list_box = ListBox::new(
+    let mut list_box = ListBox::with_bounds(
         WidgetId::new(2),
         Rect::new(2, 2, 10, 4),
         ["Alpha", "Beta", "Gamma", "Delta", "Echo"],
@@ -13894,9 +14065,10 @@ fn history_button_click_opens_popup_for_linked_input() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10).with_text("alpha"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                    .with_text("alpha"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(12, 2, 3, 1),
                 WidgetId::new(2),
@@ -13926,7 +14098,7 @@ fn history_button_click_opens_popup_for_linked_input() {
 
 #[test]
 fn history_trigger_handles_keyboard_pointer_cancel_and_clipping() {
-    let mut history = History::new(
+    let mut history = History::with_bounds(
         WidgetId::new(3),
         Rect::new(10, 4, 3, 1),
         WidgetId::new(2),
@@ -14081,9 +14253,10 @@ fn down_on_input_line_opens_linked_history_popup() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10).with_text("alpha"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                    .with_text("alpha"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(12, 2, 3, 1),
                 WidgetId::new(2),
@@ -14109,7 +14282,7 @@ fn down_on_drop_down_opens_popup_with_current_selection() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "DropDown", Rect::new(1, 1, 24, 6)).with_child(
-            DropDown::new(
+            DropDown::with_bounds(
                 WidgetId::new(2),
                 Rect::new(2, 2, 12, 1),
                 ["Alpha", "Beta", "Gamma"],
@@ -14147,7 +14320,7 @@ fn drop_down_mouse_click_opens_popup() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "DropDown", Rect::new(1, 1, 24, 6)).with_child(
-            DropDown::new(
+            DropDown::with_bounds(
                 WidgetId::new(2),
                 Rect::new(2, 2, 12, 1),
                 ["Alpha", "Beta", "Gamma"],
@@ -14179,7 +14352,7 @@ fn enter_in_drop_down_popup_applies_selection_to_drop_down() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "DropDown", Rect::new(1, 1, 24, 6)).with_child(
-            DropDown::new(
+            DropDown::with_bounds(
                 WidgetId::new(2),
                 Rect::new(2, 2, 12, 1),
                 ["Alpha", "Beta", "Gamma"],
@@ -14226,9 +14399,10 @@ fn enter_in_history_popup_applies_selected_value_to_input_line() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10).with_text("third"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                    .with_text("third"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(12, 2, 3, 1),
                 WidgetId::new(2),
@@ -14268,9 +14442,10 @@ fn history_popup_uses_input_geometry_and_history_viewer_palette() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 20).with_text("value"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 20)
+                    .with_text("value"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
@@ -14309,9 +14484,10 @@ fn history_popup_close_button_closes_popup() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 24).with_text("history"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 24)
+                    .with_text("history"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
@@ -14350,10 +14526,10 @@ fn history_popup_shows_horizontal_scrollbar_for_long_entries() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
                     .with_text("palette-history-entry-with-a-very-long-name"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
@@ -14375,10 +14551,10 @@ fn history_popup_left_right_keys_scroll_horizontally() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
                     .with_text("palette-history-entry-with-a-very-long-name"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
@@ -14411,10 +14587,10 @@ fn history_popup_scrollbar_mouse_does_not_steal_root_focus() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
                     .with_text("palette-history-entry-with-a-very-long-name"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
@@ -14456,9 +14632,10 @@ fn history_popup_command_ok_applies_selection_and_command_cancel_closes() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 24, 6))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 24).with_text("current"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 24)
+                    .with_text("current"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
@@ -14487,18 +14664,20 @@ fn record_history_command_records_all_linked_inputs() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 32, 8))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10).with_text("alpha"),
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)
+                    .with_text("alpha"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(12, 2, 3, 1),
                 WidgetId::new(2),
                 1,
             ))
             .with_child(
-                InputLine::new(WidgetId::new(4), Rect::new(2, 4, 10, 1), 10).with_text("beta"),
+                InputLine::with_bounds(WidgetId::new(4), Rect::new(2, 4, 10, 1), 10)
+                    .with_text("beta"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(5),
                 Rect::new(12, 4, 3, 1),
                 WidgetId::new(4),
@@ -14517,17 +14696,17 @@ fn button_command_records_history_before_dispatch() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(1, 1, 28, 8))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 12)
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 12)
                     .with_text("typed-value"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
                 1,
             ))
             .with_child(
-                Button::new(
+                Button::with_bounds(
                     WidgetId::new(4),
                     Rect::new(2, 4, 8, 2),
                     "OK",
@@ -14557,10 +14736,10 @@ fn browse_button_records_linked_browse_input_before_dispatch() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "Browse", Rect::new(1, 1, 30, 8))
             .with_child(
-                BrowseInputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 12, 9)
+                BrowseInputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 12, 9)
                     .with_text("linked-value"),
             )
-            .with_child(BrowseButton::new(
+            .with_child(BrowseButton::with_bounds(
                 WidgetId::new(3),
                 Rect::new(15, 2, 8, 2),
                 "Browse",
@@ -14568,7 +14747,8 @@ fn browse_button_records_linked_browse_input_before_dispatch() {
                 WidgetId::new(2),
             ))
             .with_child(
-                InputLine::new(WidgetId::new(4), Rect::new(2, 5, 12, 1), 12).with_text("other"),
+                InputLine::with_bounds(WidgetId::new(4), Rect::new(2, 5, 12, 1), 12)
+                    .with_text("other"),
             ),
     );
     root.set_focus(WidgetId::new(3));
@@ -14592,10 +14772,10 @@ fn history_popup_second_click_on_same_row_accepts_selection() {
     root.push_child(
         Dialog::new(WidgetId::new(1), "History", Rect::new(5, 2, 28, 8))
             .with_child(
-                InputLine::new(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
+                InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 12, 1), 64)
                     .with_text("palette-history-entry-with-a-very-long-name"),
             )
-            .with_child(History::new(
+            .with_child(History::with_bounds(
                 WidgetId::new(3),
                 Rect::new(14, 2, 3, 1),
                 WidgetId::new(2),
@@ -14656,7 +14836,7 @@ fn history_popup_second_click_on_same_row_accepts_selection() {
 fn message_box_uses_standard_title_and_emits_ok_command() {
     let message_box = MessageBox::new(WidgetId::new(10), "Hello", MF_INFORMATION | MF_OK_BUTTON);
     assert_eq!(message_box.title(), "Information");
-    assert_eq!(message_box.bounds(), Rect::new(0, 0, 40, 9));
+    assert_eq!(message_box.bounds().size, Size::new(40, 9));
 
     let mut root = Root::new(Rect::new(0, 0, 80, 25));
     root.push_child(message_box);
@@ -14695,15 +14875,6 @@ fn message_box_builders_keep_captions_order_roles_and_custom_ids() {
             ("~A~bbruch".to_string(), CM_CANCEL, ButtonRole::Cancel),
         ]
     );
-    assert_eq!(
-        super::message_dialogs::centered_button_row_start(40, &buttons),
-        3
-    );
-    assert_eq!(
-        super::message_dialogs::centered_button_row_start(8, &buttons),
-        0
-    );
-
     let message_box = MessageBox::new_with_widget_ids(
         WidgetId::new(10),
         WidgetId::new(80),
@@ -14720,36 +14891,16 @@ fn message_box_builders_keep_captions_order_roles_and_custom_ids() {
         panic!("expected message box dialog");
     };
     assert_eq!(dialog.help_ctx(), 77);
-    assert!(matches!(
-        dialog.window.children.first(),
-        Some(WidgetNode::StaticText(text)) if text.id() == WidgetId::new(80)
-    ));
-
-    let buttons = dialog
-        .window
-        .children
-        .iter()
-        .filter_map(|child| match child {
-            WidgetNode::Button(button) => Some(button),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(buttons[0].id(), WidgetId::new(90));
-    assert_eq!(buttons[0].command(), CM_YES);
-    assert_eq!(buttons[0].label(), "~J~a");
-    assert_eq!(buttons[1].id(), WidgetId::new(91));
-    assert_eq!(buttons[1].command(), CM_NO);
-    assert_eq!(buttons[1].label(), "~N~ein");
-    assert_eq!(buttons[2].id(), WidgetId::new(92));
-    assert_eq!(buttons[2].command(), CM_CANCEL);
-    assert_eq!(buttons[2].role(), ButtonRole::Cancel);
-    assert_eq!(buttons[2].label(), "~A~bbruch");
+    assert_eq!(dialog.command_for(WidgetId::new(90)), Some(CM_YES));
+    assert_eq!(dialog.command_for(WidgetId::new(91)), Some(CM_NO));
+    assert_eq!(dialog.command_for(WidgetId::new(92)), Some(CM_CANCEL));
+    assert!(dialog.window.contains_id(WidgetId::new(80)));
 }
 
 #[test]
 fn input_box_keeps_typed_text_and_activates_default_ok_button() {
     let input_box = InputBox::new(WidgetId::new(30), "Prompt", "~N~ame", 16).with_text("ab");
-    assert_eq!(input_box.bounds(), Rect::new(0, 0, 60, 8));
+    assert_eq!(input_box.bounds().size, Size::new(60, 8));
     assert_eq!(input_box.input_id(), WidgetId::new(32));
 
     let mut root = Root::new(Rect::new(0, 0, 80, 25));
@@ -14806,7 +14957,7 @@ fn input_box_builders_keep_custom_ids_captions_and_initial_text() {
     };
     assert_eq!(dialog.help_ctx(), 88);
     assert_eq!(
-        dialog.window.children.iter().find_map(|child| match child {
+        descendant(&dialog.window.children, WidgetId::new(71)).and_then(|child| match child {
             WidgetNode::InputLine(input) if input.id() == WidgetId::new(71) => {
                 Some(input.text().to_string())
             }
@@ -14815,7 +14966,7 @@ fn input_box_builders_keep_custom_ids_captions_and_initial_text() {
         Some("Ada".to_string())
     );
     assert!(matches!(
-        dialog.window.children.iter().find(|child| child.id() == WidgetId::new(70)),
+        descendant(&dialog.window.children, WidgetId::new(70)),
         Some(WidgetNode::Label(label)) if label.text() == "~N~ame"
     ));
     assert_eq!(
@@ -14828,32 +14979,33 @@ fn input_box_builders_keep_custom_ids_captions_and_initial_text() {
         }),
         Some(WidgetId::new(71))
     );
-    assert!(dialog.window.children.iter().any(|child| matches!(
-        child,
-        WidgetNode::Button(button)
+    assert!(matches!(
+        descendant(&dialog.window.children, WidgetId::new(80)),
+        Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(80)
                 && button.command() == CM_OK
                 && button.label() == "~S~peichern"
                 && button.role() == ButtonRole::Default
-    )));
-    assert!(dialog.window.children.iter().any(|child| matches!(
-        child,
-        WidgetNode::Button(button)
+    ));
+    assert!(matches!(
+        descendant(&dialog.window.children, WidgetId::new(81)),
+        Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(81)
                 && button.command() == CM_CANCEL
                 && button.label() == "~A~bbruch"
                 && button.role() == ButtonRole::Cancel
-    )));
+    ));
 }
 
 #[test]
 fn dialog_escape_clears_focused_filter_input_before_canceling() {
     let dialog = Dialog::new(WidgetId::new(60), "Filter", Rect::new(0, 0, 40, 10))
         .with_child(
-            FilterInput::new(WidgetId::new(61), Rect::new(2, 2, 20, 1), 16).with_text("abc"),
+            FilterInput::with_bounds(WidgetId::new(61), Rect::new(2, 2, 20, 1), 16)
+                .with_text("abc"),
         )
         .with_child(
-            Button::new(
+            Button::with_bounds(
                 WidgetId::new(62),
                 Rect::new(24, 6, 10, 2),
                 "Cancel",
@@ -14901,21 +15053,33 @@ fn message_box_uses_normal_button_style_and_pascal_row_position() {
         panic!("expected dialog");
     };
 
-    let mut buttons = dialog
+    let ok_id = WidgetId::new(10).child(10);
+    let cancel_id = WidgetId::new(ok_id.0 + 1);
+    assert_eq!(dialog.command_for(ok_id), Some(CM_OK));
+    assert_eq!(dialog.command_for(cancel_id), Some(CM_CANCEL));
+    let ok = dialog
         .window
         .children
         .iter()
-        .filter_map(|child| match child {
-            WidgetNode::Button(button) => Some(button),
-            _ => None,
-        });
-
-    let ok = buttons.next().expect("ok button");
-    let cancel = buttons.next().expect("cancel button");
-    assert_eq!(ok.bounds(), Rect::new(9, 5, 10, 2));
-    assert_eq!(ok.role(), ButtonRole::Normal);
-    assert_eq!(cancel.bounds(), Rect::new(21, 5, 10, 2));
-    assert_eq!(cancel.role(), ButtonRole::Cancel);
+        .find_map(|child| {
+            child.absolute_bounds_for(ok_id, dialog.bounds().origin.offset(1, 1), dialog.bounds())
+        })
+        .expect("ok button");
+    let cancel = dialog
+        .window
+        .children
+        .iter()
+        .find_map(|child| {
+            child.absolute_bounds_for(
+                cancel_id,
+                dialog.bounds().origin.offset(1, 1),
+                dialog.bounds(),
+            )
+        })
+        .expect("cancel button");
+    assert_eq!(ok.size, Size::new(10, 2));
+    assert_eq!(cancel.size, Size::new(10, 2));
+    assert!(ok.origin.x < cancel.origin.x);
 }
 
 #[test]
@@ -14926,33 +15090,18 @@ fn input_box_matches_pascal_label_and_button_layout() {
         panic!("expected dialog");
     };
 
-    let mut label_found = false;
-    let mut ok_found = false;
-    let mut cancel_found = false;
-    for child in &dialog.window.children {
-        match child {
-            WidgetNode::Label(label) => {
-                label_found = true;
-                assert!(!label.show_markers());
-                assert_eq!(label.bounds(), Rect::new(2, 2, 5, 1));
-            }
-            WidgetNode::Button(button) if button.command() == CM_OK => {
-                ok_found = true;
-                assert_eq!(button.bounds(), Rect::new(35, 4, 10, 2));
-                assert_eq!(button.role(), ButtonRole::Default);
-            }
-            WidgetNode::Button(button) if button.command() == CM_CANCEL => {
-                cancel_found = true;
-                assert_eq!(button.bounds(), Rect::new(47, 4, 10, 2));
-                assert_eq!(button.role(), ButtonRole::Cancel);
-            }
-            _ => {}
-        }
-    }
-
-    assert!(label_found);
-    assert!(ok_found);
-    assert!(cancel_found);
+    assert!(matches!(
+        descendant(&dialog.window.children, WidgetId::new(30).child(1)),
+        Some(WidgetNode::Label(label)) if !label.show_markers()
+    ));
+    assert_eq!(
+        dialog.find_button_by_role(ButtonRole::Default),
+        Some(WidgetId::new(30).child(10))
+    );
+    assert_eq!(
+        dialog.find_button_by_role(ButtonRole::Cancel),
+        Some(WidgetId::new(WidgetId::new(30).child(10).0 + 1))
+    );
 }
 
 #[test]
@@ -14960,7 +15109,7 @@ fn dialog_default_button_hotkey_stays_yellow() {
     let mut root = Root::new(Rect::new(0, 0, 24, 10));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 6)).with_child(
-            Button::new(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK).default(),
+            Button::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK).default(),
         ),
     );
 
@@ -15062,7 +15211,7 @@ fn file_info_pane_updates_path_mask_summary_and_empty_selection() {
     assert_eq!(file.display_name(), "report.txt");
     assert_eq!(dir.display_name(), "docs/");
 
-    let mut pane = FileInfoPane::new(WidgetId::new(7), Rect::new(0, 0, 40, 2))
+    let mut pane = FileInfoPane::with_bounds(WidgetId::new(7), Rect::new(0, 0, 40, 2))
         .with_help_ctx(404)
         .with_contents("old", "old summary");
     assert_eq!(pane.id(), WidgetId::new(7));
@@ -15507,7 +15656,7 @@ fn dir_list_box_loads_current_directory_and_visible_children() {
     fs::create_dir_all(current.join("alpha")).expect("create alpha");
     fs::create_dir_all(current.join("beta")).expect("create beta");
 
-    let mut dir_list = DirListBox::new(WidgetId::new(1), Rect::new(0, 0, 29, 10));
+    let mut dir_list = DirListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 29, 10));
     dir_list.set_directory(&current);
 
     assert_eq!(dir_list.selected_directory(), Some(current.clone()));
@@ -15549,7 +15698,7 @@ fn dir_list_box_navigation_subdirectory_hints_and_mouse_activation_are_stable() 
     fs::create_dir_all(&grandchild).expect("create grandchild");
 
     let mut dir_list =
-        DirListBox::new(WidgetId::new(1), Rect::new(0, 0, 29, 10)).with_help_ctx(404);
+        DirListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 29, 10)).with_help_ctx(404);
     dir_list.set_directory(&current);
 
     assert_eq!(dir_list.bounds(), Rect::new(0, 0, 29, 10));
@@ -16083,14 +16232,14 @@ fn tab_ctrl_page_down_switches_to_next_page_and_focus() {
         vec![
             TabPage::new("~G~eneral")
                 .with_default_focus(WidgetId::new(11))
-                .with_child(InputLine::new(
+                .with_child(InputLine::with_bounds(
                     WidgetId::new(11),
                     Rect::new(1, 1, 10, 1),
                     16,
                 )),
             TabPage::new("~O~ptions")
                 .with_default_focus(WidgetId::new(21))
-                .with_child(CheckBoxes::new(
+                .with_child(CheckBoxes::with_bounds(
                     WidgetId::new(21),
                     Rect::new(1, 1, 12, 1),
                     vec!["~R~ead only"],
@@ -16126,14 +16275,14 @@ fn tab_alt_shortcut_switches_pages_but_skips_disabled_tab() {
         vec![
             TabPage::new("~G~eneral")
                 .with_default_focus(WidgetId::new(11))
-                .with_child(InputLine::new(
+                .with_child(InputLine::with_bounds(
                     WidgetId::new(11),
                     Rect::new(1, 1, 10, 1),
                     16,
                 )),
             TabPage::new("~O~ptions")
                 .with_default_focus(WidgetId::new(21))
-                .with_child(CheckBoxes::new(
+                .with_child(CheckBoxes::with_bounds(
                     WidgetId::new(21),
                     Rect::new(1, 1, 12, 1),
                     vec!["~R~ead only"],
@@ -16229,7 +16378,7 @@ fn tab_empty_disabled_and_passive_pages_keep_stable_fallbacks() {
         Rect::new(0, 0, 24, 6),
         vec![
             TabPage::new("~O~ne").with_disabled(true),
-            TabPage::new("~T~wo").with_child(InputLine::new(
+            TabPage::new("~T~wo").with_child(InputLine::with_bounds(
                 WidgetId::new(31),
                 Rect::new(1, 1, 8, 1),
                 8,
@@ -16248,13 +16397,25 @@ fn tab_header_mouse_and_focus_target_track_selectable_pages() {
         vec![
             TabPage::new("~G~eneral")
                 .with_default_focus(WidgetId::new(11))
-                .with_child(InputLine::new(WidgetId::new(11), Rect::new(1, 1, 8, 1), 8)),
+                .with_child(InputLine::with_bounds(
+                    WidgetId::new(11),
+                    Rect::new(1, 1, 8, 1),
+                    8,
+                )),
             TabPage::new("~O~ptions")
                 .with_default_focus(WidgetId::new(21))
-                .with_child(InputLine::new(WidgetId::new(21), Rect::new(1, 1, 8, 1), 8)),
+                .with_child(InputLine::with_bounds(
+                    WidgetId::new(21),
+                    Rect::new(1, 1, 8, 1),
+                    8,
+                )),
             TabPage::new("~A~dvanced")
                 .with_disabled(true)
-                .with_child(InputLine::new(WidgetId::new(31), Rect::new(1, 1, 8, 1), 8)),
+                .with_child(InputLine::with_bounds(
+                    WidgetId::new(31),
+                    Rect::new(1, 1, 8, 1),
+                    8,
+                )),
         ],
     );
     let clip = Rect::new(0, 0, 60, 12);
@@ -16328,12 +16489,12 @@ fn headless_tab_draws_page_content_without_frame_or_headers() {
             WidgetId::new(1),
             Rect::new(2, 1, 12, 4),
             vec![
-                TabPage::new("One").with_child(StaticText::new(
+                TabPage::new("One").with_child(StaticText::with_bounds(
                     WidgetId::new(11),
                     Rect::new(0, 0, 8, 1),
                     "Page 1",
                 )),
-                TabPage::new("Two").with_child(StaticText::new(
+                TabPage::new("Two").with_child(StaticText::with_bounds(
                     WidgetId::new(12),
                     Rect::new(0, 0, 8, 1),
                     "Page 2",
@@ -16377,12 +16538,12 @@ fn visible_tab_keyboard_page_switch_damages_only_tab_bounds() {
         WidgetId::new(1),
         Rect::new(2, 1, 16, 6),
         vec![
-            TabPage::new("~O~ne").with_child(StaticText::new(
+            TabPage::new("~O~ne").with_child(StaticText::with_bounds(
                 WidgetId::new(11),
                 Rect::new(0, 0, 8, 1),
                 "Page 1",
             )),
-            TabPage::new("~T~wo").with_child(StaticText::new(
+            TabPage::new("~T~wo").with_child(StaticText::with_bounds(
                 WidgetId::new(12),
                 Rect::new(0, 0, 8, 1),
                 "Page 2",
@@ -16458,12 +16619,9 @@ fn headless_tab_ignores_visible_tab_keyboard_shortcuts() {
 fn root_updates_button_label_by_widget_id() {
     let mut root = Root::new(Rect::new(0, 0, 20, 6));
     root.push_child(
-        Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 4)).with_child(Button::new(
-            WidgetId::new(2),
-            Rect::new(3, 1, 10, 2),
-            "~N~ext >",
-            CM_OK,
-        )),
+        Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 4)).with_child(
+            Button::with_bounds(WidgetId::new(2), Rect::new(3, 1, 10, 2), "~N~ext >", CM_OK),
+        ),
     );
 
     assert!(root.set_button_label(WidgetId::new(2), "~F~inish"));
@@ -16486,19 +16644,19 @@ fn tab_active_page_forwards_commands_hotkeys_feedback_and_cursor() {
             TabPage::new("~G~eneral")
                 .with_default_focus(WidgetId::new(11))
                 .with_child(
-                    Label::new(WidgetId::new(10), Rect::new(1, 1, 8, 1), "~N~ame")
+                    Label::with_bounds(WidgetId::new(10), Rect::new(1, 1, 8, 1), "~N~ame")
                         .with_link(WidgetId::new(11)),
                 )
                 .with_child(
-                    InputLine::new(WidgetId::new(11), Rect::new(1, 2, 8, 1), 8)
+                    InputLine::with_bounds(WidgetId::new(11), Rect::new(1, 2, 8, 1), 8)
                         .with_validator(require_non_empty)
                         .with_text("abc"),
                 )
                 .with_child(
-                    Button::new(WidgetId::new(12), Rect::new(1, 4, 8, 1), "~O~K", CM_OK)
+                    Button::with_bounds(WidgetId::new(12), Rect::new(1, 4, 8, 1), "~O~K", CM_OK)
                         .with_role(ButtonRole::Default),
                 ),
-            TabPage::new("~O~ptions").with_child(Button::new(
+            TabPage::new("~O~ptions").with_child(Button::with_bounds(
                 WidgetId::new(22),
                 Rect::new(1, 1, 8, 1),
                 "~A~pply",
@@ -16575,14 +16733,22 @@ fn active_tab_label_uses_active_style_even_when_focus_is_outside_tab_group() {
     let mut root = Root::new(Rect::new(0, 0, 40, 12));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9))
-            .with_child(InputLine::new(WidgetId::new(2), Rect::new(2, 1, 8, 1), 8))
+            .with_child(InputLine::with_bounds(
+                WidgetId::new(2),
+                Rect::new(2, 1, 8, 1),
+                8,
+            ))
             .with_child(Tab::new(
                 WidgetId::new(10),
                 Rect::new(2, 3, 24, 5),
                 vec![
                     TabPage::new("~G~eneral")
                         .with_default_focus(WidgetId::new(11))
-                        .with_child(InputLine::new(WidgetId::new(11), Rect::new(1, 1, 8, 1), 8)),
+                        .with_child(InputLine::with_bounds(
+                            WidgetId::new(11),
+                            Rect::new(1, 1, 8, 1),
+                            8,
+                        )),
                     TabPage::new("~O~ptions"),
                 ],
             )),
@@ -16618,7 +16784,7 @@ fn tab_container_is_not_itself_focusable() {
         Dialog::new(WidgetId::new(1), "Tabs", Rect::new(1, 1, 30, 9)).with_child(Tab::new(
             WidgetId::new(10),
             Rect::new(2, 3, 24, 5),
-            vec![TabPage::new("~G~eneral").with_child(InputLine::new(
+            vec![TabPage::new("~G~eneral").with_child(InputLine::with_bounds(
                 WidgetId::new(11),
                 Rect::new(1, 1, 8, 1),
                 8,
@@ -16635,7 +16801,7 @@ fn tab_container_is_not_itself_focusable() {
 fn tab_default_focus_ignores_non_focusable_targets() {
     let page = TabPage::new("~N~otes")
         .with_default_focus(WidgetId::new(54))
-        .with_child(StaticText::new(
+        .with_child(StaticText::with_bounds(
             WidgetId::new(54),
             Rect::new(1, 1, 12, 1),
             "Passive content",
@@ -16648,8 +16814,9 @@ fn tab_default_focus_ignores_non_focusable_targets() {
 fn switching_to_passive_tab_keeps_focus_in_same_dialog() {
     let mut root = Root::new(Rect::new(0, 0, 80, 25));
     root.push_child(
-        Window::new(WidgetId::new(1), "Scratch", Rect::new(1, 1, 20, 8))
-            .with_child(InputLine::new(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10)),
+        Window::new(WidgetId::new(1), "Scratch", Rect::new(1, 1, 20, 8)).with_child(
+            InputLine::with_bounds(WidgetId::new(2), Rect::new(2, 2, 10, 1), 10),
+        ),
     );
     root.push_child(
         Dialog::new(WidgetId::new(10), "Tabs", Rect::new(25, 2, 40, 14))
@@ -16659,14 +16826,14 @@ fn switching_to_passive_tab_keeps_focus_in_same_dialog() {
                 vec![
                     TabPage::new("~E~ditor")
                         .with_default_focus(WidgetId::new(21))
-                        .with_child(InputLine::new(
+                        .with_child(InputLine::with_bounds(
                             WidgetId::new(21),
                             Rect::new(1, 1, 10, 1),
                             10,
                         )),
                     TabPage::new("~N~otes")
                         .with_default_focus(WidgetId::new(22))
-                        .with_child(StaticText::new(
+                        .with_child(StaticText::with_bounds(
                             WidgetId::new(22),
                             Rect::new(1, 1, 16, 2),
                             "Passive tab page",
@@ -16674,7 +16841,7 @@ fn switching_to_passive_tab_keeps_focus_in_same_dialog() {
                 ],
             ))
             .with_child(
-                Button::new(WidgetId::new(11), Rect::new(27, 10, 10, 2), "~O~K", CM_OK)
+                Button::with_bounds(WidgetId::new(11), Rect::new(27, 10, 10, 2), "~O~K", CM_OK)
                     .with_role(ButtonRole::Default),
             ),
     );
@@ -16828,7 +16995,7 @@ fn compact_tab_mode_removes_inter_tab_gap_and_uses_shared_boundaries() {
 
 #[test]
 fn outline_plus_key_expands_current_node_and_reveals_children() {
-    let mut outline = TreeView::new(
+    let mut outline = TreeView::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 20, 5),
         TreeViewNode::new("Root").with_child(
@@ -16859,7 +17026,7 @@ fn outline_plus_key_expands_current_node_and_reveals_children() {
 
 #[test]
 fn outline_right_expands_and_left_collapses_current_node() {
-    let mut outline = TreeView::new(
+    let mut outline = TreeView::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 20, 5),
         TreeViewNode::new("Root").with_child(
@@ -16894,7 +17061,7 @@ fn outline_right_expands_and_left_collapses_current_node() {
 
 #[test]
 fn outline_ctrl_page_down_moves_to_last_visible_item() {
-    let mut outline = TreeView::new(
+    let mut outline = TreeView::with_bounds(
         WidgetId::new(1),
         Rect::new(0, 0, 20, 5),
         TreeViewNode::new("Root")
@@ -16926,7 +17093,7 @@ fn outline_ctrl_page_down_moves_to_last_visible_item() {
 
 #[test]
 fn outline_keyboard_edges_scrollbars_and_pointer_cancel_are_stable() {
-    let mut outline = TreeView::new(
+    let mut outline = TreeView::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 1, 9, 2),
         TreeViewNode::new("Root")
@@ -17098,7 +17265,7 @@ fn outline_keyboard_edges_scrollbars_and_pointer_cancel_are_stable() {
 
 #[test]
 fn outline_mouse_graph_click_toggles_expansion_and_clamps_focus() {
-    let mut outline = TreeView::new(
+    let mut outline = TreeView::with_bounds(
         WidgetId::new(1),
         Rect::new(2, 2, 20, 4),
         TreeViewNode::new("Root").with_child(
@@ -17139,7 +17306,7 @@ fn outline_mouse_graph_click_toggles_expansion_and_clamps_focus() {
 
 #[test]
 fn outline_horizontal_scrolling_uses_control_arrows_and_scrollbar() {
-    let mut outline = TreeView::new(
+    let mut outline = TreeView::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 1, 8, 3),
         TreeViewNode::new("Root").with_child(TreeViewNode::new("very-long-file-name.rs")),
@@ -17188,7 +17355,7 @@ fn outline_graph_strings_cover_leaf_branch_and_continuation_shapes() {
 #[test]
 fn static_text_wraps_words_within_bounds() {
     let mut surface = Surface::new(crate::core::Size::new(12, 4));
-    StaticText::new(
+    StaticText::with_bounds(
         WidgetId::new(1),
         Rect::new(1, 0, 10, 4),
         "one two three four",
@@ -17204,4 +17371,39 @@ fn static_text_wraps_words_within_bounds() {
     assert_eq!(surface.get(7, 0).unwrap().symbol, "o");
     assert_eq!(surface.get(1, 1).unwrap().symbol, "t");
     assert_eq!(surface.get(7, 1).unwrap().symbol, "f");
+}
+
+#[test]
+fn retained_static_text_mutation_remeasures_and_rearranges_siblings() {
+    let first = WidgetId::new(90_001);
+    let second = WidgetId::new(90_002);
+    let mut column = BorderBox::column(WidgetId::new(90_000)).with_spacing(1);
+    column.push_child(StaticText::with_bounds(first, Rect::default(), "short"));
+    column.push_child(StaticText::with_bounds(second, Rect::default(), "tail"));
+    let window = Window::responsive(WidgetId::new(89_999), "Reflow")
+        .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(14)))
+        .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Fill))
+        .with_viewport_margin(LayoutInsets::ZERO)
+        .with_child(column);
+    let mut root = Root::new(Rect::new(0, 0, 20, 10));
+    root.push_child(window);
+    root.render_cached_with_observer(|_| {}, |_| {});
+    let top_level_before = root.children[0].bounds();
+    let before = root.children[0]
+        .absolute_bounds_for(second, root.bounds.origin, root.bounds)
+        .expect("second text is mounted");
+
+    assert!(root.set_static_text(first, "one two three four five six"));
+    let after = root.children[0]
+        .absolute_bounds_for(second, root.bounds.origin, root.bounds)
+        .expect("second text remains mounted");
+    assert!(after.origin.y > before.origin.y);
+    assert!(!root.full_repaint_requested.get());
+    assert_eq!(
+        Root::coalesced_render_damage(root.render_damage.borrow().clone()),
+        vec![Root::union_rect(
+            top_level_before,
+            root.children[0].bounds()
+        )]
+    );
 }

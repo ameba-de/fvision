@@ -19,16 +19,22 @@ fn main() -> std::io::Result<()> {
     let mut app = Application::new("memory driver demo", Rect::new(0, 0, 48, 12));
     app.set_theme(Theme::default());
 
-    let dialog = Dialog::new(WidgetId::new(1), "Memory Driver", Rect::new(6, 2, 36, 8))
-        .with_child(StaticText::new(
-            WidgetId::new(2),
-            Rect::new(3, 2, 28, 1),
-            "Scripted through fake drivers.",
-        ))
-        .with_child(
-            InputLine::new(WidgetId::new(3), Rect::new(3, 4, 20, 1), 20).with_text("memory"),
-        )
-        .with_child(Button::new(WidgetId::new(4), Rect::new(24, 4, 8, 2), "OK", CM_DONE).default());
+    let mut content = BorderBox::column(WidgetId::new(10))
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_spacing(1);
+    content.push_child(StaticText::new(
+        WidgetId::new(2),
+        "Scripted through fake drivers.",
+    ));
+    let mut field_row = BorderBox::row(WidgetId::new(11)).with_spacing(1);
+    field_row.push_child(InputLine::new(WidgetId::new(3), 20).with_text("memory"));
+    field_row.push_child(Button::new(WidgetId::new(4), "OK", CM_DONE).default());
+    content.push_child(field_row);
+    let dialog = Dialog::responsive(WidgetId::new(1), "Memory Driver")
+        .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(36)).with_minimum(30))
+        .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(8))
+        .with_viewport_margin(LayoutInsets::all(1))
+        .with_child(content);
 
     app.root_mut().push_child(dialog);
 

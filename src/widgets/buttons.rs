@@ -15,7 +15,7 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Button {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     pub(super) label: String,
     command: CommandId,
@@ -37,7 +37,12 @@ pub struct Button {
 
 impl Button {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, label: impl Into<String>, command: CommandId) -> Self {
+    pub(crate) fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        label: impl Into<String>,
+        command: CommandId,
+    ) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -60,6 +65,12 @@ impl Button {
             disabled: false,
             pressed: false,
         }
+    }
+
+    /// Creates a command button whose geometry is assigned by its parent layout.
+    #[must_use]
+    pub fn new(id: WidgetId, label: impl Into<String>, command: CommandId) -> Self {
+        Self::with_bounds(id, Rect::default(), label, command)
     }
 
     #[must_use]
@@ -629,13 +640,13 @@ pub(super) fn draw_button_group(
 /// through `linked_to()`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowseButton {
-    button: Button,
+    pub(super) button: Button,
     linked_to: WidgetId,
 }
 
 impl BrowseButton {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         label: impl Into<String>,
@@ -643,9 +654,18 @@ impl BrowseButton {
         linked_to: WidgetId,
     ) -> Self {
         Self {
-            button: Button::new(id, bounds, label, command),
+            button: Button::with_bounds(id, bounds, label, command),
             linked_to,
         }
+    }
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        label: impl Into<String>,
+        command: CommandId,
+        linked_to: WidgetId,
+    ) -> Self {
+        Self::with_bounds(id, Rect::default(), label, command, linked_to)
     }
 
     #[must_use]

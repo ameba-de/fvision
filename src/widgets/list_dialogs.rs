@@ -1,8 +1,9 @@
 //! Standard editable list dialog builder.
 
 use crate::core::{
-    CM_CANCEL, CM_DELETE, CM_EDIT, CM_HELP, CM_NEW, CM_OK, CommandId, ControlThemeContext, Event,
-    KeyCode, KeyEvent, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_DELETE, CM_EDIT, CM_HELP, CM_NEW, CM_OK,
+    CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, MouseButton, MouseEvent,
+    PaletteFamily, Point, Rect, Size, Surface, Theme,
 };
 
 use super::{
@@ -92,6 +93,9 @@ pub struct ListDlg {
     pub(super) list_box: EditListBox,
     pub(super) buttons: Vec<Button>,
     last_clicked_item: Option<usize>,
+    width_policy: AxisSizePolicy,
+    height_policy: AxisSizePolicy,
+    requested_size: Option<Size>,
 }
 
 impl ListDlg {
@@ -107,7 +111,7 @@ impl ListDlg {
         items: impl IntoIterator<Item = impl Into<String>>,
         options: ListDialogOptions,
     ) -> Self {
-        let list_box = EditListBox::new(
+        let list_box = EditListBox::with_bounds(
             WidgetId::new(id.0 + Self::LIST_BOX_OFFSET),
             Rect::new(0, 0, 28, 8),
             items,
@@ -156,7 +160,7 @@ impl ListDlg {
         let mut window = Window::new(id, title, Rect::new(0, 0, dialog_width, dialog_height));
         window.apply_frame_theme(&theme.dialog);
         window.show_zoom = false;
-        window.show_grow = false;
+        window.show_grow = true;
 
         list_box.list_box.bounds.origin = if has_items_label {
             Point::new(1, 2)
@@ -169,7 +173,7 @@ impl ListDlg {
         }
 
         let list_label = has_items_label.then(|| {
-            Label::new(
+            Label::with_bounds(
                 WidgetId::new(id.0 + Self::LIST_LABEL_OFFSET),
                 Rect::new(1, 1, (marked_text_width(&items_label) + 1) as u16, 1),
                 items_label,
@@ -197,7 +201,15 @@ impl ListDlg {
             list_box,
             buttons,
             last_clicked_item: None,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(60))
+                .with_minimum(dialog_width)
+                .with_maximum(120),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(60))
+                .with_minimum(dialog_height)
+                .with_maximum(45),
+            requested_size: None,
         };
+        dialog.arrange_controls();
         dialog.apply_theme(&theme);
         dialog
     }
@@ -289,16 +301,60 @@ impl ListDlg {
 
     pub(super) fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
-        let width = self.window.bounds.size.width as i32;
-        let height = self.window.bounds.size.height as i32;
-        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
-        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
-        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
-            centered_x,
-            centered_y,
-            self.window.bounds.size.width,
-            self.window.bounds.size.height,
-        ));
+        let width_policy = self
+            .requested_size
+            .map_or(self.width_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..self.width_policy
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(self.height_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..self.height_policy
+            });
+        let minimum_width = self.width_policy.minimum.max(1);
+        let minimum_height = self.height_policy.minimum.max(1);
+        let width = width_policy.resolve(
+            desktop_bounds.size.width,
+            minimum_width,
+            desktop_bounds.size.width,
+        );
+        let height = height_policy.resolve(
+            desktop_bounds.size.height,
+            minimum_height,
+            desktop_bounds.size.height,
+        );
+        let x =
+            desktop_bounds.left() + i32::from(desktop_bounds.size.width.saturating_sub(width) / 2);
+        let y =
+            desktop_bounds.top() + i32::from(desktop_bounds.size.height.saturating_sub(height) / 2);
+        self.window.locate(Rect::new(x, y, width, height));
+        self.arrange_controls();
+    }
+
+    fn arrange_controls(&mut self) {
+        let width = self.window.bounds.size.width.saturating_sub(2);
+        let height = self.window.bounds.size.height.saturating_sub(2);
+        let list_y = if self.list_label.is_some() { 2 } else { 1 };
+        let list_width = if self.buttons.is_empty() {
+            width.saturating_sub(2)
+        } else {
+            width.saturating_sub(15)
+        };
+        self.list_box.list_box.bounds = Rect::new(
+            1,
+            list_y,
+            list_width,
+            height.saturating_sub(list_y as u16).saturating_sub(1),
+        );
+        if let Some(label) = &mut self.list_label {
+            label.bounds.origin = Point::new(1, 1);
+        }
+        let button_x = width.saturating_sub(11) as i32;
+        for button in &mut self.buttons {
+            button.bounds.origin.x = button_x;
+        }
     }
 
     pub(super) fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
@@ -523,8 +579,13 @@ impl ListDlg {
         }
 
         if let Event::Key(key) = event {
+            let previous_size = self.window.bounds.size;
             let drag_result = self.window.handle_drag_key_event(*key);
             if drag_result.is_handled() {
+                if self.window.bounds.size != previous_size {
+                    self.requested_size = Some(self.window.bounds.size);
+                    self.arrange_controls();
+                }
                 return drag_result;
             }
             if key.modifiers.alt {
@@ -704,9 +765,14 @@ impl ListDlg {
                         .and_then(|bounds| bounds.intersect(window_clip))
                         .is_some_and(|bounds| bounds.contains(position))
             );
+            let previous_size = self.window.bounds.size;
             let result = self
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if self.window.bounds.size != previous_size {
+                self.requested_size = Some(self.window.bounds.size);
+                self.arrange_controls();
+            }
             if close_activated {
                 return EventResult::command(CM_CANCEL);
             }
@@ -917,7 +983,7 @@ fn build_list_dlg_buttons(
                        command: CommandId,
                        role: ButtonRole| {
         let id = WidgetId::new(id.0 + ListDlg::BUTTON_BASE_OFFSET + buttons.len() as u64);
-        let mut button = Button::new(
+        let mut button = Button::with_bounds(
             id,
             Rect::new(dialog_width.saturating_sub(13), line, 10, 2),
             label,

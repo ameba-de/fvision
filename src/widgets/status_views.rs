@@ -11,7 +11,7 @@ use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusText {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     update_command: CommandId,
     text: String,
@@ -20,7 +20,7 @@ pub struct StatusText {
 
 impl StatusText {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         update_command: CommandId,
@@ -35,6 +35,10 @@ impl StatusText {
             text: text.into(),
             style: Themed::new(theme.desktop_controls.gauge.normal_style),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, update_command: CommandId, text: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), update_command, text)
     }
 
     #[must_use]
@@ -124,15 +128,19 @@ pub struct AppStatusText {
 
 impl AppStatusText {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         update_command: CommandId,
         text: impl Into<String>,
     ) -> Self {
         Self {
-            inner: StatusText::new(id, bounds, update_command, text),
+            inner: StatusText::with_bounds(id, bounds, update_command, text),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, update_command: CommandId, text: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), update_command, text)
     }
 
     #[must_use]
@@ -172,14 +180,14 @@ impl From<AppStatusText> for WidgetNode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClockView {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     style: Themed<Style>,
 }
 
 impl ClockView {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -187,6 +195,10 @@ impl ClockView {
             help_ctx: HC_NO_CONTEXT,
             style: Themed::new(theme.desktop_controls.gauge.other_style),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId) -> Self {
+        Self::with_bounds(id, Rect::default())
     }
 
     #[must_use]

@@ -1,8 +1,11 @@
-use crate::core::{CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME, PaletteFamily, Rect};
+use crate::core::{
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME, LayoutInsets,
+    PaletteFamily, Rect,
+};
 
 use super::{
-    Button, ButtonRole, Dialog, HelpContext, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON,
-    StaticText, StatusDialogFlags, WidgetId, WidgetNode,
+    BorderBox, Button, ButtonRole, Dialog, HelpContext, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON,
+    SD_RESUME_BUTTON, StaticText, StatusDialogFlags, WidgetId, WidgetNode,
 };
 
 /// Translatable built-in button captions for FV status dialogs.
@@ -52,45 +55,62 @@ impl StatusDialogCaptions {
 #[derive(Debug, Clone)]
 pub struct StatusDialog {
     pub(super) dialog: Dialog,
+    button_ids: Vec<(WidgetId, crate::core::CommandId)>,
+    has_button_row: bool,
 }
 
 impl StatusDialog {
     const BUTTON_BASE_OFFSET: u64 = 20;
 
     #[must_use]
-    pub fn new(
-        id: WidgetId,
-        title: impl Into<String>,
-        bounds: Rect,
-        flags: StatusDialogFlags,
-    ) -> Self {
-        Self::with_widget_ids(id, title, bounds, id.child(Self::BUTTON_BASE_OFFSET), flags)
+    pub fn new(id: WidgetId, title: impl Into<String>, flags: StatusDialogFlags) -> Self {
+        Self::with_widget_ids(id, title, id.child(Self::BUTTON_BASE_OFFSET), flags)
     }
 
     #[must_use]
     pub fn with_widget_ids(
         id: WidgetId,
         title: impl Into<String>,
-        bounds: Rect,
         button_id_base: WidgetId,
         flags: StatusDialogFlags,
     ) -> Self {
-        let mut dialog = Dialog::new(id, title, bounds);
-        Self::insert_standard_buttons(
-            &mut dialog,
+        let (button_row, button_ids) = Self::standard_button_row(
+            id.child(101),
             button_id_base,
             flags,
             &StatusDialogCaptions::default(),
         );
-        Self { dialog }
+        let has_button_row = button_row.is_some();
+        let mut content = BorderBox::column(id.child(100))
+            .with_padding(LayoutInsets::symmetric(1, 2))
+            .with_spacing(1);
+        if let Some(row) = button_row {
+            content.push_weighted_spacer(id.child(102), 0, 1);
+            content.push_child(row);
+        }
+        let mut dialog = Dialog::responsive(id, title)
+            .with_width_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Percent(75))
+                    .with_minimum(32)
+                    .with_maximum(100),
+            )
+            .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Percent(50)).with_minimum(8))
+            .with_viewport_margin(LayoutInsets::all(1))
+            .with_child(content);
+        dialog.resolve_within(Rect::new(0, 0, 80, 24));
+        Self {
+            dialog,
+            button_ids,
+            has_button_row,
+        }
     }
 
-    fn insert_standard_buttons(
-        dialog: &mut Dialog,
+    fn standard_button_row(
+        row_id: WidgetId,
         button_id_base: WidgetId,
         flags: StatusDialogFlags,
         captions: &StatusDialogCaptions,
-    ) {
+    ) -> (Option<BorderBox>, Vec<(WidgetId, crate::core::CommandId)>) {
         let mut labels = Vec::new();
         if (flags & SD_CANCEL_BUTTON) != 0 {
             labels.push((captions.cancel.as_str(), CM_CANCEL, ButtonRole::Cancel));
@@ -106,34 +126,34 @@ impl StatusDialog {
             ));
         }
         if labels.is_empty() {
-            return;
+            return (None, Vec::new());
         }
-
-        let width = dialog.bounds().size.width as i32;
-        // Child coordinates are relative to the inner dialog content area, so
-        // the FV helper row needs to sit one line higher than the raw
-        // `Size.Y - 3` formula to keep the full button body and shadow visible.
-        let y = dialog.bounds().size.height as i32 - 4;
-        let count = labels.len() as i32;
-        let mut gap = (width - (count * 10) - 2) / (count + 1);
-        if gap < 2 {
-            gap = 2;
-        }
-        let mut x = gap;
+        let mut row = BorderBox::row(row_id).with_spacing(2);
+        row.push_weighted_spacer(row_id.child(1), 0, 1);
+        let mut ids = Vec::with_capacity(labels.len());
         for (index, (label, command, role)) in labels.into_iter().enumerate() {
             let id = WidgetId::new(button_id_base.0 + index as u64);
-            let mut button = Button::new(id, Rect::new(x, y, 10, 2), label, command);
+            let mut button = Button::with_bounds(id, Rect::new(0, 0, 10, 2), label, command);
             if role == ButtonRole::Cancel {
                 button = button.cancel();
             }
-            dialog.push_child(button);
-            x += 12 + gap;
+            row.push_child(button);
+            ids.push((id, command));
         }
+        row.push_weighted_spacer(row_id.child(2), 0, 1);
+        (Some(row), ids)
     }
 
     #[must_use]
     pub fn with_child(mut self, child: impl Into<WidgetNode>) -> Self {
-        self.dialog.push_child(child);
+        if let Some(WidgetNode::BorderBox(content)) = self.dialog.window.children.first_mut() {
+            let index = content
+                .child_count()
+                .saturating_sub(usize::from(self.has_button_row) * 2);
+            content.insert_child(index, child);
+            self.dialog
+                .resolve_within(self.dialog.window.desktop_bounds);
+        }
         self
     }
 
@@ -150,14 +170,16 @@ impl StatusDialog {
 
     #[must_use]
     pub fn with_captions(mut self, captions: StatusDialogCaptions) -> Self {
-        for child in &mut self.dialog.window.children {
-            if let WidgetNode::Button(button) = child {
-                match button.command() {
-                    CM_CANCEL => button.label = captions.cancel.clone(),
-                    CM_STATUS_PAUSE => button.label = captions.pause.clone(),
-                    CM_STATUS_RESUME => button.label = captions.resume.clone(),
-                    _ => {}
-                }
+        for (id, command) in &self.button_ids {
+            let label = match *command {
+                CM_CANCEL => &captions.cancel,
+                CM_STATUS_PAUSE => &captions.pause,
+                CM_STATUS_RESUME => &captions.resume,
+                _ => continue,
+            };
+            for child in &mut self.dialog.window.children {
+                child.set_button_label(*id, label);
+                child.refresh_retained_layout();
             }
         }
         self
@@ -199,14 +221,12 @@ impl StatusMessageDialog {
     pub fn new(
         id: WidgetId,
         title: impl Into<String>,
-        bounds: Rect,
         flags: StatusDialogFlags,
         message: impl Into<String>,
     ) -> Self {
         Self::with_widget_ids(
             id,
             title,
-            bounds,
             id.child(StatusDialog::BUTTON_BASE_OFFSET),
             flags,
             id.child(Self::MESSAGE_OFFSET),
@@ -218,23 +238,14 @@ impl StatusMessageDialog {
     pub fn with_widget_ids(
         id: WidgetId,
         title: impl Into<String>,
-        bounds: Rect,
         button_id_base: WidgetId,
         flags: StatusDialogFlags,
         message_id: WidgetId,
         message: impl Into<String>,
     ) -> Self {
-        let dialog = StatusDialog::with_widget_ids(id, title, bounds, button_id_base, flags)
-            .with_child(StaticText::new(
-                message_id,
-                Rect::new(
-                    2,
-                    2,
-                    bounds.size.width.saturating_sub(4),
-                    bounds.size.height,
-                ),
-                message,
-            ));
+        let dialog = StatusDialog::with_widget_ids(id, title, button_id_base, flags).with_child(
+            StaticText::with_bounds(message_id, Rect::default(), message),
+        );
         Self { dialog }
     }
 

@@ -1,8 +1,9 @@
 //! Palette/theme editing dialog.
 
 use crate::core::{
-    CM_CANCEL, CM_OK, Cell, Color, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent,
-    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, Cell, Color, CommandId, ControlThemeContext,
+    Event, KeyCode, KeyEvent, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style,
+    Surface, Theme,
 };
 
 use super::{
@@ -150,6 +151,9 @@ pub struct ColorDialog {
     pub(super) buttons: Vec<Button>,
     edited_theme: Theme,
     pub(super) captions: ColorDialogCaptions,
+    width_policy: AxisSizePolicy,
+    height_policy: AxisSizePolicy,
+    requested_size: Option<Size>,
 }
 
 impl ColorDialog {
@@ -165,72 +169,68 @@ impl ColorDialog {
 
     #[must_use]
     pub fn new(id: WidgetId, theme: Theme) -> Self {
-        Self::with_bounds(id, Rect::new(0, 0, 62, 20), theme)
-    }
-
-    #[must_use]
-    pub fn with_bounds(id: WidgetId, bounds: Rect, theme: Theme) -> Self {
+        let bounds = Rect::new(0, 0, 62, 20);
         let captions = ColorDialogCaptions::default();
         let mut window = Window::new(id, captions.title.clone(), bounds);
         window.apply_frame_theme(&theme.dialog);
         window.show_zoom = false;
-        window.show_grow = false;
+        window.show_grow = true;
 
         let mut dialog = Self {
             window,
             help_ctx: HC_NO_CONTEXT,
             palette_family: PaletteFamily::Primary,
             label_style: Themed::new(theme.dialog_controls.label.normal_style),
-            groups: ListBox::new(
+            groups: ListBox::with_bounds(
                 WidgetId::new(id.0 + Self::GROUPS_OFFSET),
                 Rect::new(1, 2, 16, 8),
                 COLOR_GROUPS.iter().map(|group| group.name),
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            items: ListBox::new(
+            items: ListBox::with_bounds(
                 WidgetId::new(id.0 + Self::ITEMS_OFFSET),
                 Rect::new(19, 2, 24, 8),
                 std::iter::empty::<&str>(),
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            fg_r: InputLong::new(
+            fg_r: InputLong::with_bounds(
                 WidgetId::new(id.0 + Self::FG_R_OFFSET),
                 Rect::new(7, 15, 5, 1),
                 3,
                 0,
                 255,
             ),
-            fg_g: InputLong::new(
+            fg_g: InputLong::with_bounds(
                 WidgetId::new(id.0 + Self::FG_G_OFFSET),
                 Rect::new(16, 15, 5, 1),
                 3,
                 0,
                 255,
             ),
-            fg_b: InputLong::new(
+            fg_b: InputLong::with_bounds(
                 WidgetId::new(id.0 + Self::FG_B_OFFSET),
                 Rect::new(25, 15, 5, 1),
                 3,
                 0,
                 255,
             ),
-            bg_r: InputLong::new(
+            bg_r: InputLong::with_bounds(
                 WidgetId::new(id.0 + Self::BG_R_OFFSET),
                 Rect::new(7, 16, 5, 1),
                 3,
                 0,
                 255,
             ),
-            bg_g: InputLong::new(
+            bg_g: InputLong::with_bounds(
                 WidgetId::new(id.0 + Self::BG_G_OFFSET),
                 Rect::new(16, 16, 5, 1),
                 3,
                 0,
                 255,
             ),
-            bg_b: InputLong::new(
+            bg_b: InputLong::with_bounds(
                 WidgetId::new(id.0 + Self::BG_B_OFFSET),
                 Rect::new(25, 16, 5, 1),
                 3,
@@ -240,7 +240,15 @@ impl ColorDialog {
             buttons: build_color_dialog_buttons(id, bounds.size.width as i32, &captions),
             edited_theme: theme,
             captions,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(70))
+                .with_minimum(62)
+                .with_maximum(100),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(75))
+                .with_minimum(20)
+                .with_maximum(35),
+            requested_size: None,
         };
+        dialog.arrange_controls();
         let edited_theme = dialog.edited_theme;
         dialog.apply_theme(&edited_theme);
         dialog.sync_items_from_group();
@@ -402,16 +410,50 @@ impl ColorDialog {
 
     pub(super) fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
-        let width = self.window.bounds.size.width as i32;
-        let height = self.window.bounds.size.height as i32;
-        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
-        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
-        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
-            centered_x,
-            centered_y,
-            self.window.bounds.size.width,
-            self.window.bounds.size.height,
-        ));
+        let width_policy = self
+            .requested_size
+            .map_or(self.width_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..self.width_policy
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(self.height_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..self.height_policy
+            });
+        let width = width_policy.resolve(desktop_bounds.size.width, 62, desktop_bounds.size.width);
+        let height =
+            height_policy.resolve(desktop_bounds.size.height, 20, desktop_bounds.size.height);
+        let x =
+            desktop_bounds.left() + i32::from(desktop_bounds.size.width.saturating_sub(width) / 2);
+        let y =
+            desktop_bounds.top() + i32::from(desktop_bounds.size.height.saturating_sub(height) / 2);
+        self.window.locate(Rect::new(x, y, width, height));
+        self.arrange_controls();
+    }
+
+    fn arrange_controls(&mut self) {
+        let width = self.window.bounds.size.width.saturating_sub(2);
+        let height = self.window.bounds.size.height.saturating_sub(2);
+        let side_x = width.saturating_sub(11) as i32;
+        let main_width = width.saturating_sub(15).max(43);
+        let groups_width = (main_width * 2 / 5).max(16);
+        let items_x = groups_width.saturating_add(3) as i32;
+        let items_width = main_width.saturating_sub(groups_width).saturating_sub(3);
+        let list_height = height.saturating_sub(10).max(8);
+        self.groups.bounds = Rect::new(1, 2, groups_width, list_height);
+        self.items.bounds = Rect::new(items_x, 2, items_width, list_height);
+        let rgb_y = height.saturating_sub(3) as i32;
+        self.fg_r.input_line.bounds = Rect::new(7, rgb_y, 5, 1);
+        self.fg_g.input_line.bounds = Rect::new(16, rgb_y, 5, 1);
+        self.fg_b.input_line.bounds = Rect::new(25, rgb_y, 5, 1);
+        self.bg_r.input_line.bounds = Rect::new(7, rgb_y + 1, 5, 1);
+        self.bg_g.input_line.bounds = Rect::new(16, rgb_y + 1, 5, 1);
+        self.bg_b.input_line.bounds = Rect::new(25, rgb_y + 1, 5, 1);
+        for (index, button) in self.buttons.iter_mut().enumerate() {
+            button.bounds = Rect::new(side_x, 2 + index as i32 * 3, 10, 2);
+        }
     }
 
     pub(super) fn contains_id(&self, id: WidgetId) -> bool {
@@ -512,7 +554,14 @@ impl ColorDialog {
         clip: Rect,
         surface_origin: Point,
     ) {
-        let preview_bounds = Rect::new(1, 12, 42, 2).translate(content_origin.x, content_origin.y);
+        let preview_y = self.groups.bounds.bottom() + 2;
+        let preview_width = self
+            .items
+            .bounds
+            .right()
+            .saturating_sub(self.groups.bounds.left()) as u16;
+        let preview_bounds =
+            Rect::new(1, preview_y, preview_width, 2).translate(content_origin.x, content_origin.y);
         let Some(preview_clip) = preview_bounds.intersect(clip) else {
             return;
         };
@@ -591,70 +640,70 @@ impl ColorDialog {
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(19, 1),
+            content_origin.offset(self.items.bounds.left(), 1),
             &self.captions.items,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(1, 11),
+            content_origin.offset(1, self.groups.bounds.bottom() + 1),
             &self.captions.preview,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(1, 15),
+            content_origin.offset(1, self.fg_r.bounds().top()),
             &self.captions.foreground,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(4, 15),
+            content_origin.offset(4, self.fg_r.bounds().top()),
             &self.captions.red,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(13, 15),
+            content_origin.offset(13, self.fg_r.bounds().top()),
             &self.captions.green,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(22, 15),
+            content_origin.offset(22, self.fg_r.bounds().top()),
             &self.captions.blue,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(1, 16),
+            content_origin.offset(1, self.bg_r.bounds().top()),
             &self.captions.background,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(4, 16),
+            content_origin.offset(4, self.bg_r.bounds().top()),
             &self.captions.red,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(13, 16),
+            content_origin.offset(13, self.bg_r.bounds().top()),
             &self.captions.green,
             label_style,
             surface_origin,
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(22, 16),
+            content_origin.offset(22, self.bg_r.bounds().top()),
             &self.captions.blue,
             label_style,
             surface_origin,
@@ -800,8 +849,13 @@ impl ColorDialog {
             return EventResult::ignored();
         }
         if let Event::Key(key) = event {
+            let previous_size = self.window.bounds.size;
             let drag_result = self.window.handle_drag_key_event(*key);
             if drag_result.is_handled() {
+                if self.window.bounds.size != previous_size {
+                    self.requested_size = Some(self.window.bounds.size);
+                    self.arrange_controls();
+                }
                 return drag_result;
             }
             if key.modifiers.alt {
@@ -954,9 +1008,14 @@ impl ColorDialog {
                             .and_then(|bounds| bounds.intersect(window_clip))
                             .is_some_and(|bounds| bounds.contains(position))
             );
+            let previous_size = self.window.bounds.size;
             let result = self
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if self.window.bounds.size != previous_size {
+                self.requested_size = Some(self.window.bounds.size);
+                self.arrange_controls();
+            }
             if close_activated {
                 return EventResult::command(CM_CANCEL);
             }
@@ -1163,7 +1222,7 @@ fn build_color_dialog_buttons(
         .into_iter()
         .enumerate()
         .map(|(index, (label, command, role, line))| {
-            let mut button = Button::new(
+            let mut button = Button::with_bounds(
                 WidgetId::new(id.0 + ColorDialog::BUTTON_BASE_OFFSET + index as u64),
                 Rect::new(dialog_width.saturating_sub(13), line, 10, 2),
                 label,

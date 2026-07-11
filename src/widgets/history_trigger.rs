@@ -13,7 +13,7 @@ use super::{EventResult, HC_NO_CONTEXT, HelpContext, HistoryId, Themed, WidgetId
 #[derive(Debug, Clone)]
 pub struct History {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     linked_to: WidgetId,
     history_id: HistoryId,
@@ -24,7 +24,12 @@ pub struct History {
 
 impl History {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, linked_to: WidgetId, history_id: HistoryId) -> Self {
+    pub(crate) fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        linked_to: WidgetId,
+        history_id: HistoryId,
+    ) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -36,6 +41,10 @@ impl History {
             side_style: Themed::new(theme.desktop_controls.history.side_style),
             arrow_style: Themed::new(theme.desktop_controls.history.arrow_style),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, linked_to: WidgetId, history_id: HistoryId) -> Self {
+        Self::with_bounds(id, Rect::default(), linked_to, history_id)
     }
 
     #[must_use]

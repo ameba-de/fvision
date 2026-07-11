@@ -42,7 +42,7 @@ impl HistoryViewer {
     const ID: WidgetId = WidgetId(0xF0_0001);
 
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         bounds: Rect,
         history_id: HistoryId,
         items: Vec<String>,
@@ -60,9 +60,10 @@ impl HistoryViewer {
             .size
             .height
             .saturating_sub(if horizontal_needed { 3 } else { 2 });
-        let mut list_box = ListBox::new(Self::ID, Rect::new(1, 1, list_width, visible_rows), items)
-            .without_divider()
-            .with_vertical_scrollbar();
+        let mut list_box =
+            ListBox::with_bounds(Self::ID, Rect::new(1, 1, list_width, visible_rows), items)
+                .without_divider()
+                .with_vertical_scrollbar();
         if horizontal_needed {
             list_box = list_box.with_horizontal_scrollbar();
         }
@@ -171,7 +172,7 @@ pub struct HistoryWindow {
 
 impl HistoryWindow {
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         bounds: Rect,
         linked_input: WidgetId,
         history_id: HistoryId,

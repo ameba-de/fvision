@@ -7,9 +7,9 @@ use std::{
 };
 
 use crate::core::{
-    CM_CANCEL, CM_CHANGE_DIR, CM_OK, CM_REVERT, CommandId, ControlThemeContext, ControlThemeSet,
-    Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect,
-    Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_CHANGE_DIR, CM_OK, CM_REVERT, CommandId,
+    ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
+    MouseEvent, PaletteFamily, Point, Rect, Size, Surface, Theme,
 };
 
 use super::{
@@ -93,7 +93,7 @@ fn build_ch_dir_dialog_buttons(id: WidgetId, captions: &ChDirDialogCaptions) -> 
     .into_iter()
     .enumerate()
     {
-        let mut button = Button::new(
+        let mut button = Button::with_bounds(
             WidgetId::new(id.0 + ChDirDialog::BUTTON_BASE_OFFSET + index as u64),
             Rect::new(34, y, 10, 2),
             label,
@@ -274,19 +274,24 @@ pub struct DirListBox {
 
 impl DirListBox {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
         let current_directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
         let mut dir_list = Self {
             id,
             bounds,
             help_ctx: HC_NO_CONTEXT,
-            outline: TreeView::new(id, bounds, TreeViewNode::new("/")).with_vertical_scrollbar(),
+            outline: TreeView::with_bounds(id, bounds, TreeViewNode::new("/"))
+                .with_vertical_scrollbar(),
             entries: Vec::new(),
             current_directory,
             last_clicked_item: None,
         };
         dir_list.set_directory(std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/")));
         dir_list
+    }
+    #[must_use]
+    pub fn new(id: WidgetId) -> Self {
+        Self::with_bounds(id, Rect::default())
     }
 
     #[must_use]
@@ -543,6 +548,9 @@ pub struct ChDirDialog {
     pub(super) dir_list_label: Label,
     pub(super) buttons: Vec<Button>,
     pub(super) captions: ChDirDialogCaptions,
+    width_policy: AxisSizePolicy,
+    height_policy: AxisSizePolicy,
+    requested_size: Option<Size>,
 }
 
 impl ChDirDialog {
@@ -555,17 +563,13 @@ impl ChDirDialog {
 
     #[must_use]
     pub fn new(id: WidgetId, history_id: HistoryId) -> Self {
-        Self::with_bounds(id, Rect::new(0, 0, 48, 18), history_id)
-    }
-
-    #[must_use]
-    pub fn with_bounds(id: WidgetId, bounds: Rect, history_id: HistoryId) -> Self {
+        let bounds = Rect::new(0, 0, 48, 18);
         let theme = Theme::default();
         let captions = ChDirDialogCaptions::default();
         let mut window = Window::new(id, captions.title.clone(), bounds);
         window.apply_frame_theme(&theme.dialog);
         window.show_zoom = false;
-        window.show_grow = false;
+        window.show_grow = true;
 
         let dir_input_id = WidgetId::new(id.0 + Self::DIR_INPUT_OFFSET);
         let dir_list_id = WidgetId::new(id.0 + Self::DIR_LIST_OFFSET);
@@ -574,8 +578,8 @@ impl ChDirDialog {
             window,
             help_ctx: HC_NO_CONTEXT,
             palette_family: PaletteFamily::Primary,
-            dir_input: InputLine::new(dir_input_id, Rect::new(2, 2, 27, 1), 259),
-            input_label: Label::new(
+            dir_input: InputLine::with_bounds(dir_input_id, Rect::new(2, 2, 27, 1), 259),
+            input_label: Label::with_bounds(
                 WidgetId::new(id.0 + Self::INPUT_LABEL_OFFSET),
                 Rect::new(
                     1,
@@ -586,17 +590,17 @@ impl ChDirDialog {
                 captions.directory_name.clone(),
             )
             .with_link(dir_input_id),
-            dir_history: History::new(
+            dir_history: History::with_bounds(
                 WidgetId::new(id.0 + Self::DIR_HISTORY_OFFSET),
                 Rect::new(29, 2, 3, 1),
                 dir_input_id,
                 history_id,
             ),
-            dir_list: DirListBox::new(
+            dir_list: DirListBox::with_bounds(
                 WidgetId::new(id.0 + Self::DIR_LIST_OFFSET),
                 Rect::new(2, 5, 29, 10),
             ),
-            dir_list_label: Label::new(
+            dir_list_label: Label::with_bounds(
                 WidgetId::new(id.0 + Self::DIR_LIST_LABEL_OFFSET),
                 Rect::new(
                     1,
@@ -609,7 +613,15 @@ impl ChDirDialog {
             .with_link(dir_list_id),
             buttons: build_ch_dir_dialog_buttons(id, &captions),
             captions,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(65))
+                .with_minimum(48)
+                .with_maximum(90),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(75))
+                .with_minimum(18)
+                .with_maximum(35),
+            requested_size: None,
         };
+        dialog.arrange_controls();
         dialog.apply_theme(&theme);
         dialog.reload_from_system_directory();
         dialog.update_button_roles(Some(dialog.dir_input.id()));
@@ -704,16 +716,43 @@ impl ChDirDialog {
 
     pub(super) fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
-        let width = self.window.bounds.size.width as i32;
-        let height = self.window.bounds.size.height as i32;
-        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
-        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
-        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
-            centered_x,
-            centered_y,
-            self.window.bounds.size.width,
-            self.window.bounds.size.height,
-        ));
+        let width_policy = self
+            .requested_size
+            .map_or(self.width_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..self.width_policy
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(self.height_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..self.height_policy
+            });
+        let width = width_policy.resolve(desktop_bounds.size.width, 48, desktop_bounds.size.width);
+        let height =
+            height_policy.resolve(desktop_bounds.size.height, 18, desktop_bounds.size.height);
+        let x =
+            desktop_bounds.left() + i32::from(desktop_bounds.size.width.saturating_sub(width) / 2);
+        let y =
+            desktop_bounds.top() + i32::from(desktop_bounds.size.height.saturating_sub(height) / 2);
+        self.window.locate(Rect::new(x, y, width, height));
+        self.arrange_controls();
+    }
+
+    fn arrange_controls(&mut self) {
+        let width = self.window.bounds.size.width.saturating_sub(2);
+        let height = self.window.bounds.size.height.saturating_sub(2);
+        let side_x = width.saturating_sub(12) as i32;
+        let left_width = side_x.saturating_sub(2).max(8) as u16;
+        self.input_label.bounds.origin = Point::new(1, 1);
+        self.dir_input.bounds = Rect::new(2, 2, left_width.saturating_sub(5), 1);
+        self.dir_history.bounds = Rect::new(i32::from(left_width.saturating_sub(3)), 2, 3, 1);
+        self.dir_list_label.bounds.origin = Point::new(1, 4);
+        self.dir_list.bounds =
+            Rect::new(2, 5, left_width.saturating_sub(3), height.saturating_sub(6));
+        for (index, button) in self.buttons.iter_mut().enumerate() {
+            button.bounds = Rect::new(side_x, 5 + index as i32 * 3, 10, 2);
+        }
     }
 
     pub(super) fn set_directory(&mut self, directory: &Path) {
@@ -1117,8 +1156,13 @@ impl ChDirDialog {
         }
 
         if let Event::Key(key) = event {
+            let previous_size = self.window.bounds.size;
             let drag_result = self.window.handle_drag_key_event(*key);
             if drag_result.is_handled() {
+                if self.window.bounds.size != previous_size {
+                    self.requested_size = Some(self.window.bounds.size);
+                    self.arrange_controls();
+                }
                 return drag_result;
             }
         }
@@ -1231,9 +1275,14 @@ impl ChDirDialog {
                         .and_then(|bounds| bounds.intersect(window_clip))
                         .is_some_and(|bounds| bounds.contains(position))
             );
+            let previous_size = self.window.bounds.size;
             let result = self
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if self.window.bounds.size != previous_size {
+                self.requested_size = Some(self.window.bounds.size);
+                self.arrange_controls();
+            }
             if close_activated {
                 return EventResult::command(CM_CANCEL);
             }

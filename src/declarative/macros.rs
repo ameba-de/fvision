@@ -39,6 +39,45 @@ macro_rules! ui_spec {
 #[macro_export]
 macro_rules! __fvision_ui_spec_push_nodes {
     ($nodes:ident;) => {};
+    ($nodes:ident; child { options: $options:expr, node: { $($child:tt)* } } $(,)? $($rest:tt)*) => {
+        compile_error!("`child` is valid only inside a retained layout; use the layout's `children` builder for explicit options");
+    };
+    ($nodes:ident; spacer { size: $size:expr $(,)? } $(,)? $($rest:tt)*) => {
+        $nodes.push($crate::declarative::fixed_spacer($size));
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    ($nodes:ident; spacer { weight: $weight:expr $(,)? } $(,)? $($rest:tt)*) => {
+        $nodes.push($crate::declarative::weighted_spacer($weight));
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    ($nodes:ident; spacer { minimum: $minimum:expr, weight: $weight:expr $(,)? } $(,)? $($rest:tt)*) => {
+        $nodes.push($crate::declarative::weighted_spacer_min($minimum, $weight));
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
+    (
+        $nodes:ident;
+        grid {
+            columns: $columns:expr,
+            $(id: $id:expr,)?
+            $(gap: $gap:expr,)?
+            $(padding: $padding:expr,)?
+            $(align: $align:expr,)?
+            nodes: { $($children:tt)* }
+            $(,)?
+        }
+        $(,)?
+        $($rest:tt)*
+    ) => {
+        $nodes.push($crate::__fvision_ui_spec_layout_node! {
+            direction: $crate::declarative::UiLayoutDirection::Grid { columns: $columns },
+            $(id: $id,)?
+            $(gap: $gap,)?
+            $(padding: $padding,)?
+            $(align: $align,)?
+            nodes: { $($children)* }
+        });
+        $crate::__fvision_ui_spec_push_nodes!($nodes; $($rest)*);
+    };
     (
         $nodes:ident;
         text $text:expr ;
@@ -178,7 +217,6 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes:ident;
         tabs {
             $(id: $id:expr,)?
-            $(bounds: $bounds:expr,)?
             $(help_ctx: $help_ctx:expr,)?
             $(render_mode: $render_mode:expr,)?
             pages: { $($pages:tt)* }
@@ -189,7 +227,6 @@ macro_rules! __fvision_ui_spec_push_nodes {
     ) => {
         $nodes.push($crate::__fvision_ui_spec_tabs_node! {
             $(id: $id,)?
-            $(bounds: $bounds,)?
             $(help_ctx: $help_ctx,)?
             $(render_mode: $render_mode,)?
             pages: { $($pages)* }
@@ -200,7 +237,6 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes:ident;
         tabs {
             $(id: $id:expr,)?
-            $(bounds: $bounds:expr,)?
             $(help_ctx: $help_ctx:expr,)?
             $(render_mode: $render_mode:expr,)?
             pages: { $($pages:tt)* }
@@ -210,7 +246,6 @@ macro_rules! __fvision_ui_spec_push_nodes {
     ) => {
         $nodes.push($crate::__fvision_ui_spec_tabs_node! {
             $(id: $id,)?
-            $(bounds: $bounds,)?
             $(help_ctx: $help_ctx,)?
             $(render_mode: $render_mode,)?
             pages: { $($pages)* }
@@ -222,7 +257,9 @@ macro_rules! __fvision_ui_spec_push_nodes {
         window {
             title: $title:expr
             $(, id: $id:expr)?
-            $(, bounds: $bounds:expr)?
+            $(, width: $width:expr)?
+            $(, height: $height:expr)?
+            $(, viewport_margin: $viewport_margin:expr)?
             $(, help_ctx: $help_ctx:expr)?
             , nodes: { $($children:tt)* }
             $(,)?
@@ -233,7 +270,9 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes.push($crate::__fvision_ui_spec_window_node! {
             title: $title
             $(, id: $id)?
-            $(, bounds: $bounds)?
+            $(, width: $width)?
+            $(, height: $height)?
+            $(, viewport_margin: $viewport_margin)?
             $(, help_ctx: $help_ctx)?
             , nodes: { $($children)* }
         });
@@ -244,7 +283,9 @@ macro_rules! __fvision_ui_spec_push_nodes {
         window {
             title: $title:expr
             $(, id: $id:expr)?
-            $(, bounds: $bounds:expr)?
+            $(, width: $width:expr)?
+            $(, height: $height:expr)?
+            $(, viewport_margin: $viewport_margin:expr)?
             $(, help_ctx: $help_ctx:expr)?
             , nodes: { $($children:tt)* }
             $(,)?
@@ -254,7 +295,9 @@ macro_rules! __fvision_ui_spec_push_nodes {
         $nodes.push($crate::__fvision_ui_spec_window_node! {
             title: $title
             $(, id: $id)?
-            $(, bounds: $bounds)?
+            $(, width: $width)?
+            $(, height: $height)?
+            $(, viewport_margin: $viewport_margin)?
             $(, help_ctx: $help_ctx)?
             , nodes: { $($children)* }
         });
@@ -292,17 +335,35 @@ macro_rules! __fvision_ui_spec_layout_node {
     ) => {{
         #[allow(clippy::vec_init_then_push)]
         {
-            let mut children = ::std::vec::Vec::new();
-            $crate::__fvision_ui_spec_push_nodes!(children; $($children)*);
-            $crate::declarative::UiNodeSpec::layout(
-                $crate::declarative::UiLayoutSpec::new($direction)
+            let layout = $crate::declarative::UiLayoutSpec::new($direction)
                     $(.id($id))?
                     $(.gap($gap))?
                     $(.padding($padding))?
-                    $(.align($align))?
-                    .nodes(children),
+                    $(.align($align))?;
+            $crate::declarative::UiNodeSpec::layout(
+                $crate::__fvision_ui_spec_layout_children!(layout; $($children)*)
             )
         }
+    }};
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __fvision_ui_spec_layout_children {
+    ($layout:ident;) => { $layout };
+    ($layout:ident; child { options: $options:expr, node: { $($child:tt)* } } $(,)? $($rest:tt)*) => {{
+        let mut child_nodes = ::std::vec::Vec::new();
+        $crate::__fvision_ui_spec_push_nodes!(child_nodes; $($child)*);
+        let mut next = $layout;
+        for child in child_nodes {
+            next = next.constrained_node(child, $options);
+        }
+        $crate::__fvision_ui_spec_layout_children!(next; $($rest)*)
+    }};
+    ($layout:ident; $($rest:tt)+) => {{
+        let mut children = ::std::vec::Vec::new();
+        $crate::__fvision_ui_spec_push_nodes!(children; $($rest)+);
+        $layout.nodes(children)
     }};
 }
 
@@ -311,7 +372,6 @@ macro_rules! __fvision_ui_spec_layout_node {
 macro_rules! __fvision_ui_spec_tabs_node {
     (
         $(id: $id:expr,)?
-        $(bounds: $bounds:expr,)?
         $(help_ctx: $help_ctx:expr,)?
         $(render_mode: $render_mode:expr,)?
         pages: { $($pages:tt)* }
@@ -323,7 +383,6 @@ macro_rules! __fvision_ui_spec_tabs_node {
             $crate::declarative::UiNodeSpec::tabs(
                 $crate::declarative::UiTabsSpec::new()
                     $(.id($id))?
-                    $(.bounds($bounds))?
                     $(.help_ctx($help_ctx))?
                     $(.render_mode($render_mode))?
                     .pages(pages),
@@ -431,7 +490,9 @@ macro_rules! __fvision_ui_spec_window_node {
     (
         title: $title:expr
         $(, id: $id:expr)?
-        $(, bounds: $bounds:expr)?
+        $(, width: $width:expr)?
+        $(, height: $height:expr)?
+        $(, viewport_margin: $viewport_margin:expr)?
         $(, help_ctx: $help_ctx:expr)?
         , nodes: { $($children:tt)* }
     ) => {{
@@ -442,7 +503,9 @@ macro_rules! __fvision_ui_spec_window_node {
             $crate::declarative::UiNodeSpec::window(
                 $crate::declarative::UiWindowSpec::new($title)
                     $(.id($id))?
-                    $(.bounds($bounds))?
+                    $(.width_policy($width))?
+                    $(.height_policy($height))?
+                    $(.viewport_margin($viewport_margin))?
                     $(.help_ctx($help_ctx))?
                     .nodes(children),
             )
@@ -483,7 +546,9 @@ macro_rules! form_spec {
         title: $title:expr
         $(, state: $state:path)?
         $(, id: $id:expr)?
-        $(, bounds: $bounds:expr)?
+        $(, width: $width:expr)?
+        $(, height: $height:expr)?
+        $(, viewport_margin: $viewport_margin:expr)?
         $(, help_ctx: $help_ctx:expr)?
         $(, label_width: $label_width:expr)?
         $(, input_width: $input_width:expr)?
@@ -496,7 +561,9 @@ macro_rules! form_spec {
             let mut spec = $crate::declarative::FormSpec::new($title)
                 $(.state(stringify!($state)))?
                 $(.id($id))?
-                $(.bounds($bounds))?
+                $(.width_policy($width))?
+                $(.height_policy($height))?
+                $(.viewport_margin($viewport_margin))?
                 $(.help_ctx($help_ctx))?
                 $(.label_width($label_width))?
                 $(.input_width($input_width))?;

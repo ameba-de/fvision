@@ -88,7 +88,7 @@ pub struct TreeView {
 
 impl TreeView {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, root: TreeViewNode) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, root: TreeViewNode) -> Self {
         let theme = Theme::default();
         let controls = theme.desktop_controls;
         let mut outline = Self {
@@ -110,6 +110,10 @@ impl TreeView {
         };
         outline.clamp_state();
         outline
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, root: TreeViewNode) -> Self {
+        Self::with_bounds(id, Rect::default(), root)
     }
 
     #[must_use]

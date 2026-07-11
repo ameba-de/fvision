@@ -1,6 +1,6 @@
 use crate::core::{
-    CM_CANCEL, CM_OK, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, MouseButton,
-    MouseEvent, PaletteFamily, Point, Rect, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, CommandId, ControlThemeContext, Event,
+    KeyCode, KeyEvent, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Surface, Theme,
 };
 
 use super::Window;
@@ -211,6 +211,9 @@ pub struct CommandPalette {
     pub(super) entries: Vec<CommandPaletteEntry>,
     pub(super) visible_entries: Vec<usize>,
     pub(super) captions: CommandPaletteCaptions,
+    width_policy: AxisSizePolicy,
+    height_policy: AxisSizePolicy,
+    requested_size: Option<Size>,
 }
 
 impl CommandPalette {
@@ -225,39 +228,30 @@ impl CommandPalette {
         title: impl Into<String>,
         entries: impl IntoIterator<Item = CommandPaletteEntry>,
     ) -> Self {
-        Self::with_bounds(id, title, Rect::new(0, 0, 60, 20), entries)
-    }
-
-    #[must_use]
-    pub fn with_bounds(
-        id: WidgetId,
-        title: impl Into<String>,
-        bounds: Rect,
-        entries: impl IntoIterator<Item = CommandPaletteEntry>,
-    ) -> Self {
+        let bounds = Rect::new(0, 0, 60, 20);
         let mut window = Window::new(id, title, bounds);
         window.apply_frame_theme(&Theme::default().dialog);
         window.show_zoom = false;
-        window.show_grow = false;
+        window.show_grow = true;
         let captions = CommandPaletteCaptions::default();
 
         let mut palette = Self {
             window,
             help_ctx: HC_NO_CONTEXT,
             palette_family: PaletteFamily::Primary,
-            filter: FilterInput::new(
+            filter: FilterInput::with_bounds(
                 WidgetId::new(id.0 + Self::FILTER_OFFSET),
                 Rect::new(1, 2, bounds.size.width.saturating_sub(15), 1),
                 40,
             ),
-            list: ListBox::new(
+            list: ListBox::with_bounds(
                 WidgetId::new(id.0 + Self::LIST_OFFSET),
                 Rect::new(1, 5, bounds.size.width.saturating_sub(16), 8),
                 std::iter::empty::<&str>(),
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            display_options: CheckBoxes::new(
+            display_options: CheckBoxes::with_bounds(
                 WidgetId::new(id.0 + Self::FULL_PATH_OFFSET),
                 Rect::new(1, 15, bounds.size.width.saturating_sub(16), 2),
                 [
@@ -269,7 +263,15 @@ impl CommandPalette {
             entries: entries.into_iter().collect(),
             visible_entries: Vec::new(),
             captions,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(60))
+                .with_minimum(60)
+                .with_maximum(100),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(50))
+                .with_minimum(20)
+                .with_maximum(35),
+            requested_size: None,
         };
+        palette.arrange_controls();
         palette.sync_visible_entries(None);
         palette
     }
@@ -367,7 +369,7 @@ impl CommandPalette {
     pub fn with_captions(mut self, captions: CommandPaletteCaptions) -> Self {
         set_button_label(&mut self.buttons, CM_OK, &captions.open);
         set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
-        self.display_options = CheckBoxes::new(
+        self.display_options = CheckBoxes::with_bounds(
             self.display_options.id(),
             self.display_options.bounds(),
             [
@@ -396,16 +398,42 @@ impl CommandPalette {
 
     pub(super) fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
-        let width = self.window.bounds.size.width as i32;
-        let height = self.window.bounds.size.height as i32;
-        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
-        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
-        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
-            centered_x,
-            centered_y,
-            self.window.bounds.size.width,
-            self.window.bounds.size.height,
-        ));
+        let width_policy = self
+            .requested_size
+            .map_or(self.width_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..self.width_policy
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(self.height_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..self.height_policy
+            });
+        let width = width_policy.resolve(desktop_bounds.size.width, 60, desktop_bounds.size.width);
+        let height =
+            height_policy.resolve(desktop_bounds.size.height, 20, desktop_bounds.size.height);
+        let x =
+            desktop_bounds.left() + i32::from(desktop_bounds.size.width.saturating_sub(width) / 2);
+        let y =
+            desktop_bounds.top() + i32::from(desktop_bounds.size.height.saturating_sub(height) / 2);
+        self.window.locate(Rect::new(x, y, width, height));
+        self.arrange_controls();
+    }
+
+    fn arrange_controls(&mut self) {
+        let width = self.window.bounds.size.width.saturating_sub(2);
+        let height = self.window.bounds.size.height.saturating_sub(2);
+        let side_x = width.saturating_sub(11) as i32;
+        let main_width = width.saturating_sub(15).max(20);
+        let list_height = height.saturating_sub(10).max(8);
+        self.filter.input_line.bounds = Rect::new(1, 2, main_width, 1);
+        self.list.bounds = Rect::new(1, 5, main_width, list_height);
+        self.display_options.cluster.bounds =
+            Rect::new(1, 7 + i32::from(list_height), main_width, 2);
+        for (index, button) in self.buttons.iter_mut().enumerate() {
+            button.bounds = Rect::new(side_x, 2 + index as i32 * 3, 10, 2);
+        }
     }
 
     pub(super) fn contains_id(&self, id: WidgetId) -> bool {
@@ -517,7 +545,7 @@ impl CommandPalette {
             content_clip,
         );
         surface.write_text(
-            content_origin.offset(1, 14),
+            content_origin.offset(1, self.display_options.bounds().top() - 1),
             &self.captions.display_options,
             label_style,
             surface_origin,
@@ -604,8 +632,13 @@ impl CommandPalette {
         }
 
         if let Event::Key(key) = event {
+            let previous_size = self.window.bounds.size;
             let drag_result = self.window.handle_drag_key_event(*key);
             if drag_result.is_handled() {
+                if self.window.bounds.size != previous_size {
+                    self.requested_size = Some(self.window.bounds.size);
+                    self.arrange_controls();
+                }
                 return drag_result;
             }
             if key.modifiers.alt {
@@ -767,9 +800,14 @@ impl CommandPalette {
                             .and_then(|bounds| bounds.intersect(window_clip))
                             .is_some_and(|bounds| bounds.contains(position))
             );
+            let previous_size = self.window.bounds.size;
             let result = self
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if self.window.bounds.size != previous_size {
+                self.requested_size = Some(self.window.bounds.size);
+                self.arrange_controls();
+            }
             if close_activated {
                 return EventResult::command(CM_CANCEL);
             }
@@ -1017,14 +1055,14 @@ fn build_command_palette_buttons(
     captions: &CommandPaletteCaptions,
 ) -> Vec<Button> {
     vec![
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET),
             Rect::new(dialog_width - 13, 2, 10, 2),
             captions.open.as_str(),
             CM_OK,
         )
         .default(),
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET + 1),
             Rect::new(dialog_width - 13, 5, 10, 2),
             captions.cancel.as_str(),

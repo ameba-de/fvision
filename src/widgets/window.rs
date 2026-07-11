@@ -1,7 +1,8 @@
 use crate::core::{
-    CM_CLOSE, CM_HIDE, CM_NEXT, CM_PREV, CM_RESIZE, CM_ZOOM, Cell, CommandId, ControlThemeContext,
-    ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
-    PaletteFamily, Point, Rect, Style, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CLOSE, CM_HIDE, CM_NEXT, CM_PREV, CM_RESIZE, CM_ZOOM, Cell,
+    CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent,
+    LayoutInsets, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style,
+    Surface, Theme,
 };
 
 use super::commands::is_window_shell_command;
@@ -58,6 +59,10 @@ pub struct Window {
     pub(super) horizontal_scrollbar: Option<StandardScrollBar>,
     pub(super) vertical_scrollbar: Option<StandardScrollBar>,
     pub(super) children: Vec<WidgetNode>,
+    responsive_width: Option<AxisSizePolicy>,
+    responsive_height: Option<AxisSizePolicy>,
+    viewport_margin: LayoutInsets,
+    requested_size: Option<Size>,
 }
 
 impl Window {
@@ -73,7 +78,7 @@ impl Window {
     }
 
     #[must_use]
-    pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
+    pub(crate) fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -186,7 +191,116 @@ impl Window {
             horizontal_scrollbar: None,
             vertical_scrollbar: None,
             children: Vec::new(),
+            responsive_width: None,
+            responsive_height: None,
+            viewport_margin: LayoutInsets::ZERO,
+            requested_size: None,
         }
+    }
+
+    /// Creates a retained content-sized window that responds to root resize.
+    #[must_use]
+    pub fn responsive(id: WidgetId, title: impl Into<String>) -> Self {
+        let mut window = Self::new(id, title, Rect::new(0, 0, 1, 1));
+        window.responsive_width = Some(AxisSizePolicy::default());
+        window.responsive_height = Some(AxisSizePolicy::default());
+        window.viewport_margin = LayoutInsets::all(1);
+        window
+    }
+
+    #[must_use]
+    pub const fn with_width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.responsive_width = Some(policy);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.responsive_height = Some(policy);
+        self
+    }
+
+    #[must_use]
+    pub const fn with_viewport_margin(mut self, margin: LayoutInsets) -> Self {
+        self.viewport_margin = margin;
+        self
+    }
+
+    #[must_use]
+    pub const fn width_policy(&self) -> Option<AxisSizePolicy> {
+        self.responsive_width
+    }
+
+    #[must_use]
+    pub const fn height_policy(&self) -> Option<AxisSizePolicy> {
+        self.responsive_height
+    }
+
+    #[must_use]
+    pub const fn viewport_margin(&self) -> LayoutInsets {
+        self.viewport_margin
+    }
+
+    #[must_use]
+    pub(super) const fn is_responsive(&self) -> bool {
+        self.responsive_width.is_some() && self.responsive_height.is_some()
+    }
+
+    pub fn reset_requested_size(&mut self) {
+        self.requested_size = None;
+        self.resolve_within(self.desktop_bounds);
+    }
+
+    pub fn resolve_within(&mut self, desktop_bounds: Rect) {
+        self.desktop_bounds = desktop_bounds;
+        let (Some(authored_width), Some(authored_height)) =
+            (self.responsive_width, self.responsive_height)
+        else {
+            self.keep_grabbable_within(desktop_bounds);
+            return;
+        };
+        let physical_width = desktop_bounds
+            .size
+            .width
+            .saturating_sub(self.viewport_margin.horizontal());
+        let physical_height = desktop_bounds
+            .size
+            .height
+            .saturating_sub(self.viewport_margin.vertical());
+        let content = self
+            .layout_content_constraints(Size::new(physical_width, physical_height))
+            .map_or(self.content_size(), |constraints| {
+                constraints.preferred_size()
+            });
+        let width_policy = self
+            .requested_size
+            .map_or(authored_width, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..authored_width
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(authored_height, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..authored_height
+            });
+        let width = width_policy.resolve(
+            desktop_bounds.size.width,
+            content.width.saturating_add(2),
+            physical_width,
+        );
+        let height = height_policy.resolve(
+            desktop_bounds.size.height,
+            content.height.saturating_add(2),
+            physical_height,
+        );
+        let x = desktop_bounds.left()
+            + i32::from(self.viewport_margin.left)
+            + i32::from(physical_width.saturating_sub(width) / 2);
+        let y = desktop_bounds.top()
+            + i32::from(self.viewport_margin.top)
+            + i32::from(physical_height.saturating_sub(height) / 2);
+        self.locate(Rect::new(x, y, width, height));
     }
 
     #[must_use]
@@ -465,6 +579,15 @@ impl Window {
             self.bounds.size.width.saturating_sub(2),
             self.bounds.size.height.saturating_sub(2),
         )
+    }
+
+    pub(super) fn layout_content_constraints(
+        &self,
+        available: crate::core::Size,
+    ) -> Option<crate::core::SizeConstraints> {
+        self.children.iter().find_map(|child| {
+            child.layout_root_constraints(crate::core::MeasureContext::new(available))
+        })
     }
 
     pub(super) fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
@@ -1192,11 +1315,23 @@ impl Window {
 
     pub(super) fn update_drag_size(&mut self, requested: crate::core::Size) {
         self.bounds.size = self.clamp_size(self.bounds.origin, requested);
+        if self.responsive_width.is_some() && self.responsive_height.is_some() {
+            self.requested_size = Some(self.bounds.size);
+        }
         self.zoom_rect = None;
         self.sync_standard_scrollbar_bindings();
     }
 
+    pub(super) fn arrange_layout_children(&mut self) {
+        let content_size = self.content_size();
+        let bounds = Rect::new(0, 0, content_size.width, content_size.height);
+        for child in &mut self.children {
+            let _ = child.arrange_layout_root(bounds);
+        }
+    }
+
     pub(super) fn sync_standard_scrollbar_bindings(&mut self) {
+        self.arrange_layout_children();
         let horizontal_value = self
             .horizontal_scrollbar
             .as_ref()

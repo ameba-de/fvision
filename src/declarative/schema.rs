@@ -568,8 +568,18 @@ impl<'a> UiLayoutSpecSchema<'a> {
     }
 
     #[must_use]
+    pub const fn spacer(&self) -> Option<UiSpacerSpec> {
+        self.layout.spacer_hint()
+    }
+
+    #[must_use]
     pub fn node_specs(&self) -> &'a [UiNodeSpec] {
         self.layout.node_specs()
+    }
+
+    #[must_use]
+    pub fn child_options(&self) -> &'a [LayoutChildOptions] {
+        self.layout.child_options()
     }
 
     #[must_use]
@@ -672,11 +682,6 @@ impl<'a> UiTabsSpecSchema<'a> {
     #[must_use]
     pub const fn id_hint(&self) -> Option<WidgetId> {
         self.tabs.id_hint()
-    }
-
-    #[must_use]
-    pub const fn bounds_hint(&self) -> Option<Rect> {
-        self.tabs.bounds_hint()
     }
 
     #[must_use]
@@ -841,8 +846,18 @@ impl<'a> UiWindowSpecSchema<'a> {
     }
 
     #[must_use]
-    pub const fn bounds_hint(&self) -> Option<Rect> {
-        self.window.bounds_hint()
+    pub const fn width_policy(&self) -> AxisSizePolicy {
+        self.window.width_policy_hint()
+    }
+
+    #[must_use]
+    pub const fn height_policy(&self) -> AxisSizePolicy {
+        self.window.height_policy_hint()
+    }
+
+    #[must_use]
+    pub const fn viewport_margin(&self) -> LayoutInsets {
+        self.window.viewport_margin_hint()
     }
 
     #[must_use]

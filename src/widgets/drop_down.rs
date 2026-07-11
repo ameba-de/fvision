@@ -14,7 +14,7 @@ use super::{EventResult, FeedbackUpdate, HC_NO_CONTEXT, HelpContext, Themed, Wid
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DropDown {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     items: Vec<String>,
     selected: usize,
@@ -27,7 +27,7 @@ pub struct DropDown {
 
 impl DropDown {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         items: impl IntoIterator<Item = impl Into<String>>,
@@ -48,6 +48,11 @@ impl DropDown {
         };
         drop_down.clamp_selected();
         drop_down
+    }
+
+    #[must_use]
+    pub fn new(id: WidgetId, items: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::with_bounds(id, Rect::default(), items)
     }
 
     #[must_use]

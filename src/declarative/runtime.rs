@@ -32,13 +32,21 @@ impl FormModel {
         self
     }
 
-    /// Overrides automatic dialog sizing.
-    ///
-    /// Prefer semantic sizing knobs such as [`Self::input_width`] for ordinary
-    /// forms; exact bounds exist for interoperability with existing layouts.
     #[must_use]
-    pub fn bounds(mut self, bounds: Rect) -> Self {
-        self.dialog = self.dialog.bounds(bounds);
+    pub fn width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.dialog = self.dialog.width_policy(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.dialog = self.dialog.height_policy(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn viewport_margin(mut self, margin: LayoutInsets) -> Self {
+        self.dialog = self.dialog.viewport_margin(margin);
         self
     }
 
@@ -148,38 +156,13 @@ impl FormModel {
             })
             .max(1)
     }
-
-    pub(super) fn build_body_at(
-        self,
-        bounds: Rect,
-        start_x: i32,
-        start_y: i32,
-    ) -> BuiltFormContent {
-        let mut builder = FormDialogBuilder::new(self.dialog).form_fields(self.fields);
-        if let Some(width) = self.label_width {
-            builder = builder.label_width(width);
-        }
-        if let Some(width) = self.input_width {
-            builder = builder.input_width(width);
-        }
-        builder
-            .buttons(self.actions)
-            .build_body_content(bounds, FormContentPlacement::Body { start_x, start_y })
-    }
 }
 
 #[derive(Debug, Clone)]
-pub(super) struct BuiltFormContent {
-    pub(super) children: Vec<WidgetNode>,
+struct BuiltFormLayout {
+    layout: BorderBox,
     pub(super) fields: Vec<FormField>,
     pub(super) actions: Vec<FormAction>,
-    pub(super) used_height: u16,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum FormContentPlacement {
-    Dialog,
-    Body { start_x: i32, start_y: i32 },
 }
 
 #[derive(Debug, Clone)]
@@ -264,13 +247,21 @@ impl FormDialogBuilder {
         self
     }
 
-    /// Overrides automatic dialog sizing.
-    ///
-    /// Prefer semantic sizing knobs such as [`Self::input_width`] for ordinary
-    /// forms; exact bounds exist for interoperability with existing layouts.
     #[must_use]
-    pub fn bounds(mut self, bounds: Rect) -> Self {
-        self.dialog = self.dialog.bounds(bounds);
+    pub fn width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.dialog = self.dialog.width_policy(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.dialog = self.dialog.height_policy(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn viewport_margin(mut self, margin: LayoutInsets) -> Self {
+        self.dialog = self.dialog.viewport_margin(margin);
         self
     }
 
@@ -464,23 +455,25 @@ impl FormDialogBuilder {
             .max(metrics.button_row_width.saturating_add(4))
             .max(26);
         let automatic_height = metrics.field_height.saturating_add(7).max(6);
-        let bounds = self
-            .dialog
-            .bounds
-            .unwrap_or_else(|| Rect::new(0, 0, automatic_width, automatic_height));
-        let mut dialog =
-            Dialog::new(base_id, self.dialog.title, bounds).with_help_ctx(self.dialog.help_ctx);
-        let content = build_form_content(
-            base_id,
-            bounds,
-            self.fields,
-            buttons,
-            metrics,
-            FormContentPlacement::Dialog,
-        );
-        for child in content.children {
-            dialog.push_child(child);
-        }
+        let width_policy = self.dialog.width_policy.unwrap_or_else(|| {
+            AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(automatic_width)
+        });
+        let height_policy = self.dialog.height_policy.unwrap_or_else(|| {
+            AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(automatic_height)
+        });
+        let content = build_form_layout(base_id, self.fields, buttons, metrics);
+        let mut dialog = Dialog::responsive(base_id, self.dialog.title)
+            .with_help_ctx(self.dialog.help_ctx)
+            .with_width_policy(width_policy)
+            .with_height_policy(height_policy)
+            .with_viewport_margin(self.dialog.viewport_margin)
+            .with_child(content.layout);
+        dialog.resolve_within(Rect::new(
+            0,
+            0,
+            automatic_width.saturating_add(2),
+            automatic_height.saturating_add(2),
+        ));
 
         FormDialog {
             dialog,
@@ -489,51 +482,33 @@ impl FormDialogBuilder {
         }
     }
 
-    fn build_body_content(self, bounds: Rect, placement: FormContentPlacement) -> BuiltFormContent {
-        let metrics = FormLayoutMetrics::new(
-            &self.fields,
-            &self.buttons,
-            self.label_width,
-            self.input_width,
-        );
-        build_form_content(
-            self.dialog.resolved_id(),
-            bounds,
-            self.fields,
-            self.buttons,
-            metrics,
-            placement,
-        )
+    pub(super) fn build_retained_layout(self) -> BorderBox {
+        let base_id = self.dialog.resolved_id();
+        let buttons = if self.buttons.is_empty() {
+            vec![
+                ButtonBuilder::new("~O~K").default(),
+                ButtonBuilder::new("~C~ancel").cancel(),
+            ]
+        } else {
+            self.buttons
+        };
+        let metrics =
+            FormLayoutMetrics::new(&self.fields, &buttons, self.label_width, self.input_width);
+        build_form_layout(base_id, self.fields, buttons, metrics).layout
     }
 }
 
-fn build_form_content(
+fn build_form_layout(
     base_id: WidgetId,
-    bounds: Rect,
     fields: Vec<FieldSpec>,
     buttons: Vec<ButtonBuilder>,
     metrics: FormLayoutMetrics,
-    placement: FormContentPlacement,
-) -> BuiltFormContent {
-    let start_x = match placement {
-        FormContentPlacement::Dialog => 0,
-        FormContentPlacement::Body { start_x, .. } => start_x,
-    };
-    let label_x = start_x + 2;
-    let input_x = label_x + i32::from(metrics.label_width) + 1;
-    let input_offset = input_x.saturating_sub(start_x).max(0) as u16;
-    let actual_input_width = bounds
-        .size
-        .width
-        .saturating_sub(input_offset)
-        .saturating_sub(3)
-        .max(1);
-    let mut children = Vec::new();
+) -> BuiltFormLayout {
+    let mut layout = BorderBox::column(base_id.child(9_000))
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_spacing(1);
     let mut field_handles = Vec::with_capacity(fields.len());
-    let mut y = match placement {
-        FormContentPlacement::Dialog => 2,
-        FormContentPlacement::Body { start_y, .. } => start_y,
-    };
+
     for (index, field) in fields.into_iter().enumerate() {
         let label_id = keyed_or_indexed_widget_id(
             base_id,
@@ -551,50 +526,111 @@ fn build_form_content(
         });
         let kind = field.control.kind();
         let label_text = field.label.clone();
-        let row_height = field.control.preferred_height();
+        let row_height = field.control.preferred_height().max(1);
+        let row_id = base_id.child(9_100 + index as u64);
+        let mut row = BorderBox::row(row_id)
+            .with_spacing(1)
+            .with_cross_alignment(LayoutAlignment::Start);
+        let input_constraints = SizeConstraints::new(
+            AxisConstraints::flexible(4, metrics.input_width.max(4), 1),
+            AxisConstraints::fixed(row_height),
+        );
+        let label_constraints = SizeConstraints::new(
+            AxisConstraints::fixed(metrics.label_width),
+            AxisConstraints::fixed(1),
+        );
+
         match field.control {
             FieldControlSpec::Input(input) => {
-                let input = input.build(control_id, Rect::new(input_x, y, actual_input_width, 1));
-                let label = Label::new(
+                let input = input.build(control_id, Rect::new(0, 0, metrics.input_width.max(1), 1));
+                let label = Label::with_bounds(
                     label_id,
-                    Rect::new(label_x, y, metrics.label_width, 1),
+                    Rect::new(0, 0, metrics.label_width, 1),
                     field.label,
                 )
                 .with_link(control_id);
-                children.push(input.into());
-                children.push(label.into());
+                row.push_layout_child(
+                    label,
+                    LayoutChildOptions::default().with_constraints(label_constraints),
+                );
+                row.push_layout_child(
+                    input,
+                    LayoutChildOptions::default().with_constraints(input_constraints),
+                );
             }
             FieldControlSpec::CheckBox(checkbox) => {
-                let width = actual_input_width.max(marked_width(&field.label).saturating_add(5));
+                let width = metrics
+                    .input_width
+                    .max(marked_width(&field.label).saturating_add(5));
                 let checkbox =
-                    checkbox.build(control_id, Rect::new(input_x, y, width, 1), field.label);
-                children.push(checkbox.into());
+                    checkbox.build(control_id, Rect::new(0, 0, width, row_height), field.label);
+                row.push_layout_child(
+                    checkbox,
+                    LayoutChildOptions::default().with_constraints(SizeConstraints::new(
+                        AxisConstraints::new(width.min(4), width, None).with_stretch(1),
+                        AxisConstraints::fixed(row_height),
+                    )),
+                );
             }
             FieldControlSpec::Choice(choice) => {
-                let width = actual_input_width.max(choice.preferred_width(&field.label));
-                let choice = choice.build(control_id, Rect::new(input_x, y, width, row_height));
-                let label = Label::new(
+                let width = metrics
+                    .input_width
+                    .max(choice.preferred_width(&field.label));
+                let choice = choice.build(control_id, Rect::new(0, 0, width, row_height));
+                let label = Label::with_bounds(
                     label_id,
-                    Rect::new(label_x, y, metrics.label_width, 1),
+                    Rect::new(0, 0, metrics.label_width, 1),
                     field.label,
                 )
                 .with_link(control_id);
-                children.push(choice.into());
-                children.push(label.into());
+                row.push_layout_child(
+                    label,
+                    LayoutChildOptions::default().with_constraints(label_constraints),
+                );
+                row.push_layout_child(
+                    choice,
+                    LayoutChildOptions::default().with_constraints(SizeConstraints::new(
+                        AxisConstraints::new(width.min(4), width, None).with_stretch(1),
+                        AxisConstraints::fixed(row_height),
+                    )),
+                );
             }
             FieldControlSpec::Select(select) => {
-                let width = actual_input_width.max(select.preferred_width(&field.label));
-                let select = select.build(control_id, Rect::new(input_x, y, width, 1));
-                let label = Label::new(
+                let width = metrics
+                    .input_width
+                    .max(select.preferred_width(&field.label));
+                let select = select.build(control_id, Rect::new(0, 0, width, 1));
+                let label = Label::with_bounds(
                     label_id,
-                    Rect::new(label_x, y, metrics.label_width, 1),
+                    Rect::new(0, 0, metrics.label_width, 1),
                     field.label,
                 )
                 .with_link(control_id);
-                children.push(select.into());
-                children.push(label.into());
+                row.push_layout_child(
+                    label,
+                    LayoutChildOptions::default().with_constraints(label_constraints),
+                );
+                row.push_layout_child(
+                    select,
+                    LayoutChildOptions::default().with_constraints(SizeConstraints::new(
+                        AxisConstraints::new(width.min(4), width, None).with_stretch(1),
+                        AxisConstraints::fixed(1),
+                    )),
+                );
             }
         }
+
+        layout.push_layout_child(
+            row,
+            LayoutChildOptions::default().with_constraints(SizeConstraints::new(
+                AxisConstraints::flexible(
+                    metrics.label_width.saturating_add(5),
+                    metrics.content_width(true),
+                    1,
+                ),
+                AxisConstraints::fixed(row_height),
+            )),
+        );
         field_handles.push(FormField {
             key: field.key,
             label: label_text,
@@ -602,58 +638,57 @@ fn build_form_content(
             input_id: control_id,
             kind,
         });
-        y += i32::from(row_height) + 1;
     }
 
-    let button_y = match placement {
-        FormContentPlacement::Dialog => bounds.size.height.saturating_sub(4) as i32,
-        FormContentPlacement::Body { start_y, .. } => {
-            start_y + i32::from(metrics.field_height) + if buttons.is_empty() { 0 } else { 1 }
-        }
-    };
-    let mut button_x =
-        start_x + ((bounds.size.width.saturating_sub(metrics.button_row_width)) / 2) as i32;
     let mut action_handles = Vec::new();
-    for (index, button) in buttons.into_iter().enumerate() {
-        let id = button.id.unwrap_or_else(|| {
-            keyed_or_indexed_widget_id(
-                base_id,
-                ACTION_BUTTON_KEY_NAMESPACE,
-                button.action_key.as_deref(),
-                BUTTON_OFFSET + index as u64 * BUTTON_STRIDE,
-            )
-        });
-        let width = metrics.button_widths[index];
-        let command = button.resolved_command(base_id);
-        if let Some(action_key) = button.action_key.clone() {
-            action_handles.push(FormAction {
-                key: action_key,
-                label: button.label.clone(),
-                button_id: id,
-                command,
-                role: button.role,
+    if !buttons.is_empty() {
+        let mut button_row =
+            BorderBox::row(base_id.child(9_500)).with_cross_alignment(LayoutAlignment::Start);
+        button_row.push_weighted_spacer(base_id.child(9_501), 0, 1);
+        let button_count = buttons.len();
+        for (index, button) in buttons.into_iter().enumerate() {
+            if index > 0 {
+                button_row.push_fixed_spacer(base_id.child(9_510 + index as u64), 2);
+            }
+            let id = button.id.unwrap_or_else(|| {
+                keyed_or_indexed_widget_id(
+                    base_id,
+                    ACTION_BUTTON_KEY_NAMESPACE,
+                    button.action_key.as_deref(),
+                    BUTTON_OFFSET + index as u64 * BUTTON_STRIDE,
+                )
             });
+            let width = metrics.button_widths[index];
+            let command = button.resolved_command(base_id);
+            if let Some(action_key) = button.action_key.clone() {
+                action_handles.push(FormAction {
+                    key: action_key,
+                    label: button.label.clone(),
+                    button_id: id,
+                    command,
+                    role: button.role,
+                });
+            }
+            button_row.push_child(button.build_with_command(
+                id,
+                Rect::new(0, 0, width, 2),
+                command,
+            ));
         }
-        children.push(
-            button
-                .build_with_command(id, Rect::new(button_x, button_y, width, 2), command)
-                .into(),
+        button_row.push_weighted_spacer(base_id.child(9_700 + button_count as u64), 0, 1);
+        layout.push_layout_child(
+            button_row,
+            LayoutChildOptions::default().with_constraints(SizeConstraints::new(
+                AxisConstraints::flexible(metrics.button_row_width, metrics.button_row_width, 1),
+                AxisConstraints::fixed(2),
+            )),
         );
-        button_x += i32::from(width) + 2;
     }
 
-    let used_height = metrics
-        .field_height
-        .saturating_add(if metrics.button_widths.is_empty() {
-            0
-        } else {
-            3
-        });
-    BuiltFormContent {
-        children,
+    BuiltFormLayout {
+        layout,
         fields: field_handles,
         actions: action_handles,
-        used_height,
     }
 }
 
@@ -1641,7 +1676,7 @@ impl InputLineBuilder {
     }
 
     fn build(self, id: WidgetId, bounds: Rect) -> InputLine {
-        let mut input = InputLine::new(id, bounds, self.max_len)
+        let mut input = InputLine::with_bounds(id, bounds, self.max_len)
             .with_text(self.text)
             .with_password(self.password)
             .with_help_ctx(self.help_ctx);
@@ -1722,7 +1757,7 @@ impl CheckBoxBuilder {
 
     fn build(self, id: WidgetId, bounds: Rect, label: impl Into<String>) -> CheckBoxes {
         let mut check_boxes =
-            CheckBoxes::new(id, bounds, [label.into()]).with_help_ctx(self.help_ctx);
+            CheckBoxes::with_bounds(id, bounds, [label.into()]).with_help_ctx(self.help_ctx);
         if self.checked {
             check_boxes = check_boxes.with_checked_item(0);
         }
@@ -1816,7 +1851,7 @@ impl ChoiceBuilder {
     }
 
     fn build(self, id: WidgetId, bounds: Rect) -> RadioButtons {
-        RadioButtons::new(id, bounds, self.items)
+        RadioButtons::with_bounds(id, bounds, self.items)
             .with_selected(self.selected)
             .with_help_ctx(self.help_ctx)
     }
@@ -1894,7 +1929,7 @@ impl SelectBuilder {
     }
 
     fn build(self, id: WidgetId, bounds: Rect) -> DropDown {
-        DropDown::new(id, bounds, self.items)
+        DropDown::with_bounds(id, bounds, self.items)
             .with_selected(self.selected)
             .with_help_ctx(self.help_ctx)
     }
@@ -2014,7 +2049,7 @@ impl ButtonBuilder {
     }
 
     fn build_with_command(self, id: WidgetId, bounds: Rect, command: CommandId) -> Button {
-        Button::new(id, bounds, self.label, command)
+        Button::with_bounds(id, bounds, self.label, command)
             .with_role(self.role)
             .with_help_ctx(self.help_ctx)
     }

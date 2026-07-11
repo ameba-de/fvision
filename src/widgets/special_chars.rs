@@ -3,9 +3,9 @@
 use std::sync::OnceLock;
 
 use crate::core::{
-    CM_CANCEL, CM_OK, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode,
-    KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface,
-    Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, Cell, CommandId, ControlThemeContext,
+    ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
+    Point, Rect, Size, Style, Surface, Theme,
 };
 
 use super::{
@@ -407,7 +407,7 @@ impl SpecialCharDialogCaptions {
 #[derive(Debug, Clone)]
 pub(super) struct EmojiGrid {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     entries: Vec<EmojiEntry>,
     selected: usize,
@@ -860,6 +860,9 @@ pub struct SpecialCharDialog {
     wide_emoji_rendering: bool,
     pub(super) buttons: Vec<Button>,
     pub(super) captions: SpecialCharDialogCaptions,
+    width_policy: AxisSizePolicy,
+    height_policy: AxisSizePolicy,
+    requested_size: Option<Size>,
 }
 
 impl SpecialCharDialog {
@@ -872,16 +875,12 @@ impl SpecialCharDialog {
 
     #[must_use]
     pub fn new(id: WidgetId) -> Self {
-        Self::with_bounds(id, Rect::new(0, 0, 76, 22))
-    }
-
-    #[must_use]
-    pub fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
+        let bounds = Rect::new(0, 0, 76, 22);
         let captions = SpecialCharDialogCaptions::default();
         let mut window = Window::new(id, captions.title.clone(), bounds);
         window.apply_frame_theme(&Theme::default().dialog);
         window.show_zoom = false;
-        window.show_grow = false;
+        window.show_grow = true;
 
         let mut dialog = Self {
             window,
@@ -902,7 +901,7 @@ impl SpecialCharDialog {
             )
             .with_render_mode(TabRenderMode::Compact),
             active_page: SpecialCharPage::Special,
-            groups: ListBox::new(
+            groups: ListBox::with_bounds(
                 WidgetId::new(id.0 + Self::GROUPS_OFFSET),
                 Rect::new(0, 1, 19, 10),
                 official_special_char_groups()
@@ -911,14 +910,14 @@ impl SpecialCharDialog {
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            items: ListBox::new(
+            items: ListBox::with_bounds(
                 WidgetId::new(id.0 + Self::ITEMS_OFFSET),
                 Rect::new(21, 1, 35, 10),
                 std::iter::empty::<&str>(),
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            emoji_topics: ListBox::new(
+            emoji_topics: ListBox::with_bounds(
                 WidgetId::new(id.0 + Self::EMOJI_TOPICS_OFFSET),
                 Rect::new(0, 1, 19, 10),
                 official_emoji_topics()
@@ -934,7 +933,15 @@ impl SpecialCharDialog {
             wide_emoji_rendering: false,
             buttons: build_special_char_dialog_buttons(id, bounds.size.width as i32, &captions),
             captions,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(75))
+                .with_minimum(76)
+                .with_maximum(120),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(75))
+                .with_minimum(22)
+                .with_maximum(40),
+            requested_size: None,
         };
+        dialog.arrange_controls();
         dialog.sync_items_from_group();
         dialog.sync_emoji_from_topic();
         dialog
@@ -1096,16 +1103,48 @@ impl SpecialCharDialog {
 
     pub(super) fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
-        let width = self.window.bounds.size.width as i32;
-        let height = self.window.bounds.size.height as i32;
-        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
-        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
-        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
-            centered_x,
-            centered_y,
-            self.window.bounds.size.width,
-            self.window.bounds.size.height,
-        ));
+        let width_policy = self
+            .requested_size
+            .map_or(self.width_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..self.width_policy
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(self.height_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..self.height_policy
+            });
+        let width = width_policy.resolve(desktop_bounds.size.width, 76, desktop_bounds.size.width);
+        let height =
+            height_policy.resolve(desktop_bounds.size.height, 22, desktop_bounds.size.height);
+        let x =
+            desktop_bounds.left() + i32::from(desktop_bounds.size.width.saturating_sub(width) / 2);
+        let y =
+            desktop_bounds.top() + i32::from(desktop_bounds.size.height.saturating_sub(height) / 2);
+        self.window.locate(Rect::new(x, y, width, height));
+        self.arrange_controls();
+    }
+
+    fn arrange_controls(&mut self) {
+        let width = self.window.bounds.size.width.saturating_sub(2);
+        let height = self.window.bounds.size.height.saturating_sub(2);
+        let side_x = width.saturating_sub(11) as i32;
+        let tab_width = width.saturating_sub(14).max(60);
+        let tab_height = height.saturating_sub(5).max(15);
+        self.tab.bounds = Rect::new(1, 1, tab_width, tab_height);
+        let body_width = tab_width.saturating_sub(2);
+        let left_width = (body_width / 3).max(19);
+        let right_x = left_width.saturating_add(2) as i32;
+        let right_width = body_width.saturating_sub(left_width).saturating_sub(2);
+        let list_height = tab_height.saturating_sub(5).max(10);
+        self.groups.bounds = Rect::new(0, 1, left_width, list_height);
+        self.items.bounds = Rect::new(right_x, 1, right_width, list_height);
+        self.emoji_topics.bounds = Rect::new(0, 1, left_width, list_height);
+        self.emoji_grid.bounds = Rect::new(right_x, 1, right_width, list_height);
+        for (index, button) in self.buttons.iter_mut().enumerate() {
+            button.bounds = Rect::new(side_x, 4 + index as i32 * 3, 10, 2);
+        }
     }
 
     pub(super) fn contains_id(&self, id: WidgetId) -> bool {
@@ -1221,7 +1260,13 @@ impl SpecialCharDialog {
         surface_origin: Point,
         focused: Option<WidgetId>,
     ) {
-        let preview_bounds = Rect::new(1, 16, 58, 3).translate(content_origin.x, content_origin.y);
+        let preview_bounds = Rect::new(
+            1,
+            self.tab.bounds.bottom(),
+            self.tab.bounds.size.width.saturating_sub(2),
+            3,
+        )
+        .translate(content_origin.x, content_origin.y);
         let Some(preview_clip) = preview_bounds.intersect(clip) else {
             return;
         };
@@ -1341,7 +1386,7 @@ impl SpecialCharDialog {
                     body_clip,
                 );
                 surface.write_text(
-                    body_origin.offset(21, 0),
+                    body_origin.offset(self.items.bounds.left(), 0),
                     &self.captions.characters,
                     label_style,
                     surface_origin,
@@ -1361,7 +1406,7 @@ impl SpecialCharDialog {
                     body_clip,
                 );
                 surface.write_text(
-                    body_origin.offset(21, 0),
+                    body_origin.offset(self.emoji_grid.bounds.left(), 0),
                     &self.captions.emoji,
                     label_style,
                     surface_origin,
@@ -1427,8 +1472,13 @@ impl SpecialCharDialog {
                 return EventResult::handled()
                     .with_focus(self.first_focusable().unwrap_or(self.id()));
             }
+            let previous_size = self.window.bounds.size;
             let drag_result = self.window.handle_drag_key_event(*key);
             if drag_result.is_handled() {
+                if self.window.bounds.size != previous_size {
+                    self.requested_size = Some(self.window.bounds.size);
+                    self.arrange_controls();
+                }
                 return drag_result;
             }
             if key.modifiers.alt {
@@ -1579,9 +1629,14 @@ impl SpecialCharDialog {
                             .and_then(|bounds| bounds.intersect(window_clip))
                             .is_some_and(|bounds| bounds.contains(position))
             );
+            let previous_size = self.window.bounds.size;
             let result = self
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if self.window.bounds.size != previous_size {
+                self.requested_size = Some(self.window.bounds.size);
+                self.arrange_controls();
+            }
             if close_activated {
                 return EventResult::command(CM_CANCEL);
             }
@@ -1758,7 +1813,7 @@ fn build_special_char_dialog_buttons(
     .into_iter()
     .enumerate()
     .map(|(index, (label, command, role, line))| {
-        let mut button = Button::new(
+        let mut button = Button::with_bounds(
             WidgetId::new(id.0 + SpecialCharDialog::BUTTON_BASE_OFFSET + index as u64),
             Rect::new(dialog_width.saturating_sub(13), line, 10, 2),
             label,

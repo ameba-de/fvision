@@ -1,9 +1,9 @@
 use crate::core::{
-    CM_COPY, CM_CUT, CM_PASTE, CM_REDO, CM_SAVE, CM_SAVE_AS, CM_UNDO, Cell, CommandId,
-    ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
-    MouseEvent, PaletteFamily, Point, Rect, Style, Surface, SyntaxHighlighter, SyntaxLineTokens,
-    SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTheme, SyntaxTokenSpan, Theme,
-    ThemeMode,
+    AxisSizePolicy, CM_COPY, CM_CUT, CM_PASTE, CM_REDO, CM_SAVE, CM_SAVE_AS, CM_UNDO, Cell,
+    CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, LayoutInsets,
+    Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface,
+    SyntaxHighlighter, SyntaxLineTokens, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState,
+    SyntaxTheme, SyntaxTokenSpan, Theme, ThemeMode,
 };
 use std::{
     fs,
@@ -25,7 +25,7 @@ use super::visuals::{FrameVisualState, Themed};
 #[derive(Debug, Clone)]
 pub struct Editor {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     lines: Vec<String>,
     cursor: Point,
@@ -76,7 +76,7 @@ pub enum EditorTabInput {
 
 impl Editor {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
         let theme = Theme::default();
         let mut editor = Self {
             id,
@@ -107,6 +107,10 @@ impl Editor {
         };
         editor.set_text(text);
         editor
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, text: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), text)
     }
 
     #[must_use]
@@ -1397,27 +1401,40 @@ fn normalize_syntax_spans(
 
 #[derive(Debug, Clone)]
 pub struct FileEditor {
-    editor: Editor,
+    pub(super) editor: Editor,
     file_name: Option<PathBuf>,
 }
 
 impl FileEditor {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
         Self {
-            editor: Editor::new(id, bounds, text),
+            editor: Editor::with_bounds(id, bounds, text),
             file_name: None,
         }
     }
 
-    pub fn from_path(id: WidgetId, bounds: Rect, path: impl AsRef<Path>) -> std::io::Result<Self> {
+    #[must_use]
+    pub fn new(id: WidgetId, text: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), text)
+    }
+
+    pub(crate) fn from_path_with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        path: impl AsRef<Path>,
+    ) -> std::io::Result<Self> {
         let normalized = normalize_file_dialog_path(path.as_ref());
         let bytes = fs::read(&normalized)?;
         let text = String::from_utf8_lossy(&bytes).into_owned();
         Ok(Self {
-            editor: Editor::new(id, bounds, text),
+            editor: Editor::with_bounds(id, bounds, text),
             file_name: Some(normalized),
         })
+    }
+
+    pub fn from_path(id: WidgetId, path: impl AsRef<Path>) -> std::io::Result<Self> {
+        Self::from_path_with_bounds(id, Rect::default(), path)
     }
 
     #[must_use]
@@ -1922,29 +1939,74 @@ impl EditWindow {
     }
 
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         title: impl Into<String>,
         bounds: Rect,
         text: impl Into<String>,
     ) -> Self {
         let body = EditWindowBody::Editor(
-            Editor::new(WidgetId::new(id.0 + 1), Rect::new(0, 0, 1, 1), text).with_help_ctx(300),
+            Editor::with_bounds(WidgetId::new(id.0 + 1), Rect::new(0, 0, 1, 1), text)
+                .with_help_ctx(300),
         );
         Self::with_body(id, title, bounds, body)
     }
 
-    pub fn from_path(
+    /// Creates a retained editor window whose bounds are resolved by layout policy.
+    #[must_use]
+    pub fn new(id: WidgetId, title: impl Into<String>, text: impl Into<String>) -> Self {
+        let title = title.into();
+        let mut edit_window = Self::with_bounds(id, title.clone(), Rect::default(), text);
+        edit_window.window = Window::responsive(id, title);
+        edit_window.sync_editor_scrollbars();
+        edit_window
+    }
+
+    pub(crate) fn from_path(
         id: WidgetId,
         title: impl Into<String>,
         bounds: Rect,
         path: impl AsRef<Path>,
     ) -> std::io::Result<Self> {
         let body = EditWindowBody::FileEditor(
-            FileEditor::from_path(WidgetId::new(id.0 + 1), Rect::new(0, 0, 1, 1), path)?
-                .with_help_ctx(344),
+            FileEditor::from_path_with_bounds(
+                WidgetId::new(id.0 + 1),
+                Rect::new(0, 0, 1, 1),
+                path,
+            )?
+            .with_help_ctx(344),
         );
         Ok(Self::with_body(id, title, bounds, body))
+    }
+
+    /// Opens a file in a window whose final geometry is resolved by layout policy.
+    pub fn from_path_responsive(
+        id: WidgetId,
+        title: impl Into<String>,
+        path: impl AsRef<Path>,
+    ) -> std::io::Result<Self> {
+        let mut edit_window = Self::from_path(id, title, Rect::new(0, 0, 1, 1), path)?;
+        edit_window.window = Window::responsive(id, edit_window.window.title().to_string());
+        edit_window.sync_editor_scrollbars();
+        Ok(edit_window)
+    }
+
+    #[must_use]
+    pub fn with_width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.window = self.window.with_width_policy(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn with_height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.window = self.window.with_height_policy(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn with_viewport_margin(mut self, margin: LayoutInsets) -> Self {
+        self.window = self.window.with_viewport_margin(margin);
+        self
     }
 
     #[must_use]
@@ -2069,6 +2131,15 @@ impl EditWindow {
 
     pub(super) fn keep_grabbable_within(&mut self, desktop_bounds: Rect) {
         self.window.keep_grabbable_within(desktop_bounds);
+        self.sync_editor_scrollbars();
+    }
+
+    pub(super) fn is_responsive(&self) -> bool {
+        self.window.is_responsive()
+    }
+
+    pub(super) fn resolve_within(&mut self, desktop_bounds: Rect) {
+        self.window.resolve_within(desktop_bounds);
         self.sync_editor_scrollbars();
     }
 

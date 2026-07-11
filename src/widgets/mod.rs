@@ -1,4 +1,11 @@
-//! High-level widget building blocks.
+//! High-level retained widget building blocks.
+//!
+//! Public controls start without authored coordinates. Place them inside a
+//! [`BorderBox`] row, column, or grid and use [`crate::core::LayoutChildOptions`]
+//! for per-child constraints, grid placement, and visibility. Window and
+//! dialog geometry is resolved from responsive axis policies; the crate-only
+//! `with_bounds` constructors exist solely for low-level rendering tests and
+//! specialized composite implementations.
 
 mod actions;
 mod border_box;
@@ -47,6 +54,8 @@ mod window;
 
 pub use actions::{ActionRegistry, CommandAction, CommandPaletteOptions, MenuPathItem};
 pub use border_box::{BorderBox, BorderBoxBorder};
+/// Semantic borderless retained layout container.
+pub type Layout = BorderBox;
 pub use buttons::{BrowseButton, Button};
 pub use chdir_dialogs::{ChDirDialog, ChDirDialogCaptions, DirListBox, EditChDirDialog};
 pub use clusters::{CheckBoxes, MultiCheckBoxes, RadioButtons};

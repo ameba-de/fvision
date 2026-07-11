@@ -38,7 +38,7 @@ pub struct ListBox {
 
 impl ListBox {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         items: impl IntoIterator<Item = impl Into<String>>,
@@ -64,6 +64,10 @@ impl ListBox {
         };
         list_box.clamp_state();
         list_box
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, items: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::with_bounds(id, Rect::default(), items)
     }
 
     #[must_use]
@@ -617,16 +621,20 @@ pub struct EditListBox {
 
 impl EditListBox {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         items: impl IntoIterator<Item = impl Into<String>>,
     ) -> Self {
         Self {
-            list_box: ListBox::new(id, bounds, items),
+            list_box: ListBox::with_bounds(id, bounds, items),
             validator: None,
             editor: None,
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, items: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::with_bounds(id, Rect::default(), items)
     }
 
     #[must_use]
@@ -893,7 +901,7 @@ impl EditListBox {
         let Some(bounds) = self.editor_bounds() else {
             return false;
         };
-        let mut editor = ModalInputLine::new(
+        let mut editor = ModalInputLine::with_bounds(
             self.editor_widget_id(),
             bounds,
             self.list_box.bounds.size.width.saturating_sub(2) as usize,

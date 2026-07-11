@@ -21,9 +21,9 @@ struct ClusterItem {
 /// place now avoids re-implementing the same edge cases for each concrete
 /// control later.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ClusterState {
+pub(super) struct ClusterState {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     items: Vec<ClusterItem>,
     selected: usize,
@@ -391,12 +391,12 @@ impl ClusterState {
 /// multi-state boxes can adopt the same navigation and palette behavior.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RadioButtons {
-    cluster: ClusterState,
+    pub(super) cluster: ClusterState,
 }
 
 impl RadioButtons {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         items: impl IntoIterator<Item = impl Into<String>>,
@@ -405,6 +405,10 @@ impl RadioButtons {
         Self {
             cluster: ClusterState::new(id, bounds, items, &theme.desktop_controls),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, items: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::with_bounds(id, Rect::default(), items)
     }
 
     #[must_use]
@@ -592,13 +596,13 @@ impl RadioButtons {
 /// than hiding the selection inside an unrelated collection type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckBoxes {
-    cluster: ClusterState,
+    pub(super) cluster: ClusterState,
     value: u32,
 }
 
 impl CheckBoxes {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         items: impl IntoIterator<Item = impl Into<String>>,
@@ -608,6 +612,10 @@ impl CheckBoxes {
             cluster: ClusterState::new(id, bounds, items, &theme.desktop_controls),
             value: 0,
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, items: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        Self::with_bounds(id, Rect::default(), items)
     }
 
     #[must_use]
@@ -873,7 +881,7 @@ impl CheckBoxes {
 /// booleans.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MultiCheckBoxes {
-    cluster: ClusterState,
+    pub(super) cluster: ClusterState,
     value: u32,
     bits_per_item: u8,
     state_count: u8,
@@ -882,7 +890,7 @@ pub struct MultiCheckBoxes {
 
 impl MultiCheckBoxes {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         items: impl IntoIterator<Item = impl Into<String>>,
@@ -900,6 +908,15 @@ impl MultiCheckBoxes {
             state_count,
             marker_states,
         }
+    }
+    #[must_use]
+    pub fn new(
+        id: WidgetId,
+        items: impl IntoIterator<Item = impl Into<String>>,
+        bits_per_item: u8,
+        marker_states: impl Into<String>,
+    ) -> Self {
+        Self::with_bounds(id, Rect::default(), items, bits_per_item, marker_states)
     }
 
     #[must_use]

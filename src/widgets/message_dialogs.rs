@@ -1,12 +1,14 @@
 //! Standard message and input dialog builders.
 
-use crate::core::{CM_CANCEL, CM_NO, CM_OK, CM_YES, CommandId, PaletteFamily, Rect};
+use crate::core::{
+    AxisConstraints, AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_NO, CM_OK, CM_YES, CommandId,
+    LayoutChildOptions, LayoutInsets, PaletteFamily, Rect, SizeConstraints,
+};
 
-use super::text::marked_text_width;
 use super::{
-    Button, ButtonRole, Dialog, HelpContext, InputLine, Label, MF_CANCEL_BUTTON, MF_CONFIRMATION,
-    MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_YES_BUTTON, MessageBoxOptions,
-    StaticText, WidgetId, WidgetNode,
+    BorderBox, Button, ButtonRole, Dialog, HelpContext, InputLine, Label, MF_CANCEL_BUTTON,
+    MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_YES_BUTTON,
+    MessageBoxOptions, StaticText, WidgetId, WidgetNode,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,12 +117,6 @@ pub(super) fn message_box_buttons(
     buttons
 }
 
-pub(super) fn centered_button_row_start<T>(dialog_width: u16, button_labels: &[T]) -> i32 {
-    let total_width = button_labels.iter().map(|_| 10_i32).sum::<i32>()
-        + ((button_labels.len().saturating_sub(1)) as i32 * 2);
-    (dialog_width as i32 - total_width).max(0) / 2
-}
-
 /// A builder-style wrapper for FV's standard `MessageBox` dialogs.
 ///
 /// Rust keeps this as a dialog wrapper rather than a global function so
@@ -130,6 +126,7 @@ pub(super) fn centered_button_row_start<T>(dialog_width: u16, button_labels: &[T
 pub struct MessageBox {
     dialog: Dialog,
     options: MessageBoxOptions,
+    button_ids: Vec<(WidgetId, CommandId)>,
 }
 
 impl MessageBox {
@@ -138,19 +135,8 @@ impl MessageBox {
 
     #[must_use]
     pub fn new(id: WidgetId, message: impl Into<String>, options: MessageBoxOptions) -> Self {
-        Self::with_bounds(id, Rect::new(0, 0, 40, 9), message, options)
-    }
-
-    #[must_use]
-    pub fn with_bounds(
-        id: WidgetId,
-        bounds: Rect,
-        message: impl Into<String>,
-        options: MessageBoxOptions,
-    ) -> Self {
         Self::with_widget_ids(
             id,
-            bounds,
             id.child(Self::MESSAGE_OFFSET),
             id.child(Self::BUTTON_BASE_OFFSET),
             message,
@@ -166,57 +152,68 @@ impl MessageBox {
         message: impl Into<String>,
         options: MessageBoxOptions,
     ) -> Self {
-        Self::with_widget_ids(
-            id,
-            Rect::new(0, 0, 40, 9),
-            message_id,
-            button_id_base,
-            message,
-            options,
-        )
+        Self::with_widget_ids(id, message_id, button_id_base, message, options)
     }
 
     #[must_use]
     pub fn with_widget_ids(
         id: WidgetId,
-        bounds: Rect,
         message_id: WidgetId,
         button_id_base: WidgetId,
         message: impl Into<String>,
         options: MessageBoxOptions,
     ) -> Self {
         let captions = MessageBoxCaptions::default();
-        let mut dialog = Dialog::new(id, captions.title_for(options), bounds);
-        let message_bounds = Rect::new(
-            3,
-            2,
-            bounds.size.width.saturating_sub(5),
-            bounds.size.height.saturating_sub(5),
-        );
-        dialog.push_child(StaticText::new(message_id, message_bounds, message));
+        let mut content = BorderBox::column(id.child(100))
+            .with_padding(LayoutInsets::symmetric(1, 2))
+            .with_spacing(1);
+        content.push_child(StaticText::with_bounds(
+            message_id,
+            Rect::default(),
+            message,
+        ));
 
         let buttons = message_box_buttons(options, &captions);
         // Child coordinates are relative to the inner dialog content area, so
         // the FV helper row must sit one line higher than the raw Pascal
         // `Size.Y - 3` formula to keep the full button body and shadow visible.
-        let button_y = bounds.size.height as i32 - 4;
-        let button_labels = buttons
-            .iter()
-            .map(|(label, _, _)| label.as_str())
-            .collect::<Vec<_>>();
-        let mut button_x = centered_button_row_start(bounds.size.width, &button_labels);
+        let mut row = BorderBox::row(id.child(101)).with_spacing(2);
+        row.push_weighted_spacer(id.child(102), 0, 1);
+        let mut button_ids = Vec::with_capacity(buttons.len());
         for (index, (label, command, role)) in buttons.into_iter().enumerate() {
             let id = WidgetId::new(button_id_base.0 + index as u64);
-            let mut button = Button::new(id, Rect::new(button_x, button_y, 10, 2), label, command)
-                .with_role(role);
+            let mut button =
+                Button::with_bounds(id, Rect::new(0, 0, 10, 2), label, command).with_role(role);
             if role == ButtonRole::Cancel {
                 button = button.cancel();
             }
-            dialog.push_child(button);
-            button_x += 12;
+            row.push_layout_child(
+                button,
+                LayoutChildOptions::default().with_constraints(SizeConstraints::new(
+                    AxisConstraints::fixed(10),
+                    AxisConstraints::fixed(2),
+                )),
+            );
+            button_ids.push((id, command));
         }
+        row.push_weighted_spacer(id.child(103), 0, 1);
+        content.push_child(row);
+        let mut dialog = Dialog::responsive(id, captions.title_for(options))
+            .with_width_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Cells(40))
+                    .with_minimum(28)
+                    .with_maximum(60),
+            )
+            .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(9))
+            .with_viewport_margin(LayoutInsets::all(1))
+            .with_child(content);
+        dialog.resolve_within(Rect::new(0, 0, 80, 24));
 
-        Self { dialog, options }
+        Self {
+            dialog,
+            options,
+            button_ids,
+        }
     }
 
     #[must_use]
@@ -238,16 +235,20 @@ impl MessageBox {
     #[must_use]
     pub fn with_captions(mut self, captions: MessageBoxCaptions) -> Self {
         self.dialog = self.dialog.with_title(captions.title_for(self.options));
-        for child in &mut self.dialog.window.children {
-            if let WidgetNode::Button(button) = child {
-                match button.command() {
-                    CM_YES => button.label = captions.yes.clone(),
-                    CM_NO => button.label = captions.no.clone(),
-                    CM_OK => button.label = captions.ok.clone(),
-                    CM_CANCEL => button.label = captions.cancel.clone(),
-                    _ => {}
-                }
+        for (id, command) in &self.button_ids {
+            let label = match *command {
+                CM_YES => &captions.yes,
+                CM_NO => &captions.no,
+                CM_OK => &captions.ok,
+                CM_CANCEL => &captions.cancel,
+                _ => continue,
+            };
+            for child in &mut self.dialog.window.children {
+                child.set_button_label(*id, label);
             }
+        }
+        for child in &mut self.dialog.window.children {
+            child.refresh_retained_layout();
         }
         self
     }
@@ -284,6 +285,8 @@ impl From<MessageBox> for WidgetNode {
 pub struct InputBox {
     dialog: Dialog,
     input_id: WidgetId,
+    ok_id: WidgetId,
+    cancel_id: WidgetId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -327,20 +330,8 @@ impl InputBox {
         label: impl Into<String>,
         limit: usize,
     ) -> Self {
-        Self::with_bounds(id, Rect::new(0, 0, 60, 8), title, label, limit)
-    }
-
-    #[must_use]
-    pub fn with_bounds(
-        id: WidgetId,
-        bounds: Rect,
-        title: impl Into<String>,
-        label: impl Into<String>,
-        limit: usize,
-    ) -> Self {
         Self::with_widget_ids(
             id,
-            bounds,
             id.child(Self::LABEL_OFFSET),
             id.child(Self::INPUT_OFFSET),
             id.child(Self::BUTTON_BASE_OFFSET),
@@ -360,23 +351,13 @@ impl InputBox {
         label: impl Into<String>,
         limit: usize,
     ) -> Self {
-        Self::with_widget_ids(
-            id,
-            Rect::new(0, 0, 60, 8),
-            label_id,
-            input_id,
-            button_id_base,
-            title,
-            label,
-            limit,
-        )
+        Self::with_widget_ids(id, label_id, input_id, button_id_base, title, label, limit)
     }
 
     #[must_use]
     #[allow(clippy::too_many_arguments)]
     pub fn with_widget_ids(
         id: WidgetId,
-        bounds: Rect,
         label_id: WidgetId,
         input_id: WidgetId,
         button_id_base: WidgetId,
@@ -384,56 +365,55 @@ impl InputBox {
         label: impl Into<String>,
         limit: usize,
     ) -> Self {
-        let title = title.into();
-        let label = label.into();
-        let label_width = marked_text_width(&label) as i32;
-        let mut dialog = Dialog::new(id, title, bounds);
-
-        let input = InputLine::new(
+        let mut content = BorderBox::column(id.child(100))
+            .with_padding(LayoutInsets::symmetric(1, 2))
+            .with_spacing(1);
+        let mut field_row = BorderBox::row(id.child(101)).with_spacing(1);
+        field_row
+            .push_child(Label::with_bounds(label_id, Rect::default(), label).with_link(input_id));
+        field_row.push_child(InputLine::with_bounds(
             input_id,
-            Rect::new(
-                4 + label_width,
-                2,
-                bounds
-                    .size
-                    .width
-                    .saturating_sub((7 + label_width.max(0)) as u16),
-                1,
-            ),
+            Rect::new(0, 0, 20, 1),
             limit,
-        );
-        dialog.push_child(input);
-        dialog.push_child(
-            Label::new(
-                label_id,
-                Rect::new(2, 2, (1 + label_width.max(0)) as u16, 1),
-                label,
-            )
-            .with_link(input_id),
-        );
+        ));
+        content.push_child(field_row);
 
-        let button_y = bounds.size.height as i32 - 4;
         let captions = InputBoxCaptions::default();
-        dialog.push_child(
-            Button::new(
-                button_id_base,
-                Rect::new(bounds.size.width as i32 - 25, button_y, 10, 2),
-                captions.ok.clone(),
-                CM_OK,
-            )
-            .default(),
+        let ok_id = button_id_base;
+        let cancel_id = WidgetId::new(button_id_base.0 + 1);
+        let mut button_row = BorderBox::row(id.child(102)).with_spacing(2);
+        button_row.push_weighted_spacer(id.child(103), 0, 1);
+        button_row.push_child(
+            Button::with_bounds(ok_id, Rect::new(0, 0, 10, 2), captions.ok.clone(), CM_OK)
+                .default(),
         );
-        dialog.push_child(
-            Button::new(
-                WidgetId::new(button_id_base.0 + 1),
-                Rect::new(bounds.size.width as i32 - 13, button_y, 10, 2),
+        button_row.push_child(
+            Button::with_bounds(
+                cancel_id,
+                Rect::new(0, 0, 10, 2),
                 captions.cancel.clone(),
                 CM_CANCEL,
             )
             .cancel(),
         );
+        content.push_child(button_row);
+        let mut dialog = Dialog::responsive(id, title)
+            .with_width_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Cells(60))
+                    .with_minimum(30)
+                    .with_maximum(120),
+            )
+            .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(8))
+            .with_viewport_margin(LayoutInsets::all(1))
+            .with_child(content);
+        dialog.resolve_within(Rect::new(0, 0, 80, 24));
 
-        Self { dialog, input_id }
+        Self {
+            dialog,
+            input_id,
+            ok_id,
+            cancel_id,
+        }
     }
 
     #[must_use]
@@ -460,13 +440,9 @@ impl InputBox {
     #[must_use]
     pub fn with_captions(mut self, captions: InputBoxCaptions) -> Self {
         for child in &mut self.dialog.window.children {
-            if let WidgetNode::Button(button) = child {
-                match button.command() {
-                    CM_OK => button.label = captions.ok.clone(),
-                    CM_CANCEL => button.label = captions.cancel.clone(),
-                    _ => {}
-                }
-            }
+            child.set_button_label(self.ok_id, &captions.ok);
+            child.set_button_label(self.cancel_id, &captions.cancel);
+            child.refresh_retained_layout();
         }
         self
     }

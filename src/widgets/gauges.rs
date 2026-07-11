@@ -3,9 +3,9 @@ use crate::core::{Cell, ControlThemeSet, Point, Rect, Style, Surface, Theme};
 use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct GaugeState {
+pub(super) struct GaugeState {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     min: u32,
     max: u32,
@@ -91,15 +91,19 @@ impl GaugeState {
 /// the current value as text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gauge {
-    state: GaugeState,
+    pub(super) state: GaugeState,
 }
 
 impl Gauge {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
         Self {
             state: GaugeState::new(id, bounds, min, max),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, min: u32, max: u32) -> Self {
+        Self::with_bounds(id, Rect::default(), min, max)
     }
 
     #[must_use]
@@ -173,15 +177,19 @@ impl Gauge {
 /// A centered textual percentage gauge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PercentGauge {
-    state: GaugeState,
+    pub(super) state: GaugeState,
 }
 
 impl PercentGauge {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
         Self {
             state: GaugeState::new(id, bounds, min, max),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, min: u32, max: u32) -> Self {
+        Self::with_bounds(id, Rect::default(), min, max)
     }
 
     #[must_use]
@@ -259,15 +267,19 @@ impl PercentGauge {
 /// A filled bar gauge with centered percentage text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarGauge {
-    state: GaugeState,
+    pub(super) state: GaugeState,
 }
 
 impl BarGauge {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
         Self {
             state: GaugeState::new(id, bounds, min, max),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, min: u32, max: u32) -> Self {
+        Self::with_bounds(id, Rect::default(), min, max)
     }
 
     #[must_use]
@@ -360,17 +372,21 @@ impl BarGauge {
 /// A left- or right-facing arrow fill gauge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArrowGauge {
-    state: GaugeState,
+    pub(super) state: GaugeState,
     right: bool,
 }
 
 impl ArrowGauge {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32, right: bool) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, min: u32, max: u32, right: bool) -> Self {
         Self {
             state: GaugeState::new(id, bounds, min, max),
             right,
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, min: u32, max: u32, right: bool) -> Self {
+        Self::with_bounds(id, Rect::default(), min, max, right)
     }
 
     #[must_use]
@@ -447,17 +463,21 @@ impl ArrowGauge {
 /// A one-cell spinner gauge.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpinnerGauge {
-    state: GaugeState,
+    pub(super) state: GaugeState,
 }
 
 impl SpinnerGauge {
     const GLYPHS: [&'static str; 4] = ["│", "/", "─", "\\"];
 
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
         let mut state = GaugeState::new(id, bounds, 1, 4);
         let _ = state.set_current(1);
         Self { state }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId) -> Self {
+        Self::with_bounds(id, Rect::default())
     }
 
     #[must_use]

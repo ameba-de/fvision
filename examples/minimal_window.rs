@@ -24,19 +24,33 @@ fn main() -> std::io::Result<()> {
         ],
     )));
 
+    let mut content = BorderBox::column(WidgetId::new(10))
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_spacing(1);
+    content.push_child(StaticText::new(
+        WidgetId::new(2),
+        "This is a tiny retained fvision app.",
+    ));
+    content.push_weighted_spacer(WidgetId::new(11), 0, 1);
+    let mut buttons = BorderBox::row(WidgetId::new(12));
+    buttons.push_weighted_spacer(WidgetId::new(13), 0, 1);
+    buttons.push_child(Button::new(WidgetId::new(3), "~H~ello", CM_HELLO));
+    buttons.push_weighted_spacer(WidgetId::new(14), 0, 1);
+    content.push_child(buttons);
     app.root_mut().push_child(
-        Window::new(WidgetId::new(1), "Welcome", Rect::new(20, 6, 40, 10))
-            .with_child(StaticText::new(
-                WidgetId::new(2),
-                Rect::new(3, 2, 32, 2),
-                "This is a tiny retained fvision app.",
-            ))
-            .with_child(Button::new(
-                WidgetId::new(3),
-                Rect::new(13, 6, 14, 1),
-                "~H~ello",
-                CM_HELLO,
-            )),
+        Window::responsive(WidgetId::new(1), "Welcome")
+            .with_width_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Percent(50))
+                    .with_minimum(32)
+                    .with_maximum(60),
+            )
+            .with_height_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Content)
+                    .with_minimum(10)
+                    .with_maximum(16),
+            )
+            .with_viewport_margin(LayoutInsets::all(1))
+            .with_child(content),
     );
 
     app.run_command_loop(|app, command, input, output| match command {

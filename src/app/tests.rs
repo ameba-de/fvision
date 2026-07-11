@@ -1746,8 +1746,10 @@ fn clock_views_enable_periodic_redraws() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     assert_eq!(periodic_redraw_timeout(app.root()), None);
 
-    app.root_mut()
-        .push_child(ClockView::new(WidgetId::new(1), Rect::new(0, 0, 8, 1)));
+    app.root_mut().push_child(ClockView::with_bounds(
+        WidgetId::new(1),
+        Rect::new(0, 0, 8, 1),
+    ));
 
     assert!(periodic_redraw_timeout(app.root()).is_some());
 }
@@ -1768,12 +1770,7 @@ fn expired_timed_dialog_cancels_immediately() {
 
     let result = app
         .execute_modal_with_drivers(
-            TimedDialog::with_deadline(
-                WidgetId::new(99),
-                "Timed",
-                Rect::new(0, 0, 20, 6),
-                UNIX_EPOCH,
-            ),
+            TimedDialog::with_deadline(WidgetId::new(99), "Timed", UNIX_EPOCH),
             &mut input,
             &mut output,
         )
@@ -2603,7 +2600,7 @@ fn insert_special_character_injects_into_focused_input_line() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let input_id = WidgetId::new(900);
     app.root_mut()
-        .push_child(InputLine::new(input_id, Rect::new(2, 2, 12, 1), 10));
+        .push_child(InputLine::with_bounds(input_id, Rect::new(2, 2, 12, 1), 10));
     app.root_mut().set_focus(input_id);
 
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(

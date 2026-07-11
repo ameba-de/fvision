@@ -25,7 +25,7 @@ impl FileDialogEntry {
 #[derive(Debug, Clone)]
 pub struct FileInfoPane {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     path: String,
     summary: String,
@@ -34,7 +34,7 @@ pub struct FileInfoPane {
 
 impl FileInfoPane {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -44,6 +44,10 @@ impl FileInfoPane {
             summary: String::new(),
             style: Themed::new(theme.dialog_controls.file_info_pane_style),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId) -> Self {
+        Self::with_bounds(id, Rect::default())
     }
 
     #[must_use]

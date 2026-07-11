@@ -10,7 +10,9 @@ pub struct FormSpec {
     title: String,
     state_name: Option<String>,
     id: Option<WidgetId>,
-    bounds: Option<Rect>,
+    width_policy: Option<AxisSizePolicy>,
+    height_policy: Option<AxisSizePolicy>,
+    viewport_margin: LayoutInsets,
     help_ctx: HelpContext,
     label_width: Option<u16>,
     input_width: Option<u16>,
@@ -133,7 +135,9 @@ pub struct FormSpecSchema<'a> {
     title: &'a str,
     state_name: Option<&'a str>,
     id_hint: Option<WidgetId>,
-    bounds_hint: Option<Rect>,
+    width_policy: Option<AxisSizePolicy>,
+    height_policy: Option<AxisSizePolicy>,
+    viewport_margin: LayoutInsets,
     help_context: HelpContext,
     label_width_hint: Option<u16>,
     input_width_hint: Option<u16>,
@@ -148,7 +152,9 @@ impl<'a> FormSpecSchema<'a> {
             title: &spec.title,
             state_name: spec.state_name.as_deref(),
             id_hint: spec.id,
-            bounds_hint: spec.bounds,
+            width_policy: spec.width_policy,
+            height_policy: spec.height_policy,
+            viewport_margin: spec.viewport_margin,
             help_context: spec.help_ctx,
             label_width_hint: spec.label_width,
             input_width_hint: spec.input_width,
@@ -173,8 +179,18 @@ impl<'a> FormSpecSchema<'a> {
     }
 
     #[must_use]
-    pub const fn bounds_hint(&self) -> Option<Rect> {
-        self.bounds_hint
+    pub const fn width_policy(&self) -> Option<AxisSizePolicy> {
+        self.width_policy
+    }
+
+    #[must_use]
+    pub const fn height_policy(&self) -> Option<AxisSizePolicy> {
+        self.height_policy
+    }
+
+    #[must_use]
+    pub const fn viewport_margin(&self) -> LayoutInsets {
+        self.viewport_margin
     }
 
     #[must_use]
@@ -239,7 +255,9 @@ impl FormSpec {
             title: title.into(),
             state_name: None,
             id: None,
-            bounds: None,
+            width_policy: None,
+            height_policy: None,
+            viewport_margin: LayoutInsets::all(1),
             help_ctx: HC_NO_CONTEXT,
             label_width: None,
             input_width: None,
@@ -261,8 +279,20 @@ impl FormSpec {
     }
 
     #[must_use]
-    pub const fn bounds(mut self, bounds: Rect) -> Self {
-        self.bounds = Some(bounds);
+    pub const fn width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.width_policy = Some(policy);
+        self
+    }
+
+    #[must_use]
+    pub const fn height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.height_policy = Some(policy);
+        self
+    }
+
+    #[must_use]
+    pub const fn viewport_margin(mut self, margin: LayoutInsets) -> Self {
+        self.viewport_margin = margin;
         self
     }
 
@@ -391,13 +421,18 @@ impl FormSpec {
     }
 
     #[must_use]
-    pub const fn bounds_value(&self) -> Option<Rect> {
-        self.bounds
+    pub const fn width_policy_value(&self) -> Option<AxisSizePolicy> {
+        self.width_policy
     }
 
     #[must_use]
-    pub const fn bounds_hint(&self) -> Option<Rect> {
-        self.bounds
+    pub const fn height_policy_value(&self) -> Option<AxisSizePolicy> {
+        self.height_policy
+    }
+
+    #[must_use]
+    pub const fn viewport_margin_value(&self) -> LayoutInsets {
+        self.viewport_margin
     }
 
     #[must_use]
@@ -486,9 +521,13 @@ impl FormSpec {
         if let Some(id) = self.id {
             model = model.id(id);
         }
-        if let Some(bounds) = self.bounds {
-            model = model.bounds(bounds);
+        if let Some(policy) = self.width_policy {
+            model = model.width_policy(policy);
         }
+        if let Some(policy) = self.height_policy {
+            model = model.height_policy(policy);
+        }
+        model = model.viewport_margin(self.viewport_margin);
         if let Some(width) = self.label_width {
             model = model.label_width(width);
         }
@@ -502,6 +541,10 @@ impl FormSpec {
 
     pub fn build(self) -> Result<FormDialog, FormSpecError> {
         Ok(self.into_model()?.build())
+    }
+
+    pub(super) fn build_retained_layout(self) -> Result<BorderBox, FormSpecError> {
+        Ok(self.into_model()?.into_builder().build_retained_layout())
     }
 
     pub(super) fn with_action_command_policy(mut self, policy: ActionCommandPolicy) -> Self {
@@ -526,20 +569,6 @@ impl FormSpec {
         self.clone()
             .into_model()
             .map_or(1, |model| model.preferred_body_height())
-    }
-
-    pub(super) fn build_into_window_at(
-        self,
-        window: &mut Window,
-        bounds: Rect,
-        start_x: i32,
-        start_y: i32,
-    ) -> Result<u16, FormSpecError> {
-        let content = self.into_model()?.build_body_at(bounds, start_x, start_y);
-        for child in content.children {
-            window.push_child(child);
-        }
-        Ok(content.used_height)
     }
 }
 

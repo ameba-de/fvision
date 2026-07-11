@@ -12,10 +12,18 @@
 //! and [`app::UiSource`], while `examples/declarative_form.rs` shows a typed
 //! semantic form flow.
 //!
-//! The retained widget API and classic modal helpers remain available for
-//! compatibility, prototypes, and code that wants direct control over the
-//! widget tree. Future ports should copy the semantic/request-object path
-//! before adding broad compatibility helper matrices.
+//! The retained widget API is constraint-based as well: application code
+//! composes [`widgets::BorderBox::row`], [`widgets::BorderBox::column`], and
+//! [`widgets::BorderBox::grid`] containers, while controls are constructed
+//! without coordinates. Final rectangles are assigned by measure/arrange.
+//! Responsive [`widgets::Dialog`] and [`widgets::Window`] shells use
+//! [`core::AxisSizePolicy`] plus [`core::LayoutInsets`] to
+//! adapt to terminal resize events. Exact child rectangles remain an internal
+//! rendering result rather than a second public layout mode.
+//!
+//! Fixed gaps use [`widgets::BorderBox::push_fixed_spacer`]. Flexible gaps use
+//! [`widgets::BorderBox::push_weighted_spacer`], allowing several spacers to share
+//! surplus cells proportionally and deterministically.
 //!
 //! # Driver model
 //!

@@ -7,9 +7,9 @@ use std::{
 };
 
 use crate::core::{
-    CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CommandId,
-    ControlThemeContext, Event, KeyCode, KeyEvent, MouseButton, MouseEvent, PaletteFamily, Point,
-    Rect, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE,
+    CM_HELP, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, MouseButton, MouseEvent,
+    PaletteFamily, Point, Rect, Size, Surface, Theme,
 };
 
 use super::{
@@ -112,6 +112,9 @@ pub struct FileDialog {
     pub(super) wildcard: String,
     pub(super) directory: PathBuf,
     pub(super) captions: FileDialogCaptions,
+    width_policy: AxisSizePolicy,
+    height_policy: AxisSizePolicy,
+    requested_size: Option<Size>,
 }
 
 impl FileDialog {
@@ -132,27 +135,7 @@ impl FileDialog {
         options: FileDialogOptions,
         history_id: HistoryId,
     ) -> Self {
-        Self::with_bounds(
-            id,
-            Rect::new(0, 0, 51, 19),
-            wildcard,
-            title,
-            input_name,
-            options,
-            history_id,
-        )
-    }
-
-    #[must_use]
-    pub fn with_bounds(
-        id: WidgetId,
-        bounds: Rect,
-        wildcard: impl Into<String>,
-        title: impl Into<String>,
-        input_name: impl Into<String>,
-        options: FileDialogOptions,
-        history_id: HistoryId,
-    ) -> Self {
+        let bounds = Rect::new(0, 0, 51, 19);
         let wildcard = wildcard.into();
         let title = title.into();
         let input_name = input_name.into();
@@ -163,7 +146,7 @@ impl FileDialog {
         let mut window = Window::new(id, title, bounds);
         window.apply_frame_theme(&theme.dialog);
         window.show_zoom = false;
-        window.show_grow = false;
+        window.show_grow = true;
 
         let file_name_id = WidgetId::new(id.0 + Self::FILE_NAME_OFFSET);
         let file_list_id = WidgetId::new(id.0 + Self::FILE_LIST_OFFSET);
@@ -176,35 +159,35 @@ impl FileDialog {
             // starts high in the dialog, the text strip is a touch wider than
             // our first pass, and the file list / history strip line up with a
             // single spacer before the side-button column.
-            file_name: InputLine::new(file_name_id, Rect::new(1, 2, 29, 1), 255)
+            file_name: InputLine::with_bounds(file_name_id, Rect::new(1, 2, 29, 1), 255)
                 .with_text(wildcard.clone()),
-            input_label: Label::new(
+            input_label: Label::with_bounds(
                 WidgetId::new(id.0 + Self::INPUT_LABEL_OFFSET),
                 Rect::new(1, 1, marked_text_width(&input_name) as u16 + 1, 1),
                 input_name,
             )
             .with_link(file_name_id),
-            file_history: History::new(
+            file_history: History::with_bounds(
                 WidgetId::new(id.0 + Self::FILE_HISTORY_OFFSET),
                 Rect::new(30, 2, 3, 1),
                 file_name_id,
                 history_id,
             ),
-            file_list: ListBox::new(
+            file_list: ListBox::with_bounds(
                 file_list_id,
                 Rect::new(1, 5, 31, 8),
                 std::iter::empty::<&str>(),
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            files_label: Label::new(
+            files_label: Label::with_bounds(
                 WidgetId::new(id.0 + Self::FILES_LABEL_OFFSET),
                 Rect::new(1, 4, (marked_text_width(&captions.files) + 1) as u16, 1),
                 captions.files.clone(),
             )
             .with_link(file_list_id),
             buttons: build_file_dialog_buttons(id, options, &captions),
-            info_pane: FileInfoPane::new(
+            info_pane: FileInfoPane::with_bounds(
                 WidgetId::new(id.0 + Self::INFO_PANE_OFFSET),
                 Rect::new(0, 15, 47, 2),
             ),
@@ -213,7 +196,15 @@ impl FileDialog {
             wildcard: wildcard_mask,
             directory,
             captions,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(70))
+                .with_minimum(51)
+                .with_maximum(100),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(75))
+                .with_minimum(19)
+                .with_maximum(35),
+            requested_size: None,
         };
+        dialog.arrange_controls();
         dialog.apply_theme(&theme);
         if (options & FD_NO_LOAD_DIR) == 0 {
             dialog.read_directory();
@@ -342,16 +333,46 @@ impl FileDialog {
 
     pub(super) fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
-        let width = self.window.bounds.size.width as i32;
-        let height = self.window.bounds.size.height as i32;
-        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
-        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
-        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
-            centered_x,
-            centered_y,
-            self.window.bounds.size.width,
-            self.window.bounds.size.height,
-        ));
+        let width_policy = self
+            .requested_size
+            .map_or(self.width_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..self.width_policy
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(self.height_policy, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..self.height_policy
+            });
+        let width = width_policy.resolve(desktop_bounds.size.width, 51, desktop_bounds.size.width);
+        let height =
+            height_policy.resolve(desktop_bounds.size.height, 19, desktop_bounds.size.height);
+        let centered_x =
+            desktop_bounds.left() + i32::from(desktop_bounds.size.width.saturating_sub(width) / 2);
+        let centered_y =
+            desktop_bounds.top() + i32::from(desktop_bounds.size.height.saturating_sub(height) / 2);
+        self.window
+            .locate(Rect::new(centered_x, centered_y, width, height));
+        self.arrange_controls();
+    }
+
+    fn arrange_controls(&mut self) {
+        let width = self.window.bounds.size.width.saturating_sub(2);
+        let height = self.window.bounds.size.height.saturating_sub(2);
+        let side_x = width.saturating_sub(14) as i32;
+        let left_width = side_x.saturating_sub(3).max(8) as u16;
+        self.input_label.bounds.origin = Point::new(1, 1);
+        self.file_name.bounds = Rect::new(1, 2, left_width.saturating_sub(3), 1);
+        self.file_history.bounds = Rect::new(i32::from(left_width.saturating_sub(2)), 2, 3, 1);
+        self.files_label.bounds.origin = Point::new(1, 4);
+        let info_y = height.saturating_sub(2) as i32;
+        let list_height = info_y.saturating_sub(7).max(1) as u16;
+        self.file_list.bounds = Rect::new(1, 5, left_width.saturating_sub(1), list_height);
+        self.info_pane.bounds = Rect::new(0, info_y, width.saturating_sub(2), 2);
+        for (index, button) in self.buttons.iter_mut().enumerate() {
+            button.bounds = Rect::new(side_x, 2 + index as i32 * 3, 11, 2);
+        }
     }
 
     pub(super) fn help_ctx_for(&self, target: WidgetId) -> Option<HelpContext> {
@@ -820,8 +841,13 @@ impl FileDialog {
         }
 
         if let Event::Key(key) = event {
+            let previous_size = self.window.bounds.size;
             let drag_result = self.window.handle_drag_key_event(*key);
             if drag_result.is_handled() {
+                if self.window.bounds.size != previous_size {
+                    self.requested_size = Some(self.window.bounds.size);
+                    self.arrange_controls();
+                }
                 return drag_result;
             }
         }
@@ -943,9 +969,14 @@ impl FileDialog {
                         .and_then(|bounds| bounds.intersect(window_clip))
                         .is_some_and(|bounds| bounds.contains(position))
             );
+            let previous_size = self.window.bounds.size;
             let result = self
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            if self.window.bounds.size != previous_size {
+                self.requested_size = Some(self.window.bounds.size);
+                self.arrange_controls();
+            }
             if close_activated {
                 return EventResult::command(CM_CANCEL);
             }
@@ -1102,7 +1133,7 @@ fn build_file_dialog_buttons(
         if !enabled {
             continue;
         }
-        let mut button = Button::new(
+        let mut button = Button::with_bounds(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
             Rect::new(35, y, 11, 2),
             label,
@@ -1117,7 +1148,7 @@ fn build_file_dialog_buttons(
         y += 3;
     }
     buttons.push(
-        Button::new(
+        Button::with_bounds(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
             Rect::new(35, y, 11, 2),
             captions.cancel.as_str(),
@@ -1127,7 +1158,7 @@ fn build_file_dialog_buttons(
     );
     y += 3;
     if (options & FD_HELP_BUTTON) != 0 {
-        buttons.push(Button::new(
+        buttons.push(Button::with_bounds(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
             Rect::new(35, y, 11, 2),
             captions.help.as_str(),

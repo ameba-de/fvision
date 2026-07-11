@@ -339,6 +339,7 @@ impl Root {
         let mut child = child.into();
         let child_id = child.id();
         child.update_desktop_bounds(self.content_bounds());
+        child.apply_mount_layout(self.content_bounds());
         child.apply_theme(&self.theme);
         let commands = CommandContext::new(
             &self.command_set,
@@ -791,7 +792,24 @@ impl Root {
         let text = text.into();
         for child in &mut self.children {
             if child.set_status_text(target, &text) {
+                child.refresh_retained_layout();
                 self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Updates retained static text and reflows its nearest layout ancestors.
+    pub fn set_static_text(&mut self, target: WidgetId, text: impl Into<String>) -> bool {
+        let text = text.into();
+        for child in &mut self.children {
+            let before = child.bounds();
+            if child.set_static_text(target, &text) {
+                child.refresh_retained_layout();
+                let after = child.bounds();
+                self.mark_render_damage(before);
+                self.mark_render_damage(after);
                 return true;
             }
         }
@@ -803,6 +821,7 @@ impl Root {
         let label = label.into();
         for child in &mut self.children {
             if child.set_button_label(target, &label) {
+                child.refresh_retained_layout();
                 self.mark_exact_widget_damage(target);
                 return true;
             }
@@ -839,6 +858,7 @@ impl Root {
         let params = params.into_iter().map(Into::into).collect::<Vec<_>>();
         for child in &mut self.children {
             if child.set_param_text_args(target, &params) {
+                child.refresh_retained_layout();
                 self.mark_render_dirty();
                 return true;
             }

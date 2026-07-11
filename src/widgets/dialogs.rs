@@ -1,15 +1,16 @@
 use crate::core::{
-    CM_CANCEL, CM_CLOSE, CM_NO, CM_OK, CM_YES, Cell, CommandId, ControlThemeContext,
-    ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
-    Point, Rect, Style, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_CLOSE, CM_NO, CM_OK, CM_YES, Cell, CommandId,
+    ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, LayoutInsets, Modifiers,
+    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style, Surface, Theme,
 };
 use std::time::{Duration, SystemTime};
 
-use super::message_dialogs::{centered_button_row_start, message_box_buttons};
+use super::message_dialogs::message_box_buttons;
 use super::visuals::FrameVisualState;
 use super::{
-    Button, ButtonRole, EventResult, Feedback, FeedbackUpdate, HC_NO_CONTEXT, HelpContext,
-    MessageBoxCaptions, MessageBoxOptions, StaticText, Themed, WidgetId, WidgetNode, Window,
+    BorderBox, Button, ButtonRole, EventResult, Feedback, FeedbackUpdate, HC_NO_CONTEXT,
+    HelpContext, MessageBoxCaptions, MessageBoxOptions, StaticText, Themed, WidgetId, WidgetNode,
+    Window,
 };
 
 /// A modal-oriented framed container with dialog semantics.
@@ -22,11 +23,15 @@ use super::{
 pub struct Dialog {
     pub(super) window: Window,
     pub(super) palette_family: PaletteFamily,
+    width_policy: AxisSizePolicy,
+    height_policy: AxisSizePolicy,
+    viewport_margin: LayoutInsets,
+    requested_size: Option<Size>,
 }
 
 impl Dialog {
     #[must_use]
-    pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
+    pub(crate) fn new(id: WidgetId, title: impl Into<String>, bounds: Rect) -> Self {
         let mut window = Window::new(id, title, bounds);
         window.apply_frame_theme(&Theme::default().dialog_frame_theme(PaletteFamily::Primary));
         window.show_zoom = false;
@@ -35,7 +40,25 @@ impl Dialog {
         Self {
             window,
             palette_family: PaletteFamily::Primary,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Cells(bounds.size.width))
+                .with_minimum(bounds.size.width)
+                .with_maximum(bounds.size.width),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Cells(bounds.size.height))
+                .with_minimum(bounds.size.height)
+                .with_maximum(bounds.size.height),
+            viewport_margin: LayoutInsets::ZERO,
+            requested_size: None,
         }
+    }
+
+    /// Creates a content-sized dialog backed by retained layout.
+    #[must_use]
+    pub fn responsive(id: WidgetId, title: impl Into<String>) -> Self {
+        let mut dialog = Self::new(id, title, Rect::new(0, 0, 1, 1));
+        dialog.width_policy = AxisSizePolicy::default();
+        dialog.height_policy = AxisSizePolicy::default();
+        dialog.sync_resize_affordance();
+        dialog
     }
 
     #[must_use]
@@ -62,6 +85,65 @@ impl Dialog {
     #[must_use]
     pub const fn help_ctx(&self) -> HelpContext {
         self.window.help_ctx()
+    }
+
+    #[must_use]
+    pub const fn with_width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.width_policy = policy;
+        self.sync_resize_affordance();
+        self
+    }
+
+    #[must_use]
+    pub const fn with_height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.height_policy = policy;
+        self.sync_resize_affordance();
+        self
+    }
+
+    #[must_use]
+    pub const fn with_viewport_margin(mut self, margin: LayoutInsets) -> Self {
+        self.viewport_margin = margin;
+        self
+    }
+
+    #[must_use]
+    pub const fn width_policy(&self) -> AxisSizePolicy {
+        self.width_policy
+    }
+
+    #[must_use]
+    pub const fn height_policy(&self) -> AxisSizePolicy {
+        self.height_policy
+    }
+
+    #[must_use]
+    pub const fn viewport_margin(&self) -> LayoutInsets {
+        self.viewport_margin
+    }
+
+    #[must_use]
+    pub(super) const fn is_responsive(&self) -> bool {
+        !matches!(self.width_policy.maximum, Some(max) if max == self.width_policy.minimum)
+            || !matches!(self.height_policy.maximum, Some(max) if max == self.height_policy.minimum)
+            || self.viewport_margin.horizontal() != 0
+            || self.viewport_margin.vertical() != 0
+    }
+
+    #[must_use]
+    pub const fn requested_size(&self) -> Option<Size> {
+        self.requested_size
+    }
+
+    pub fn reset_requested_size(&mut self) {
+        self.requested_size = None;
+        self.recenter_within(self.window.desktop_bounds);
+    }
+
+    /// Resolves authored sizing policies and arranges retained content inside
+    /// the supplied usable desktop rectangle.
+    pub fn resolve_within(&mut self, desktop_bounds: Rect) {
+        self.recenter_within(desktop_bounds);
     }
 
     pub fn push_child(&mut self, child: impl Into<WidgetNode>) {
@@ -94,17 +176,89 @@ impl Dialog {
 
     pub(super) fn recenter_within(&mut self, desktop_bounds: Rect) {
         self.window.desktop_bounds = desktop_bounds;
-        let width = self.window.bounds.size.width as i32;
-        let height = self.window.bounds.size.height as i32;
-        let centered_x = desktop_bounds.left() + ((desktop_bounds.size.width as i32 - width) / 2);
-        let centered_y = desktop_bounds.top() + ((desktop_bounds.size.height as i32 - height) / 2);
+        let physical_width = desktop_bounds
+            .size
+            .width
+            .saturating_sub(self.viewport_margin.horizontal());
+        let physical_height = desktop_bounds
+            .size
+            .height
+            .saturating_sub(self.viewport_margin.vertical());
+        let content = self
+            .window
+            .layout_content_constraints(Size::new(physical_width, physical_height))
+            .map_or(self.window.content_size(), |constraints| {
+                constraints.preferred_size()
+            });
+        let authored_width = self.width_policy;
+        let authored_height = self.height_policy;
+        let width_policy = self
+            .requested_size
+            .map_or(authored_width, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.width),
+                ..authored_width
+            });
+        let height_policy = self
+            .requested_size
+            .map_or(authored_height, |size| AxisSizePolicy {
+                target: AxisSizeTarget::Cells(size.height),
+                ..authored_height
+            });
+        let width = width_policy.resolve(
+            desktop_bounds.size.width,
+            content.width.saturating_add(2),
+            physical_width,
+        );
+        let height = height_policy.resolve(
+            desktop_bounds.size.height,
+            content.height.saturating_add(2),
+            physical_height,
+        );
+        let area_left = desktop_bounds.left() + i32::from(self.viewport_margin.left);
+        let area_top = desktop_bounds.top() + i32::from(self.viewport_margin.top);
+        let centered_x = area_left + i32::from(physical_width.saturating_sub(width) / 2);
+        let centered_y = area_top + i32::from(physical_height.saturating_sub(height) / 2);
 
-        self.window.bounds.origin = self.window.clamp_origin(Rect::new(
-            centered_x,
-            centered_y,
-            self.window.bounds.size.width,
-            self.window.bounds.size.height,
-        ));
+        self.window
+            .locate(Rect::new(centered_x, centered_y, width, height));
+    }
+
+    const fn sync_resize_affordance(&mut self) {
+        let width_fixed =
+            matches!(self.width_policy.maximum, Some(max) if max == self.width_policy.minimum);
+        let height_fixed =
+            matches!(self.height_policy.maximum, Some(max) if max == self.height_policy.minimum);
+        self.window.show_grow = !(width_fixed && height_fixed);
+    }
+
+    fn record_manual_resize(&mut self, previous: Size) {
+        let current = self.window.bounds.size;
+        if current == previous {
+            return;
+        }
+        self.requested_size = Some(current);
+        let desktop = self.window.desktop_bounds;
+        let physical_width = desktop
+            .size
+            .width
+            .saturating_sub(self.viewport_margin.horizontal());
+        let physical_height = desktop
+            .size
+            .height
+            .saturating_sub(self.viewport_margin.vertical());
+        self.window.bounds.size = Size::new(
+            AxisSizePolicy {
+                target: AxisSizeTarget::Cells(current.width),
+                ..self.width_policy
+            }
+            .resolve(desktop.size.width, current.width, physical_width),
+            AxisSizePolicy {
+                target: AxisSizeTarget::Cells(current.height),
+                ..self.height_policy
+            }
+            .resolve(desktop.size.height, current.height, physical_height),
+        );
+        self.window.sync_standard_scrollbar_bindings();
     }
 
     pub(super) fn collect_focusable_ids(&self, ids: &mut Vec<WidgetId>) {
@@ -125,8 +279,10 @@ impl Dialog {
         }
 
         if let Event::Key(key) = event {
+            let previous_size = self.window.bounds.size;
             let drag_result = self.window.handle_drag_key_event(*key);
             if drag_result.is_handled() {
+                self.record_manual_resize(previous_size);
                 return drag_result;
             }
 
@@ -243,6 +399,7 @@ impl Dialog {
         }
 
         if target == self.id() {
+            let previous_size = self.window.bounds.size;
             let absolute_bounds = self
                 .window
                 .bounds
@@ -267,6 +424,7 @@ impl Dialog {
             let result = self
                 .window
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
+            self.record_manual_resize(previous_size);
             if close_activated {
                 return EventResult::command(CM_CLOSE);
             }
@@ -415,7 +573,7 @@ fn remaining_secs_until(deadline: SystemTime) -> u16 {
 #[derive(Debug, Clone)]
 pub struct TimedDialogText {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     pub(super) deadline: SystemTime,
     style: Themed<Style>,
@@ -423,12 +581,20 @@ pub struct TimedDialogText {
 
 impl TimedDialogText {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, secs: u16) -> Self {
-        Self::with_deadline(id, bounds, countdown_deadline_from_secs(secs))
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, secs: u16) -> Self {
+        Self::with_deadline_and_bounds(id, bounds, countdown_deadline_from_secs(secs))
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, secs: u16) -> Self {
+        Self::with_bounds(id, Rect::default(), secs)
     }
 
     #[must_use]
-    pub fn with_deadline(id: WidgetId, bounds: Rect, deadline: SystemTime) -> Self {
+    pub(crate) fn with_deadline_and_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        deadline: SystemTime,
+    ) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -437,6 +603,10 @@ impl TimedDialogText {
             deadline,
             style: Themed::new(theme.desktop_controls.static_text_style),
         }
+    }
+    #[must_use]
+    pub fn with_deadline(id: WidgetId, deadline: SystemTime) -> Self {
+        Self::with_deadline_and_bounds(id, Rect::default(), deadline)
     }
 
     #[must_use]
@@ -580,21 +750,42 @@ impl TimedDialog {
     }
 
     #[must_use]
-    pub fn new(id: WidgetId, title: impl Into<String>, bounds: Rect, secs: u16) -> Self {
-        Self::with_deadline(id, title, bounds, countdown_deadline_from_secs(secs))
+    pub fn new(id: WidgetId, title: impl Into<String>, secs: u16) -> Self {
+        Self::with_deadline(id, title, countdown_deadline_from_secs(secs))
     }
 
     #[must_use]
-    pub fn with_deadline(
-        id: WidgetId,
-        title: impl Into<String>,
-        bounds: Rect,
-        deadline: SystemTime,
-    ) -> Self {
-        Self {
-            dialog: Dialog::new(id, title, bounds),
-            deadline,
-        }
+    pub fn with_deadline(id: WidgetId, title: impl Into<String>, deadline: SystemTime) -> Self {
+        let content = BorderBox::column(id.child(1_000))
+            .with_padding(LayoutInsets::symmetric(1, 2))
+            .with_spacing(1);
+        let mut dialog = Dialog::responsive(id, title)
+            .with_width_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Content)
+                    .with_minimum(28)
+                    .with_maximum(100),
+            )
+            .with_height_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Content)
+                    .with_minimum(7)
+                    .with_maximum(40),
+            )
+            .with_viewport_margin(LayoutInsets::all(1))
+            .with_child(content);
+        dialog.resolve_within(Rect::new(0, 0, 80, 24));
+        Self { dialog, deadline }
+    }
+
+    #[must_use]
+    pub fn with_width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.dialog = self.dialog.with_width_policy(policy);
+        self
+    }
+
+    #[must_use]
+    pub fn with_height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.dialog = self.dialog.with_height_policy(policy);
+        self
     }
 
     #[must_use]
@@ -639,7 +830,11 @@ impl TimedDialog {
     }
 
     pub fn push_child(&mut self, child: impl Into<WidgetNode>) {
-        self.dialog.push_child(child);
+        if let Some(WidgetNode::BorderBox(content)) = self.dialog.window.children.first_mut() {
+            content.push_child(child);
+            self.dialog
+                .resolve_within(self.dialog.window.desktop_bounds);
+        }
     }
 
     #[must_use]
@@ -885,6 +1080,7 @@ impl TimedDialog {
 pub struct TimedMessageBox {
     pub(super) dialog: TimedDialog,
     pub(super) options: MessageBoxOptions,
+    button_ids: Vec<(WidgetId, CommandId)>,
 }
 
 impl TimedMessageBox {
@@ -899,20 +1095,8 @@ impl TimedMessageBox {
         options: MessageBoxOptions,
         secs: u16,
     ) -> Self {
-        Self::with_bounds(id, Rect::new(0, 0, 40, 9), message, options, secs)
-    }
-
-    #[must_use]
-    pub fn with_bounds(
-        id: WidgetId,
-        bounds: Rect,
-        message: impl Into<String>,
-        options: MessageBoxOptions,
-        secs: u16,
-    ) -> Self {
         Self::with_widget_ids(
             id,
-            bounds,
             id.child(Self::MESSAGE_OFFSET),
             id.child(Self::TIMED_TEXT_OFFSET),
             id.child(Self::BUTTON_BASE_OFFSET),
@@ -934,7 +1118,6 @@ impl TimedMessageBox {
     ) -> Self {
         Self::with_widget_ids(
             id,
-            Rect::new(0, 0, 40, 9),
             message_id,
             timed_text_id,
             button_id_base,
@@ -948,7 +1131,6 @@ impl TimedMessageBox {
     #[allow(clippy::too_many_arguments)]
     pub fn with_widget_ids(
         id: WidgetId,
-        bounds: Rect,
         message_id: WidgetId,
         timed_text_id: WidgetId,
         button_id_base: WidgetId,
@@ -957,38 +1139,42 @@ impl TimedMessageBox {
         secs: u16,
     ) -> Self {
         let captions = MessageBoxCaptions::default();
-        let mut dialog = TimedDialog::new(id, captions.title_for(options), bounds, secs);
+        let mut dialog = TimedDialog::new(id, captions.title_for(options), secs)
+            .with_width_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Cells(40))
+                    .with_minimum(28)
+                    .with_maximum(60),
+            )
+            .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(9));
         let _ = timed_text_id;
-        dialog.push_child(StaticText::new(
+        dialog.push_child(StaticText::with_bounds(
             message_id,
-            Rect::new(
-                3,
-                2,
-                bounds.size.width.saturating_sub(5),
-                bounds.size.height.saturating_sub(5),
-            ),
+            Rect::default(),
             message,
         ));
 
         let buttons = message_box_buttons(options, &captions);
-        let button_y = bounds.size.height as i32 - 4;
-        let button_labels = buttons
-            .iter()
-            .map(|(label, _, _)| label.as_str())
-            .collect::<Vec<_>>();
-        let mut button_x = centered_button_row_start(bounds.size.width, &button_labels);
+        let mut row = BorderBox::row(id.child(2_000)).with_spacing(2);
+        row.push_weighted_spacer(id.child(2_001), 0, 1);
+        let mut button_ids = Vec::with_capacity(buttons.len());
         for (index, (label, command, role)) in buttons.into_iter().enumerate() {
             let id = WidgetId::new(button_id_base.0 + index as u64);
-            let mut button = Button::new(id, Rect::new(button_x, button_y, 10, 2), label, command)
-                .with_role(role);
+            let mut button =
+                Button::with_bounds(id, Rect::new(0, 0, 10, 2), label, command).with_role(role);
             if role == ButtonRole::Cancel {
                 button = button.cancel();
             }
-            dialog.push_child(button);
-            button_x += 12;
+            row.push_child(button);
+            button_ids.push((id, command));
         }
+        row.push_weighted_spacer(id.child(2_002), 0, 1);
+        dialog.push_child(row);
 
-        Self { dialog, options }
+        Self {
+            dialog,
+            options,
+            button_ids,
+        }
     }
 
     #[must_use]
@@ -1010,15 +1196,17 @@ impl TimedMessageBox {
     #[must_use]
     pub fn with_captions(mut self, captions: MessageBoxCaptions) -> Self {
         self.dialog = self.dialog.with_title(captions.title_for(self.options));
-        for child in &mut self.dialog.dialog.window.children {
-            if let WidgetNode::Button(button) = child {
-                match button.command() {
-                    CM_YES => button.label = captions.yes.clone(),
-                    CM_NO => button.label = captions.no.clone(),
-                    CM_OK => button.label = captions.ok.clone(),
-                    CM_CANCEL => button.label = captions.cancel.clone(),
-                    _ => {}
-                }
+        for (id, command) in &self.button_ids {
+            let label = match *command {
+                CM_YES => &captions.yes,
+                CM_NO => &captions.no,
+                CM_OK => &captions.ok,
+                CM_CANCEL => &captions.cancel,
+                _ => continue,
+            };
+            for child in &mut self.dialog.dialog.window.children {
+                child.set_button_label(*id, label);
+                child.refresh_retained_layout();
             }
         }
         self
@@ -1034,5 +1222,60 @@ impl TimedMessageBox {
     pub fn with_palette_family(mut self, family: PaletteFamily) -> Self {
         self.dialog = self.dialog.with_palette_family(family);
         self
+    }
+}
+
+#[cfg(test)]
+mod responsive_tests {
+    use super::*;
+    use crate::core::{AxisSizePolicy, AxisSizeTarget, LayoutInsets};
+    use crate::widgets::{BorderBox, StaticText};
+
+    fn responsive_dialog() -> Dialog {
+        let mut content = BorderBox::column(WidgetId::new(2));
+        content.push_child(StaticText::with_bounds(
+            WidgetId::new(3),
+            Rect::default(),
+            "responsive",
+        ));
+        Dialog::responsive(WidgetId::new(1), "Responsive")
+            .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Percent(50)))
+            .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(10)))
+            .with_viewport_margin(LayoutInsets::symmetric(2, 4))
+            .with_child(content)
+    }
+
+    #[test]
+    fn percentage_dialog_resolves_against_usable_desktop() {
+        let mut dialog = responsive_dialog();
+        dialog.recenter_within(Rect::new(0, 0, 200, 50));
+        assert_eq!(dialog.bounds().size, Size::new(100, 10));
+        assert_eq!(dialog.bounds().origin, Point::new(50, 20));
+        assert!(dialog.window.show_grow);
+    }
+
+    #[test]
+    fn viewport_envelope_wins_on_tiny_terminal() {
+        let mut dialog = responsive_dialog();
+        dialog.recenter_within(Rect::new(0, 0, 10, 6));
+        assert_eq!(dialog.bounds(), Rect::new(4, 2, 2, 2));
+    }
+
+    #[test]
+    fn requested_size_is_restored_after_temporary_clamp() {
+        let mut dialog = responsive_dialog();
+        dialog.requested_size = Some(Size::new(90, 30));
+        dialog.recenter_within(Rect::new(0, 0, 70, 20));
+        assert_eq!(dialog.bounds().size, Size::new(62, 16));
+        assert_eq!(dialog.requested_size(), Some(Size::new(90, 30)));
+
+        dialog.recenter_within(Rect::new(0, 0, 200, 60));
+        assert_eq!(dialog.bounds().size, Size::new(90, 30));
+    }
+
+    #[test]
+    fn legacy_exact_dialog_has_no_resize_affordance() {
+        let dialog = Dialog::new(WidgetId::new(9), "Fixed", Rect::new(0, 0, 40, 10));
+        assert!(!dialog.window.show_grow);
     }
 }

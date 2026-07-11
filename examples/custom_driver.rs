@@ -78,13 +78,23 @@ fn main() -> io::Result<()> {
     const CM_DONE: CommandId = CommandId::new(100);
 
     let mut app = Application::new("custom driver demo", Rect::new(0, 0, 40, 10));
-    let dialog = Dialog::new(WidgetId::new(1), "Custom Host", Rect::new(4, 1, 30, 7))
-        .with_child(StaticText::new(
-            WidgetId::new(2),
-            Rect::new(3, 2, 22, 1),
-            "Driven without ANSI I/O.",
-        ))
-        .with_child(Button::new(WidgetId::new(3), Rect::new(10, 4, 8, 2), "OK", CM_DONE).default());
+    let mut content = BorderBox::column(WidgetId::new(10))
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_spacing(1);
+    content.push_child(StaticText::new(
+        WidgetId::new(2),
+        "Driven without ANSI I/O.",
+    ));
+    let mut buttons = BorderBox::row(WidgetId::new(11));
+    buttons.push_weighted_spacer(WidgetId::new(12), 0, 1);
+    buttons.push_child(Button::new(WidgetId::new(3), "OK", CM_DONE).default());
+    buttons.push_weighted_spacer(WidgetId::new(13), 0, 1);
+    content.push_child(buttons);
+    let dialog = Dialog::responsive(WidgetId::new(1), "Custom Host")
+        .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(30)).with_minimum(26))
+        .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(7))
+        .with_viewport_margin(LayoutInsets::all(1))
+        .with_child(content);
     app.root_mut().push_child(dialog);
 
     let input = ScriptedInputDriver::new(VecDeque::from(vec![

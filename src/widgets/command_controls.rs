@@ -7,14 +7,14 @@ use super::{CheckBoxes, EventResult, HelpContext, RadioButtons, StaticText, Widg
 /// FV-style radio-button cluster that emits a command when its value changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandRadioButtons {
-    radio_buttons: RadioButtons,
+    pub(super) radio_buttons: RadioButtons,
     commands: Vec<CommandId>,
     mouse_selection_before_press: Option<Option<usize>>,
 }
 
 impl CommandRadioButtons {
     #[must_use]
-    pub fn new<I, S>(id: WidgetId, bounds: Rect, items: I) -> Self
+    pub(crate) fn with_bounds<I, S>(id: WidgetId, bounds: Rect, items: I) -> Self
     where
         I: IntoIterator<Item = (S, CommandId)>,
         S: Into<String>,
@@ -26,10 +26,18 @@ impl CommandRadioButtons {
             commands.push(command);
         }
         Self {
-            radio_buttons: RadioButtons::new(id, bounds, labels),
+            radio_buttons: RadioButtons::with_bounds(id, bounds, labels),
             commands,
             mouse_selection_before_press: None,
         }
+    }
+    #[must_use]
+    pub fn new<I, S>(id: WidgetId, items: I) -> Self
+    where
+        I: IntoIterator<Item = (S, CommandId)>,
+        S: Into<String>,
+    {
+        Self::with_bounds(id, Rect::default(), items)
     }
 
     #[must_use]
@@ -183,14 +191,14 @@ impl CommandRadioButtons {
 /// FV-style checkbox cluster that emits a command when an item's value changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandCheckBoxes {
-    check_boxes: CheckBoxes,
+    pub(super) check_boxes: CheckBoxes,
     commands: Vec<CommandId>,
     mouse_mask_before_press: Option<u32>,
 }
 
 impl CommandCheckBoxes {
     #[must_use]
-    pub fn new<I, S>(id: WidgetId, bounds: Rect, items: I) -> Self
+    pub(crate) fn with_bounds<I, S>(id: WidgetId, bounds: Rect, items: I) -> Self
     where
         I: IntoIterator<Item = (S, CommandId)>,
         S: Into<String>,
@@ -202,10 +210,18 @@ impl CommandCheckBoxes {
             commands.push(command);
         }
         Self {
-            check_boxes: CheckBoxes::new(id, bounds, labels),
+            check_boxes: CheckBoxes::with_bounds(id, bounds, labels),
             commands,
             mouse_mask_before_press: None,
         }
+    }
+    #[must_use]
+    pub fn new<I, S>(id: WidgetId, items: I) -> Self
+    where
+        I: IntoIterator<Item = (S, CommandId)>,
+        S: Into<String>,
+    {
+        Self::with_bounds(id, Rect::default(), items)
     }
 
     #[must_use]
@@ -372,17 +388,26 @@ impl CommandCheckBoxes {
 /// FV-style static text that emits a command when clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandIcon {
-    text: StaticText,
+    pub(super) text: StaticText,
     command: CommandId,
 }
 
 impl CommandIcon {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>, command: CommandId) -> Self {
+    pub(crate) fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        text: impl Into<String>,
+        command: CommandId,
+    ) -> Self {
         Self {
-            text: StaticText::new(id, bounds, text),
+            text: StaticText::with_bounds(id, bounds, text),
             command,
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, text: impl Into<String>, command: CommandId) -> Self {
+        Self::with_bounds(id, Rect::default(), text, command)
     }
 
     #[must_use]

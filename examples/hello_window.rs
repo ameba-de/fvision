@@ -476,7 +476,7 @@ mod tests {
         let items = sample_menu_items(&actions);
         let commands = items
             .iter()
-            .take(13)
+            .take(15)
             .map(MenuItem::command_id)
             .collect::<Vec<_>>();
 
@@ -491,6 +491,8 @@ mod tests {
                 Some(CM_DEMO_TIMED_BOX),
                 Some(CM_DEMO_LIST_DLG),
                 Some(CM_DEMO_CONTROL_GALLERY),
+                Some(CM_DEMO_BORDER_BOX),
+                Some(CM_DEMO_WIZARD),
                 Some(CM_DEMO_COLORS),
                 Some(CM_DEMO_SPECIAL_CHARS),
                 Some(CM_DEMO_COMMAND_PALETTE),
@@ -501,12 +503,12 @@ mod tests {
         assert!(
             items
                 .iter()
-                .take(13)
+                .take(15)
                 .all(|item| item.submenu_items().is_none())
         );
-        assert_eq!(items[13].command_id(), None);
-        assert_eq!(items[14].text(), "Cascad~e~");
-        assert!(items[14].submenu_items().is_some());
+        assert_eq!(items[15].command_id(), None);
+        assert_eq!(items[16].text(), "Cascad~e~");
+        assert!(items[16].submenu_items().is_some());
     }
 
     #[test]
@@ -689,309 +691,252 @@ fn control_gallery_dialog() -> Dialog {
         )
         .with_child(TreeViewNode::new("target").with_expanded(false));
 
-    Dialog::new(
-        WidgetId::new(700),
-        "Control Gallery",
-        Rect::new(3, 1, 74, 22),
-    )
-    .with_palette_family(fvision::PaletteFamily::Primary)
-    .with_help_ctx(364)
-    .with_child(
+    let mut content = BorderBox::column(WidgetId::new(760))
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_spacing(1);
+    content.push_child(
         StaticText::new(
             WidgetId::new(701),
-            Rect::new(3, 1, 58, 2),
             "Palette inspection gallery.\nSwitch palettes while this window remains open.",
         )
         .with_help_ctx(364),
-    )
-    .with_child(
-        Label::new(WidgetId::new(702), Rect::new(3, 3, 12, 1), "~N~ame")
-            .with_link(WidgetId::new(703))
-            .with_help_ctx(364),
-    )
-    .with_child(
-        InputLine::new(WidgetId::new(703), Rect::new(3, 4, 17, 1), 32)
-            .with_text("sample")
-            .with_help_ctx(364),
-    )
-    .with_child(
-        Label::new(WidgetId::new(704), Rect::new(24, 3, 12, 1), "~M~ode")
-            .with_link(WidgetId::new(705))
-            .with_help_ctx(364),
-    )
-    .with_child(
-        DropDown::new(
-            WidgetId::new(705),
-            Rect::new(24, 4, 18, 1),
-            ["Classic", "Monochrome", "Dark Mode"],
-        )
-        .with_selected(2)
-        .with_help_ctx(364),
-    )
-    .with_child(StaticText::new(
-        WidgetId::new(706),
-        Rect::new(3, 6, 10, 1),
-        "Progress",
-    ))
-    .with_child(
-        ProgressBar::new(WidgetId::new(707), Rect::new(14, 6, 28, 1), 0, 100)
+    );
+    let mut fields = BorderBox::grid(WidgetId::new(761), 2).with_spacing(1);
+    for (column, label, control) in [
+        (
+            0,
+            Label::new(WidgetId::new(702), "~N~ame").with_link(WidgetId::new(703)),
+            WidgetNode::from(InputLine::new(WidgetId::new(703), 32).with_text("sample")),
+        ),
+        (
+            1,
+            Label::new(WidgetId::new(704), "~M~ode").with_link(WidgetId::new(705)),
+            WidgetNode::from(
+                DropDown::new(WidgetId::new(705), ["Classic", "Monochrome", "Dark Mode"])
+                    .with_selected(2),
+            ),
+        ),
+    ] {
+        fields.push_layout_child(label, LayoutChildOptions::default().in_grid(0, column));
+        fields.push_layout_child(control, LayoutChildOptions::default().in_grid(1, column));
+    }
+    content.push_child(fields);
+    let mut progress = BorderBox::row(WidgetId::new(762)).with_spacing(1);
+    progress.push_child(StaticText::new(WidgetId::new(706), "Progress"));
+    progress.push_child(
+        ProgressBar::new(WidgetId::new(707), 0, 100)
             .with_position(63)
             .with_label(true)
             .with_help_ctx(335),
+    );
+    content.push_child(progress);
+    let mut gauges = BorderBox::row(WidgetId::new(763)).with_spacing(1);
+    gauges.push_child(StaticText::new(WidgetId::new(708), "Gauges"));
+    gauges.push_child(Gauge::new(WidgetId::new(709), 0, 100).with_current(63));
+    gauges.push_child(PercentGauge::new(WidgetId::new(710), 0, 100).with_current(63));
+    gauges.push_child(BarGauge::new(WidgetId::new(711), 0, 100).with_current(63));
+    gauges.push_child(ArrowGauge::new(WidgetId::new(712), 0, 100, true).with_current(63));
+    gauges.push_child(SpinnerGauge::new(WidgetId::new(713)).with_current(3));
+    content.push_child(gauges);
+    let mut controls = BorderBox::grid(WidgetId::new(764), 3).with_spacing(1);
+    let list = ListBox::new(
+        WidgetId::new(715),
+        [
+            "Alpha row",
+            "Beta row",
+            "Gamma row",
+            "Delta row",
+            "Epsilon row",
+            "Zeta row",
+        ],
     )
-    .with_child(StaticText::new(
-        WidgetId::new(708),
-        Rect::new(3, 8, 8, 1),
-        "Gauges",
-    ))
-    .with_child(
-        Gauge::new(WidgetId::new(709), Rect::new(11, 8, 5, 1), 0, 100)
-            .with_current(63)
-            .with_help_ctx(336),
-    )
-    .with_child(
-        PercentGauge::new(WidgetId::new(710), Rect::new(18, 8, 7, 1), 0, 100)
-            .with_current(63)
-            .with_help_ctx(337),
-    )
-    .with_child(
-        BarGauge::new(WidgetId::new(711), Rect::new(27, 8, 15, 1), 0, 100)
-            .with_current(63)
-            .with_help_ctx(338),
-    )
-    .with_child(
-        ArrowGauge::new(WidgetId::new(712), Rect::new(44, 8, 4, 1), 0, 100, true)
-            .with_current(63)
-            .with_help_ctx(339),
-    )
-    .with_child(
-        SpinnerGauge::new(WidgetId::new(713), Rect::new(54, 8, 1, 1))
-            .with_current(3)
-            .with_help_ctx(340),
-    )
-    .with_child(StaticText::new(
-        WidgetId::new(714),
-        Rect::new(3, 10, 8, 1),
-        "List",
-    ))
-    .with_child(
-        ListBox::new(
-            WidgetId::new(715),
-            Rect::new(3, 11, 18, 5),
-            [
-                "Alpha row",
-                "Beta row",
-                "Gamma row",
-                "Delta row",
-                "Epsilon row",
-                "Zeta row",
-            ],
-        )
-        .with_selected(2)
-        .with_vertical_scrollbar()
-        .with_horizontal_scrollbar()
-        .with_help_ctx(343),
-    )
-    .with_child(StaticText::new(
-        WidgetId::new(716),
-        Rect::new(24, 10, 8, 1),
-        "Tree",
-    ))
-    .with_child(
-        TreeView::new(WidgetId::new(717), Rect::new(24, 11, 20, 5), tree)
+    .with_selected(2)
+    .with_vertical_scrollbar()
+    .with_horizontal_scrollbar();
+    let mut choices = BorderBox::column(WidgetId::new(765)).with_spacing(1);
+    choices.push_child(
+        RadioButtons::new(WidgetId::new(719), ["~A~lpha", "~B~eta", "~G~amma"])
+            .with_selected(1)
+            .with_disabled_item(2),
+    );
+    choices.push_child(
+        CheckBoxes::new(WidgetId::new(721), ["~L~og", "~S~ync", "~T~race"])
+            .with_checked_item(0)
+            .with_checked_item(2)
+            .with_disabled_item(1),
+    );
+    choices.push_child(
+        MultiCheckBoxes::new(WidgetId::new(723), ["Off", "Warn", "Full"], 2, " -+")
+            .with_value(0b10_01_00)
+            .with_selected(1),
+    );
+    controls.push_layout_child(list, LayoutChildOptions::default().in_grid(0, 0));
+    controls.push_layout_child(
+        TreeView::new(WidgetId::new(717), tree)
             .with_vertical_scrollbar()
-            .with_horizontal_scrollbar()
-            .with_help_ctx(364),
-    )
-    .with_child(StaticText::new(
-        WidgetId::new(718),
-        Rect::new(49, 3, 10, 1),
-        "Radio",
-    ))
-    .with_child(
-        RadioButtons::new(
-            WidgetId::new(719),
-            Rect::new(49, 4, 18, 3),
-            ["~A~lpha", "~B~eta", "~G~amma"],
+            .with_horizontal_scrollbar(),
+        LayoutChildOptions::default().in_grid(0, 1),
+    );
+    controls.push_layout_child(choices, LayoutChildOptions::default().in_grid(0, 2));
+    content.push_layout_child(
+        controls,
+        LayoutChildOptions::default().with_height_constraints(AxisConstraints::flexible(5, 8, 1)),
+    );
+    let mut buttons = BorderBox::row(WidgetId::new(766)).with_spacing(2);
+    buttons.push_weighted_spacer(WidgetId::new(767), 0, 1);
+    for (id, label, command, is_default) in [
+        (724, "~D~efault", CM_DEMO_GALLERY_BUTTON, true),
+        (725, "~N~ormal", CM_DEMO_GALLERY_BUTTON, false),
+        (726, "~D~isabled", CM_DEMO_GALLERY_DISABLED_BUTTON, false),
+    ] {
+        let button = Button::new(WidgetId::new(id), label, command);
+        buttons.push_child(if is_default { button.default() } else { button });
+    }
+    buttons.push_weighted_spacer(WidgetId::new(768), 0, 1);
+    content.push_child(buttons);
+    Dialog::responsive(WidgetId::new(700), "Control Gallery")
+        .with_palette_family(fvision::PaletteFamily::Primary)
+        .with_help_ctx(364)
+        .with_width_policy(
+            AxisSizePolicy::new(AxisSizeTarget::Percent(90))
+                .with_minimum(68)
+                .with_maximum(120),
         )
-        .with_selected(1)
-        .with_disabled_item(2)
-        .with_help_ctx(364),
-    )
-    .with_child(StaticText::new(
-        WidgetId::new(720),
-        Rect::new(49, 8, 10, 1),
-        "Checks",
-    ))
-    .with_child(
-        CheckBoxes::new(
-            WidgetId::new(721),
-            Rect::new(49, 9, 18, 3),
-            ["~L~og", "~S~ync", "~T~race"],
+        .with_height_policy(
+            AxisSizePolicy::new(AxisSizeTarget::Percent(85))
+                .with_minimum(22)
+                .with_maximum(38),
         )
-        .with_checked_item(0)
-        .with_checked_item(2)
-        .with_disabled_item(1)
-        .with_help_ctx(364),
-    )
-    .with_child(StaticText::new(
-        WidgetId::new(722),
-        Rect::new(49, 13, 10, 1),
-        "Multi",
-    ))
-    .with_child(
-        MultiCheckBoxes::new(
-            WidgetId::new(723),
-            Rect::new(49, 14, 18, 3),
-            ["Off", "Warn", "Full"],
-            2,
-            " -+",
-        )
-        .with_value(0b10_01_00)
-        .with_selected(1)
-        .with_help_ctx(364),
-    )
-    .with_child(
-        Button::new(
-            WidgetId::new(724),
-            Rect::new(13, 18, 11, 2),
-            "~D~efault",
-            CM_DEMO_GALLERY_BUTTON,
-        )
-        .default()
-        .with_help_ctx(364),
-    )
-    .with_child(
-        Button::new(
-            WidgetId::new(725),
-            Rect::new(30, 18, 11, 2),
-            "~N~ormal",
-            CM_DEMO_GALLERY_BUTTON,
-        )
-        .with_help_ctx(364),
-    )
-    .with_child(
-        Button::new(
-            WidgetId::new(726),
-            Rect::new(47, 18, 12, 2),
-            "~D~isabled",
-            CM_DEMO_GALLERY_DISABLED_BUTTON,
-        )
-        .with_help_ctx(364),
-    )
+        .with_viewport_margin(LayoutInsets::all(1))
+        .with_child(content)
 }
 
 fn border_box_demo_dialog() -> Dialog {
-    Dialog::new(WidgetId::new(730), "Border Demo", Rect::new(8, 3, 58, 17))
+    let mut grid = BorderBox::grid(WidgetId::new(750), 3)
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_spacing(2);
+    for (index, border, row, column, constraints) in [
+        (
+            731,
+            BorderBoxBorder::DoubleBorder,
+            0,
+            0,
+            SizeConstraints::fixed(Size::new(18, 6)),
+        ),
+        (
+            732,
+            BorderBoxBorder::SingleBorder,
+            0,
+            1,
+            SizeConstraints::fixed(Size::new(18, 6)),
+        ),
+        (
+            735,
+            BorderBoxBorder::DoubleBorder,
+            0,
+            2,
+            SizeConstraints::fixed(Size::new(1, 6)),
+        ),
+        (
+            733,
+            BorderBoxBorder::DoubleBorder,
+            1,
+            0,
+            SizeConstraints::fixed(Size::new(18, 1)),
+        ),
+        (
+            734,
+            BorderBoxBorder::SingleBorder,
+            1,
+            1,
+            SizeConstraints::fixed(Size::new(18, 1)),
+        ),
+        (
+            736,
+            BorderBoxBorder::SingleBorder,
+            1,
+            2,
+            SizeConstraints::fixed(Size::new(1, 6)),
+        ),
+    ] {
+        grid.push_layout_child(
+            BorderBox::bordered(WidgetId::new(index), border).with_help_ctx(365),
+            LayoutChildOptions::default()
+                .in_grid(row, column)
+                .with_constraints(constraints),
+        );
+    }
+    Dialog::responsive(WidgetId::new(730), "Border Demo")
         .with_palette_family(fvision::PaletteFamily::Primary)
         .with_help_ctx(365)
-        .with_child(
-            BorderBox::new(
-                WidgetId::new(731),
-                Rect::new(4, 2, 18, 6),
-                BorderBoxBorder::DoubleBorder,
-            )
-            .with_help_ctx(365),
-        )
-        .with_child(
-            BorderBox::new(
-                WidgetId::new(732),
-                Rect::new(28, 2, 18, 6),
-                BorderBoxBorder::SingleBorder,
-            )
-            .with_help_ctx(365),
-        )
-        .with_child(
-            BorderBox::new(
-                WidgetId::new(733),
-                Rect::new(4, 10, 18, 1),
-                BorderBoxBorder::DoubleBorder,
-            )
-            .with_help_ctx(365),
-        )
-        .with_child(
-            BorderBox::new(
-                WidgetId::new(734),
-                Rect::new(28, 10, 18, 1),
-                BorderBoxBorder::SingleBorder,
-            )
-            .with_help_ctx(365),
-        )
-        .with_child(
-            BorderBox::new(
-                WidgetId::new(735),
-                Rect::new(49, 2, 1, 6),
-                BorderBoxBorder::DoubleBorder,
-            )
-            .with_help_ctx(365),
-        )
-        .with_child(
-            BorderBox::new(
-                WidgetId::new(736),
-                Rect::new(52, 2, 1, 6),
-                BorderBoxBorder::SingleBorder,
-            )
-            .with_help_ctx(365),
-        )
+        .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(58))
+        .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(17))
+        .with_viewport_margin(LayoutInsets::all(1))
+        .with_child(grid)
 }
 
 fn wizard_demo_dialog() -> Dialog {
-    Dialog::new(WidgetId::new(739), "Wizard Demo", Rect::new(14, 4, 52, 15))
-        .with_palette_family(fvision::PaletteFamily::Primary)
-        .with_help_ctx(366)
-        .with_child(
-            Tab::new(
-                WIZARD_TAB_ID,
-                Rect::new(4, 3, 44, 5),
-                vec![
-                    TabPage::new("Page 1").with_child(
-                        StaticText::new(
-                            WidgetId::new(741),
-                            Rect::new(0, 0, 42, 3),
-                            "Page 1\nCollect the first pieces of information here.",
-                        )
-                        .with_help_ctx(366),
-                    ),
-                    TabPage::new("Page 2").with_child(
-                        StaticText::new(
-                            WidgetId::new(742),
-                            Rect::new(0, 0, 42, 3),
-                            "Page 2\nThis page is switched in programmatically.",
-                        )
-                        .with_help_ctx(366),
-                    ),
-                    TabPage::new("Page 3").with_child(
-                        StaticText::new(
-                            WidgetId::new(743),
-                            Rect::new(0, 0, 42, 3),
-                            "Page 3\nThe Next button becomes Finish on this step.",
-                        )
-                        .with_help_ctx(366),
-                    ),
-                ],
-            )
-            .with_render_mode(TabRenderMode::Headless)
-            .with_help_ctx(366),
+    let pages = [
+        (
+            741,
+            "Page 1",
+            "Page 1\nCollect the first pieces of information here.",
+        ),
+        (
+            742,
+            "Page 2",
+            "Page 2\nThis page is switched in programmatically.",
+        ),
+        (
+            743,
+            "Page 3",
+            "Page 3\nThe Next button becomes Finish on this step.",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, title, text)| {
+        TabPage::new(title).with_child(
+            BorderBox::column(WidgetId::new(id + 100))
+                .with_child(StaticText::new(WidgetId::new(id), text).with_help_ctx(366)),
         )
-        .with_child(
-            Button::new(
-                WIZARD_PREV_ID,
-                Rect::new(17, 10, 11, 2),
-                "< ~P~rev",
-                CM_DEMO_WIZARD_PREV,
-            )
-            .with_help_ctx(366),
-        )
-        .with_child(
-            Button::new(
-                WIZARD_NEXT_ID,
-                Rect::new(31, 10, 12, 2),
-                "~N~ext >",
-                CM_DEMO_WIZARD_NEXT,
-            )
+    })
+    .collect();
+    let tab = Tab::with_pages(WIZARD_TAB_ID, pages)
+        .with_render_mode(TabRenderMode::Headless)
+        .with_help_ctx(366);
+    let mut buttons = BorderBox::row(WidgetId::new(746)).with_spacing(2);
+    buttons.push_weighted_spacer(WidgetId::new(747), 0, 1);
+    buttons.push_child(
+        Button::new(WIZARD_PREV_ID, "< ~P~rev", CM_DEMO_WIZARD_PREV).with_help_ctx(366),
+    );
+    buttons.push_child(
+        Button::new(WIZARD_NEXT_ID, "~N~ext >", CM_DEMO_WIZARD_NEXT)
             .default()
             .with_help_ctx(366),
+    );
+    let mut content = BorderBox::column(WidgetId::new(748))
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_spacing(1);
+    content.push_layout_child(
+        tab,
+        LayoutChildOptions::default().with_height_constraints(AxisConstraints::flexible(5, 8, 1)),
+    );
+    content.push_child(buttons);
+    Dialog::responsive(WidgetId::new(739), "Wizard Demo")
+        .with_palette_family(fvision::PaletteFamily::Primary)
+        .with_help_ctx(366)
+        .with_width_policy(
+            AxisSizePolicy::new(AxisSizeTarget::Percent(60))
+                .with_minimum(46)
+                .with_maximum(72),
         )
+        .with_height_policy(
+            AxisSizePolicy::new(AxisSizeTarget::Content)
+                .with_minimum(15)
+                .with_maximum(24),
+        )
+        .with_viewport_margin(LayoutInsets::all(1))
+        .with_child(content)
 }
 
 fn update_wizard_state(app: &mut Application, page: usize) {
@@ -1495,187 +1440,167 @@ fn main() -> std::io::Result<()> {
             .with_hint_provider(hint_for_context),
     );
 
-    let first_window = Window::new(
-        WidgetId::new(1),
-        "Secondary Window",
-        Rect::new(4, 2, 32, 10),
-    )
-    .with_palette_family(fvision::PaletteFamily::Secondary)
-    .with_child(StaticText::new(
-        WidgetId::new(2),
-        Rect::new(2, 2, 24, 2),
-        "FV-style secondary window probe.\nPalette-driven passive text.",
-    ))
-    .with_number(1)
-    .with_help_ctx(346);
+    let first_content = BorderBox::column(WidgetId::new(80))
+        .with_padding(LayoutInsets::symmetric(1, 2))
+        .with_child(StaticText::new(
+            WidgetId::new(2),
+            "FV-style secondary window probe.\nPalette-driven passive text.",
+        ));
+    let first_window = Window::responsive(WidgetId::new(1), "Secondary Window")
+        .with_width_policy(
+            AxisSizePolicy::new(AxisSizeTarget::Percent(40))
+                .with_minimum(30)
+                .with_maximum(52),
+        )
+        .with_height_policy(
+            AxisSizePolicy::new(AxisSizeTarget::Content)
+                .with_minimum(10)
+                .with_maximum(16),
+        )
+        .with_viewport_margin(LayoutInsets::all(1))
+        .with_palette_family(fvision::PaletteFamily::Secondary)
+        .with_child(first_content)
+        .with_number(1)
+        .with_help_ctx(346);
 
-    let second_window = EditWindow::from_path(
-        WidgetId::new(3),
-        "Hosted FileEditor",
-        Rect::new(40, 2, 36, 12),
-        &sample_file_path,
-    )?
-    .with_number(2)
-    .with_help_ctx(347);
+    let second_window =
+        EditWindow::from_path_responsive(WidgetId::new(3), "Hosted FileEditor", &sample_file_path)?
+            .with_width_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Percent(45))
+                    .with_minimum(34)
+                    .with_maximum(64),
+            )
+            .with_height_policy(
+                AxisSizePolicy::new(AxisSizeTarget::Percent(50))
+                    .with_minimum(12)
+                    .with_maximum(28),
+            )
+            .with_viewport_margin(LayoutInsets::all(1))
+            .with_number(2)
+            .with_help_ctx(347);
 
-    let tabs = Tab::new(
+    let mut editor_page = BorderBox::column(WidgetId::new(81)).with_spacing(1);
+    editor_page.push_child(
+        StaticText::new(
+            WidgetId::new(51),
+            "Standalone Editor widget.\nThis one is not wrapped in EditWindow.",
+        )
+        .with_help_ctx(342),
+    );
+    editor_page.push_layout_child(
+        Editor::new(
+            WidgetId::new(52),             "fn main() {\n    // struct inside comment stays comment\n    let type_name = \"struct in a string\";\n    let answer = 42;\n    /* block comment\n       struct still comment */\n    struct Demo;\n}",
+        ).with_horizontal_scrollbar().with_vertical_scrollbar()
+            .with_syntax_highlighter(fvision::RustLikeSyntaxHighlighter).with_help_ctx(342),
+        LayoutChildOptions::default().with_height_constraints(AxisConstraints::flexible(5, 8, 1)),
+    );
+    let notes_page = BorderBox::column(WidgetId::new(82)).with_child(
+        EditListBox::new(
+            WidgetId::new(58),
+            [
+                "Alpha item",
+                "Beta item",
+                "Gamma item",
+                "Delta item",
+                "Epsilon item",
+                "Zeta item",
+            ],
+        )
+        .with_vertical_scrollbar()
+        .with_input_validator(InputValidator::filter(
+            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_",
+        ))
+        .with_help_ctx(348),
+    );
+    let mut color_page = BorderBox::grid(WidgetId::new(83), 2).with_spacing(1);
+    color_page.push_layout_child(
+        StaticText::new(WidgetId::new(56), "ColoredText and ParamText playground."),
+        LayoutChildOptions::default().in_grid(0, 0).with_span(1, 2),
+    );
+    let color_rows: [(u16, WidgetNode, WidgetNode); 4] = [
+        (
+            1,
+            StaticText::new(WidgetId::new(57), "$1E:").into(),
+            ColoredText::new(WidgetId::new(66), "\u{3}Status / highlight sample", 0x1E).into(),
+        ),
+        (
+            2,
+            StaticText::new(WidgetId::new(60), "$4F:").into(),
+            ColoredText::new(WidgetId::new(68), "\u{3}Warning / alert sample", 0x4F).into(),
+        ),
+        (
+            3,
+            StaticText::new(WidgetId::new(70), "RGB:").into(),
+            ColoredText::new_with_colors(
+                WidgetId::new(71),
+                "\u{3}Custom RGB sample",
+                fvision::Color::Rgb(0xFF, 0xF0, 0x80),
+                fvision::Color::Rgb(0x20, 0x40, 0x90),
+            )
+            .into(),
+        ),
+        (
+            4,
+            StaticText::new(WidgetId::new(62), "Param:").into(),
+            ParamText::new(WidgetId::new(72), "\u{3}%d samples, %s")
+                .with_params(vec![
+                    ParamTextArg::from(3),
+                    ParamTextArg::from("formatted live"),
+                ])
+                .into(),
+        ),
+    ];
+    for (row, label, value) in color_rows {
+        color_page.push_layout_child(label, LayoutChildOptions::default().in_grid(row, 0));
+        color_page.push_layout_child(value, LayoutChildOptions::default().in_grid(row, 1));
+    }
+    let advanced_page = BorderBox::column(WidgetId::new(84)).with_child(StaticText::new(
+        WidgetId::new(55),
+        "Disabled for state comparison.",
+    ));
+    let query_page = BorderBox::column(WidgetId::new(85))
+        .with_spacing(1)
+        .with_child(
+            StaticText::new(
+                WidgetId::new(75),
+                "Prototype live filter field.\nType to emit CM_FILTER_CHANGED. Esc clears it.",
+            )
+            .with_help_ctx(357),
+        )
+        .with_child(FilterInput::new(WidgetId::new(74), 32).with_help_ctx(357));
+    let tabs = Tab::with_pages(
         WidgetId::new(50),
-        Rect::new(3, 4, 52, 13),
         vec![
             TabPage::new("~E~ditor")
                 .with_default_focus(WidgetId::new(52))
-                .with_child(
-                    StaticText::new(
-                        WidgetId::new(51),
-                        Rect::new(2, 1, 42, 2),
-                        "Standalone Editor widget.\nThis one is not wrapped in EditWindow.",
-                    )
-                    .with_help_ctx(342),
-                )
-                .with_child(
-                    Editor::new(
-                        WidgetId::new(52),
-                        Rect::new(2, 4, 42, 5),
-                        "fn main() {\n    // struct inside comment stays comment\n    let type_name = \"struct in a string\";\n    let answer = 42;\n    /* block comment\n       struct still comment */\n    struct Demo;\n}",
-                    )
-                    .with_horizontal_scrollbar()
-                    .with_vertical_scrollbar()
-                    .with_syntax_highlighter(fvision::RustLikeSyntaxHighlighter)
-                    .with_help_ctx(342),
-                ),
+                .with_child(editor_page),
             TabPage::new("N~o~tes")
                 .with_default_focus(WidgetId::new(58))
-                .with_child(
-                    EditListBox::new(
-                        WidgetId::new(58),
-                        Rect::new(2, 1, 42, 7),
-                        [
-                            "Alpha item",
-                            "Beta item",
-                            "Gamma item",
-                            "Delta item",
-                            "Epsilon item",
-                            "Zeta item",
-                        ],
-                    )
-                    .with_vertical_scrollbar()
-                    .with_input_validator(InputValidator::filter(
-                        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_",
-                    ))
-                    .with_help_ctx(348),
-                ),
-            TabPage::new("Colo~r~")
-                .with_child(
-                    ScrollArea::new(WidgetId::new(73), Rect::new(2, 1, 42, 8))
-                        .with_help_ctx(356)
-                        .with_child(
-                            StaticText::new(
-                                WidgetId::new(56),
-                                Rect::new(0, 0, 38, 2),
-                                "ColoredText and ParamText playground.\nScroll this area if the lower rows are clipped.",
-                            )
-                            .with_help_ctx(356),
-                        )
-                        .with_child(
-                            StaticText::new(WidgetId::new(57), Rect::new(0, 3, 10, 1), "$1E:"),
-                        )
-                        .with_child(
-                            ColoredText::new(
-                                WidgetId::new(66),
-                                Rect::new(11, 3, 29, 1),
-                                "\u{3}Status / highlight sample",
-                                0x1E,
-                            )
-                            .with_help_ctx(356),
-                        )
-                        .with_child(
-                            StaticText::new(WidgetId::new(60), Rect::new(0, 5, 10, 1), "$4F:"),
-                        )
-                        .with_child(
-                            ColoredText::new(
-                                WidgetId::new(68),
-                                Rect::new(11, 5, 29, 1),
-                                "\u{3}Warning / alert sample",
-                                0x4F,
-                            )
-                            .with_help_ctx(356),
-                        )
-                        .with_child(
-                            StaticText::new(WidgetId::new(70), Rect::new(0, 7, 10, 1), "RGB:"),
-                        )
-                        .with_child(
-                            ColoredText::new_with_colors(
-                                WidgetId::new(71),
-                                Rect::new(11, 7, 29, 1),
-                                "\u{3}Custom RGB sample",
-                                fvision::Color::Rgb(0xFF, 0xF0, 0x80),
-                                fvision::Color::Rgb(0x20, 0x40, 0x90),
-                            )
-                            .with_help_ctx(356),
-                        )
-                        .with_child(
-                            StaticText::new(WidgetId::new(62), Rect::new(0, 9, 10, 1), "Param:")
-                                .with_help_ctx(356),
-                        )
-                        .with_child(
-                            ParamText::new(
-                                WidgetId::new(72),
-                                Rect::new(11, 9, 29, 1),
-                                "\u{3}%d samples, %s",
-                            )
-                            .with_params(vec![
-                                ParamTextArg::from(3),
-                                ParamTextArg::from("formatted live"),
-                            ])
-                            .with_help_ctx(356),
-                        )
-                ),
+                .with_child(notes_page),
+            TabPage::new("Colo~r~").with_child(color_page),
             TabPage::new("Ad~v~anced")
                 .with_disabled(true)
-                .with_child(
-                    StaticText::new(
-                        WidgetId::new(55),
-                        Rect::new(2, 2, 28, 1),
-                        "Disabled for state comparison.",
-                    ),
-                ),
+                .with_child(advanced_page),
             TabPage::new("Q~u~ery")
                 .with_default_focus(WidgetId::new(74))
-                .with_child(
-                    StaticText::new(
-                        WidgetId::new(75),
-                        Rect::new(2, 1, 40, 2),
-                        "Prototype live filter field.\nType to emit CM_FILTER_CHANGED. Esc clears it.",
-                    )
-                    .with_help_ctx(357),
-                )
-                .with_child(
-                    FilterInput::new(WidgetId::new(74), Rect::new(2, 4, 42, 1), 32)
-                        .with_help_ctx(357),
-                ),
+                .with_child(query_page),
         ],
     )
     .with_render_mode(TabRenderMode::Compact)
     .with_help_ctx(341);
 
-    let dialog = StatusDialog::new(
-        WidgetId::new(5),
-        "Editor Family Demo",
-        Rect::new(0, 0, 60, 23),
-        SD_ALL_BUTTONS,
-    )
-    .with_palette_family(fvision::PaletteFamily::Primary)
-    .with_help_ctx(320)
-    .with_child(
-        StatusText::new(
-            WidgetId::new(35),
-            Rect::new(3, 2, 52, 1),
-            CommandId::new(300),
-            format!("File editor path: {}", sample_file_path.display()),
+    let dialog = StatusDialog::new(WidgetId::new(5), "Editor Family Demo", SD_ALL_BUTTONS)
+        .with_palette_family(fvision::PaletteFamily::Primary)
+        .with_help_ctx(320)
+        .with_child(
+            StatusText::new(
+                WidgetId::new(35),
+                CommandId::new(300),
+                format!("File editor path: {}", sample_file_path.display()),
+            )
+            .with_help_ctx(324),
         )
-        .with_help_ctx(324),
-    )
-    .with_child(tabs);
+        .with_child(tabs);
 
     app.root_mut().push_child(first_window);
     app.root_mut().push_child(second_window);

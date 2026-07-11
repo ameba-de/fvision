@@ -11,7 +11,7 @@ use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgressBar {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     min: u32,
     max: u32,
@@ -24,7 +24,7 @@ pub struct ProgressBar {
 
 impl ProgressBar {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, min: u32, max: u32) -> Self {
         let theme = Theme::default();
         let mut progress_bar = Self {
             id,
@@ -40,6 +40,11 @@ impl ProgressBar {
         };
         progress_bar.clamp_position();
         progress_bar
+    }
+
+    #[must_use]
+    pub fn new(id: WidgetId, min: u32, max: u32) -> Self {
+        Self::with_bounds(id, Rect::default(), min, max)
     }
 
     #[must_use]

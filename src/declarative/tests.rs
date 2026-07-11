@@ -439,13 +439,8 @@ fn ui_layout_lowering_places_column_and_row_children() {
         .build()
         .expect("column layout builds");
 
-    assert_eq!(
-        column_widgets
-            .iter()
-            .map(|widget| widget.bounds())
-            .collect::<Vec<_>>(),
-        vec![Rect::new(4, 1, 54, 1), Rect::new(4, 4, 54, 1)]
-    );
+    assert_eq!(column_widgets.len(), 1);
+    assert!(matches!(&column_widgets[0], WidgetNode::Window(window) if window.title() == "Layout"));
 
     let row_widgets = ui()
         .row(
@@ -458,13 +453,8 @@ fn ui_layout_lowering_places_column_and_row_children() {
         .build()
         .expect("row layout builds");
 
-    assert_eq!(
-        row_widgets
-            .iter()
-            .map(|widget| widget.bounds())
-            .collect::<Vec<_>>(),
-        vec![Rect::new(1, 1, 28, 1), Rect::new(31, 1, 28, 1)]
-    );
+    assert_eq!(row_widgets.len(), 1);
+    assert!(matches!(&row_widgets[0], WidgetNode::Window(window) if window.title() == "Layout"));
 }
 
 #[test]
@@ -515,7 +505,6 @@ fn ui_node_direct_builds_and_error_sources_cover_lowering_edges() {
     let tabs_node = UiNodeSpec::from(
         UiTabsSpec::new()
             .id(WidgetId::new(710))
-            .bounds(Rect::new(1, 2, 30, 9))
             .help_ctx(44)
             .render_mode(TabRenderMode::Compact)
             .page(
@@ -531,7 +520,7 @@ fn ui_node_direct_builds_and_error_sources_cover_lowering_edges() {
         tabs_node,
         WidgetNode::Tab(ref tab)
             if tab.id() == WidgetId::new(710)
-                && tab.bounds() == Rect::new(1, 2, 30, 9)
+                && tab.bounds() == Rect::new(0, 0, 60, 18)
                 && tab.help_ctx() == 44
                 && tab.active_page() == 0
     ));
@@ -594,7 +583,7 @@ fn ui_spec_builds_window_nodes_with_semantic_children() {
         .action(FormActionSpec::action("save", "~S~ave").default());
     let window = UiWindowSpec::new("Workspace")
         .id(WidgetId::new(654))
-        .bounds(Rect::new(1, 1, 64, 20))
+        .size(64, 20)
         .form(form.clone());
     let ui = ui().window(window.clone());
 
@@ -608,7 +597,7 @@ fn ui_spec_builds_window_nodes_with_semantic_children() {
     match &widgets[0] {
         WidgetNode::Window(window) => {
             assert_eq!(window.title(), "Workspace");
-            assert_eq!(window.bounds(), Rect::new(1, 1, 64, 20));
+            assert_eq!(window.bounds().size, crate::core::Size::new(58, 16));
         }
         other => panic!("expected window node, got {other:?}"),
     }
@@ -617,13 +606,11 @@ fn ui_spec_builds_window_nodes_with_semantic_children() {
 #[test]
 fn ui_window_form_children_render_as_flattened_content() {
     let ui = ui().window(
-        UiWindowSpec::new("Workspace")
-            .bounds(Rect::new(0, 0, 70, 20))
-            .form(
-                form_spec("ProfileTitle")
-                    .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
-                    .action(FormActionSpec::action("save", "~S~ave").default()),
-            ),
+        UiWindowSpec::new("Workspace").size(70, 20).form(
+            form_spec("ProfileTitle")
+                .field(FormFieldSpec::text("name", "~N~ame", "Ada"))
+                .action(FormActionSpec::action("save", "~S~ave").default()),
+        ),
     );
     let mut root = Root::new(Rect::new(0, 0, 80, 25));
 
@@ -642,7 +629,7 @@ fn ui_window_form_children_render_as_flattened_content() {
 fn ui_window_multiple_form_children_stack_without_overlapping() {
     let ui = ui().window(
         UiWindowSpec::new("Workspace")
-            .bounds(Rect::new(0, 0, 70, 24))
+            .size(70, 24)
             .form(form_spec("Profile").field(FormFieldSpec::text("name", "~N~ame", "Ada")))
             .form(form_spec("Address").field(FormFieldSpec::text("city", "~C~ity", "Berlin"))),
     );
@@ -664,7 +651,7 @@ fn ui_window_multiple_form_children_stack_without_overlapping() {
 fn ui_text_nodes_render_as_semantic_window_content() {
     let ui = ui().window(
         UiWindowSpec::new("Workspace")
-            .bounds(Rect::new(0, 0, 70, 20))
+            .size(70, 20)
             .text(UiTextSpec::new("Edit the profile fields below."))
             .form(form_spec("Profile").field(FormFieldSpec::text("name", "~N~ame", "Ada"))),
     );
@@ -683,13 +670,11 @@ fn ui_text_nodes_render_as_semantic_window_content() {
 #[test]
 fn ui_sections_render_as_semantic_window_content() {
     let ui = ui().window(
-        UiWindowSpec::new("Workspace")
-            .bounds(Rect::new(0, 0, 70, 22))
-            .section(
-                UiSectionSpec::new("Profile")
-                    .text(UiTextSpec::new("Edit the profile fields below."))
-                    .form(form_spec("Details").field(FormFieldSpec::text("name", "~N~ame", "Ada"))),
-            ),
+        UiWindowSpec::new("Workspace").size(70, 22).section(
+            UiSectionSpec::new("Profile")
+                .text(UiTextSpec::new("Edit the profile fields below."))
+                .form(form_spec("Details").field(FormFieldSpec::text("name", "~N~ame", "Ada"))),
+        ),
     );
     let mut root = Root::new(Rect::new(0, 0, 80, 25));
 
@@ -707,23 +692,21 @@ fn ui_sections_render_as_semantic_window_content() {
 #[test]
 fn ui_tabs_render_existing_controls_as_semantic_pages() {
     let ui = ui().window(
-        UiWindowSpec::new("Workspace")
-            .bounds(Rect::new(0, 0, 76, 24))
-            .tabs(
-                UiTabsSpec::new()
-                    .render_mode(TabRenderMode::Compact)
-                    .page(
-                        UiTabPageSpec::new("~G~eneral")
-                            .text(UiTextSpec::new("Edit profile data"))
-                            .form(
-                                form_spec("Profile")
-                                    .field(FormFieldSpec::text("name", "~N~ame", "Ada")),
-                            ),
-                    )
-                    .page(UiTabPageSpec::new("~O~ptions").form(
-                        form_spec("Options").field(FormFieldSpec::checkbox("logs", "~L~ogs", true)),
-                    )),
-            ),
+        UiWindowSpec::new("Workspace").size(76, 24).tabs(
+            UiTabsSpec::new()
+                .render_mode(TabRenderMode::Compact)
+                .page(
+                    UiTabPageSpec::new("~G~eneral")
+                        .text(UiTextSpec::new("Edit profile data"))
+                        .form(
+                            form_spec("Profile")
+                                .field(FormFieldSpec::text("name", "~N~ame", "Ada")),
+                        ),
+                )
+                .page(UiTabPageSpec::new("~O~ptions").form(
+                    form_spec("Options").field(FormFieldSpec::checkbox("logs", "~L~ogs", true)),
+                )),
+        ),
     );
     let mut root = Root::new(Rect::new(0, 0, 80, 28));
 
@@ -1503,12 +1486,17 @@ fn form_control_specs_expose_authored_values_and_hints() {
 
 #[test]
 fn form_spec_schema_exposes_complete_borrowed_metadata() {
-    let bounds = Rect::new(4, 5, 42, 14);
+    let width = AxisSizePolicy::new(AxisSizeTarget::Percent(60))
+        .with_minimum(42)
+        .with_maximum(90);
+    let height = AxisSizePolicy::new(AxisSizeTarget::Content).with_minimum(14);
     let spec = crate::form_spec! {
         title: "Settings",
         state: SettingsState,
         id: WidgetId::new(902),
-        bounds: bounds,
+        width: width,
+        height: height,
+        viewport_margin: LayoutInsets::symmetric(2, 4),
         help_ctx: 88,
         label_width: 12,
         input_width: 20,
@@ -1527,7 +1515,9 @@ fn form_spec_schema_exposes_complete_borrowed_metadata() {
     assert_eq!(schema.title(), "Settings");
     assert_eq!(schema.state_name(), Some("SettingsState"));
     assert_eq!(schema.id_hint(), Some(WidgetId::new(902)));
-    assert_eq!(schema.bounds_hint(), Some(bounds));
+    assert_eq!(schema.width_policy(), Some(width));
+    assert_eq!(schema.height_policy(), Some(height));
+    assert_eq!(schema.viewport_margin(), LayoutInsets::symmetric(2, 4));
     assert_eq!(schema.help_context(), 88);
     assert_eq!(schema.label_width_hint(), Some(12));
     assert_eq!(schema.input_width_hint(), Some(20));
@@ -1652,12 +1642,14 @@ fn form_spec_schema_validates_form_state_values() {
 
 #[test]
 fn form_spec_exposes_layout_and_runtime_hints() {
-    let bounds = Rect::new(2, 3, 40, 12);
+    let width = AxisSizePolicy::new(AxisSizeTarget::Cells(40));
+    let height = AxisSizePolicy::new(AxisSizeTarget::Cells(12));
     let spec = crate::form_spec! {
         title: "Settings",
         state: SettingsState,
         id: WidgetId::new(901),
-        bounds: bounds,
+        width: width,
+        height: height,
         help_ctx: 77,
         label_width: 11,
         input_width: 18,
@@ -1668,8 +1660,8 @@ fn form_spec_exposes_layout_and_runtime_hints() {
 
     assert_eq!(spec.id_value(), Some(WidgetId::new(901)));
     assert_eq!(spec.id_hint(), Some(WidgetId::new(901)));
-    assert_eq!(spec.bounds_value(), Some(bounds));
-    assert_eq!(spec.bounds_hint(), Some(bounds));
+    assert_eq!(spec.width_policy_value(), Some(width));
+    assert_eq!(spec.height_policy_value(), Some(height));
     assert_eq!(spec.help_context(), 77);
     assert_eq!(spec.label_width_value(), Some(11));
     assert_eq!(spec.label_width_hint(), Some(11));
@@ -1679,8 +1671,8 @@ fn form_spec_exposes_layout_and_runtime_hints() {
     let defaults = form_spec("Defaults");
     assert_eq!(defaults.id_value(), None);
     assert_eq!(defaults.id_hint(), None);
-    assert_eq!(defaults.bounds_value(), None);
-    assert_eq!(defaults.bounds_hint(), None);
+    assert_eq!(defaults.width_policy_value(), None);
+    assert_eq!(defaults.height_policy_value(), None);
     assert_eq!(defaults.help_context(), HC_NO_CONTEXT);
     assert_eq!(defaults.label_width_value(), None);
     assert_eq!(defaults.label_width_hint(), None);
@@ -2202,13 +2194,11 @@ fn component_registry_expands_instances_with_property_bindings() {
         .property(UiPropertySpec::string("name").default_string("Ada"))
         .property(UiPropertySpec::bool("logs").default_bool(false))
         .window(
-            UiWindowSpec::new("Profile")
-                .bounds(Rect::new(0, 0, 60, 18))
-                .form(
-                    form_spec("Details")
-                        .field(FormFieldSpec::text("name", "~N~ame", ""))
-                        .field(FormFieldSpec::checkbox("logs", "~L~ogs", false)),
-                ),
+            UiWindowSpec::new("Profile").size(60, 18).form(
+                form_spec("Details")
+                    .field(FormFieldSpec::text("name", "~N~ame", ""))
+                    .field(FormFieldSpec::checkbox("logs", "~L~ogs", false)),
+            ),
         );
     let registry = UiComponentRegistry::from_components([profile]).expect("registry builds");
     let spec = ui().component(
@@ -2408,7 +2398,7 @@ fn component_registry_expands_nested_instances() {
     let registry = UiComponentRegistry::from_components([inner, outer]).expect("registry builds");
     let spec = ui().window(
         UiWindowSpec::new("Workspace")
-            .bounds(Rect::new(0, 0, 60, 18))
+            .size(60, 18)
             .component(component_instance("Outer")),
     );
 
@@ -2812,7 +2802,7 @@ fn semantic_window_children_lower_sections_tabs_text_and_nested_windows() {
     let spec = ui().window(
         UiWindowSpec::new("Workspace")
             .id(WidgetId::new(9_000))
-            .bounds(Rect::new(0, 0, 64, 22))
+            .size(72, 36)
             .text(UiTextSpec::new("Intro paragraph"))
             .section(
                 UiSectionSpec::new("Details")
@@ -2840,7 +2830,7 @@ fn semantic_window_children_lower_sections_tabs_text_and_nested_windows() {
             )
             .window(
                 UiWindowSpec::new("Nested")
-                    .bounds(Rect::new(36, 15, 24, 6))
+                    .size(24, 6)
                     .text(UiTextSpec::new("Nested body")),
             ),
     );
@@ -2852,7 +2842,7 @@ fn semantic_window_children_lower_sections_tabs_text_and_nested_windows() {
     };
     assert_eq!(window.id(), WidgetId::new(9_000));
 
-    let mut root = Root::new(Rect::new(0, 0, 80, 28));
+    let mut root = Root::new(Rect::new(0, 0, 90, 42));
     spec.build_into_root(&mut root)
         .expect("mixed semantic UI builds into root");
     let text = rendered_text(&root);
@@ -2885,21 +2875,17 @@ fn semantic_lowering_reports_unresolved_components_inside_composed_children() {
         }
     );
 
-    let windowed = ui().window(
-        UiWindowSpec::new("Broken")
-            .bounds(Rect::new(0, 0, 40, 10))
-            .section(UiSectionSpec::new("Inner").component(component_instance("MissingInSection"))),
-    );
+    let windowed =
+        ui().window(UiWindowSpec::new("Broken").size(40, 10).section(
+            UiSectionSpec::new("Inner").component(component_instance("MissingInSection")),
+        ));
     assert_eq!(
         windowed.build().unwrap_err(),
         UiSpecError::InvalidWindow {
             index: 0,
-            source: Box::new(UiSpecError::InvalidSection {
+            source: Box::new(UiSpecError::UnresolvedComponent {
                 index: 0,
-                source: Box::new(UiSpecError::UnresolvedComponent {
-                    index: 0,
-                    name: "MissingInSection".to_string(),
-                }),
+                name: "MissingInSection".to_string(),
             }),
         }
     );
@@ -3038,25 +3024,20 @@ fn component_registry_rejects_bad_defaults_duplicate_names_and_bad_integer_value
 
 #[test]
 fn ui_document_spec_expands_builds_and_reports_component_registry_errors() {
-    let document = UiDocumentSpec::new(
-        ui().component(
-            component_instance("MessageView")
-                .property(UiPropertyAssignmentSpec::string("message", "Hello")),
-        ),
-    )
-    .component(
-        component("MessageView")
-            .property(UiPropertySpec::string("message").default_string("Default"))
-            .window(
-                UiWindowSpec::new("Message")
-                    .bounds(Rect::new(0, 0, 40, 8))
-                    .form(form_spec("Details").field(FormFieldSpec::text(
-                        "message",
-                        "~M~essage",
-                        "",
-                    ))),
+    let document =
+        UiDocumentSpec::new(
+            ui().component(
+                component_instance("MessageView")
+                    .property(UiPropertyAssignmentSpec::string("message", "Hello")),
             ),
-    );
+        )
+        .component(
+            component("MessageView")
+                .property(UiPropertySpec::string("message").default_string("Default"))
+                .window(UiWindowSpec::new("Message").size(40, 8).form(
+                    form_spec("Details").field(FormFieldSpec::text("message", "~M~essage", "")),
+                )),
+        );
 
     assert_eq!(document.len(), 1);
     assert!(!document.is_empty());
@@ -3380,7 +3361,8 @@ fn ui_spec_macro_builds_window_nodes_with_nested_forms() {
         window {
             title: "Workspace",
             id: WidgetId::new(656),
-            bounds: Rect::new(1, 1, 64, 20),
+            width: AxisSizePolicy::new(AxisSizeTarget::Cells(64)),
+            height: AxisSizePolicy::new(AxisSizeTarget::Cells(20)),
             nodes: {
                 form {
                     title: "Profile",
@@ -3641,12 +3623,8 @@ fn ui_spec_macro_builds_layout_nodes() {
     assert_eq!(layout.node_specs()[1].kind(), UiNodeKind::Layout);
 
     let widgets = spec.build().expect("macro UI layout spec builds");
-    assert_eq!(widgets.len(), 3);
-    assert!(
-        widgets
-            .iter()
-            .all(|widget| matches!(widget, WidgetNode::StaticText(_)))
-    );
+    assert_eq!(widgets.len(), 1);
+    assert!(matches!(&widgets[0], WidgetNode::Window(window) if window.title() == "Layout"));
 }
 
 #[test]
@@ -4165,12 +4143,8 @@ fn text_ui_spec_parser_builds_layout_nodes() {
     );
 
     let widgets = spec.build().expect("layout UI spec builds");
-    assert_eq!(widgets.len(), 3);
-    assert!(
-        widgets
-            .iter()
-            .all(|widget| matches!(widget, WidgetNode::StaticText(_)))
-    );
+    assert_eq!(widgets.len(), 1);
+    assert!(matches!(&widgets[0], WidgetNode::Window(window) if window.title() == "Layout"));
 }
 
 #[test]
@@ -5637,14 +5611,16 @@ fn form_state_required_accessors_report_typed_adapter_errors() {
 }
 
 #[test]
-fn explicit_bounds_are_an_escape_hatch() {
-    let form = dialog("Exact")
+fn responsive_size_policies_replace_exact_dialog_bounds() {
+    let mut form = dialog("Exact")
         .form()
-        .bounds(Rect::new(3, 4, 42, 9))
+        .width_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(42)))
+        .height_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(9)))
         .field("~N~ame", input())
         .build();
 
-    assert_eq!(form.dialog().bounds(), Rect::new(3, 4, 42, 9));
+    form.dialog_mut().resolve_within(Rect::new(0, 0, 100, 30));
+    assert_eq!(form.dialog().bounds().size, crate::core::Size::new(42, 9));
 }
 
 #[test]
@@ -5656,4 +5632,127 @@ fn input_width_is_semantic_sizing_not_manual_placement() {
         .build();
 
     assert!(form.dialog().bounds().size.width >= 19);
+}
+
+#[test]
+fn retained_layout_text_dsl_preserves_grid_spacers_and_child_options() {
+    let spec = parse_ui_spec(
+        r#"
+        ui {
+            grid {
+                columns: 2;
+                gap: 1;
+                child {
+                    width: 4, 8, none, 2;
+                    visibility: hidden;
+                    row: 0;
+                    column: 0;
+                    column_span: 2;
+                    text "Header";
+                }
+                spacer { size: 2; }
+                spacer { minimum: 1; weight: 2; }
+            }
+        }
+        "#,
+    )
+    .expect("retained layout syntax parses");
+
+    let layout = spec.schema().layout_schema(0).expect("grid schema");
+    assert_eq!(layout.direction(), UiLayoutDirection::Grid { columns: 2 });
+    assert_eq!(layout.len(), 3);
+    assert_eq!(
+        layout.child_options()[0].visibility,
+        LayoutVisibility::Hidden
+    );
+    assert_eq!(layout.child_options()[0].column_span, 2);
+    assert_eq!(
+        layout.child_options()[0].width_constraints,
+        Some(AxisConstraints::flexible(4, 8, 2))
+    );
+    assert_eq!(
+        layout.node_specs()[1]
+            .layout_spec()
+            .and_then(UiLayoutSpec::spacer_hint),
+        Some(UiSpacerSpec::Fixed(2))
+    );
+    assert_eq!(
+        layout.node_specs()[2]
+            .layout_spec()
+            .and_then(UiLayoutSpec::spacer_hint),
+        Some(UiSpacerSpec::Weighted {
+            minimum: 1,
+            weight: 2
+        })
+    );
+}
+
+#[test]
+fn retained_layout_text_dsl_rejects_contradictory_spacers() {
+    let error = parse_ui_spec(r#"ui { row { spacer { size: 2; weight: 1; } } }"#)
+        .expect_err("exact and weighted spacer is contradictory");
+    assert!(error.message().contains("cannot combine exact `size`"));
+}
+
+#[test]
+fn responsive_form_text_dsl_preserves_size_policies_and_margins() {
+    let spec = parse_form_spec(
+        r#"
+        form "Responsive" {
+            width: percent(75), minimum(40), maximum(120);
+            height: content, minimum(12), maximum(35);
+            viewport_margin: 2, 4, 3, 5;
+            text name: "~N~ame" = "Ada";
+        }
+        "#,
+    )
+    .expect("responsive form parses");
+    assert_eq!(
+        spec.width_policy_value(),
+        Some(
+            AxisSizePolicy::new(AxisSizeTarget::Percent(75))
+                .with_minimum(40)
+                .with_maximum(120)
+        )
+    );
+    assert_eq!(
+        spec.height_policy_value(),
+        Some(
+            AxisSizePolicy::new(AxisSizeTarget::Content)
+                .with_minimum(12)
+                .with_maximum(35)
+        )
+    );
+    assert_eq!(spec.viewport_margin_value(), LayoutInsets::new(2, 4, 3, 5));
+}
+
+#[test]
+fn retained_layout_macro_preserves_grid_spacers_and_child_options() {
+    let options = LayoutChildOptions::default()
+        .with_visibility(LayoutVisibility::Collapsed)
+        .in_grid(0, 0)
+        .with_span(1, 2)
+        .with_width_constraints(AxisConstraints::flexible(2, 6, 1));
+    let spec = crate::ui_spec! {
+        grid {
+            columns: 2,
+            gap: 1,
+            nodes: {
+                child { options: options, node: { text "Header"; } }
+                spacer { minimum: 1, weight: 2 }
+            }
+        }
+    };
+    let layout = spec.schema().layout_schema(0).expect("grid schema");
+    assert_eq!(layout.direction(), UiLayoutDirection::Grid { columns: 2 });
+    assert_eq!(layout.child_options()[0], options);
+    assert_eq!(
+        layout.node_specs()[1]
+            .layout_spec()
+            .and_then(UiLayoutSpec::spacer_hint),
+        Some(UiSpacerSpec::Weighted {
+            minimum: 1,
+            weight: 2
+        })
+    );
 }

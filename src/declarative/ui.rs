@@ -144,18 +144,12 @@ impl UiSpec {
                     next_text_y += i32::from(height);
                 }
                 UiNodeSpec::Layout(layout) => {
-                    let (children, used_height) = layout
-                        .build_as_children(
-                            DEFAULT_WINDOW_BOUNDS,
-                            next_text_y,
-                            default_layout_id(index),
-                        )
-                        .map_err(|source| UiSpecError::InvalidLayout {
+                    widgets.push(layout.build_as_window(default_layout_id(index)).map_err(
+                        |source| UiSpecError::InvalidLayout {
                             index,
                             source: Box::new(source),
-                        })?;
-                    widgets.extend(children);
-                    next_text_y += i32::from(used_height);
+                        },
+                    )?);
                 }
                 other => widgets.push(other.build_at(index)?),
             }
@@ -669,6 +663,14 @@ pub enum UiNodeKind {
 pub enum UiLayoutDirection {
     Column,
     Row,
+    Grid { columns: u16 },
+}
+
+/// Empty main-axis space inside a semantic row or column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiSpacerSpec {
+    Fixed(u16),
+    Weighted { minimum: u16, weight: u16 },
 }
 
 /// Cross-axis alignment inside a semantic layout container.
@@ -751,7 +753,9 @@ pub struct UiLayoutSpec {
     pub(super) gap: u16,
     pub(super) padding: UiPadding,
     pub(super) alignment: UiLayoutAlignment,
+    pub(super) spacer: Option<UiSpacerSpec>,
     pub(super) nodes: Vec<UiNodeSpec>,
+    pub(super) child_options: Vec<LayoutChildOptions>,
 }
 
 impl UiLayoutSpec {
@@ -763,7 +767,9 @@ impl UiLayoutSpec {
             gap: 0,
             padding: UiPadding::ZERO,
             alignment: UiLayoutAlignment::Stretch,
+            spacer: None,
             nodes: Vec::new(),
+            child_options: Vec::new(),
         }
     }
 
@@ -771,6 +777,30 @@ impl UiLayoutSpec {
     pub const fn direction(mut self, direction: UiLayoutDirection) -> Self {
         self.direction = direction;
         self
+    }
+
+    #[must_use]
+    pub const fn grid(columns: u16) -> Self {
+        Self::new(UiLayoutDirection::Grid {
+            columns: if columns == 0 { 1 } else { columns },
+        })
+    }
+
+    #[must_use]
+    pub const fn fixed_spacer(size: u16) -> Self {
+        let mut spacer = Self::new(UiLayoutDirection::Column);
+        spacer.spacer = Some(UiSpacerSpec::Fixed(size));
+        spacer
+    }
+
+    #[must_use]
+    pub const fn weighted_spacer(minimum: u16, weight: u16) -> Self {
+        let mut spacer = Self::new(UiLayoutDirection::Column);
+        spacer.spacer = Some(UiSpacerSpec::Weighted {
+            minimum,
+            weight: if weight == 0 { 1 } else { weight },
+        });
+        spacer
     }
 
     #[must_use]
@@ -810,12 +840,23 @@ impl UiLayoutSpec {
     #[must_use]
     pub fn node(mut self, node: UiNodeSpec) -> Self {
         self.nodes.push(node);
+        self.child_options.push(LayoutChildOptions::default());
+        self
+    }
+
+    /// Adds a child with explicit constraints, visibility, or grid placement.
+    #[must_use]
+    pub fn constrained_node(mut self, node: UiNodeSpec, options: LayoutChildOptions) -> Self {
+        self.nodes.push(node);
+        self.child_options.push(options);
         self
     }
 
     #[must_use]
     pub fn nodes(mut self, nodes: impl IntoIterator<Item = UiNodeSpec>) -> Self {
-        self.nodes.extend(nodes);
+        for node in nodes {
+            self = self.node(node);
+        }
         self
     }
 
@@ -890,8 +931,18 @@ impl UiLayoutSpec {
     }
 
     #[must_use]
+    pub const fn spacer_hint(&self) -> Option<UiSpacerSpec> {
+        self.spacer
+    }
+
+    #[must_use]
     pub fn node_specs(&self) -> &[UiNodeSpec] {
         &self.nodes
+    }
+
+    #[must_use]
+    pub fn child_options(&self) -> &[LayoutChildOptions] {
+        &self.child_options
     }
 
     #[must_use]
@@ -941,6 +992,9 @@ impl UiLayoutSpec {
     }
 
     pub fn validate(&self) -> Result<(), UiSpecError> {
+        if self.spacer.is_some() {
+            return Ok(());
+        }
         for (index, node) in self.nodes.iter().enumerate() {
             node.validate_at(index)?;
         }
@@ -963,6 +1017,22 @@ impl UiLayoutSpec {
                     .max()
                     .unwrap_or(1)
             }
+            UiLayoutDirection::Grid { columns } => {
+                let columns = columns.max(1);
+                let rows = (self.nodes.len() as u16).saturating_add(columns - 1) / columns;
+                let slot_width = inner_width
+                    .saturating_sub(self.gap.saturating_mul(columns.saturating_sub(1)))
+                    / columns;
+                let tallest = self
+                    .nodes
+                    .iter()
+                    .map(|node| preferred_semantic_node_height(node, slot_width.max(1)))
+                    .max()
+                    .unwrap_or(1);
+                tallest
+                    .saturating_mul(rows.max(1))
+                    .saturating_add(self.gap.saturating_mul(rows.saturating_sub(1)))
+            }
         };
         content_height
             .saturating_add(self.padding.vertical())
@@ -974,119 +1044,57 @@ impl UiLayoutSpec {
         let base_id = self.id.unwrap_or(default_id);
         let bounds = DEFAULT_WINDOW_BOUNDS;
         let mut window = Window::new(base_id, "Layout", bounds);
-        self.build_into_window_at(
-            &mut window,
-            bounds,
-            SemanticLayoutArea::new(0, bounds.size.width),
-            2,
-            base_id,
-        )?;
+        window.push_child(self.build_retained(base_id)?);
         Ok(window.into())
     }
 
-    pub(super) fn build_as_children(
-        self,
-        bounds: Rect,
-        start_y: i32,
-        default_id: WidgetId,
-    ) -> Result<(Vec<WidgetNode>, u16), UiSpecError> {
+    pub(super) fn build_retained(self, default_id: WidgetId) -> Result<WidgetNode, UiSpecError> {
         self.validate()?;
-        let mut children = Vec::new();
         let base_id = self.id.unwrap_or(default_id);
-        let used_height = self.build_into_children_at(
-            &mut children,
-            bounds,
-            SemanticLayoutArea::new(0, bounds.size.width),
-            start_y,
-            base_id,
-        )?;
-        Ok((children, used_height))
-    }
-
-    pub(super) fn build_into_window_at(
-        self,
-        window: &mut Window,
-        bounds: Rect,
-        area: SemanticLayoutArea,
-        start_y: i32,
-        default_id: WidgetId,
-    ) -> Result<u16, UiSpecError> {
-        self.build_with_target(bounds, area, start_y, default_id, |node, slot, y, id| {
-            build_semantic_nodes_into_window_at(vec![node], window, bounds, slot, y, id, 0)
-        })
-    }
-
-    pub(super) fn build_into_children_at(
-        self,
-        children: &mut Vec<WidgetNode>,
-        bounds: Rect,
-        area: SemanticLayoutArea,
-        start_y: i32,
-        default_id: WidgetId,
-    ) -> Result<u16, UiSpecError> {
-        self.build_with_target(bounds, area, start_y, default_id, |node, slot, y, id| {
-            build_semantic_nodes_into_children_at(vec![node], children, bounds, slot, y, id, 0)
-        })
-    }
-
-    fn build_with_target<F>(
-        self,
-        bounds: Rect,
-        area: SemanticLayoutArea,
-        start_y: i32,
-        default_id: WidgetId,
-        mut build_node: F,
-    ) -> Result<u16, UiSpecError>
-    where
-        F: FnMut(UiNodeSpec, SemanticLayoutArea, i32, WidgetId) -> Result<i32, UiSpecError>,
-    {
-        let base_id = self.id.unwrap_or(default_id);
-        let padded = area.padded(self.padding);
-        let content_y = start_y + i32::from(self.padding.top());
-        let used = match self.direction {
-            UiLayoutDirection::Column => {
-                let mut next_y = content_y;
-                for (index, node) in self.nodes.into_iter().enumerate() {
-                    if index > 0 {
-                        next_y += i32::from(self.gap);
+        let mut layout = match self.direction {
+            UiLayoutDirection::Column => BorderBox::column(base_id),
+            UiLayoutDirection::Row => BorderBox::row(base_id),
+            UiLayoutDirection::Grid { columns } => BorderBox::grid(base_id, columns),
+        }
+        .with_spacing(self.gap)
+        .with_padding(LayoutInsets::new(
+            self.padding.top(),
+            self.padding.right(),
+            self.padding.bottom(),
+            self.padding.left(),
+        ))
+        .with_cross_alignment(match self.alignment {
+            UiLayoutAlignment::Start => LayoutAlignment::Start,
+            UiLayoutAlignment::Center => LayoutAlignment::Center,
+            UiLayoutAlignment::End => LayoutAlignment::End,
+            UiLayoutAlignment::Stretch => LayoutAlignment::Stretch,
+        });
+        for (index, (node, options)) in self.nodes.into_iter().zip(self.child_options).enumerate() {
+            if let UiNodeSpec::Layout(spacer) = &node
+                && let Some(spacer) = spacer.spacer_hint()
+            {
+                match spacer {
+                    UiSpacerSpec::Fixed(size) => {
+                        layout.push_fixed_spacer(child_layout_id(base_id, index), size)
                     }
-                    let width = match self.alignment {
-                        UiLayoutAlignment::Stretch => padded.width,
-                        _ => preferred_semantic_node_width(&node, padded.width),
-                    };
-                    let slot = padded.aligned(width, self.alignment);
-                    let next = build_node(node, slot, next_y, child_layout_id(base_id, index))?;
-                    next_y = next;
+                    UiSpacerSpec::Weighted { minimum, weight } => layout.push_weighted_spacer(
+                        child_layout_id(base_id, index),
+                        minimum,
+                        weight,
+                    ),
                 }
-                height_between(start_y, next_y) + self.padding.bottom()
+                continue;
             }
-            UiLayoutDirection::Row => {
-                let count = self.nodes.len();
-                if count == 0 {
-                    self.padding.vertical().max(1)
-                } else {
-                    let total_gap = self.gap.saturating_mul(count.saturating_sub(1) as u16);
-                    let available = padded.width.saturating_sub(total_gap).max(1);
-                    let base_width = available / count as u16;
-                    let mut remainder = available % count as u16;
-                    let mut x = padded.x;
-                    let mut max_bottom = content_y;
-                    for (index, node) in self.nodes.into_iter().enumerate() {
-                        let extra = u16::from(remainder > 0);
-                        remainder = remainder.saturating_sub(extra);
-                        let slot_width = base_width.saturating_add(extra).max(1);
-                        let slot = SemanticLayoutArea::new(x, slot_width);
-                        let next =
-                            build_node(node, slot, content_y, child_layout_id(base_id, index))?;
-                        max_bottom = max_bottom.max(next);
-                        x += i32::from(slot_width.saturating_add(self.gap));
-                    }
-                    height_between(start_y, max_bottom) + self.padding.bottom()
-                }
-            }
-        };
-        let _ = bounds;
-        Ok(used)
+            layout.push_layout_child(
+                build_retained_node(node, child_layout_id(base_id, index), index)?,
+                options,
+            );
+        }
+        let preferred = layout
+            .measure(MeasureContext::new(DEFAULT_WINDOW_BOUNDS.size))
+            .preferred_size();
+        layout.arrange_in(Rect::new(0, 0, preferred.width, preferred.height));
+        Ok(layout.into())
     }
 
     fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
@@ -1115,6 +1123,77 @@ impl Default for UiLayoutSpec {
     fn default() -> Self {
         Self::new(UiLayoutDirection::Column)
     }
+}
+
+fn build_retained_node(
+    node: UiNodeSpec,
+    default_id: WidgetId,
+    index: usize,
+) -> Result<WidgetNode, UiSpecError> {
+    match node {
+        UiNodeSpec::ChildrenSlot => Err(UiSpecError::UnresolvedChildrenSlot { index }),
+        UiNodeSpec::Component(component) => Err(UiSpecError::UnresolvedComponent {
+            index,
+            name: component.name().to_string(),
+        }),
+        UiNodeSpec::Form(form) => form
+            .build_retained_layout()
+            .map(WidgetNode::from)
+            .map_err(|source| UiSpecError::InvalidForm { index, source }),
+        UiNodeSpec::Layout(layout) => {
+            layout
+                .build_retained(default_id)
+                .map_err(|source| UiSpecError::InvalidLayout {
+                    index,
+                    source: Box::new(source),
+                })
+        }
+        UiNodeSpec::Section(section) => build_retained_section(section, default_id, index),
+        UiNodeSpec::Tabs(tabs) => {
+            let width = DEFAULT_WINDOW_BOUNDS.size.width;
+            let height = tabs.preferred_height(width);
+            tabs.build_with_bounds(default_id, Rect::new(0, 0, width, height))
+                .map_err(|source| UiSpecError::InvalidTabs {
+                    index,
+                    source: Box::new(source),
+                })
+        }
+        UiNodeSpec::Text(text) => {
+            Ok(StaticText::with_bounds(default_id, Rect::default(), text.text).into())
+        }
+        UiNodeSpec::Window(window) => window.build().map_err(|source| UiSpecError::InvalidWindow {
+            index,
+            source: Box::new(source),
+        }),
+    }
+}
+
+fn build_retained_section(
+    section: UiSectionSpec,
+    default_id: WidgetId,
+    index: usize,
+) -> Result<WidgetNode, UiSpecError> {
+    section
+        .validate()
+        .map_err(|source| UiSpecError::InvalidSection {
+            index,
+            source: Box::new(source),
+        })?;
+    let base_id = section.id.unwrap_or(default_id);
+    let mut layout = BorderBox::column(base_id).with_spacing(1);
+    layout.push_child(StaticText::with_bounds(
+        child_text_id(base_id, 0),
+        Rect::default(),
+        section.title,
+    ));
+    for (child_index, node) in section.nodes.into_iter().enumerate() {
+        layout.push_child(build_retained_node(
+            node,
+            child_layout_id(base_id, child_index + 1),
+            child_index,
+        )?);
+    }
+    Ok(layout.into())
 }
 
 /// A passive semantic text node in a [`UiSpec`].
@@ -1154,7 +1233,7 @@ impl UiTextSpec {
     }
 
     pub(super) fn build_with_bounds(self, default_id: WidgetId, bounds: Rect) -> WidgetNode {
-        StaticText::new(self.id.unwrap_or(default_id), bounds, self.text).into()
+        StaticText::with_bounds(self.id.unwrap_or(default_id), bounds, self.text).into()
     }
 }
 
@@ -1312,31 +1391,15 @@ impl UiSectionSpec {
         let base_id = self.id.unwrap_or(default_id);
         let bounds = DEFAULT_WINDOW_BOUNDS;
         let mut window = Window::new(base_id, self.title, bounds);
-        build_semantic_nodes_into_window(self.nodes, &mut window, bounds, 2, base_id)?;
-        Ok(window.into())
-    }
-
-    pub(super) fn build_into_window_at(
-        self,
-        window: &mut Window,
-        bounds: Rect,
-        area: SemanticLayoutArea,
-        start_y: i32,
-        default_id: WidgetId,
-    ) -> Result<u16, UiSpecError> {
-        self.validate()?;
-        let base_id = self.id.unwrap_or(default_id);
-        let width = area.width.saturating_sub(4).max(1);
-        let title = UiTextSpec::new(self.title);
-        let height = title.preferred_height(width);
         window.push_child(
-            title.build_with_bounds(base_id, Rect::new(area.x + 2, start_y, width, height)),
+            UiLayoutSpec::new(UiLayoutDirection::Column)
+                .id(child_layout_id(base_id, 0))
+                .padding(UiPadding::symmetric(1, 2))
+                .gap(1)
+                .nodes(self.nodes)
+                .build_retained(child_layout_id(base_id, 0))?,
         );
-        let content_y = start_y + i32::from(height) + 1;
-        let next_y = build_semantic_nodes_into_window_at(
-            self.nodes, window, bounds, area, content_y, base_id, 1,
-        )?;
-        Ok(height_between(start_y, next_y))
+        Ok(window.into())
     }
 
     fn with_tracked_action_commands(mut self) -> Result<Self, UiSpecError> {
@@ -1369,7 +1432,6 @@ impl UiSectionSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiTabsSpec {
     pub(super) id: Option<WidgetId>,
-    pub(super) bounds: Option<Rect>,
     pub(super) help_ctx: HelpContext,
     pub(super) render_mode: TabRenderMode,
     pub(super) pages: Vec<UiTabPageSpec>,
@@ -1380,7 +1442,6 @@ impl UiTabsSpec {
     pub const fn new() -> Self {
         Self {
             id: None,
-            bounds: None,
             help_ctx: HC_NO_CONTEXT,
             render_mode: TabRenderMode::Wide,
             pages: Vec::new(),
@@ -1390,12 +1451,6 @@ impl UiTabsSpec {
     #[must_use]
     pub const fn id(mut self, id: WidgetId) -> Self {
         self.id = Some(id);
-        self
-    }
-
-    #[must_use]
-    pub const fn bounds(mut self, bounds: Rect) -> Self {
-        self.bounds = Some(bounds);
         self
     }
 
@@ -1431,11 +1486,6 @@ impl UiTabsSpec {
     #[must_use]
     pub const fn id_hint(&self) -> Option<WidgetId> {
         self.id
-    }
-
-    #[must_use]
-    pub const fn bounds_hint(&self) -> Option<Rect> {
-        self.bounds
     }
 
     #[must_use]
@@ -1517,22 +1567,17 @@ impl UiTabsSpec {
     }
 
     pub(super) fn preferred_height(&self, width: u16) -> u16 {
-        self.bounds.map_or_else(
-            || {
-                let body_width = width.saturating_sub(2).max(1);
-                let body_height = self
-                    .pages
-                    .iter()
-                    .map(|page| page.preferred_body_height(body_width))
-                    .max()
-                    .unwrap_or(1);
-                TAB_HEADER_HEIGHT
-                    .saturating_add(1)
-                    .saturating_add(body_height)
-                    .max(6)
-            },
-            |bounds| bounds.size.height,
-        )
+        let body_width = width.saturating_sub(2).max(1);
+        let body_height = self
+            .pages
+            .iter()
+            .map(|page| page.preferred_body_height(body_width))
+            .max()
+            .unwrap_or(1);
+        TAB_HEADER_HEIGHT
+            .saturating_add(1)
+            .saturating_add(body_height)
+            .max(6)
     }
 
     pub(super) fn build_with_bounds(
@@ -1542,7 +1587,7 @@ impl UiTabsSpec {
     ) -> Result<WidgetNode, UiSpecError> {
         self.validate()?;
         let id = self.id.unwrap_or(default_id);
-        let bounds = self.bounds.unwrap_or(default_bounds);
+        let bounds = default_bounds;
         let body_bounds = Rect::new(
             0,
             0,
@@ -1773,8 +1818,6 @@ impl UiTabPageSpec {
 
     fn build(self, bounds: Rect, base_id: WidgetId) -> Result<TabPage, UiSpecError> {
         self.validate()?;
-        let mut children = Vec::new();
-        build_semantic_nodes_into_children(self.nodes, &mut children, bounds, 0, base_id)?;
         let mut page = TabPage::new(self.title).with_disabled(self.disabled);
         if let Some(shortcut) = self.shortcut {
             page = page.with_shortcut(shortcut);
@@ -1782,9 +1825,14 @@ impl UiTabPageSpec {
         if let Some(default_focus) = self.default_focus {
             page = page.with_default_focus(default_focus);
         }
-        for child in children {
-            page.push_child(child);
-        }
+        let _ = bounds;
+        page.push_child(
+            UiLayoutSpec::new(UiLayoutDirection::Column)
+                .id(child_layout_id(base_id, 0))
+                .gap(1)
+                .nodes(self.nodes)
+                .build_retained(child_layout_id(base_id, 0))?,
+        );
         Ok(page)
     }
 
@@ -1819,7 +1867,9 @@ impl UiTabPageSpec {
 pub struct UiWindowSpec {
     pub(super) title: String,
     pub(super) id: Option<WidgetId>,
-    pub(super) bounds: Option<Rect>,
+    pub(super) width_policy: AxisSizePolicy,
+    pub(super) height_policy: AxisSizePolicy,
+    pub(super) viewport_margin: LayoutInsets,
     pub(super) help_ctx: HelpContext,
     pub(super) nodes: Vec<UiNodeSpec>,
 }
@@ -1830,7 +1880,9 @@ impl UiWindowSpec {
         Self {
             title: title.into(),
             id: None,
-            bounds: None,
+            width_policy: AxisSizePolicy::new(AxisSizeTarget::Content),
+            height_policy: AxisSizePolicy::new(AxisSizeTarget::Content),
+            viewport_margin: LayoutInsets::all(1),
             help_ctx: HC_NO_CONTEXT,
             nodes: Vec::new(),
         }
@@ -1843,9 +1895,28 @@ impl UiWindowSpec {
     }
 
     #[must_use]
-    pub const fn bounds(mut self, bounds: Rect) -> Self {
-        self.bounds = Some(bounds);
+    pub const fn width_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.width_policy = policy;
         self
+    }
+
+    #[must_use]
+    pub const fn height_policy(mut self, policy: AxisSizePolicy) -> Self {
+        self.height_policy = policy;
+        self
+    }
+
+    #[must_use]
+    pub const fn viewport_margin(mut self, margin: LayoutInsets) -> Self {
+        self.viewport_margin = margin;
+        self
+    }
+
+    /// Uses fixed-cell size targets without exposing an absolute origin.
+    #[must_use]
+    pub const fn size(self, width: u16, height: u16) -> Self {
+        self.width_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(width)))
+            .height_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(height)))
     }
 
     #[must_use]
@@ -1927,8 +1998,18 @@ impl UiWindowSpec {
     }
 
     #[must_use]
-    pub const fn bounds_hint(&self) -> Option<Rect> {
-        self.bounds
+    pub const fn width_policy_hint(&self) -> AxisSizePolicy {
+        self.width_policy
+    }
+
+    #[must_use]
+    pub const fn height_policy_hint(&self) -> AxisSizePolicy {
+        self.height_policy
+    }
+
+    #[must_use]
+    pub const fn viewport_margin_hint(&self) -> LayoutInsets {
+        self.viewport_margin
     }
 
     #[must_use]
@@ -1996,10 +2077,21 @@ impl UiWindowSpec {
 
     pub fn build(self) -> Result<WidgetNode, UiSpecError> {
         self.validate()?;
-        let bounds = self.bounds.unwrap_or(DEFAULT_WINDOW_BOUNDS);
         let base_id = self.id.unwrap_or(DEFAULT_WINDOW_ID);
-        let mut window = Window::new(base_id, self.title, bounds).with_help_ctx(self.help_ctx);
-        build_semantic_nodes_into_window(self.nodes, &mut window, bounds, 2, base_id)?;
+        let mut window = Window::responsive(base_id, self.title)
+            .with_width_policy(self.width_policy)
+            .with_height_policy(self.height_policy)
+            .with_viewport_margin(self.viewport_margin)
+            .with_help_ctx(self.help_ctx);
+        window.push_child(
+            UiLayoutSpec::new(UiLayoutDirection::Column)
+                .id(child_layout_id(base_id, 0))
+                .padding(UiPadding::symmetric(1, 2))
+                .gap(1)
+                .nodes(self.nodes)
+                .build_retained(child_layout_id(base_id, 0))?,
+        );
+        window.resolve_within(DEFAULT_WINDOW_BOUNDS);
         Ok(window.into())
     }
 

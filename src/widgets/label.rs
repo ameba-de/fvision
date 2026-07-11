@@ -12,7 +12,7 @@ use super::{EventResult, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, draw_menu
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     text: String,
     linked_to: Option<WidgetId>,
@@ -25,7 +25,7 @@ pub struct Label {
 
 impl Label {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -39,6 +39,12 @@ impl Label {
             hotkey_style: Themed::new(theme.desktop_controls.label.hotkey_style),
             marker_char: Themed::new(theme.desktop_controls.label.marker_char),
         }
+    }
+
+    /// Creates a linked label whose geometry is assigned by its parent layout.
+    #[must_use]
+    pub fn new(id: WidgetId, text: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), text)
     }
 
     #[must_use]

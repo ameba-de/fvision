@@ -1,4 +1,7 @@
-use crate::core::{Cell, Color, ControlThemeSet, Point, Rect, Style, Surface, Theme, ThemeMode};
+use crate::core::{
+    AxisConstraints, Cell, Color, ControlThemeSet, MeasureContext, Point, Rect, SizeConstraints,
+    Style, Surface, Theme, ThemeMode, terminal_cell_width,
+};
 
 use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId, colored_text_dos_style};
 
@@ -86,7 +89,7 @@ fn clear_bounds(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticText {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     text: String,
     style: Themed<Style>,
@@ -94,7 +97,7 @@ pub struct StaticText {
 
 impl StaticText {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -103,6 +106,12 @@ impl StaticText {
             text: text.into(),
             style: Themed::new(theme.desktop_controls.label.normal_style),
         }
+    }
+
+    /// Creates text whose geometry is assigned by its parent layout.
+    #[must_use]
+    pub fn new(id: WidgetId, text: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), text)
     }
 
     #[must_use]
@@ -115,6 +124,30 @@ impl StaticText {
         self.bounds
     }
 
+    pub(super) fn layout_constraints(&self, context: MeasureContext) -> SizeConstraints {
+        let preferred_width = self
+            .text
+            .split('\n')
+            .map(terminal_cell_width)
+            .max()
+            .unwrap_or(0)
+            .min(u16::MAX as usize) as u16;
+        let measured_width = preferred_width
+            .min(context.available.width)
+            .max(u16::from(preferred_width > 0));
+        let measured_height = wrapped_static_text_lines(&self.text, usize::from(measured_width))
+            .len()
+            .min(u16::MAX as usize) as u16;
+        SizeConstraints::new(
+            AxisConstraints::new(
+                1.min(preferred_width),
+                preferred_width,
+                Some(preferred_width),
+            ),
+            AxisConstraints::fixed(measured_height.max(1)),
+        )
+    }
+
     #[must_use]
     pub const fn help_ctx(&self) -> HelpContext {
         self.help_ctx
@@ -124,6 +157,15 @@ impl StaticText {
     pub const fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    pub fn set_text(&mut self, text: impl Into<String>) -> bool {
+        let text = text.into();
+        if self.text == text {
+            return false;
+        }
+        self.text = text;
+        true
     }
 
     pub(super) fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
@@ -274,7 +316,7 @@ impl From<char> for ParamTextArg {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamText {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     format: String,
     params: Vec<ParamTextArg>,
@@ -283,7 +325,7 @@ pub struct ParamText {
 
 impl ParamText {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, format: impl Into<String>) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, format: impl Into<String>) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -293,6 +335,10 @@ impl ParamText {
             params: Vec::new(),
             style: Themed::new(theme.desktop_controls.label.normal_style),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, format: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), format)
     }
 
     #[must_use]
@@ -431,7 +477,7 @@ enum ColoredTextColorSpec {
 #[derive(Debug, Clone)]
 pub struct ColoredText {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     text: String,
     color_spec: ColoredTextColorSpec,
@@ -441,7 +487,12 @@ pub struct ColoredText {
 
 impl ColoredText {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>, attribute: u8) -> Self {
+    pub(crate) fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        text: impl Into<String>,
+        attribute: u8,
+    ) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -453,9 +504,13 @@ impl ColoredText {
             theme_mode: theme.mode,
         }
     }
+    #[must_use]
+    pub fn new(id: WidgetId, text: impl Into<String>, attribute: u8) -> Self {
+        Self::with_bounds(id, Rect::default(), text, attribute)
+    }
 
     #[must_use]
-    pub fn new_with_style(
+    pub(crate) fn with_bounds_and_style(
         id: WidgetId,
         bounds: Rect,
         text: impl Into<String>,
@@ -474,14 +529,29 @@ impl ColoredText {
     }
 
     #[must_use]
-    pub fn new_with_colors(
+    pub fn new_with_style(id: WidgetId, text: impl Into<String>, style: Style) -> Self {
+        Self::with_bounds_and_style(id, Rect::default(), text, style)
+    }
+
+    #[must_use]
+    pub(crate) fn with_bounds_and_colors(
         id: WidgetId,
         bounds: Rect,
         text: impl Into<String>,
         foreground: Color,
         background: Color,
     ) -> Self {
-        Self::new_with_style(id, bounds, text, Style::new(foreground, background))
+        Self::with_bounds_and_style(id, bounds, text, Style::new(foreground, background))
+    }
+
+    #[must_use]
+    pub fn new_with_colors(
+        id: WidgetId,
+        text: impl Into<String>,
+        foreground: Color,
+        background: Color,
+    ) -> Self {
+        Self::with_bounds_and_colors(id, Rect::default(), text, foreground, background)
     }
 
     #[must_use]

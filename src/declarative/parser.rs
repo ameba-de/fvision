@@ -368,6 +368,104 @@ impl FormSpecTextParser {
         Ok(spec)
     }
 
+    fn parse_layout_child_after_keyword(
+        &mut self,
+    ) -> Result<(UiNodeSpec, LayoutChildOptions), FormSpecParseError> {
+        let mut options = LayoutChildOptions::default();
+        let mut node = None;
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            if self.peek_is(&FormSpecTokenKind::Eof) {
+                return self.error("expected child option, semantic node, or `}`");
+            }
+            let keyword = self.expect_identifier()?;
+            match keyword.as_str() {
+                "width" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    options = options.with_width_constraints(self.parse_axis_constraints()?);
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                }
+                "height" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    options = options.with_height_constraints(self.parse_axis_constraints()?);
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                }
+                "visibility" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let value = self.expect_identifier()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    let visibility = match value.as_str() {
+                        "visible" => LayoutVisibility::Visible,
+                        "hidden" => LayoutVisibility::Hidden,
+                        "collapsed" => LayoutVisibility::Collapsed,
+                        _ => {
+                            return self.error_at_previous(
+                                "visibility must be `visible`, `hidden`, or `collapsed`",
+                            );
+                        }
+                    };
+                    options = options.with_visibility(visibility);
+                }
+                "row" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let row = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    options.row = Some(row);
+                }
+                "column" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let column = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    options.column = Some(column);
+                }
+                "row_span" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let span = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    if span == 0 {
+                        return self.error("row_span must be greater than zero");
+                    }
+                    options.row_span = span;
+                }
+                "column_span" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let span = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    if span == 0 {
+                        return self.error("column_span must be greater than zero");
+                    }
+                    options.column_span = span;
+                }
+                _ if is_ui_node_keyword(&keyword) => {
+                    if node.is_some() {
+                        return self.error("a layout child must contain exactly one semantic node");
+                    }
+                    node = Some(self.parse_ui_node_after_keyword(&keyword)?);
+                }
+                _ => return self.error(format!("unknown layout child property `{keyword}`")),
+            }
+        }
+        node.map(|node| (node, options))
+            .ok_or_else(|| self.previous_error("layout child is missing its semantic node"))
+    }
+
+    fn parse_axis_constraints(&mut self) -> Result<AxisConstraints, FormSpecParseError> {
+        let minimum = self.expect_u16()?;
+        self.expect_symbol(FormSpecTokenKind::Comma)?;
+        let preferred = self.expect_u16()?;
+        self.expect_symbol(FormSpecTokenKind::Comma)?;
+        let maximum = if matches!(&self.peek().kind, FormSpecTokenKind::Identifier(value) if value == "none")
+        {
+            self.advance();
+            None
+        } else {
+            Some(self.expect_u16()?)
+        };
+        self.expect_symbol(FormSpecTokenKind::Comma)?;
+        let stretch = self.expect_u16()?;
+        Ok(AxisConstraints::new(minimum, preferred, maximum).with_stretch(stretch))
+    }
+
     fn parse_component_body(
         &mut self,
         name: String,
@@ -463,6 +561,10 @@ impl FormSpecTextParser {
             "row" => Ok(UiNodeSpec::layout(
                 self.parse_layout_after_keyword(UiLayoutDirection::Row)?,
             )),
+            "grid" => Ok(UiNodeSpec::layout(self.parse_layout_after_keyword(
+                UiLayoutDirection::Grid { columns: 1 },
+            )?)),
+            "spacer" => Ok(UiNodeSpec::layout(self.parse_spacer_after_keyword()?)),
             "section" => Ok(UiNodeSpec::section(self.parse_section_after_keyword()?)),
             "tabs" => Ok(UiNodeSpec::tabs(self.parse_tabs_after_keyword()?)),
             "text" => Ok(UiNodeSpec::text(self.parse_text_after_keyword()?)),
@@ -552,6 +654,10 @@ impl FormSpecTextParser {
             }
             let keyword = self.expect_identifier()?;
             match keyword.as_str() {
+                "child" => {
+                    let (node, options) = self.parse_layout_child_after_keyword()?;
+                    spec = spec.constrained_node(node, options);
+                }
                 "id" => {
                     self.expect_symbol(FormSpecTokenKind::Colon)?;
                     let id = self.expect_u64()?;
@@ -586,6 +692,18 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.align(alignment);
                 }
+                "columns" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let columns = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    if columns == 0 {
+                        return self.error("grid columns must be greater than zero");
+                    }
+                    if !matches!(direction, UiLayoutDirection::Grid { .. }) {
+                        return self.error("`columns` is only valid in a grid");
+                    }
+                    spec = spec.direction(UiLayoutDirection::Grid { columns });
+                }
                 _ if is_ui_node_keyword(&keyword) => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
@@ -593,6 +711,40 @@ impl FormSpecTextParser {
             }
         }
         Ok(spec)
+    }
+
+    fn parse_spacer_after_keyword(&mut self) -> Result<UiLayoutSpec, FormSpecParseError> {
+        let mut size = None;
+        let mut minimum = 0;
+        let mut weight = None;
+        self.expect_symbol(FormSpecTokenKind::LBrace)?;
+        while !self.consume_symbol(&FormSpecTokenKind::RBrace) {
+            let keyword = self.expect_identifier()?;
+            self.expect_symbol(FormSpecTokenKind::Colon)?;
+            let value = self.expect_u16()?;
+            self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+            match keyword.as_str() {
+                "size" if size.replace(value).is_none() => {}
+                "minimum" if minimum == 0 => minimum = value,
+                "weight" if weight.replace(value).is_none() => {}
+                "size" | "minimum" | "weight" => {
+                    return self.error(format!("duplicate spacer property `{keyword}`"));
+                }
+                _ => return self.error(format!("unknown spacer property `{keyword}`")),
+            }
+        }
+        match (size, weight) {
+            (Some(size), None) if minimum == 0 => Ok(UiLayoutSpec::fixed_spacer(size)),
+            (None, Some(weight)) if weight > 0 => {
+                Ok(UiLayoutSpec::weighted_spacer(minimum, weight))
+            }
+            (Some(_), Some(_)) => self.error(
+                "a spacer cannot combine exact `size` with `weight`; use `minimum` plus `weight`",
+            ),
+            (Some(_), None) => self.error("`minimum` is only valid with `weight`"),
+            (None, Some(_)) => self.error("spacer weight must be greater than zero"),
+            (None, None) => self.error("spacer requires either `size` or `weight`"),
+        }
     }
 
     fn validate_property_default(
@@ -757,6 +909,34 @@ impl FormSpecTextParser {
                     self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                     spec = spec.help_ctx(help_ctx);
                 }
+                "width" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let policy = self.parse_axis_size_policy()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.width_policy(policy);
+                }
+                "height" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let policy = self.parse_axis_size_policy()?;
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.height_policy(policy);
+                }
+                "viewport_margin" => {
+                    self.expect_symbol(FormSpecTokenKind::Colon)?;
+                    let top = self.expect_u16()?;
+                    let margin = if self.consume_symbol(&FormSpecTokenKind::Comma) {
+                        let right = self.expect_u16()?;
+                        self.expect_symbol(FormSpecTokenKind::Comma)?;
+                        let bottom = self.expect_u16()?;
+                        self.expect_symbol(FormSpecTokenKind::Comma)?;
+                        let left = self.expect_u16()?;
+                        LayoutInsets::new(top, right, bottom, left)
+                    } else {
+                        LayoutInsets::all(top)
+                    };
+                    self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                    spec = spec.viewport_margin(margin);
+                }
                 _ if is_ui_node_keyword(&keyword) => {
                     spec = spec.node(self.parse_ui_node_after_keyword(&keyword)?);
                 }
@@ -824,6 +1004,34 @@ impl FormSpecTextParser {
                 self.expect_symbol(FormSpecTokenKind::Semicolon)?;
                 Ok(spec.input_width(width))
             }
+            "width" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let policy = self.parse_axis_size_policy()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.width_policy(policy))
+            }
+            "height" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let policy = self.parse_axis_size_policy()?;
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.height_policy(policy))
+            }
+            "viewport_margin" => {
+                self.expect_symbol(FormSpecTokenKind::Colon)?;
+                let top = self.expect_u16()?;
+                let margin = if self.consume_symbol(&FormSpecTokenKind::Comma) {
+                    let right = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Comma)?;
+                    let bottom = self.expect_u16()?;
+                    self.expect_symbol(FormSpecTokenKind::Comma)?;
+                    let left = self.expect_u16()?;
+                    LayoutInsets::new(top, right, bottom, left)
+                } else {
+                    LayoutInsets::all(top)
+                };
+                self.expect_symbol(FormSpecTokenKind::Semicolon)?;
+                Ok(spec.viewport_margin(margin))
+            }
             "text" | "integer" | "checkbox" | "choice" | "select" => {
                 Ok(spec.field(self.parse_field(&keyword)?))
             }
@@ -866,6 +1074,46 @@ impl FormSpecTextParser {
             }
             _ => self.error(format!("unknown form statement `{keyword}`")),
         }
+    }
+
+    fn parse_axis_size_policy(&mut self) -> Result<AxisSizePolicy, FormSpecParseError> {
+        let target = self.expect_identifier()?;
+        let target = match target.as_str() {
+            "content" => AxisSizeTarget::Content,
+            "fill" => AxisSizeTarget::Fill,
+            "cells" | "percent" => {
+                self.expect_symbol(FormSpecTokenKind::LParen)?;
+                let value = self.expect_u16()?;
+                self.expect_symbol(FormSpecTokenKind::RParen)?;
+                if target == "cells" {
+                    AxisSizeTarget::Cells(value)
+                } else {
+                    AxisSizeTarget::Percent(value)
+                }
+            }
+            _ => {
+                return self.error_at_previous(
+                    "size target must be `content`, `fill`, `cells(n)`, or `percent(n)`",
+                );
+            }
+        };
+        let mut policy = AxisSizePolicy::new(target);
+        while self.consume_symbol(&FormSpecTokenKind::Comma) {
+            let option = self.expect_identifier()?;
+            self.expect_symbol(FormSpecTokenKind::LParen)?;
+            let value = self.expect_u16()?;
+            self.expect_symbol(FormSpecTokenKind::RParen)?;
+            policy = match option.as_str() {
+                "minimum" => policy.with_minimum(value),
+                "maximum" => policy.with_maximum(value),
+                _ => {
+                    return self.error_at_previous(
+                        "size policy option must be `minimum(n)` or `maximum(n)`",
+                    );
+                }
+            };
+        }
+        Ok(policy)
     }
 
     fn parse_field(&mut self, kind: &str) -> Result<FormFieldSpec, FormSpecParseError> {
@@ -1250,6 +1498,15 @@ fn is_form_spec_action_kind(value: &str) -> bool {
 fn is_ui_node_keyword(value: &str) -> bool {
     matches!(
         value,
-        "component" | "form" | "column" | "row" | "section" | "tabs" | "text" | "window"
+        "component"
+            | "form"
+            | "column"
+            | "row"
+            | "grid"
+            | "spacer"
+            | "section"
+            | "tabs"
+            | "text"
+            | "window"
     )
 }

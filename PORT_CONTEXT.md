@@ -5939,3 +5939,92 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps`
       - `openspec validate add-component-child-projection --strict`
       - `openspec validate --all --strict`: 12 items passed
+
+2026-07-11: Retained constraint layout apply in progress
+    - Active OpenSpec change:
+      `openspec/changes/add-retained-constraint-layout`.
+    - Completed so far:
+      - portable min/preferred/max constraints, stretch weights, visibility,
+        responsive axis targets, viewport margins, and deterministic weighted
+        allocation
+      - retained row, column, and grid containers implemented by the
+        borderless `BorderBox` layout mode, including grid spans, fixed and
+        weighted spacers, clipping, focus/input filtering, and recursive
+        measure/arrange
+      - layout-aware border boxes, tabs/headless notebooks, windows, and
+        dialogs; responsive shells resolve on initial root mount and terminal
+        resize, and preserve user-requested size separately from temporary
+        viewport clamping
+      - semantic widget stretch defaults and axis-specific public constraint
+        overrides that compose with intrinsic measurement
+      - declarative builder, macro, and text DSL support for grids, spacers,
+        child constraints, hidden/collapsed state, grid placement/spans,
+        responsive form/window policies, and viewport margins
+      - component expansion, `@children` projection, schema inspection, and
+        form lowering preserve retained layout metadata
+      - forms now build retained rows/columns; old coordinate form lowering
+        was deleted
+      - declarative tab bounds and window origins were removed; fixed window
+        dimensions are expressed as cell targets
+      - runtime static-text/button mutations refresh intrinsic measurement and
+        rearrange retained ancestors without adding live tree reconciliation
+    - The full library suite was green at 939 tests immediately before the
+      latest mutation-invalidation test was added; targeted new tests pass.
+    - Remaining active apply work is the repository-wide migration boundary:
+      standard utility dialogs, `hello_window`/examples, removal of remaining
+      public coordinate constructors, API comments, and final correctness,
+      performance, lint, and platform-size verification. Do not archive or
+      commit this change yet.
+
+2026-07-11: Retained constraint layout automated apply complete
+    - Active OpenSpec change remains
+      `openspec/changes/add-retained-constraint-layout`; do not archive or
+      commit until the manual terminal-size matrix is accepted.
+    - The library now has one public layout model:
+      - retained row, column, and grid containers own their children and run
+        recursive measure/arrange
+      - fixed and weighted spacers, padding, spacing, alignment, grid spans,
+        min/preferred/max constraints, hidden/collapsed state, and clipping
+        are portable core behavior
+      - dialogs, ordinary windows, and `EditWindow` use content/cell/percent/
+        fill policies, min/max limits, and viewport margins
+      - user-requested resize state is kept separately from temporary terminal
+        clamping and can be reset
+    - Public widget constructors no longer accept exact child rectangles.
+      Controls are born unplaced and receive local bounds from retained layout.
+      Exact `with_bounds` constructors are crate-internal for renderer tests,
+      popup geometry, and composite implementation. `Root`/`Application` still
+      accept a rectangle because it describes the physical host surface.
+    - Declarative builder, macro, and text DSL paths preserve the same retained
+      layout metadata through components, `@children`, binding, schema
+      inspection, tracked mounting, tabs, windows, and forms. There is no
+      declarative bounds/origin escape hatch.
+    - All standard utility dialogs were migrated. File, directory, color,
+      special-character, command-palette, and list dialogs use responsive
+      shells with deterministic resize-time control arrangement; message,
+      input, status, and timed dialogs use retained semantic content layouts.
+    - Every example was migrated. `hello_window` now exercises responsive
+      galleries, nested grids/rows/columns, a retained border demo, a headless
+      wizard notebook, responsive editor tabs, and responsive ordinary/editor
+      windows. Small custom/memory-driver examples now demonstrate the public
+      coordinate-free widget API.
+    - Runtime text reflow damages the union of the old/new affected top-level
+      subtree instead of forcing a full-screen cache rebuild. Rendering does
+      not measure during ordinary visual-only redraws; layout work is triggered
+      by mount, resize, or an explicit layout-affecting mutation.
+    - Automated validation passed:
+      - `cargo fmt --all --check`
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `cargo test --all-targets`: 941 library tests and 9 `hello_window`
+        example tests, all green
+      - `cargo test --release --lib`: 941 optimized tests, all green
+      - `cargo llvm-cov --all-targets --summary-only`: 81.45% line,
+        80.88% function, and 79.68% region coverage overall; `core/layout.rs`
+        is at 93.46% line coverage
+      - strict OpenSpec validation for `add-retained-constraint-layout`
+    - The sole remaining apply task is manual visual/input validation of
+      responsive dialogs at narrow, classic 80-column, wide, and dynamically
+      resized terminal dimensions on available terminal/console backends.
+    - Manual responsive-layout validation was accepted on 2026-07-11. Minor
+      visual details remain intentionally deferred to a separate OpenSpec
+      changeset; the retained constraint-layout change is ready to archive.

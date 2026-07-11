@@ -1,6 +1,6 @@
 use crate::core::{
-    CommandId, ControlThemeContext, ControlThemeSet, Event, KeyEvent, MouseEvent, Point, Rect,
-    Surface, Theme,
+    AxisConstraints, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyEvent,
+    MeasureContext, MouseEvent, Point, Rect, SizeConstraints, Surface, Theme,
 };
 
 use super::commands::{CommandContext, is_editor_command, is_file_editor_command};
@@ -15,6 +15,7 @@ use super::{
     InputLong, Label, ListBox, ListDlg, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg,
     PercentGauge, ProgressBar, RadioButtons, ScrollArea, Scroller, SpecialCharDialog, SpinnerGauge,
     StaticText, StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox, TreeView, Window,
+    marked_text_width,
 };
 
 /// The current retained widget tree.
@@ -266,9 +267,156 @@ impl WidgetNode {
         }
     }
 
+    /// Reports the widget's intrinsic constraints for retained layout.
+    ///
+    /// Existing constructor bounds remain the preferred size during migration;
+    /// semantic control families define whether either axis may stretch.
+    #[must_use]
+    pub fn measure(&self, context: MeasureContext) -> SizeConstraints {
+        let size = self.bounds().size;
+        let fixed_width = AxisConstraints::fixed(size.width);
+        let fixed_height = AxisConstraints::fixed(size.height);
+        let horizontal = AxisConstraints::new(size.width.min(4), size.width, None).with_stretch(1);
+        let vertical = AxisConstraints::new(size.height.min(2), size.height, None).with_stretch(1);
+
+        match self {
+            Self::StaticText(text) => text.layout_constraints(context),
+            Self::Label(label) => {
+                let width = marked_text_width(label.text()).min(u16::MAX as usize) as u16;
+                SizeConstraints::new(
+                    AxisConstraints::fixed(width),
+                    AxisConstraints::fixed(size.height.max(1)),
+                )
+            }
+            Self::Button(button) => {
+                let width = marked_text_width(button.label())
+                    .saturating_add(4)
+                    .min(u16::MAX as usize) as u16;
+                SizeConstraints::new(
+                    AxisConstraints::fixed(width),
+                    AxisConstraints::fixed(size.height.max(1)),
+                )
+            }
+            Self::BrowseButton(button) => {
+                let width = marked_text_width(button.button.label())
+                    .saturating_add(4)
+                    .min(u16::MAX as usize) as u16;
+                SizeConstraints::new(
+                    AxisConstraints::fixed(width),
+                    AxisConstraints::fixed(size.height.max(1)),
+                )
+            }
+            Self::InputLong(_)
+            | Self::InputLine(_)
+            | Self::ModalInputLine(_)
+            | Self::BrowseInputLine(_)
+            | Self::FilterInput(_)
+            | Self::DropDown(_) => SizeConstraints::new(horizontal, fixed_height),
+            Self::ScrollArea(_)
+            | Self::Editor(_)
+            | Self::FileEditor(_)
+            | Self::ListBox(_)
+            | Self::EditListBox(_)
+            | Self::TreeView(_) => SizeConstraints::new(horizontal, vertical),
+            Self::Tab(tab) => tab.layout_constraints(context),
+            Self::BorderBox(border_box) => border_box.measure(context),
+            Self::Window(_)
+            | Self::Dialog(_)
+            | Self::TimedDialog(_)
+            | Self::EditWindow(_)
+            | Self::ListDlg(_)
+            | Self::CommandPalette(_)
+            | Self::ColorDialog(_)
+            | Self::SpecialCharDialog(_)
+            | Self::FileDialog(_)
+            | Self::ChDirDialog(_) => SizeConstraints::new(horizontal, vertical),
+            _ => SizeConstraints::new(fixed_width, fixed_height),
+        }
+    }
+
+    /// Assigns the local rectangle produced by a retained layout container.
+    pub(super) fn set_layout_bounds(&mut self, bounds: Rect) {
+        match self {
+            Self::Window(window) => window.locate(bounds),
+            Self::Dialog(dialog) => dialog.window.locate(bounds),
+            Self::TimedDialog(dialog) => dialog.dialog.window.locate(bounds),
+            Self::Tab(tab) => tab.arrange(bounds),
+            Self::BorderBox(border_box) => border_box.arrange(bounds),
+            Self::ScrollArea(scroll_area) => scroll_area.bounds = bounds,
+            Self::Editor(editor) => editor.bounds = bounds,
+            Self::FileEditor(file_editor) => file_editor.editor.bounds = bounds,
+            Self::EditWindow(edit_window) => edit_window.window.locate(bounds),
+            Self::ListDlg(list_dlg) => list_dlg.window.locate(bounds),
+            Self::CommandPalette(command_palette) => command_palette.window.locate(bounds),
+            Self::ColorDialog(color_dialog) => color_dialog.window.locate(bounds),
+            Self::SpecialCharDialog(special_char_dialog) => {
+                special_char_dialog.window.locate(bounds);
+            }
+            Self::FileDialog(file_dialog) => file_dialog.window.locate(bounds),
+            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.window.locate(bounds),
+            Self::Scroller(scroller) => scroller.bounds = bounds,
+            Self::StaticText(text) => text.bounds = bounds,
+            Self::ParamText(text) => text.bounds = bounds,
+            Self::TimedDialogText(text) => text.bounds = bounds,
+            Self::ColoredText(text) => text.bounds = bounds,
+            Self::FileInfoPane(pane) => pane.bounds = bounds,
+            Self::StatusText(text) => text.bounds = bounds,
+            Self::ClockView(clock) => clock.bounds = bounds,
+            Self::Label(label) => label.bounds = bounds,
+            Self::History(history) => history.bounds = bounds,
+            Self::BrowseInputLine(input_line) => input_line.input_line.bounds = bounds,
+            Self::FilterInput(input_line) => input_line.input_line.bounds = bounds,
+            Self::BrowseButton(button) => button.button.bounds = bounds,
+            Self::DropDown(drop_down) => drop_down.bounds = bounds,
+            Self::ProgressBar(progress_bar) => progress_bar.bounds = bounds,
+            Self::Gauge(gauge) => gauge.state.bounds = bounds,
+            Self::PercentGauge(gauge) => gauge.state.bounds = bounds,
+            Self::BarGauge(gauge) => gauge.state.bounds = bounds,
+            Self::ArrowGauge(gauge) => gauge.state.bounds = bounds,
+            Self::SpinnerGauge(gauge) => gauge.state.bounds = bounds,
+            Self::InputLong(input_long) => input_long.input_line.bounds = bounds,
+            Self::InputLine(input_line) => input_line.bounds = bounds,
+            Self::ModalInputLine(input_line) => input_line.input_line.bounds = bounds,
+            Self::ListBox(list_box) => list_box.bounds = bounds,
+            Self::EditListBox(edit_list_box) => edit_list_box.list_box.bounds = bounds,
+            Self::TreeView(outline) => outline.bounds = bounds,
+            Self::CommandRadioButtons(radio_buttons) => {
+                radio_buttons.radio_buttons.cluster.bounds = bounds;
+            }
+            Self::CommandCheckBoxes(check_boxes) => {
+                check_boxes.check_boxes.cluster.bounds = bounds;
+            }
+            Self::CommandIcon(icon) => icon.text.bounds = bounds,
+            Self::RadioButtons(radio_buttons) => radio_buttons.cluster.bounds = bounds,
+            Self::CheckBoxes(check_boxes) => check_boxes.cluster.bounds = bounds,
+            Self::MultiCheckBoxes(multi_check_boxes) => multi_check_boxes.cluster.bounds = bounds,
+            Self::Button(button) => button.bounds = bounds,
+        }
+    }
+
+    pub(super) fn arrange_layout_root(&mut self, bounds: Rect) -> bool {
+        match self {
+            Self::BorderBox(layout) if layout.is_layout() => {
+                layout.arrange(bounds);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn layout_root_constraints(
+        &self,
+        context: MeasureContext,
+    ) -> Option<SizeConstraints> {
+        match self {
+            Self::BorderBox(layout) if layout.is_layout() => Some(layout.measure(context)),
+            _ => None,
+        }
+    }
+
     pub(super) fn apply_root_resize(&mut self, desktop_bounds: Rect) {
         match self {
-            Self::Window(window) => window.keep_grabbable_within(desktop_bounds),
+            Self::Window(window) => window.resolve_within(desktop_bounds),
             Self::Dialog(dialog) => dialog.recenter_within(desktop_bounds),
             Self::TimedDialog(dialog) => dialog.recenter_within(desktop_bounds),
             Self::Tab(_)
@@ -276,7 +424,13 @@ impl WidgetNode {
             | Self::ScrollArea(_)
             | Self::Editor(_)
             | Self::FileEditor(_) => {}
-            Self::EditWindow(edit_window) => edit_window.keep_grabbable_within(desktop_bounds),
+            Self::EditWindow(edit_window) => {
+                if edit_window.is_responsive() {
+                    edit_window.resolve_within(desktop_bounds);
+                } else {
+                    edit_window.keep_grabbable_within(desktop_bounds);
+                }
+            }
             Self::ListDlg(list_dlg) => list_dlg.recenter_within(desktop_bounds),
             Self::CommandPalette(command_palette) => {
                 command_palette.recenter_within(desktop_bounds)
@@ -320,6 +474,44 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => {}
+        }
+    }
+
+    pub(super) fn apply_mount_layout(&mut self, desktop_bounds: Rect) {
+        match self {
+            Self::Window(window) if window.is_responsive() => window.resolve_within(desktop_bounds),
+            Self::Dialog(dialog) if dialog.is_responsive() => dialog.resolve_within(desktop_bounds),
+            Self::EditWindow(edit_window) if edit_window.is_responsive() => {
+                edit_window.resolve_within(desktop_bounds)
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn refresh_retained_layout(&mut self) -> bool {
+        match self {
+            Self::BorderBox(layout) => layout.refresh_retained_layout(),
+            Self::Window(window) => {
+                let mut changed = false;
+                for child in &mut window.children {
+                    changed |= child.refresh_retained_layout();
+                }
+                if changed {
+                    window.arrange_layout_children();
+                }
+                changed
+            }
+            Self::Dialog(dialog) => {
+                let mut changed = false;
+                for child in &mut dialog.window.children {
+                    changed |= child.refresh_retained_layout();
+                }
+                if changed {
+                    dialog.resolve_within(dialog.window.desktop_bounds);
+                }
+                changed
+            }
+            _ => false,
         }
     }
 
@@ -3821,6 +4013,43 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn set_static_text(&mut self, target: WidgetId, text: &str) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_static_text(target, text)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_static_text(target, text)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_static_text(target, text)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_static_text(target, text))
+            }),
+            Self::BorderBox(layout) => layout
+                .children
+                .iter_mut()
+                .any(|child| child.set_static_text(target, text)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.set_static_text(target, text)),
+            Self::StaticText(static_text) if static_text.id() == target => {
+                static_text.set_text(text)
+            }
+            _ => false,
         }
     }
 

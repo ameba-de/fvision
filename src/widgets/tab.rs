@@ -1,6 +1,7 @@
 use crate::core::{
-    Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, MouseButton,
-    MouseEvent, PaletteFamily, Point, Rect, Style, Surface, Theme, ThemeMode,
+    AxisConstraints, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode,
+    KeyEvent, MeasureContext, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size,
+    SizeConstraints, Style, Surface, Theme, ThemeMode,
 };
 
 use super::widget_node::child_index_containing;
@@ -135,7 +136,7 @@ impl Tab {
     }
 
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, pages: Vec<TabPage>) -> Self {
+    pub(crate) fn new(id: WidgetId, bounds: Rect, pages: Vec<TabPage>) -> Self {
         let theme = Theme::default();
         let controls = theme.dialog_control_themes(PaletteFamily::Primary);
         let mut tab = Self {
@@ -166,7 +167,14 @@ impl Tab {
             render_mode: TabRenderMode::Wide,
         };
         tab.ensure_valid_active_page();
+        tab.arrange_page_layouts();
         tab
+    }
+
+    /// Creates a retained tab control whose bounds are assigned by its parent layout.
+    #[must_use]
+    pub fn with_pages(id: WidgetId, pages: Vec<TabPage>) -> Self {
+        Self::new(id, Rect::default(), pages)
     }
 
     #[must_use]
@@ -177,6 +185,68 @@ impl Tab {
     #[must_use]
     pub const fn bounds(&self) -> Rect {
         self.bounds
+    }
+
+    pub(super) fn arrange(&mut self, bounds: Rect) {
+        self.bounds = bounds;
+        self.arrange_page_layouts();
+    }
+
+    pub(super) fn layout_constraints(&self, context: MeasureContext) -> SizeConstraints {
+        let (horizontal_chrome, vertical_chrome) = match self.render_mode {
+            TabRenderMode::Wide | TabRenderMode::Compact => (2, Self::HEADER_HEIGHT + 1),
+            TabRenderMode::Headless => (0, 0),
+        };
+        let body_available = Size::new(
+            context.available.width.saturating_sub(horizontal_chrome),
+            context.available.height.saturating_sub(vertical_chrome),
+        );
+        let mut body = SizeConstraints::new(AxisConstraints::fixed(1), AxisConstraints::fixed(1));
+        for page in &self.pages {
+            for child in &page.children {
+                if let Some(constraints) =
+                    child.layout_root_constraints(MeasureContext::new(body_available))
+                {
+                    body.width.minimum = body.width.minimum.max(constraints.width.minimum);
+                    body.width.preferred = body.width.preferred.max(constraints.width.preferred);
+                    body.height.minimum = body.height.minimum.max(constraints.height.minimum);
+                    body.height.preferred = body.height.preferred.max(constraints.height.preferred);
+                }
+            }
+        }
+        SizeConstraints::new(
+            AxisConstraints::new(
+                body.width.minimum.saturating_add(horizontal_chrome),
+                body.width.preferred.saturating_add(horizontal_chrome),
+                None,
+            )
+            .with_stretch(1),
+            AxisConstraints::new(
+                body.height.minimum.saturating_add(vertical_chrome),
+                body.height.preferred.saturating_add(vertical_chrome),
+                None,
+            )
+            .with_stretch(1),
+        )
+    }
+
+    fn arrange_page_layouts(&mut self) {
+        let size = match self.render_mode {
+            TabRenderMode::Wide | TabRenderMode::Compact => crate::core::Size::new(
+                self.bounds.size.width.saturating_sub(2),
+                self.bounds
+                    .size
+                    .height
+                    .saturating_sub(Self::HEADER_HEIGHT + 1),
+            ),
+            TabRenderMode::Headless => self.bounds.size,
+        };
+        let bounds = Rect::new(0, 0, size.width, size.height);
+        for page in &mut self.pages {
+            for child in &mut page.children {
+                let _ = child.arrange_layout_root(bounds);
+            }
+        }
     }
 
     #[must_use]
@@ -196,8 +266,9 @@ impl Tab {
     }
 
     #[must_use]
-    pub const fn with_render_mode(mut self, render_mode: TabRenderMode) -> Self {
+    pub fn with_render_mode(mut self, render_mode: TabRenderMode) -> Self {
         self.render_mode = render_mode;
+        self.arrange_page_layouts();
         self
     }
 

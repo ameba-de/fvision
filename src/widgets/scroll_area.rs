@@ -19,7 +19,7 @@ use super::{
 #[derive(Debug, Clone)]
 pub struct ScrollArea {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     pub(super) children: Vec<WidgetNode>,
     delta: Point,
@@ -30,7 +30,7 @@ pub struct ScrollArea {
 
 impl ScrollArea {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -50,6 +50,10 @@ impl ScrollArea {
             ),
             background_style: Themed::new(theme.dialog_controls.static_text_style),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId) -> Self {
+        Self::with_bounds(id, Rect::default())
     }
 
     #[must_use]
@@ -745,7 +749,7 @@ impl ScrollArea {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scroller {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     lines: Vec<String>,
     delta: Point,
@@ -757,7 +761,7 @@ pub struct Scroller {
 
 impl Scroller {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, text: impl Into<String>) -> Self {
         let theme = Theme::default();
         let mut scroller = Self {
             id,
@@ -772,6 +776,10 @@ impl Scroller {
         };
         scroller.set_text(text);
         scroller
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, text: impl Into<String>) -> Self {
+        Self::with_bounds(id, Rect::default(), text)
     }
 
     #[must_use]

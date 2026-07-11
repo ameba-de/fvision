@@ -718,6 +718,8 @@ impl UiComponentRegistry {
                 gap: layout.gap,
                 padding: layout.padding,
                 alignment: layout.alignment,
+                spacer: layout.spacer,
+                child_options: layout.child_options.clone(),
                 nodes: self.expand_nodes(layout.node_specs(), scope)?,
             })]),
             UiNodeSpec::Section(section) => Ok(vec![UiNodeSpec::Section(UiSectionSpec {
@@ -738,7 +740,6 @@ impl UiComponentRegistry {
                 }
                 Ok(vec![UiNodeSpec::Tabs(UiTabsSpec {
                     id: tabs.id,
-                    bounds: tabs.bounds,
                     help_ctx: tabs.help_ctx,
                     render_mode: tabs.render_mode,
                     pages,
@@ -748,7 +749,9 @@ impl UiComponentRegistry {
             UiNodeSpec::Window(window) => Ok(vec![UiNodeSpec::Window(UiWindowSpec {
                 title: window.title.clone(),
                 id: window.id,
-                bounds: window.bounds,
+                width_policy: window.width_policy,
+                height_policy: window.height_policy,
+                viewport_margin: window.viewport_margin,
                 help_ctx: window.help_ctx,
                 nodes: self.expand_nodes(window.node_specs(), scope)?,
             })]),
@@ -873,6 +876,8 @@ fn project_nodes(nodes: &[UiNodeSpec], supplied: &[UiNodeSpec]) -> Vec<UiNodeSpe
                 gap: layout.gap,
                 padding: layout.padding,
                 alignment: layout.alignment,
+                spacer: layout.spacer,
+                child_options: layout.child_options.clone(),
                 nodes: project_nodes(layout.node_specs(), supplied),
             })),
             UiNodeSpec::Section(section) => projected.push(UiNodeSpec::Section(UiSectionSpec {
@@ -882,7 +887,6 @@ fn project_nodes(nodes: &[UiNodeSpec], supplied: &[UiNodeSpec]) -> Vec<UiNodeSpe
             })),
             UiNodeSpec::Tabs(tabs) => projected.push(UiNodeSpec::Tabs(UiTabsSpec {
                 id: tabs.id,
-                bounds: tabs.bounds,
                 help_ctx: tabs.help_ctx,
                 render_mode: tabs.render_mode,
                 pages: tabs
@@ -901,7 +905,9 @@ fn project_nodes(nodes: &[UiNodeSpec], supplied: &[UiNodeSpec]) -> Vec<UiNodeSpe
             UiNodeSpec::Window(window) => projected.push(UiNodeSpec::Window(UiWindowSpec {
                 title: window.title.clone(),
                 id: window.id,
-                bounds: window.bounds,
+                width_policy: window.width_policy,
+                height_policy: window.height_policy,
+                viewport_margin: window.viewport_margin,
                 help_ctx: window.help_ctx,
                 nodes: project_nodes(window.node_specs(), supplied),
             })),

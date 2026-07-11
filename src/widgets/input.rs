@@ -21,7 +21,7 @@ use super::{
 #[derive(Debug, Clone)]
 pub struct InputLine {
     id: WidgetId,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     help_ctx: HelpContext,
     pub(super) max_len: usize,
     pub(super) password: bool,
@@ -39,7 +39,7 @@ pub struct InputLine {
 
 impl InputLine {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
         let theme = Theme::default();
         Self {
             id,
@@ -58,6 +58,11 @@ impl InputLine {
             selection_style: Themed::new(theme.desktop_controls.input_line.selection_style),
             cursor_style: Themed::new(theme.desktop_controls.input_line.cursor_style),
         }
+    }
+
+    #[must_use]
+    pub fn new(id: WidgetId, max_len: usize) -> Self {
+        Self::with_bounds(id, Rect::default(), max_len)
     }
 
     #[must_use]
@@ -599,10 +604,14 @@ pub struct ModalInputLine {
 
 impl ModalInputLine {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
         Self {
-            input_line: InputLine::new(id, bounds, max_len),
+            input_line: InputLine::with_bounds(id, bounds, max_len),
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, max_len: usize) -> Self {
+        Self::with_bounds(id, Rect::default(), max_len)
     }
 
     #[must_use]
@@ -794,11 +803,20 @@ pub struct BrowseInputLine {
 
 impl BrowseInputLine {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, max_len: usize, history_id: HistoryId) -> Self {
+    pub(crate) fn with_bounds(
+        id: WidgetId,
+        bounds: Rect,
+        max_len: usize,
+        history_id: HistoryId,
+    ) -> Self {
         Self {
-            input_line: InputLine::new(id, bounds, max_len),
+            input_line: InputLine::with_bounds(id, bounds, max_len),
             history_id,
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, max_len: usize, history_id: HistoryId) -> Self {
+        Self::with_bounds(id, Rect::default(), max_len, history_id)
     }
 
     #[must_use]
@@ -942,12 +960,17 @@ pub struct FilterInput {
 
 impl FilterInput {
     #[must_use]
-    pub fn new(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
+    pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
         Self {
-            input_line: InputLine::new(id, bounds, max_len),
+            input_line: InputLine::with_bounds(id, bounds, max_len),
             change_command: CM_FILTER_CHANGED,
             clear_on_escape: true,
         }
+    }
+
+    #[must_use]
+    pub fn new(id: WidgetId, max_len: usize) -> Self {
+        Self::with_bounds(id, Rect::default(), max_len)
     }
 
     #[must_use]
@@ -1124,7 +1147,7 @@ pub struct InputLong {
 
 impl InputLong {
     #[must_use]
-    pub fn new(
+    pub(crate) fn with_bounds(
         id: WidgetId,
         bounds: Rect,
         max_len: usize,
@@ -1132,13 +1155,17 @@ impl InputLong {
         upper_limit: i32,
     ) -> Self {
         Self {
-            input_line: InputLine::new(id, bounds, max_len),
+            input_line: InputLine::with_bounds(id, bounds, max_len),
             lower_limit,
             upper_limit,
             accept_hex: false,
             blank_eq_zero: false,
             display_hex: false,
         }
+    }
+    #[must_use]
+    pub fn new(id: WidgetId, max_len: usize, lower_limit: i32, upper_limit: i32) -> Self {
+        Self::with_bounds(id, Rect::default(), max_len, lower_limit, upper_limit)
     }
 
     #[must_use]
