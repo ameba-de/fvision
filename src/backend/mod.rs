@@ -218,12 +218,13 @@ pub trait OutputDriver {
     /// whole visible surface.
     fn invalidate_render_cache(&mut self) {}
 
-    /// Replaces the visible output with a blank resize-safe frame.
+    /// Replaces the visible output with the host's natural blank resize-safe frame.
     ///
     /// Drivers return `true` only when the visible target was actually
-    /// blanked. The application may then defer retained relayout until resize
-    /// input becomes quiet. Custom displays keep the default `false` result
-    /// and continue to repaint each resize immediately.
+    /// blanked without leaving stale application geometry. The application may
+    /// then defer retained relayout until resize input becomes quiet. Custom
+    /// displays keep the default `false` result and continue to repaint each
+    /// resize immediately.
     fn blank_for_resize(&mut self, size: Size) -> io::Result<bool> {
         let _ = size;
         Ok(false)

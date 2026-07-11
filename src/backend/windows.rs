@@ -958,10 +958,46 @@ fn set_native_cursor(cursor_position: Option<Point>) -> io::Result<()> {
 }
 
 fn clear_native_screen() -> io::Result<()> {
-    let size = query_console_size()?;
-    let blank = Surface::new(size);
-    write_surface_native(&blank)?;
+    let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
+    let info = console_screen_buffer_info()?;
+    let window = info.srWindow;
+    let size = Size::new(
+        (window.Right - window.Left + 1).max(1) as u16,
+        (window.Bottom - window.Top + 1).max(1) as u16,
+    );
+    let cells: Vec<CHAR_INFO> = (0..usize::from(size.width) * usize::from(size.height))
+        .map(|_| native_blank_cell(info.wAttributes))
+        .collect();
+    let buffer_size = COORD {
+        X: size.width as i16,
+        Y: size.height as i16,
+    };
+    let buffer_coord = COORD { X: 0, Y: 0 };
+    let mut write_region = window;
+    // SAFETY: `cells` contains exactly `buffer_size.X * buffer_size.Y`
+    // initialized entries and `write_region` is the visible console window.
+    if unsafe {
+        WriteConsoleOutputW(
+            handle,
+            cells.as_ptr(),
+            buffer_size,
+            buffer_coord,
+            &mut write_region,
+        )
+    } == 0
+    {
+        return Err(io::Error::last_os_error());
+    }
     set_native_cursor(None)
+}
+
+pub(super) const fn native_blank_cell(attributes: u16) -> CHAR_INFO {
+    CHAR_INFO {
+        Char: CHAR_INFO_0 {
+            UnicodeChar: b' ' as u16,
+        },
+        Attributes: attributes,
+    }
 }
 
 fn console_screen_buffer_info() -> io::Result<CONSOLE_SCREEN_BUFFER_INFO> {

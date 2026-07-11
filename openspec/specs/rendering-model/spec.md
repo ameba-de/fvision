@@ -16,7 +16,7 @@ style, and width/continuation semantics as needed.
 
 ### Requirement: Incremental Output
 
-Terminal output backends SHALL avoid full-screen clear-and-redraw passes during ordinary incremental rendering and SHALL provide a resize-safe blanking path where supported so unstable host dimensions do not expose reflowed application content.
+Terminal output backends SHALL avoid full-screen clear-and-redraw passes during ordinary incremental rendering and SHALL provide a host-default resize-safe blanking path where supported so unstable host dimensions do not expose reflowed application content or override host background configuration.
 
 #### Scenario: Mouse movement
 - **WHEN** only the mouse pointer or a small hover state changes
@@ -25,7 +25,8 @@ Terminal output backends SHALL avoid full-screen clear-and-redraw passes during 
 
 #### Scenario: Terminal resize
 - **WHEN** the terminal or host surface size changes
-- **THEN** a capable output backend immediately replaces the old application frame with a blank frame
+- **THEN** a capable output backend immediately replaces the old application frame with its host-default blank frame
+- **AND** configured terminal background colors or transparency remain visible during the blank interval where the host supports them
 - **AND** the root delays retained relayout until the resize quiet period completes
 - **AND** the backend then produces one complete frame for the final size
 - **AND** the resulting visible frame is complete for both growing and shrinking dimensions

@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use crate::core::{Cell, Color, Point, Style, Surface, terminal_cell_width};
+use crate::core::{Cell, Point, Style, Surface, terminal_cell_width};
 
 use super::control::{
     TerminalControl, TerminalControlProfile, write_control_with_profile,
@@ -10,18 +10,13 @@ use super::glyph::write_glyph_with_profile;
 use super::{AnsiBackend, RenderMetrics};
 
 impl AnsiBackend {
-    /// Clears the visible target to an all-black frame while a host resize is
-    /// in progress, then drops retained output state so the stable frame is
-    /// repainted completely.
+    /// Clears the visible target with the terminal's default rendition while
+    /// a host resize is in progress, then drops retained output state so the
+    /// stable frame is repainted completely.
     pub(crate) fn blank_for_resize<W: Write>(&mut self, writer: &mut W) -> io::Result<()> {
         let control_profile = TerminalControlProfile::from_capabilities(self.capabilities);
         write_control_with_profile(writer, control_profile, TerminalControl::HideCursor)?;
-        write_style_with_profile(
-            writer,
-            control_profile,
-            self.capabilities,
-            Style::new(Color::Indexed(0), Color::Indexed(0)),
-        )?;
+        write_control_with_profile(writer, control_profile, TerminalControl::ResetStyle)?;
         write_control_with_profile(writer, control_profile, TerminalControl::CursorHome)?;
         write_control_with_profile(writer, control_profile, TerminalControl::ClearScreen)?;
         writer.flush()?;

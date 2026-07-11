@@ -3239,7 +3239,7 @@ fn ansi_renderer_still_clears_after_explicit_cache_invalidation() {
 }
 
 #[test]
-fn ansi_resize_blank_is_black_and_invalidates_the_retained_frame() {
+fn ansi_resize_blank_uses_default_rendition_and_invalidates_the_retained_frame() {
     let mut surface = Surface::new(Size::new(2, 1));
     let _ = surface.set(0, 0, Cell::new("A", Style::default()));
     let mut backend = AnsiBackend::new();
@@ -3248,9 +3248,7 @@ fn ansi_resize_blank_is_black_and_invalidates_the_retained_frame() {
     let mut blank = Vec::new();
     backend.blank_for_resize(&mut blank).unwrap();
     let blank = String::from_utf8(blank).unwrap();
-    assert!(blank.contains("48;5;0"));
-    assert!(blank.contains("\x1b[H"));
-    assert!(blank.contains("\x1b[2J"));
+    assert_eq!(blank, "\x1b[?25l\x1b[0m\x1b[H\x1b[2J");
     assert!(!blank.contains('A'));
 
     let mut repainted = Vec::new();
@@ -4181,4 +4179,14 @@ fn unix_ansi_input_driver_advertises_timed_polling() {
 fn windows_input_drivers_advertise_timed_polling() {
     assert!(AnsiInputDriver::new().supports_event_timeout());
     assert!(WindowsInputDriver::new().supports_event_timeout());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_native_resize_blank_preserves_current_console_attributes() {
+    let cell = windows::native_blank_cell(0x005E);
+
+    assert_eq!(cell.Attributes, 0x005E);
+    // SAFETY: `native_blank_cell` initializes the `UnicodeChar` union field.
+    assert_eq!(unsafe { cell.Char.UnicodeChar }, u16::from(b' '));
 }

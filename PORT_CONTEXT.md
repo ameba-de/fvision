@@ -6077,3 +6077,31 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - The local Rust installation has only the macOS target, so the additive
       Windows paths remain covered by `cfg(windows)` tests for the next
       Windows-host validation rather than a local cross-target build.
+
+2026-07-11: Host-default resize blank accepted
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-11-use-host-default-resize-blank`.
+    - Resize suspension no longer imposes indexed black:
+      - ANSI output emits hide-cursor where supported, reset-style, home, and
+        clear, with no explicit foreground or background color
+      - terminals therefore expose their configured default background,
+        including non-black colors and transparency where supported
+      - native Windows blank cells use the active console buffer's current
+        attributes rather than FVision `Style::default()` conversion
+      - custom `OutputDriver::blank_for_resize` implementations remain
+        host-owned and should expose their natural empty surface without stale
+        application geometry
+    - The 100 ms quiet period, event ordering, cache invalidation, final full
+      repaint, and immediate fallback for unsupported custom hosts are
+      unchanged.
+    - Automated validation passed:
+      - `cargo fmt --all --check`
+      - `cargo test --all-targets --quiet`: 952 library tests and 9
+        `hello_window` tests, all green
+      - `cargo test --release --lib --quiet`: 952 optimized tests, all green
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps`
+      - focused ANSI default-rendition and resize regressions
+    - Manual validation passed in a terminal configured with a non-black
+      background: resize suspension exposes the host background and the final
+      application frame repaints correctly after the quiet period.
