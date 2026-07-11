@@ -4,9 +4,7 @@
 
 This capability defines the text-cell rendering model, clipping, glyph width,
 damage, cursor rendering, shadows, and backend output behavior.
-
 ## Requirements
-
 ### Requirement: Cell Surface Rendering
 
 Widgets SHALL render into a two-dimensional cell surface containing a character,
@@ -18,8 +16,7 @@ style, and width/continuation semantics as needed.
 
 ### Requirement: Incremental Output
 
-Terminal output backends SHALL avoid full-screen clear-and-redraw passes after
-the first frame or a size-changing event when incremental output is practical.
+Terminal output backends SHALL avoid full-screen clear-and-redraw passes during ordinary incremental rendering and SHALL provide a resize-safe blanking path where supported so unstable host dimensions do not expose reflowed application content.
 
 #### Scenario: Mouse movement
 - **WHEN** only the mouse pointer or a small hover state changes
@@ -28,8 +25,14 @@ the first frame or a size-changing event when incremental output is practical.
 
 #### Scenario: Terminal resize
 - **WHEN** the terminal or host surface size changes
-- **THEN** cached surfaces may be discarded
-- **AND** the root and backend recompute bounds from the new size
+- **THEN** a capable output backend immediately replaces the old application frame with a blank frame
+- **AND** the root delays retained relayout until the resize quiet period completes
+- **AND** the backend then produces one complete frame for the final size
+- **AND** the resulting visible frame is complete for both growing and shrinking dimensions
+
+#### Scenario: Initial or explicitly invalidated frame
+- **WHEN** no trustworthy preceding output frame exists
+- **THEN** the backend may clear the output before completely repainting it
 
 ### Requirement: Text Cell Width
 

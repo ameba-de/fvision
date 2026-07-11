@@ -2,7 +2,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{
     core::{
@@ -36,6 +36,13 @@ const CHANGE_DIR_MESSAGE_BOX_ID: u64 = u64::MAX - 400;
 const COLOR_DIALOG_ID: u64 = u64::MAX - 500;
 const WINDOW_LIST_DIALOG_ID: u64 = u64::MAX - 600;
 const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
+const RESIZE_QUIET_PERIOD: Duration = Duration::from_millis(100);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ResizeBurstOutcome {
+    Present(Size),
+    Interrupted { size: Size, event: Event },
+}
 
 fn supports_color_dialog(mode: ThemeMode) -> bool {
     matches!(mode, ThemeMode::Color | ThemeMode::Dark)
@@ -2984,7 +2991,7 @@ impl Application {
                 continue;
             }
 
-            let event = if let Some(timeout) = periodic_redraw_timeout(&self.root) {
+            let mut event = if let Some(timeout) = periodic_redraw_timeout(&self.root) {
                 match input.read_event_timeout(timeout)? {
                     Some(event) => event,
                     None => match self.root.dispatch_periodic() {
@@ -3001,9 +3008,28 @@ impl Application {
                 input.read_event()?
             };
             if let Event::Resize(size) = event {
-                self.set_display_size(size);
-                self.last_mouse_position = None;
-                continue;
+                if !input.supports_event_timeout() || !output.blank_for_resize(size)? {
+                    self.set_display_size(size);
+                    self.last_mouse_position = None;
+                    continue;
+                }
+
+                match wait_for_stable_resize(input, output, size)? {
+                    ResizeBurstOutcome::Present(size) => {
+                        self.set_display_size(size);
+                        self.last_mouse_position = None;
+                        continue;
+                    }
+                    ResizeBurstOutcome::Interrupted {
+                        size,
+                        event: interrupted,
+                    } => {
+                        self.set_display_size(size);
+                        self.last_mouse_position = None;
+                        self.render_with_output(output)?;
+                        event = interrupted;
+                    }
+                }
             }
             if let Event::Mouse(mouse) = event {
                 self.last_mouse_position = Some(mouse_event_position(mouse));
@@ -3089,6 +3115,35 @@ fn periodic_redraw_timeout(root: &Root) -> Option<Duration> {
     } else {
         Duration::from_nanos(1_000_000_000_u64 - u64::from(nanos))
     })
+}
+
+fn wait_for_stable_resize<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+    input: &mut I,
+    output: &mut O,
+    initial_size: Size,
+) -> io::Result<ResizeBurstOutcome> {
+    let mut latest_size = initial_size;
+    let mut quiet_deadline = Instant::now() + RESIZE_QUIET_PERIOD;
+    loop {
+        let now = Instant::now();
+        if now >= quiet_deadline {
+            return Ok(ResizeBurstOutcome::Present(latest_size));
+        }
+        match input.read_event_timeout(quiet_deadline.saturating_duration_since(now))? {
+            Some(Event::Resize(size)) => {
+                let _ = output.blank_for_resize(size)?;
+                latest_size = size;
+                quiet_deadline = Instant::now() + RESIZE_QUIET_PERIOD;
+            }
+            Some(event) => {
+                return Ok(ResizeBurstOutcome::Interrupted {
+                    size: latest_size,
+                    event,
+                });
+            }
+            None => return Ok(ResizeBurstOutcome::Present(latest_size)),
+        }
+    }
 }
 
 fn shrink_path_for_prompt(path: &str, width: usize) -> String {

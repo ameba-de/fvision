@@ -1811,6 +1811,10 @@ impl InputDriver for AnsiInputDriver {
         }
     }
 
+    fn supports_event_timeout(&self) -> bool {
+        true
+    }
+
     fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
         loop {
             if self.platform.external_input_event_pending()
@@ -1873,6 +1877,15 @@ impl OutputDriver for AnsiOutputDriver {
 
     fn invalidate_render_cache(&mut self) {
         self.backend.invalidate_render_cache();
+    }
+
+    fn blank_for_resize(&mut self, size: Size) -> io::Result<bool> {
+        let _ = size;
+        let stdout = io::stdout();
+        let handle = stdout.lock();
+        let mut handle = io::BufWriter::new(handle);
+        self.backend.blank_for_resize(&mut handle)?;
+        Ok(true)
     }
 
     fn size(&mut self) -> io::Result<Size> {

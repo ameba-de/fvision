@@ -6028,3 +6028,52 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Manual responsive-layout validation was accepted on 2026-07-11. Minor
       visual details remain intentionally deferred to a separate OpenSpec
       changeset; the retained constraint-layout change is ready to archive.
+
+2026-07-11: Terminal resize rendering stabilization in progress
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-11-optimize-terminal-resize-rendering`.
+    - The initial 25 ms trailing debounce plus 30 ms continuous-frame design
+      failed manual testing in Alacritty and macOS Terminal. Slow-motion video
+      showed the terminal reflowing the old primary-screen framebuffer while
+      dimensions changed: duplicated status lines, staircase borders, and
+      horizontally wrapped slices of dialog/editor content were visible.
+      Immediate repaint reduced but did not eliminate the host-generated
+      intermediate states.
+    - The active design was therefore revised without terminal-specific modes:
+      - ANSI and native Windows outputs blank immediately when resizing starts
+      - ANSI blanking explicitly selects black foreground/background, hides
+        and homes the cursor, clears, flushes, and invalidates retained output
+      - each further resize keeps the target blank and resets a 100 ms quiet
+        deadline
+      - no retained relayout or content frame is produced while dimensions are
+        unstable; after 100 ms of silence, the latest size is laid out and
+        painted once
+      - keyboard, mouse, focus, close, and command events remain preserved and
+        interrupt suspension only after the latest geometry is restored
+      - modal and ordinary loops share the behavior
+    - The capability boundary remains additive and portable:
+      - `InputDriver::supports_event_timeout()` defaults to `false`
+      - `OutputDriver::blank_for_resize(...)` defaults to unsupported
+      - suspension is used only when both timed input and real output blanking
+        exist; existing custom/LCD/embedded hosts otherwise render immediately
+      - built-in ANSI, native Windows, and memory/test outputs implement the
+        blanking hook without detecting a specific terminal product
+    - Focused resize tests currently pass for the 100 ms timeout, repeated
+      blank counts, mixed dimensions, event preservation, modal execution,
+      black ANSI controls/cache invalidation, and input/output fallback paths.
+    - Manual testing in Alacritty and macOS Terminal accepted the revised
+      behavior: normal human-speed resizing stays black, pausing for at least
+      100 ms reveals the newly laid-out frame, and the earlier reflowed dialog,
+      staircase-border, and horizontal-line artifacts are no longer exposed.
+      The deliberate blank interval is the portable correctness tradeoff.
+    - Final automated validation passed:
+      - `cargo fmt --all --check`
+      - `cargo test --all-targets --quiet`: 952 library tests and 9
+        `hello_window` tests, all green
+      - `cargo test --release --lib --quiet`: 952 optimized tests, all green
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --no-deps`
+      - strict validation of `optimize-terminal-resize-rendering`
+    - The local Rust installation has only the macOS target, so the additive
+      Windows paths remain covered by `cfg(windows)` tests for the next
+      Windows-host validation rather than a local cross-target build.

@@ -3154,6 +3154,9 @@ fn ansi_renderer_records_full_repaint_after_surface_size_change() {
         .render_to(&mut second, &second_surface, None)
         .unwrap();
 
+    let rendered = String::from_utf8(second.clone()).unwrap();
+    assert!(!rendered.contains("\x1b[2J"));
+    assert!(rendered.contains("ABC"));
     let metrics = backend.last_render_metrics();
     assert_eq!(metrics.bytes_written, second.len());
     assert_eq!(metrics.full_repaints, 1);
@@ -3162,6 +3165,99 @@ fn ansi_renderer_records_full_repaint_after_surface_size_change() {
     assert_eq!(metrics.cursor_moves, 0);
     assert_eq!(metrics.style_writes, 1);
     assert_eq!(metrics.glyph_writes, 3);
+}
+
+#[test]
+fn ansi_renderer_repaints_all_rows_without_clear_after_height_growth() {
+    let first_surface = Surface::new(Size::new(2, 1));
+    let mut backend = AnsiBackend::new();
+    backend
+        .render_to(&mut Vec::new(), &first_surface, None)
+        .unwrap();
+
+    let mut resized = Surface::new(Size::new(2, 3));
+    for (x, y, symbol) in [
+        (0, 0, "A"),
+        (1, 0, "B"),
+        (0, 1, "C"),
+        (1, 1, "D"),
+        (0, 2, "E"),
+        (1, 2, "F"),
+    ] {
+        let _ = resized.set(x, y, Cell::new(symbol, Style::default()));
+    }
+    let mut output = Vec::new();
+    backend.render_to(&mut output, &resized, None).unwrap();
+
+    let rendered = String::from_utf8(output).unwrap();
+    assert!(!rendered.contains("\x1b[2J"));
+    for row in ["AB", "CD", "EF"] {
+        assert!(rendered.contains(row));
+    }
+    let metrics = backend.last_render_metrics();
+    assert_eq!(metrics.full_repaints, 1);
+    assert_eq!(metrics.row_repaints, 3);
+    assert_eq!(metrics.glyph_writes, 6);
+}
+
+#[test]
+fn ansi_renderer_repaints_new_grid_without_clear_after_width_and_height_shrink() {
+    let first_surface = Surface::new(Size::new(4, 3));
+    let mut backend = AnsiBackend::new();
+    backend
+        .render_to(&mut Vec::new(), &first_surface, None)
+        .unwrap();
+
+    let mut resized = Surface::new(Size::new(2, 1));
+    let _ = resized.set(0, 0, Cell::new("X", Style::default()));
+    let _ = resized.set(1, 0, Cell::new("Y", Style::default()));
+    let mut output = Vec::new();
+    backend.render_to(&mut output, &resized, None).unwrap();
+
+    let rendered = String::from_utf8(output).unwrap();
+    assert!(!rendered.contains("\x1b[2J"));
+    assert!(rendered.contains("XY"));
+    let metrics = backend.last_render_metrics();
+    assert_eq!(metrics.full_repaints, 1);
+    assert_eq!(metrics.row_repaints, 1);
+    assert_eq!(metrics.glyph_writes, 2);
+}
+
+#[test]
+fn ansi_renderer_still_clears_after_explicit_cache_invalidation() {
+    let surface = Surface::new(Size::new(2, 1));
+    let mut backend = AnsiBackend::new();
+    backend.render_to(&mut Vec::new(), &surface, None).unwrap();
+
+    backend.invalidate_render_cache();
+    let mut output = Vec::new();
+    backend.render_to(&mut output, &surface, None).unwrap();
+
+    let rendered = String::from_utf8(output).unwrap();
+    assert!(rendered.contains("\x1b[2J"));
+    assert_eq!(backend.last_render_metrics().full_repaints, 1);
+}
+
+#[test]
+fn ansi_resize_blank_is_black_and_invalidates_the_retained_frame() {
+    let mut surface = Surface::new(Size::new(2, 1));
+    let _ = surface.set(0, 0, Cell::new("A", Style::default()));
+    let mut backend = AnsiBackend::new();
+    backend.render_to(&mut Vec::new(), &surface, None).unwrap();
+
+    let mut blank = Vec::new();
+    backend.blank_for_resize(&mut blank).unwrap();
+    let blank = String::from_utf8(blank).unwrap();
+    assert!(blank.contains("48;5;0"));
+    assert!(blank.contains("\x1b[H"));
+    assert!(blank.contains("\x1b[2J"));
+    assert!(!blank.contains('A'));
+
+    let mut repainted = Vec::new();
+    backend.render_to(&mut repainted, &surface, None).unwrap();
+    let repainted = String::from_utf8(repainted).unwrap();
+    assert!(repainted.contains("\x1b[2J"));
+    assert!(repainted.contains('A'));
 }
 
 #[test]
@@ -4050,9 +4146,39 @@ fn escape_completion_waits_for_arrow_and_mouse_terminators() {
 fn memory_input_driver_timeout_returns_none_when_queue_is_empty() {
     let mut input = MemoryInputDriver::default();
 
+    assert!(input.supports_event_timeout());
     let event = input
         .read_event_timeout(Duration::from_millis(250))
         .expect("timed memory waits should not fail");
 
     assert_eq!(event, None);
+}
+
+#[test]
+fn blocking_input_driver_does_not_claim_timed_polling_by_default() {
+    struct BlockingInput;
+
+    impl InputDriver for BlockingInput {
+        fn read_event(&mut self) -> io::Result<Event> {
+            Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "test driver has no queued event",
+            ))
+        }
+    }
+
+    assert!(!BlockingInput.supports_event_timeout());
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_ansi_input_driver_advertises_timed_polling() {
+    assert!(AnsiInputDriver::new().supports_event_timeout());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_input_drivers_advertise_timed_polling() {
+    assert!(AnsiInputDriver::new().supports_event_timeout());
+    assert!(WindowsInputDriver::new().supports_event_timeout());
 }

@@ -1610,6 +1610,193 @@ fn render_with_driver_uses_combined_host_output() {
     assert_eq!(driver.output().render_count(), 1);
 }
 
+#[derive(Debug)]
+struct BlockingOnlyInputDriver {
+    events: std::collections::VecDeque<Event>,
+}
+
+impl BlockingOnlyInputDriver {
+    fn new(events: impl Into<std::collections::VecDeque<Event>>) -> Self {
+        Self {
+            events: events.into(),
+        }
+    }
+}
+
+impl InputDriver for BlockingOnlyInputDriver {
+    fn read_event(&mut self) -> io::Result<Event> {
+        self.events.pop_front().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "blocking input queue is empty",
+            )
+        })
+    }
+}
+
+#[derive(Debug)]
+struct QuietResizeInputDriver {
+    blocking_events: std::collections::VecDeque<Event>,
+    timeout_count: usize,
+    last_timeout: Option<Duration>,
+}
+
+impl QuietResizeInputDriver {
+    fn new(events: impl Into<std::collections::VecDeque<Event>>) -> Self {
+        Self {
+            blocking_events: events.into(),
+            timeout_count: 0,
+            last_timeout: None,
+        }
+    }
+}
+
+impl InputDriver for QuietResizeInputDriver {
+    fn read_event(&mut self) -> io::Result<Event> {
+        self.blocking_events.pop_front().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::UnexpectedEof, "quiet input queue is empty")
+        })
+    }
+
+    fn supports_event_timeout(&self) -> bool {
+        true
+    }
+
+    fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        self.timeout_count += 1;
+        self.last_timeout = Some(timeout);
+        Ok(None)
+    }
+}
+
+#[derive(Debug)]
+struct NonBlankingOutputDriver {
+    size: Size,
+    render_count: usize,
+}
+
+impl NonBlankingOutputDriver {
+    const fn new(size: Size) -> Self {
+        Self {
+            size,
+            render_count: 0,
+        }
+    }
+}
+
+impl OutputDriver for NonBlankingOutputDriver {
+    fn size(&mut self) -> io::Result<Size> {
+        Ok(self.size)
+    }
+
+    fn render(
+        &mut self,
+        _surface: &crate::core::Surface,
+        _cursor_position: Option<Point>,
+    ) -> io::Result<()> {
+        self.render_count += 1;
+        Ok(())
+    }
+}
+
+#[test]
+fn timed_driver_coalesces_mixed_resize_burst_before_non_resize_event() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(90, 25)),
+        Event::Resize(Size::new(90, 30)),
+        Event::Resize(Size::new(100, 32)),
+        Event::Key(KeyEvent::plain(KeyCode::Char('q'))),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("coalesced resize run succeeds");
+
+    assert_eq!(app.bounds().size, Size::new(100, 32));
+    assert_eq!(output.render_count(), 2);
+    assert_eq!(output.resize_blank_count(), 3);
+    assert_eq!(
+        output.surface().map(crate::core::Surface::size),
+        Some(Size::new(100, 32))
+    );
+}
+
+#[test]
+fn empty_pending_queue_presents_horizontal_resize_before_next_blocking_event() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = QuietResizeInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(100, 25)),
+        Event::Key(KeyEvent::plain(KeyCode::Char('q'))),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("quiet resize run succeeds");
+
+    assert_eq!(input.timeout_count, 1);
+    assert!(input.last_timeout.is_some_and(
+        |timeout| timeout <= RESIZE_QUIET_PERIOD && timeout >= Duration::from_millis(99)
+    ));
+    assert_eq!(app.bounds().size, Size::new(100, 25));
+    assert_eq!(output.render_count(), 2);
+    assert_eq!(output.resize_blank_count(), 1);
+}
+
+#[test]
+fn timed_driver_preserves_command_that_interrupts_resize_burst() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(96, 25)),
+        Event::Resize(Size::new(96, 31)),
+        Event::Command(CM_OK),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let command = app
+        .run_until_command_with_drivers(&mut input, &mut output)
+        .expect("modal-style command loop succeeds");
+
+    assert_eq!(command, Some(CM_OK));
+    assert_eq!(app.bounds().size, Size::new(96, 31));
+    assert_eq!(output.render_count(), 2);
+}
+
+#[test]
+fn driver_without_timed_polling_keeps_immediate_resize_frames() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = BlockingOnlyInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(90, 25)),
+        Event::Resize(Size::new(90, 30)),
+        Event::Key(KeyEvent::plain(KeyCode::Char('q'))),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    assert!(!input.supports_event_timeout());
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("immediate fallback run succeeds");
+
+    assert_eq!(app.bounds().size, Size::new(90, 30));
+    assert_eq!(output.render_count(), 3);
+}
+
+#[test]
+fn output_without_resize_blanking_keeps_immediate_resize_frames() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(90, 25)),
+        Event::Resize(Size::new(90, 30)),
+        Event::Key(KeyEvent::plain(KeyCode::Char('q'))),
+    ]));
+    let mut output = NonBlankingOutputDriver::new(Size::new(80, 25));
+
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("non-blanking output fallback succeeds");
+
+    assert_eq!(app.bounds().size, Size::new(90, 30));
+    assert_eq!(output.render_count, 3);
+}
+
 #[test]
 fn run_with_drivers_enters_and_exits_both_drivers() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));

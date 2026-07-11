@@ -166,6 +166,17 @@ pub trait InputDriver {
     /// Blocks until the next normalized input event is available.
     fn read_event(&mut self) -> io::Result<Event>;
 
+    /// Whether [`Self::read_event_timeout`] returns without blocking beyond
+    /// the requested duration.
+    ///
+    /// The default is deliberately `false`: existing custom and embedded
+    /// drivers often implement only the blocking read, and the default
+    /// timeout implementation below delegates to it. The application uses
+    /// timed reads for resize coalescing only when a driver opts in here.
+    fn supports_event_timeout(&self) -> bool {
+        false
+    }
+
     /// Waits up to the requested duration for the next normalized input event.
     ///
     /// This gives passive widgets such as clocks a way to trigger periodic
@@ -206,6 +217,17 @@ pub trait OutputDriver {
     /// Invalidates any cached frame state so the next render repaints the
     /// whole visible surface.
     fn invalidate_render_cache(&mut self) {}
+
+    /// Replaces the visible output with a blank resize-safe frame.
+    ///
+    /// Drivers return `true` only when the visible target was actually
+    /// blanked. The application may then defer retained relayout until resize
+    /// input becomes quiet. Custom displays keep the default `false` result
+    /// and continue to repaint each resize immediately.
+    fn blank_for_resize(&mut self, size: Size) -> io::Result<bool> {
+        let _ = size;
+        Ok(false)
+    }
 
     /// Returns the current drawable size of the output target.
     fn size(&mut self) -> io::Result<Size>;
@@ -866,6 +888,10 @@ impl InputDriver for MemoryInputDriver {
         })
     }
 
+    fn supports_event_timeout(&self) -> bool {
+        true
+    }
+
     fn read_event_timeout(&mut self, _timeout: Duration) -> io::Result<Option<Event>> {
         Ok(self.events.pop_front())
     }
@@ -886,6 +912,7 @@ pub struct MemoryOutputDriver {
     finish_count: usize,
     enter_count: usize,
     exit_count: usize,
+    resize_blank_count: usize,
 }
 
 impl MemoryOutputDriver {
@@ -900,6 +927,7 @@ impl MemoryOutputDriver {
             finish_count: 0,
             enter_count: 0,
             exit_count: 0,
+            resize_blank_count: 0,
         }
     }
 
@@ -937,6 +965,11 @@ impl MemoryOutputDriver {
     }
 
     #[must_use]
+    pub const fn resize_blank_count(&self) -> usize {
+        self.resize_blank_count
+    }
+
+    #[must_use]
     pub const fn cursor_position(&self) -> Option<Point> {
         self.last_cursor
     }
@@ -966,6 +999,13 @@ impl OutputDriver for MemoryOutputDriver {
     fn invalidate_render_cache(&mut self) {
         self.last_surface = None;
         self.last_cursor = None;
+    }
+
+    fn blank_for_resize(&mut self, size: Size) -> io::Result<bool> {
+        self.last_surface = Some(Surface::new(size));
+        self.last_cursor = None;
+        self.resize_blank_count += 1;
+        Ok(true)
     }
 
     fn size(&mut self) -> io::Result<Size> {
@@ -1187,6 +1227,10 @@ impl InputDriver for WindowsInputDriver {
         self.session.read_event()
     }
 
+    fn supports_event_timeout(&self) -> bool {
+        true
+    }
+
     fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
         self.session.read_event_timeout(timeout)
     }
@@ -1236,6 +1280,12 @@ impl OutputDriver for WindowsOutputDriver {
 
     fn invalidate_render_cache(&mut self) {
         self.session.invalidate_render_cache();
+    }
+
+    fn blank_for_resize(&mut self, size: Size) -> io::Result<bool> {
+        let _ = size;
+        self.session.blank_for_resize()?;
+        Ok(true)
     }
 
     fn size(&mut self) -> io::Result<Size> {

@@ -203,6 +203,10 @@ impl InputDriver for AnsiInputDriver {
         self.platform.console.read_event()
     }
 
+    fn supports_event_timeout(&self) -> bool {
+        true
+    }
+
     fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
         self.platform.console.read_event_timeout(timeout)
     }
@@ -267,6 +271,15 @@ impl OutputDriver for AnsiOutputDriver {
 
     fn invalidate_render_cache(&mut self) {
         self.backend.invalidate_render_cache();
+    }
+
+    fn blank_for_resize(&mut self, size: Size) -> io::Result<bool> {
+        let _ = size;
+        let stdout = io::stdout();
+        let handle = stdout.lock();
+        let mut handle = io::BufWriter::new(handle);
+        self.backend.blank_for_resize(&mut handle)?;
+        Ok(true)
     }
 
     fn size(&mut self) -> io::Result<Size> {
@@ -359,6 +372,12 @@ impl WindowsOutputSession {
 
     pub(super) fn invalidate_render_cache(&mut self) {
         self.last_surface = None;
+    }
+
+    pub(super) fn blank_for_resize(&mut self) -> io::Result<()> {
+        clear_native_screen()?;
+        self.last_surface = None;
+        Ok(())
     }
 
     pub(super) fn size(&mut self) -> io::Result<Size> {

@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 
-use crate::core::{Cell, Point, Style, Surface, terminal_cell_width};
+use crate::core::{Cell, Color, Point, Style, Surface, terminal_cell_width};
 
 use super::control::{
     TerminalControl, TerminalControlProfile, write_control_with_profile,
@@ -10,6 +10,25 @@ use super::glyph::write_glyph_with_profile;
 use super::{AnsiBackend, RenderMetrics};
 
 impl AnsiBackend {
+    /// Clears the visible target to an all-black frame while a host resize is
+    /// in progress, then drops retained output state so the stable frame is
+    /// repainted completely.
+    pub(crate) fn blank_for_resize<W: Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        let control_profile = TerminalControlProfile::from_capabilities(self.capabilities);
+        write_control_with_profile(writer, control_profile, TerminalControl::HideCursor)?;
+        write_style_with_profile(
+            writer,
+            control_profile,
+            self.capabilities,
+            Style::new(Color::Indexed(0), Color::Indexed(0)),
+        )?;
+        write_control_with_profile(writer, control_profile, TerminalControl::CursorHome)?;
+        write_control_with_profile(writer, control_profile, TerminalControl::ClearScreen)?;
+        writer.flush()?;
+        self.invalidate_render_cache();
+        Ok(())
+    }
+
     /// Renders the current surface using ANSI/VT escape sequences.
     ///
     /// This backend keeps the previous frame and only repaints changed cells.
@@ -102,14 +121,18 @@ impl AnsiBackend {
             write_control_with_profile(writer, control_profile, TerminalControl::HideCursor)?;
         }
 
-        let full_repaint =
-            previous_surface.is_none_or(|previous| previous.size() != surface.size());
+        let initial_repaint = previous_surface.is_none();
+        let resized_repaint =
+            previous_surface.is_some_and(|previous| previous.size() != surface.size());
+        let full_repaint = initial_repaint || resized_repaint;
 
         let mut output_cursor = None;
         if full_repaint {
             writer.metrics.full_repaints += 1;
             write_control_with_profile(writer, control_profile, TerminalControl::CursorHome)?;
-            write_control_with_profile(writer, control_profile, TerminalControl::ClearScreen)?;
+            if initial_repaint {
+                write_control_with_profile(writer, control_profile, TerminalControl::ClearScreen)?;
+            }
             output_cursor = Some(Point::new(0, 0));
             for (row_index, row) in surface.rows().enumerate() {
                 self.render_row(
