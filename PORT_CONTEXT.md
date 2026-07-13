@@ -6111,3 +6111,17 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Before the next OpenSpec operation, reload the current skill instructions
       from disk in full; do not rely on workflow details retained from the
       earlier OpenSpec version.
+
+2026-07-13: Portable `.fvui` DSL exploration
+    - The canonical text DSL is intended to be shared unchanged by the Rust,
+      Python, MISRA-C++, and Ada ports. Language-specific compile-time macros,
+      generators, and builder APIs may differ while consuming the same source
+      language and semantic model.
+    - The first DSL-completion scope uses typed host actions as its only
+      imperative escape: controls emit portable, typed semantic actions and
+      host-language code owns state mutation and business logic.
+    - Small local assignment handlers such as
+      `clicked => page = page + 1` are deliberately deferred to a later change.
+      They remain a desirable missing feature to explore after the portable
+      typed-property, binding, action, control, and conformance foundation is
+      complete; do not let them expand the current change scope.
