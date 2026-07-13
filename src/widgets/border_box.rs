@@ -302,6 +302,40 @@ impl BorderBox {
         LayoutInvalidation::Layout
     }
 
+    /// Replaces all retained layout metadata for one direct child.
+    pub fn set_child_layout_options(
+        &mut self,
+        id: WidgetId,
+        options: LayoutChildOptions,
+    ) -> LayoutInvalidation {
+        let Some(index) = self.children.iter().position(|child| child.id() == id) else {
+            return LayoutInvalidation::None;
+        };
+        self.ensure_layout_metadata();
+        let previous = self.child_layout[index];
+        if previous == options {
+            return LayoutInvalidation::None;
+        }
+        self.child_layout[index] = options;
+        let layout_changed = previous.constraints != options.constraints
+            || previous.width_constraints != options.width_constraints
+            || previous.height_constraints != options.height_constraints
+            || previous.row != options.row
+            || previous.column != options.column
+            || previous.row_span != options.row_span
+            || previous.column_span != options.column_span
+            || previous.visibility.participates_in_layout()
+                != options.visibility.participates_in_layout();
+        if layout_changed {
+            if self.layout_kind.is_some() {
+                self.arrange(self.bounds);
+            }
+            LayoutInvalidation::Layout
+        } else {
+            LayoutInvalidation::Render
+        }
+    }
+
     #[must_use]
     pub fn measure(&self, context: MeasureContext) -> SizeConstraints {
         let inset = self.border_inset().saturating_mul(2);

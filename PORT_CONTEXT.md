@@ -6125,3 +6125,112 @@ That will turn the current analysis into a concrete, reviewable code structure.
       They remain a desirable missing feature to explore after the portable
       typed-property, binding, action, control, and conformance foundation is
       complete; do not let them expand the current change scope.
+
+2026-07-13: Portable `.fvui` 1.0 apply in progress
+    - Active OpenSpec change:
+      `openspec/changes/complete-portable-fvui-language`.
+    - `.fvui` is now the sole portable text grammar. The old headerless parser,
+      its parse/load APIs, string-backed `UiSource` variants, obsolete tests,
+      and in-tree source examples were removed. Runtime text/file helpers now
+      require `fvui 1;` and mount atomically through the canonical frontend.
+    - Rust `FormSpec`, `UiSpec`, components, builders, and macros remain
+      explicitly language-specific native helpers. Tracked native fields can
+      be read as portable typed `UiValue` values; they do not define or parse a
+      second cross-port language.
+    - The canonical frontend/runtime now includes source resolution and spans,
+      recoverable diagnostics, portable types and checked expressions,
+      normalized schemas, components and `@children`, retained typed
+      properties and actions, dependency-indexed transactions, retained
+      conditionals, and incremental keyed list/tree models.
+    - Shared fixtures under `data/fvui` cover valid/invalid syntax,
+      normalization, diagnostic spans, control-catalog coverage, and runtime
+      property/action/conditional/model transitions for future Rust, Python,
+      MISRA-C++, and Ada implementations.
+    - Performance regressions verify that unchanged writes schedule no update,
+      one changed property among 128 independent bindings updates one retained
+      target, and a row change in a 4096-row model emits one local
+      notification.
+    - Still deliberately deferred to later OpenSpec changes: small local
+      assignment handlers, compile-time Rust `.fvui` macros and generated typed
+      wrappers, generators/packaging for other ports, general visual
+      repeaters/reconciliation, and named/fallback slots.
+    - Do not archive or commit yet. Remaining work is final automated quality
+      validation plus manual runtime-loaded `.fvui` checks on available hosts;
+      unavailable Linux/FreeBSD/Windows checks must be recorded for their
+      native machines.
+    - Final automated validation passed:
+      - `cargo fmt --all --check`
+      - `cargo test --all-targets --quiet`: 939 library tests and 10
+        `hello_window` tests
+      - `cargo test --release --lib --quiet`: 939 optimized tests
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS=-Dwarnings cargo doc --no-deps`
+      - `git diff --check`
+      - strict validation of `complete-portable-fvui-language`
+      - `cargo llvm-cov --all-targets --summary-only`: 81.05% line,
+        80.14% function, and 79.97% region coverage overall; the new `.fvui`
+        frontend/runtime modules were reviewed individually. One live
+        countdown test remains active normally but is ignored under coverage
+        because instrumentation can consume a full second before its first
+        frame.
+    - Only OpenSpec task 9.4 remains: manual runtime-loaded `.fvui` validation
+      in an available terminal, followed by native Linux, FreeBSD, and Windows
+      console checks on their respective machines. The current macOS host has
+      no native Linux/FreeBSD/Windows console, so those follow-ups cannot be
+      completed locally.
+    - A final implementation/spec comparison caught an actual false-completion
+      before handoff: common layout declarations were present in schemas but
+      several did not reach retained layout metadata. The apply now includes
+      the built-in nominal enums `Visibility`, `Alignment`, `BorderStyle`, and
+      `SizeTarget`; per-axis min/preferred/max/stretch constraints; typed
+      content/cell/percent/fill shell targets; viewport margins; resizable
+      policy; grid placement/spans; border/alignment lowering; and retained
+      one-way updates for child constraints and visibility. The shared
+      `responsive-layout` normalized fixture plus a memory-render test verify
+      75%-with-min/max sizing, fill height, grid placement, and a collapsed
+      child becoming visible without remounting.
+    - Property schemas now distinguish reactive one-way properties from
+      genuinely editable two-way properties. A `<=>` binding on display-only
+      text, layout metadata, or another non-editable target is rejected instead
+      of being accepted without a UI-to-state path.
+    - OpenSpec reports 48/49 tasks complete. To finish task 9.4 on macOS, run
+      `hello_window`, open `File -> Samples -> .fvui 1.0`, and exercise focus,
+      typing, terminal resize, all three palettes, the conditional detail
+      state, list/tree model actions, and typed action dispatch. Record Linux,
+      FreeBSD, and Windows console validation as native-machine follow-ups when
+      unavailable; archive and commit only after the available-terminal check
+      passes.
+    - The first manual inspection exposed a weak demo rather than a language
+      failure: it opened at an undersized content measurement, lacked useful
+      padding/action alignment, discarded `MountedFvui`, and therefore offered
+      no visible way to exercise host action dispatch or retained mutation.
+      The inspection path now retains its mounted state for the command loop,
+      opens as a bounded responsive/resizable dialog, and provides three live
+      probes: `Details` toggles a retained conditional through an `in-out`
+      property, `Add row` incrementally mutates the observable list model, and
+      `OK` delivers a typed string action to the host and updates the bound
+      caption. A focused `hello_window` test covers all three transitions.
+      Manual task 9.4 remains open until this revised probe is checked in the
+      available terminal.
+    - Manual task 9.4 subsequently passed in the available macOS terminal:
+      all three palettes render correctly; responsive resizing works; the
+      declared minimum dimensions prevent destructive over-shrinking;
+      `Details` mounts/unmounts the conditional description; `Add row`
+      incrementally appends to the retained model; and `OK` sends the typed
+      caption action to the Rust host, which writes the result back into the
+      first bound line. List selection intentionally does not affect `OK`,
+      because this probe verifies the caption action rather than a selection
+      binding. Native Linux, FreeBSD, and Windows console checks remain
+      recorded follow-ups for their respective hosts and are not blockers for
+      completing this apply. OpenSpec now has all 49 tasks complete and is
+      ready to archive; do not commit before archiving.
+    - The completed change was archived and its delta specs were synced into
+      the curated main specs as
+      `openspec/changes/archive/2026-07-13-complete-portable-fvui-language`.
+      OpenSpec applied 21 added requirements and 4 modified requirements, with
+      no removals or renames. Before archive, two existing scenario names had
+      to be preserved in the strengthened modified requirements
+      (`Declarative form` and `Program state changes`), along with the existing
+      builder/text/macro layout scenario identities; this prevented the sync
+      from accidentally dropping established contract coverage. The portable
+      `.fvui` 1.0 implementation change is now complete and archived.

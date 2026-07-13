@@ -226,6 +226,14 @@ impl Window {
         self
     }
 
+    /// Enables or disables user-driven resizing while retaining responsive
+    /// sizing for terminal changes.
+    #[must_use]
+    pub const fn with_resizable(mut self, resizable: bool) -> Self {
+        self.show_grow = resizable;
+        self
+    }
+
     #[must_use]
     pub const fn width_policy(&self) -> Option<AxisSizePolicy> {
         self.responsive_width
@@ -312,6 +320,15 @@ impl Window {
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
         self
+    }
+
+    pub(super) fn set_title(&mut self, title: impl Into<String>) -> bool {
+        let title = title.into();
+        if self.title == title {
+            return false;
+        }
+        self.title = title;
+        true
     }
 
     #[must_use]

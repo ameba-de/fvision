@@ -32,53 +32,6 @@ fn lock_cwd() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-const USER_TEXT_FORM: &str = r#"
-    form "User" {
-        id: 185;
-        text name: "~N~ame" = "";
-        text city: "~C~ity" = "Berlin";
-        default ok: "~O~K";
-        cancel cancel: "~C~ancel";
-    }
-"#;
-
-const USER_TEXT_UI: &str = r#"
-    ui {
-        form "User" {
-            id: 186;
-            text name: "~N~ame" = "Ada";
-            default ok: "~O~K";
-        }
-    }
-"#;
-
-const USER_TEXT_COMPONENT: &str = r#"
-    component UserView {
-        form "User" {
-            id: 187;
-            text name: "~N~ame" = "Ada";
-            default ok: "~O~K";
-        }
-    }
-"#;
-
-const USER_TEXT_DOCUMENT: &str = r#"
-    component UserView {
-        property string name = "Ada";
-        form "User" {
-            id: 188;
-            text name: "~N~ame";
-            default ok: "~O~K";
-        }
-    }
-
-    ui {
-        component UserView {
-            name: "Grace";
-        }
-    }
-"#;
-
 #[test]
 fn standard_result_types_preserve_commands_and_payloads() {
     let custom = CommandId::new(0x55AA);
@@ -295,62 +248,6 @@ fn dialog_result_wrappers_expose_their_selected_values() {
     assert!(EditColorsResult::Accepted(theme).accepted());
     assert_eq!(EditColorsResult::Cancel(theme).theme(), &theme);
     assert!(!EditColorsResult::Cancel(theme).accepted());
-}
-
-fn write_user_text_form_file(name: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "fvision-{name}-{}-{}.fvui",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock is after unix epoch")
-            .as_nanos()
-    ));
-    fs::write(&path, USER_TEXT_FORM).expect("test form file is written");
-    path
-}
-
-fn write_user_text_ui_file(name: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "fvision-{name}-{}-{}.fvui",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock is after unix epoch")
-            .as_nanos()
-    ));
-    fs::write(&path, USER_TEXT_UI).expect("test UI file is written");
-    path
-}
-
-fn write_user_text_component_file(name: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "fvision-{name}-{}-{}.fvui",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock is after unix epoch")
-            .as_nanos()
-    ));
-    fs::write(&path, USER_TEXT_COMPONENT).expect("test component file is written");
-    path
-}
-
-fn write_user_text_document_file(name: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "fvision-{name}-{}-{}.fvui",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock is after unix epoch")
-            .as_nanos()
-    ));
-    fs::write(&path, USER_TEXT_DOCUMENT).expect("test document file is written");
-    path
 }
 
 fn output_contains(output: &MemoryOutputDriver, needle: &str) -> bool {
@@ -755,70 +652,6 @@ fn form_spec_with_drivers_rejects_invalid_spec_before_modal_execution() {
 }
 
 #[test]
-fn form_text_with_drivers_parses_builds_and_executes_spec() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
-        char_key('A'),
-        char_key('d'),
-        char_key('a'),
-        key(KeyCode::Enter),
-    ]));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let result = app
-        .form_text_with_drivers(USER_TEXT_FORM, &mut input, &mut output)
-        .expect("text form spec executes");
-
-    assert!(result.accepted());
-    assert_eq!(result.action_key(), Some("ok"));
-    assert_eq!(result.value("name"), Some("Ada"));
-    assert_eq!(result.value("city"), Some("Berlin"));
-}
-
-#[test]
-fn form_text_with_drivers_rejects_invalid_text_before_modal_execution() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let source = r#"
-        form "Bad" {
-            select theme: "~T~heme" = ["Light"], selected: 2;
-        }
-    "#;
-    let mut input =
-        MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Enter)]));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let error = app
-        .form_text_with_drivers(source, &mut input, &mut output)
-        .expect_err("invalid text spec is rejected");
-
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-    assert_eq!(output.render_count(), 0);
-}
-
-#[test]
-fn form_file_with_drivers_loads_parses_and_executes_spec() {
-    let path = write_user_text_form_file("plain-file-form");
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
-        char_key('A'),
-        char_key('d'),
-        char_key('a'),
-        key(KeyCode::Enter),
-    ]));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let result = app
-        .form_file_with_drivers(&path, &mut input, &mut output)
-        .expect("file form spec executes");
-    let _ = fs::remove_file(&path);
-
-    assert!(result.accepted());
-    assert_eq!(result.action_key(), Some("ok"));
-    assert_eq!(result.value("name"), Some("Ada"));
-    assert_eq!(result.value("city"), Some("Berlin"));
-}
-
-#[test]
 fn render_with_output_leaves_mouse_position_out_of_normal_outputs() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 12, 5));
     app.last_mouse_position = Some(Point::new(2, 2));
@@ -873,140 +706,52 @@ fn push_ui_spec_builds_widgets_into_application_root() {
 }
 
 #[test]
-fn push_ui_text_parses_and_pushes_widgets_into_application_root() {
+fn push_ui_text_mounts_only_canonical_fvui_source() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui_text(USER_TEXT_UI)
-        .expect("UI text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed UI renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_ui_text_rejects_invalid_specs_before_mutating_root() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let source = r#"
+        fvui 1;
         ui {
-            form "Ok" {
-                text name: "~N~ame";
-            }
-            form "Bad" {
-                select theme: "~T~heme" = ["Light"], selected(2);
+            Window shell {
+                title: "Portable";
+                Column body { Text message { text: "Canonical FVUI"; } }
             }
         }
     "#;
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+    let empty = app.root().render();
 
+    app.push_ui_text(source).expect("canonical source mounts");
+    app.render_with_output(&mut output)
+        .expect("canonical source renders");
+
+    assert_ne!(app.root().render(), empty);
+
+    let before = app.root().render();
     let error = app
-        .push_ui_text(source)
-        .expect_err("invalid UI text is rejected");
-    app.render_with_output(&mut output)
-        .expect("empty root renders");
-
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-    assert!(!output_contains(&output, "Ok"));
-    assert!(!output_contains(&output, "Bad"));
+        .push_ui_text("ui { Text old { text: \"headerless\"; } }")
+        .expect_err("headerless compatibility grammar is rejected");
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert_eq!(app.root().render(), before);
 }
 
 #[test]
-fn push_ui_file_loads_parses_and_pushes_widgets_into_application_root() {
-    let path = write_user_text_ui_file("plain-file-ui");
+fn push_ui_file_loads_canonical_fvui_source() {
+    let path = unique_test_path("canonical-fvui");
+    fs::write(
+        &path,
+        r#"fvui 1; ui { Window shell { Column body { Text value { text: "From file"; } } } }"#,
+    )
+    .expect("write canonical source");
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
     let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+    let empty = app.root().render();
 
-    app.push_ui_file(&path).expect("UI file pushes into root");
-    let _ = fs::remove_file(&path);
+    app.push_ui_file(&path).expect("canonical file mounts");
     app.render_with_output(&mut output)
-        .expect("pushed UI renders");
+        .expect("canonical file renders");
 
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_component_text_parses_and_pushes_widgets_into_application_root() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_component_text(USER_TEXT_COMPONENT)
-        .expect("component text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed component renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_component_file_loads_parses_and_pushes_widgets_into_application_root() {
-    let path = write_user_text_component_file("plain-file-component");
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_component_file(&path)
-        .expect("component file pushes into root");
-    let _ = fs::remove_file(&path);
-    app.render_with_output(&mut output)
-        .expect("pushed component renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_ui_document_text_expands_and_pushes_widgets_into_application_root() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui_document_text(USER_TEXT_DOCUMENT)
-        .expect("document text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed document renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-}
-
-#[test]
-fn push_ui_document_file_loads_expands_and_pushes_widgets_into_application_root() {
-    let path = write_user_text_document_file("plain-file-document");
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui_document_file(&path)
-        .expect("document file pushes into root");
-    let _ = fs::remove_file(&path);
-    app.render_with_output(&mut output)
-        .expect("pushed document renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-}
-
-#[test]
-fn push_ui_document_rejects_invalid_component_references_before_mutating_root() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let source = r#"
-        ui {
-            component MissingView {
-                name: "Ada";
-            }
-        }
-    "#;
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let error = app
-        .push_ui_document_text(source)
-        .expect_err("missing component is rejected");
-    app.render_with_output(&mut output)
-        .expect("empty root renders");
-
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-    assert!(!output_contains(&output, "Ada"));
+    assert_ne!(app.root().render(), empty);
+    let _ = fs::remove_file(path);
 }
 
 #[test]
@@ -1060,224 +805,6 @@ fn push_ui_spec_checked_with_state_rejects_invalid_state_before_mutating_root() 
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert!(!output_contains(&output, "User"));
     assert!(!output_contains(&output, "Grace"));
-}
-
-#[test]
-fn push_ui_text_with_state_parses_binds_and_pushes_widgets() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let state = FormState::from_pairs([("name", "Grace")]);
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui_text_with_state(USER_TEXT_UI, &state)
-        .expect("state-bound UI text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed UI renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-    assert!(!output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_component_text_with_state_parses_binds_and_pushes_widgets() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let state = FormState::from_pairs([("name", "Grace")]);
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_component_text_with_state(USER_TEXT_COMPONENT, &state)
-        .expect("state-bound component text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed component renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-    assert!(!output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_ui_file_with_data_loads_binds_and_pushes_widgets() {
-    #[derive(Debug)]
-    struct UserProfile {
-        name: String,
-    }
-
-    impl FormData for UserProfile {
-        type Error = FormDataError;
-
-        fn to_form_state(&self) -> FormState {
-            FormState::from_pairs([("name", self.name.as_str())])
-        }
-
-        fn update_from_form_state(&mut self, _state: &FormState) -> Result<(), Self::Error> {
-            Ok(())
-        }
-    }
-
-    let path = write_user_text_ui_file("data-file-ui");
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let profile = UserProfile {
-        name: "Grace".to_string(),
-    };
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui_file_with_data(&path, &profile)
-        .expect("data-bound UI file pushes into root");
-    let _ = fs::remove_file(&path);
-    app.render_with_output(&mut output)
-        .expect("pushed UI renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-    assert!(!output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_component_file_with_data_loads_binds_and_pushes_widgets() {
-    #[derive(Debug)]
-    struct UserProfile {
-        name: String,
-    }
-
-    impl FormData for UserProfile {
-        type Error = FormDataError;
-
-        fn to_form_state(&self) -> FormState {
-            FormState::from_pairs([("name", self.name.as_str())])
-        }
-
-        fn update_from_form_state(&mut self, _state: &FormState) -> Result<(), Self::Error> {
-            Ok(())
-        }
-    }
-
-    let path = write_user_text_component_file("data-file-component");
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let profile = UserProfile {
-        name: "Grace".to_string(),
-    };
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_component_file_with_data(&path, &profile)
-        .expect("data-bound component file pushes into root");
-    let _ = fs::remove_file(&path);
-    app.render_with_output(&mut output)
-        .expect("pushed component renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-    assert!(!output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_ui_request_text_with_state_parses_binds_and_pushes_widgets() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let state = FormState::from_pairs([("name", "Grace")]);
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui(UiSource::text(USER_TEXT_UI).with_state(&state))
-        .expect("request-bound UI text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed UI renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-    assert!(!output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_ui_request_component_text_with_data_parses_binds_and_pushes_widgets() {
-    #[derive(Debug)]
-    struct UserProfile {
-        name: String,
-    }
-
-    impl FormData for UserProfile {
-        type Error = FormDataError;
-
-        fn to_form_state(&self) -> FormState {
-            FormState::from_pairs([("name", self.name.as_str())])
-        }
-
-        fn update_from_form_state(&mut self, _state: &FormState) -> Result<(), Self::Error> {
-            Ok(())
-        }
-    }
-
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let profile = UserProfile {
-        name: "Grace".to_string(),
-    };
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui(UiSource::component_text(USER_TEXT_COMPONENT).with_data(&profile))
-        .expect("request-bound component text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed component renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-    assert!(!output_contains(&output, "Ada"));
-}
-
-#[test]
-fn push_ui_request_document_text_with_state_expands_binds_and_pushes_widgets() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let state = FormState::from_pairs([("name", "Katherine")]);
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    app.push_ui(UiSource::document_text(USER_TEXT_DOCUMENT).with_state(&state))
-        .expect("request-bound document text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("pushed document renders");
-
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Katherine"));
-    assert!(!output_contains(&output, "Grace"));
-}
-
-#[test]
-fn push_tracked_ui_request_text_with_state_returns_runtime_bindings() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let state = FormState::from_pairs([("name", "Grace")]);
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let mounted = app
-        .push_tracked_ui(UiSource::text(USER_TEXT_UI).with_state(&state))
-        .expect("tracked request-bound UI text pushes into root");
-    app.render_with_output(&mut output)
-        .expect("tracked UI renders");
-
-    let ok = mounted.action("ok").expect("ok action is tracked");
-    assert!(mounted.field("name").is_some());
-    assert_eq!(
-        mounted
-            .action_for_command(ok.command())
-            .map(|action| action.key()),
-        Some("ok")
-    );
-    assert_ne!(ok.command(), CM_OK);
-    assert_eq!(mounted.read_state(app.root()).get("name"), Some("Grace"));
-    assert!(output_contains(&output, "User"));
-    assert!(output_contains(&output, "Grace"));
-}
-
-#[test]
-fn push_tracked_ui_request_document_text_expands_components() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let state = FormState::from_pairs([("name", "Katherine")]);
-
-    let mounted = app
-        .push_tracked_ui(UiSource::document_text(USER_TEXT_DOCUMENT).with_state(&state))
-        .expect("tracked document source expands and pushes");
-
-    assert_eq!(
-        mounted.field("name").map(|field| field.label()),
-        Some("~N~ame")
-    );
-    assert_eq!(
-        mounted.read_state(app.root()).get("name"),
-        Some("Katherine")
-    );
 }
 
 #[test]
@@ -1370,56 +897,6 @@ fn form_spec_with_state_leaves_state_unchanged_when_cancelled() {
 }
 
 #[test]
-fn form_text_with_state_commits_accepted_values_to_state() {
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut state = FormState::from_pairs([("name", "Ada"), ("city", "Paris")]);
-    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
-        char_key('G'),
-        char_key('r'),
-        char_key('a'),
-        char_key('c'),
-        char_key('e'),
-        key(KeyCode::Enter),
-    ]));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let result = app
-        .form_text_with_state_and_drivers(USER_TEXT_FORM, &mut state, &mut input, &mut output)
-        .expect("stateful text spec executes");
-
-    assert!(result.accepted());
-    assert_eq!(result.action_key(), Some("ok"));
-    assert_eq!(state.get("name"), Some("Grace"));
-    assert_eq!(state.get("city"), Some("Paris"));
-}
-
-#[test]
-fn form_file_with_state_commits_accepted_values_to_state() {
-    let path = write_user_text_form_file("state-file-form");
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut state = FormState::from_pairs([("name", "Ada"), ("city", "Paris")]);
-    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
-        char_key('G'),
-        char_key('r'),
-        char_key('a'),
-        char_key('c'),
-        char_key('e'),
-        key(KeyCode::Enter),
-    ]));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let result = app
-        .form_file_with_state_and_drivers(&path, &mut state, &mut input, &mut output)
-        .expect("stateful file spec executes");
-    let _ = fs::remove_file(&path);
-
-    assert!(result.accepted());
-    assert_eq!(result.action_key(), Some("ok"));
-    assert_eq!(state.get("name"), Some("Grace"));
-    assert_eq!(state.get("city"), Some("Paris"));
-}
-
-#[test]
 fn form_spec_with_data_commits_accepted_values_to_app_data() {
     #[derive(Debug, PartialEq, Eq)]
     struct UserProfile {
@@ -1470,110 +947,6 @@ fn form_spec_with_data_commits_accepted_values_to_app_data() {
     let result = app
         .form_spec_with_data_and_drivers(spec, &mut profile, &mut input, &mut output)
         .expect("data-backed spec executes");
-
-    assert!(result.accepted());
-    assert_eq!(result.action_key(), Some("ok"));
-    assert_eq!(
-        profile,
-        UserProfile {
-            name: "Grace".to_string()
-        }
-    );
-}
-
-#[test]
-fn form_file_with_data_commits_accepted_values_to_app_data() {
-    #[derive(Debug, PartialEq, Eq)]
-    struct UserProfile {
-        name: String,
-    }
-
-    impl FormData for UserProfile {
-        type Error = FormDataError;
-
-        fn to_form_state(&self) -> FormState {
-            FormState::from_pairs([("name", self.name.as_str())])
-        }
-
-        fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
-            self.name = state
-                .get("name")
-                .ok_or_else(|| FormDataError::missing_key("name"))?
-                .to_string();
-            Ok(())
-        }
-    }
-
-    let path = write_user_text_form_file("data-file-form");
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut profile = UserProfile {
-        name: "Ada".to_string(),
-    };
-    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
-        char_key('G'),
-        char_key('r'),
-        char_key('a'),
-        char_key('c'),
-        char_key('e'),
-        key(KeyCode::Enter),
-    ]));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let result = app
-        .form_file_with_data_and_drivers(&path, &mut profile, &mut input, &mut output)
-        .expect("data-backed file spec executes");
-    let _ = fs::remove_file(&path);
-
-    assert!(result.accepted());
-    assert_eq!(result.action_key(), Some("ok"));
-    assert_eq!(
-        profile,
-        UserProfile {
-            name: "Grace".to_string()
-        }
-    );
-}
-
-#[test]
-fn form_text_with_data_commits_accepted_values_to_app_data() {
-    #[derive(Debug, PartialEq, Eq)]
-    struct UserProfile {
-        name: String,
-    }
-
-    impl FormData for UserProfile {
-        type Error = FormDataError;
-
-        fn to_form_state(&self) -> FormState {
-            FormState::from_pairs([("name", self.name.as_str())])
-        }
-
-        fn update_from_form_state(&mut self, state: &FormState) -> Result<(), Self::Error> {
-            self.name = state
-                .get("name")
-                .ok_or_else(|| FormDataError::missing_key("name"))?
-                .to_string();
-            Ok(())
-        }
-    }
-
-    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    let mut profile = UserProfile {
-        name: "Ada".to_string(),
-    };
-    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
-        char_key('G'),
-        char_key('r'),
-        char_key('a'),
-        char_key('c'),
-        char_key('e'),
-        key(KeyCode::Enter),
-    ]));
-    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
-
-    let result = app
-        .form_text_with_data_and_drivers(USER_TEXT_FORM, &mut profile, &mut input, &mut output)
-        .expect("data-backed text spec executes");
 
     assert!(result.accepted());
     assert_eq!(result.action_key(), Some("ok"));

@@ -1,0 +1,4 @@
+fvui 1;
+ui {
+    Text label { text: "\q"; }
+}

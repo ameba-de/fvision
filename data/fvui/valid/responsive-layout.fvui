@@ -1,0 +1,60 @@
+fvui 1;
+
+component ResponsiveLayout {
+    in property<bool> details = false;
+
+    Dialog shell {
+        title: "Responsive layout";
+        width_target: SizeTarget.percent;
+        width: 75;
+        min_width: 40;
+        max_width: 120;
+        height_target: SizeTarget.fill;
+        viewport_margin: 2;
+        resizable: true;
+
+        Column body {
+            gap: 1;
+            padding: 1;
+            align: Alignment.stretch;
+
+            Text heading {
+                text: "Portable constraints";
+                min_width: 20;
+                width_stretch: 1;
+            }
+
+            Grid fields {
+                columns: 2;
+                gap: 1;
+
+                Label name_label {
+                    text: "Name";
+                    grid_row: 0;
+                    grid_column: 0;
+                }
+                TextInput name {
+                    value: "Ada";
+                    grid_row: 0;
+                    grid_column: 1;
+                    column_span: 1;
+                    width_stretch: 1;
+                }
+            }
+
+            Text detail {
+                text: "Optional details";
+                visible: self.details
+                    ? Visibility.visible
+                    : Visibility.collapsed;
+            }
+
+            BorderBox framed {
+                border: BorderStyle.single;
+                Text note { text: "Framed"; }
+            }
+        }
+    }
+}
+
+ui { ResponsiveLayout demo {} }

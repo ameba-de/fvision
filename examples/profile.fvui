@@ -1,0 +1,15 @@
+fvui 1;
+
+component FileLoadedProfile {
+    in property<string> name = "Ada";
+
+    Window profile {
+        title: "File-loaded .fvui";
+        Column body {
+            Text caption { text: "Shared portable UI source"; }
+            Text value { text: self.name; }
+        }
+    }
+}
+
+ui { FileLoadedProfile profile { name: "Grace"; } }

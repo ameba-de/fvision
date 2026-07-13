@@ -1,0 +1,52 @@
+fvui 1;
+
+record Person {
+    string id;
+    string name;
+}
+
+enum Mode { compact, detailed }
+
+component ProfileEditor {
+    in property<string> title = "Profile";
+    in-out property<string> name = "";
+    in property<model<Person>> people;
+    out property<bool> valid = false;
+    in-out property<bool> advanced = false;
+
+    action save(string name);
+    action cancel();
+
+    Dialog profile {
+        title: self.title;
+        Column body {
+            gap: 1;
+            TextInput name_field { value <=> self.name; }
+            when self.advanced {
+                Text advanced_hint { text: "Advanced settings"; }
+            } else {
+                Text basic_hint { text: "Basic settings"; }
+            }
+            List people { model: self.people; text_field: "name"; }
+            Row actions {
+                Button save_button {
+                    text: "~S~ave";
+                    enabled: self.valid;
+                    on activated: self.save(self.name);
+                }
+                Button cancel_button {
+                    text: "Cancel";
+                    on activated: self.cancel();
+                }
+            }
+            @children
+        }
+    }
+}
+
+ui {
+    ProfileEditor profile {
+        title: "Account";
+        Text footer { text: "Portable projected child"; }
+    }
+}

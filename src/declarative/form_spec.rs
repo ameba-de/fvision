@@ -1389,52 +1389,6 @@ impl fmt::Display for FormSpecError {
 
 impl Error for FormSpecError {}
 
-/// Syntax or validation error from [`parse_form_spec`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FormSpecParseError {
-    line: usize,
-    column: usize,
-    message: String,
-}
-
-impl FormSpecParseError {
-    #[must_use]
-    pub fn new(line: usize, column: usize, message: impl Into<String>) -> Self {
-        Self {
-            line,
-            column,
-            message: message.into(),
-        }
-    }
-
-    #[must_use]
-    pub const fn line(&self) -> usize {
-        self.line
-    }
-
-    #[must_use]
-    pub const fn column(&self) -> usize {
-        self.column
-    }
-
-    #[must_use]
-    pub fn message(&self) -> &str {
-        &self.message
-    }
-}
-
-impl fmt::Display for FormSpecParseError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} at {}:{}",
-            self.message, self.line, self.column
-        )
-    }
-}
-
-impl Error for FormSpecParseError {}
-
 fn validate_items(key: &str, items: &[String], selected: usize) -> Result<(), FormSpecError> {
     if items.is_empty() {
         return Err(FormSpecError::EmptyChoiceItems {

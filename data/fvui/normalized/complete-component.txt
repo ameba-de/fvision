@@ -1,0 +1,46 @@
+document version=1
+enum Mode { compact, detailed }
+record Person { id:string, name:string }
+enum Visibility { visible, hidden, collapsed }
+enum Alignment { start, center, end, stretch }
+enum BorderStyle { none, single, double }
+enum SizeTarget { content, cells, percent, fill }
+component ProfileEditor
+  property in title:string = string("Profile")
+  property in-out name:string = string("")
+  property in people:model<Person>
+  property out valid:bool = bool(false)
+  property in-out advanced:bool = bool(false)
+  action save(name:string)
+  action cancel()
+  control Dialog key=profile
+    bind title = property#0
+    control Column key=body
+      bind gap = int(1)
+      control TextInput key=name_field
+        bind value <=> property#1
+      conditional property#4
+        true
+          control Text key=advanced_hint
+            bind text = string("Advanced settings")
+        false
+          control Text key=basic_hint
+            bind text = string("Basic settings")
+      control List key=people
+        bind model = property#2
+        bind text_field = string("name")
+      control Row key=actions
+        control Button key=save_button
+          bind text = string("~S~ave")
+          bind enabled = property#3
+          event activated -> action#0(property#1)
+        control Button key=cancel_button
+          bind text = string("Cancel")
+          event activated -> action#1()
+      children-slot
+ui
+  component ProfileEditor key=profile
+    bind title = string("Account")
+    projected
+      control Text key=footer
+        bind text = string("Portable projected child")

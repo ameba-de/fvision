@@ -1,0 +1,21 @@
+fvui 1;
+
+record Row {
+    string text;
+}
+
+component Collections {
+    in property<model<Row>> rows;
+    in property<model<Row>> nodes;
+
+    Window shell {
+        Column body {
+            List items { model: self.rows; text_field: "text"; }
+            Tree outline { model: self.nodes; text_field: "text"; }
+        }
+    }
+}
+
+ui {
+    Collections collections {}
+}

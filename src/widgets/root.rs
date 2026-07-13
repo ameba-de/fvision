@@ -2,7 +2,8 @@ use crate::core::{
     CM_CANCEL, CM_CASCADE, CM_CLOSE, CM_CLOSE_ALL, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_HIDE,
     CM_NEXT, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE,
     CM_SAVE, CM_SAVE_AS, CM_TILE, CM_UNDO, CM_WINDOW_LIST, CM_ZOOM, Cell, CommandId, Event,
-    KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Rect, Surface, Theme,
+    KeyCode, KeyEvent, LayoutChildOptions, LayoutInvalidation, Modifiers, MouseButton, MouseEvent,
+    Point, Rect, Surface, Theme,
 };
 use std::{
     cell::{Cell as FlagCell, RefCell},
@@ -439,6 +440,23 @@ impl Root {
         self.focused
     }
 
+    /// Reports whether a retained widget participates in the currently
+    /// visible branch hierarchy.
+    #[must_use]
+    pub fn is_widget_active(&self, target: WidgetId) -> bool {
+        self.children
+            .iter()
+            .any(|child| child.contains_active_id(target))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn widget_bounds_for_test(&self, target: WidgetId) -> Option<Rect> {
+        self.children
+            .iter()
+            .rev()
+            .find_map(|child| child.absolute_bounds_for(target, self.bounds.origin, self.bounds))
+    }
+
     /// Moves keyboard focus to a specific widget if it is currently focusable.
     ///
     /// This gives applications an explicit way to choose the startup focus of
@@ -537,6 +555,23 @@ impl Root {
         self.input_line_text(target)
     }
 
+    /// Replaces the contents of an input-like widget by id.
+    ///
+    /// Declarative runtimes use this as a retained mutation target; ordinary
+    /// applications may also use it when synchronizing external state.
+    pub fn set_input_line_text_value(&mut self, target: WidgetId, text: &str) -> bool {
+        for child in &mut self.children {
+            if let Some(feedback) = child.set_input_line_text(target, text) {
+                if let Some(feedback) = feedback {
+                    self.apply_feedback_update(feedback);
+                }
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
     /// Reads the resolved selection from a file dialog by widget id.
     ///
     /// The returned value uses the dialog's current directory plus the active
@@ -559,6 +594,218 @@ impl Root {
     #[must_use]
     pub fn drop_down_selected_value(&self, target: WidgetId) -> Option<usize> {
         self.drop_down_selected(target)
+    }
+
+    /// Selects an item in a retained dropdown by widget id.
+    pub fn set_drop_down_selected_value(&mut self, target: WidgetId, selected: usize) -> bool {
+        for child in &mut self.children {
+            if child.set_drop_down_selected(target, selected) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Sets the selected radio index or packed check-state value by widget id.
+    pub fn set_cluster_value(&mut self, target: WidgetId, value: u32) -> bool {
+        for child in &mut self.children {
+            if child.set_cluster_value(target, value) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Reads a radio selection or packed check-state value by widget id.
+    #[must_use]
+    pub fn cluster_value(&self, target: WidgetId) -> Option<u32> {
+        self.children
+            .iter()
+            .find_map(|child| child.cluster_value_owned(target))
+    }
+
+    /// Moves a retained list selection without replacing its rows.
+    pub fn set_list_selected_value(&mut self, target: WidgetId, selected: usize) -> bool {
+        for child in &mut self.children {
+            if child.set_list_selected(target, selected) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Reads the selected row of a retained list control by widget id.
+    #[must_use]
+    pub fn list_selected_value(&self, target: WidgetId) -> Option<usize> {
+        self.children
+            .iter()
+            .find_map(|child| child.list_selected_owned(target))
+    }
+
+    /// Replaces the rows of a retained list control by widget id.
+    pub fn set_list_items(&mut self, target: WidgetId, items: &[String]) -> bool {
+        for child in &mut self.children {
+            if child.set_list_items(target, items) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn apply_list_mutation(
+        &mut self,
+        target: WidgetId,
+        mutation: super::widget_node::ListMutation,
+    ) -> bool {
+        for child in &mut self.children {
+            if child.apply_list_mutation(target, &mutation) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn insert_list_item(&mut self, target: WidgetId, index: usize, item: String) -> bool {
+        self.apply_list_mutation(
+            target,
+            super::widget_node::ListMutation::Insert { index, item },
+        )
+    }
+
+    pub fn remove_list_item(&mut self, target: WidgetId, index: usize) -> bool {
+        self.apply_list_mutation(target, super::widget_node::ListMutation::Remove { index })
+    }
+
+    pub fn replace_list_item(&mut self, target: WidgetId, index: usize, item: String) -> bool {
+        self.apply_list_mutation(
+            target,
+            super::widget_node::ListMutation::Replace { index, item },
+        )
+    }
+
+    pub fn move_list_item(&mut self, target: WidgetId, from: usize, to: usize) -> bool {
+        self.apply_list_mutation(target, super::widget_node::ListMutation::Move { from, to })
+    }
+
+    /// Reads the rows of a retained list control by widget id.
+    #[must_use]
+    pub fn list_items_value(&self, target: WidgetId) -> Option<Vec<String>> {
+        self.children
+            .iter()
+            .find_map(|child| child.list_items_owned(target))
+    }
+
+    /// Replaces the hierarchy of a retained tree control by widget id.
+    pub fn set_tree_root(&mut self, target: WidgetId, tree: &super::TreeViewNode) -> bool {
+        for child in &mut self.children {
+            if child.set_tree_root(target, tree) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn apply_tree_mutation(
+        &mut self,
+        target: WidgetId,
+        mutation: super::widget_node::TreeMutation,
+    ) -> bool {
+        for child in &mut self.children {
+            if child.apply_tree_mutation(target, &mutation) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn insert_tree_node(
+        &mut self,
+        target: WidgetId,
+        parent: Vec<usize>,
+        index: usize,
+        node: super::TreeViewNode,
+    ) -> bool {
+        self.apply_tree_mutation(
+            target,
+            super::widget_node::TreeMutation::Insert {
+                parent,
+                index,
+                node,
+            },
+        )
+    }
+
+    pub fn remove_tree_node(&mut self, target: WidgetId, parent: Vec<usize>, index: usize) -> bool {
+        self.apply_tree_mutation(
+            target,
+            super::widget_node::TreeMutation::Remove { parent, index },
+        )
+    }
+
+    pub fn replace_tree_node(
+        &mut self,
+        target: WidgetId,
+        path: Vec<usize>,
+        node: super::TreeViewNode,
+    ) -> bool {
+        self.apply_tree_mutation(
+            target,
+            super::widget_node::TreeMutation::Replace { path, node },
+        )
+    }
+
+    pub fn move_tree_node(
+        &mut self,
+        target: WidgetId,
+        parent: Vec<usize>,
+        from: usize,
+        to: usize,
+    ) -> bool {
+        self.apply_tree_mutation(
+            target,
+            super::widget_node::TreeMutation::Move { parent, from, to },
+        )
+    }
+
+    #[must_use]
+    pub fn tree_selected_key_value(&self, target: WidgetId) -> Option<String> {
+        self.children
+            .iter()
+            .find_map(|child| child.tree_selected_key_owned(target))
+    }
+
+    #[must_use]
+    pub fn tree_key_expanded_value(&self, target: WidgetId, key: &str) -> Option<bool> {
+        self.children
+            .iter()
+            .find_map(|child| child.tree_key_expanded(target, key))
+    }
+
+    pub fn set_tree_selected_key(&mut self, target: WidgetId, key: &str) -> bool {
+        for child in &mut self.children {
+            if child.set_tree_selected_key(target, key) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn set_tree_key_expanded(&mut self, target: WidgetId, key: &str, expanded: bool) -> bool {
+        for child in &mut self.children {
+            if child.set_tree_key_expanded(target, key, expanded) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
     }
 
     /// Reads the current bit mask from a checkbox-style cluster by id.
@@ -816,6 +1063,47 @@ impl Root {
         false
     }
 
+    #[must_use]
+    pub fn static_text_value(&self, target: WidgetId) -> Option<String> {
+        self.children
+            .iter()
+            .find_map(|child| child.static_text_owned(target))
+    }
+
+    /// Replaces a retained window or dialog title by widget id.
+    pub fn set_window_title(&mut self, target: WidgetId, title: impl Into<String>) -> bool {
+        let title = title.into();
+        for child in &mut self.children {
+            if child.set_window_title(target, &title) {
+                self.mark_exact_widget_damage(target);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Replaces one direct layout child's retained constraints and visibility.
+    pub(crate) fn set_layout_child_options(
+        &mut self,
+        container: WidgetId,
+        child: WidgetId,
+        options: LayoutChildOptions,
+    ) -> bool {
+        for top_level in &mut self.children {
+            let Some(invalidation) = top_level.set_layout_child_options(container, child, options)
+            else {
+                continue;
+            };
+            if invalidation == LayoutInvalidation::None {
+                return false;
+            }
+            self.ensure_focus();
+            self.mark_widget_damage(container);
+            return true;
+        }
+        false
+    }
+
     /// Updates a button's visible label by widget id.
     pub fn set_button_label(&mut self, target: WidgetId, label: impl Into<String>) -> bool {
         let label = label.into();
@@ -840,13 +1128,18 @@ impl Root {
     /// Selects a tab page by widget id.
     ///
     pub fn set_tab_active_page(&mut self, target: WidgetId, page: usize) -> bool {
-        for child in &mut self.children {
-            if child.set_tab_active_page(target, page).is_some() {
-                self.mark_exact_widget_damage(target);
-                return true;
-            }
+        let result = self
+            .children
+            .iter_mut()
+            .find_map(|child| child.set_tab_active_page(target, page));
+        let Some(focus) = result else {
+            return false;
+        };
+        if let Some(focus) = focus {
+            self.set_focus(focus);
         }
-        false
+        self.mark_exact_widget_damage(target);
+        true
     }
 
     /// Updates a formatted parameter text view by id.

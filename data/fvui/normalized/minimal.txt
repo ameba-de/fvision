@@ -1,0 +1,12 @@
+document version=1
+enum Visibility { visible, hidden, collapsed }
+enum Alignment { start, center, end, stretch }
+enum BorderStyle { none, single, double }
+enum SizeTarget { content, cells, percent, fill }
+ui
+  control Window key=main
+    bind title = string("Hello")
+    control Column key=body
+      bind gap = int(1)
+      control Text key=greeting
+        bind text = string("Hello from .fvui")

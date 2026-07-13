@@ -1,25 +1,24 @@
-use std::io;
+use std::error::Error;
 
 use fvision::prelude::*;
 
 const PROFILE_DOCUMENT: &str = r#"
+    fvui 1;
     component ProfileView {
-        property string name = "Ada";
-        property bool logs = false;
+        in property<string> name = "Ada";
 
-        window "Profile" {
-            form "Details" {
-                text name: "~N~ame";
-                checkbox logs: "~L~ogs";
-                default save: "~S~ave";
+        Window profile {
+            title: "Profile";
+            Column details {
+                Text heading { text: "Portable .fvui document"; }
+                Text name { text: self.name; }
             }
         }
     }
 
     ui {
-        component ProfileView {
+        ProfileView profile {
             name: "Grace";
-            logs: true;
         }
     }
 "#;
@@ -36,11 +35,11 @@ fn surface_to_text(surface: &Surface) -> String {
     rendered
 }
 
-fn main() -> io::Result<()> {
+fn main() -> Result<(), Box<dyn Error>> {
     let mut app = Application::new("declarative document demo", Rect::new(0, 0, 72, 20));
     let mut output = MemoryOutputDriver::new(Size::new(72, 20));
 
-    app.push_ui_document_text(PROFILE_DOCUMENT)?;
+    app.push_fvui_text(PROFILE_DOCUMENT)?;
     app.render_with_output(&mut output)?;
 
     if let Some(surface) = output.surface() {

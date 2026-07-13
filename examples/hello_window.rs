@@ -34,6 +34,7 @@ const CM_DEMO_BORDER_BOX: CommandId = CommandId::new(72);
 const CM_DEMO_WIZARD: CommandId = CommandId::new(73);
 const CM_DEMO_WIZARD_PREV: CommandId = CommandId::new(74);
 const CM_DEMO_WIZARD_NEXT: CommandId = CommandId::new(75);
+const CM_DEMO_FVUI: CommandId = CommandId::new(76);
 
 const WIZARD_TAB_ID: WidgetId = WidgetId::new(740);
 const WIZARD_PREV_ID: WidgetId = WidgetId::new(744);
@@ -104,6 +105,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         364 => Some("Open a dense gallery of common controls for palette inspection.".into()),
         365 => Some("Open a focused demo of single and double BorderBox rendering.".into()),
         366 => Some("Open a three-step headless notebook wizard.".into()),
+        367 => Some("Mount a canonical portable .fvui 1.0 document.".into()),
         300 => {
             Some("Window 1 starts active so you can compare it against the inactive one.".into())
         }
@@ -193,6 +195,12 @@ fn demo_actions() -> ActionRegistry {
                 .with_keyword("notebook"),
         )
         .with_action(
+            sample_action(".f~v~ui 1.0", CM_DEMO_FVUI, 367)
+                .with_status_hint("Mount the canonical portable .fvui language demo")
+                .with_keyword("declarative")
+                .with_keyword("portable"),
+        )
+        .with_action(
             sample_action("C~o~lors", CM_DEMO_COLORS, 235)
                 .with_status_hint("Open the FV-style color dialog and apply a custom palette/theme"),
         )
@@ -246,6 +254,7 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
         CM_DEMO_CONTROL_GALLERY,
         CM_DEMO_BORDER_BOX,
         CM_DEMO_WIZARD,
+        CM_DEMO_FVUI,
         CM_DEMO_COLORS,
         CM_DEMO_SPECIAL_CHARS,
         CM_DEMO_COMMAND_PALETTE,
@@ -476,7 +485,7 @@ mod tests {
         let items = sample_menu_items(&actions);
         let commands = items
             .iter()
-            .take(15)
+            .take(16)
             .map(MenuItem::command_id)
             .collect::<Vec<_>>();
 
@@ -493,6 +502,7 @@ mod tests {
                 Some(CM_DEMO_CONTROL_GALLERY),
                 Some(CM_DEMO_BORDER_BOX),
                 Some(CM_DEMO_WIZARD),
+                Some(CM_DEMO_FVUI),
                 Some(CM_DEMO_COLORS),
                 Some(CM_DEMO_SPECIAL_CHARS),
                 Some(CM_DEMO_COMMAND_PALETTE),
@@ -503,12 +513,13 @@ mod tests {
         assert!(
             items
                 .iter()
-                .take(15)
+                .take(16)
                 .all(|item| item.submenu_items().is_none())
         );
-        assert_eq!(items[15].command_id(), None);
-        assert_eq!(items[16].text(), "Cascad~e~");
-        assert!(items[16].submenu_items().is_some());
+        assert_eq!(items[16].command_id(), None);
+        assert_eq!(items[17].text(), "Cascad~e~");
+        assert!(items[16].submenu_items().is_none());
+        assert!(items[17].submenu_items().is_some());
     }
 
     #[test]
@@ -616,6 +627,7 @@ mod tests {
         let mut app = Application::new("test", Rect::new(0, 0, 40, 12));
         let mut input = MemoryInputDriver::default();
         let mut output = MemoryOutputDriver::new(Size::new(40, 12));
+        let mut fvui_inspection = None;
 
         handle_demo_command(
             &mut app,
@@ -623,6 +635,7 @@ mod tests {
             &mut input,
             &mut output,
             sample_file_path,
+            &mut fvui_inspection,
         )
         .expect("monochrome switch succeeds");
         assert_eq!(app.root().theme().mode, ThemeMode::Monochrome);
@@ -633,6 +646,7 @@ mod tests {
             &mut input,
             &mut output,
             sample_file_path,
+            &mut fvui_inspection,
         )
         .expect("dark switch succeeds");
         assert_eq!(app.root().theme().mode, ThemeMode::Dark);
@@ -643,9 +657,57 @@ mod tests {
             &mut input,
             &mut output,
             sample_file_path,
+            &mut fvui_inspection,
         )
         .expect("classic switch succeeds");
         assert_eq!(app.root().theme().mode, ThemeMode::Color);
+    }
+
+    #[test]
+    fn fvui_inspector_exercises_retained_properties_models_and_actions() {
+        let mut app = Application::new("test", Rect::new(0, 0, 80, 24));
+        let mut inspection = open_fvui_inspection(&mut app).expect("inspector mounts");
+
+        assert_eq!(
+            inspection
+                .mounted
+                .read_property(inspection.instance, "details")
+                .expect("details is host-visible"),
+            &UiValue::Bool(true)
+        );
+        inspection
+            .dispatch(&mut app, inspection.toggle_details)
+            .expect("details action dispatches");
+        assert_eq!(
+            inspection
+                .mounted
+                .read_property(inspection.instance, "details")
+                .expect("details updates"),
+            &UiValue::Bool(false)
+        );
+
+        inspection
+            .dispatch(&mut app, inspection.add_row)
+            .expect("model action dispatches");
+        assert_eq!(
+            inspection
+                .mounted
+                .model(inspection.model)
+                .and_then(ObservableModel::rows)
+                .map(<[_]>::len),
+            Some(4)
+        );
+
+        inspection
+            .dispatch(&mut app, inspection.accept)
+            .expect("typed action dispatches");
+        assert_eq!(
+            inspection
+                .mounted
+                .read_property(inspection.instance, "caption")
+                .expect("caption updates"),
+            &UiValue::String("Action received: Portable .fvui".into())
+        );
     }
 
     #[test]
@@ -674,6 +736,239 @@ fn demo_theme_for_command(command: CommandId) -> Option<(&'static str, Theme)> {
         CM_THEME_DARK_MODE => Some(("Dark Mode", Theme::dark())),
         _ => None,
     }
+}
+
+struct FvuiInspection {
+    mounted: MountedFvui,
+    instance: ComponentInstanceId,
+    model: ModelId,
+    record_type: fvision::declarative::fvui::TypeId,
+    toggle_details: CommandId,
+    add_row: CommandId,
+    accept: CommandId,
+    details_visible: bool,
+    next_row: usize,
+}
+
+impl FvuiInspection {
+    fn dispatch(&mut self, app: &mut Application, command: CommandId) -> std::io::Result<bool> {
+        if !matches!(command, value if value == self.toggle_details || value == self.add_row || value == self.accept)
+        {
+            return Ok(false);
+        }
+
+        let event = self
+            .mounted
+            .dispatch_command(command)
+            .map_err(std::io::Error::other)?;
+        if event.is_none() {
+            return Ok(false);
+        }
+
+        if command == self.toggle_details {
+            self.details_visible = !self.details_visible;
+            self.mounted
+                .set_property(
+                    app.root_mut(),
+                    self.instance,
+                    "details",
+                    UiValue::Bool(self.details_visible),
+                )
+                .map_err(std::io::Error::other)?;
+            let state = if self.details_visible {
+                "visible"
+            } else {
+                "collapsed"
+            };
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(".fvui conditional branch: {state}"),
+            );
+        } else if command == self.add_row {
+            let row_number = self.next_row + 1;
+            self.mounted
+                .insert_model_row(
+                    app.root_mut(),
+                    self.model,
+                    self.next_row,
+                    ModelRow::new(UiValue::Record {
+                        ty: self.record_type,
+                        fields: vec![UiValue::String(format!("live row {row_number}"))],
+                    }),
+                )
+                .map_err(std::io::Error::other)?;
+            self.next_row += 1;
+            let _ = app.root_mut().set_status_text(
+                WidgetId::new(35),
+                format!(".fvui observable model now has {} rows", self.next_row),
+            );
+        } else {
+            let caption = event
+                .and_then(|event| event.arguments.into_iter().next())
+                .and_then(|value| match value {
+                    UiValue::String(value) => Some(value),
+                    _ => None,
+                })
+                .unwrap_or_else(|| "Portable .fvui".into());
+            self.mounted
+                .set_property(
+                    app.root_mut(),
+                    self.instance,
+                    "caption",
+                    UiValue::String(format!("Action received: {caption}")),
+                )
+                .map_err(std::io::Error::other)?;
+            let _ = app
+                .root_mut()
+                .set_status_text(WidgetId::new(35), ".fvui typed action reached the host");
+        }
+        Ok(true)
+    }
+}
+
+fn open_fvui_inspection(app: &mut Application) -> std::io::Result<FvuiInspection> {
+    use fvision::declarative::fvui::{
+        ChildRule, ControlFactoryRegistry, ControlRegistry, FvuiDocumentRequest,
+        MemorySourceResolver, ModelId, ModelRow, ObservableModel, PortableType, SchemaType, TypeId,
+        UiValue, UpdateImpact, schema_property,
+    };
+
+    const SOURCE: &str = r#"
+        fvui 1;
+        record Row { string text; }
+        component Inspector {
+            in property<string> caption = "Portable .fvui";
+            in property<model<Row>> rows;
+            in-out property<bool> details = true;
+            action toggle_details();
+            action add_row();
+            action accepted(string caption);
+
+            Dialog shell {
+                title: ".fvui 1.0 Inspector";
+                width_target: SizeTarget.percent;
+                width: 55;
+                min_width: 58;
+                max_width: 88;
+                height_target: SizeTarget.content;
+                min_height: 15;
+                max_height: 22;
+                viewport_margin: 1;
+                resizable: true;
+                Column body {
+                    gap: 1;
+                    padding: 1;
+                    align: Alignment.stretch;
+                    Text caption { text: self.caption; }
+                    when self.details {
+                        demo.Badge badge { text: "Retained conditional branch"; }
+                    }
+                    List rows {
+                        model: self.rows;
+                        text_field: "text";
+                        min_height: 5;
+                        height_stretch: 1;
+                        width_stretch: 1;
+                    }
+                    Row actions {
+                        gap: 1;
+                        width_stretch: 1;
+                        Spacer left { minimum: 1; weight: 1; }
+                        Button details {
+                            text: "~D~etails";
+                            on activated: self.toggle_details();
+                        }
+                        Button add {
+                            text: "~A~dd row";
+                            on activated: self.add_row();
+                        }
+                        Button accept {
+                            text: "~O~K";
+                            on activated: self.accepted(self.caption);
+                        }
+                        Spacer right { minimum: 1; weight: 1; }
+                    }
+                }
+            }
+        }
+        ui { Inspector inspector {} }
+    "#;
+
+    let mut controls = ControlRegistry::standard();
+    controls
+        .register(
+            fvision::declarative::fvui::ControlSchema::custom("demo.Badge", ChildRule::None)
+                .property(
+                    "text",
+                    schema_property(
+                        SchemaType::String,
+                        Some(UiValue::String(String::new())),
+                        UpdateImpact::MeasureArrange,
+                    ),
+                ),
+        )
+        .map_err(std::io::Error::other)?;
+    let mut factories = ControlFactoryRegistry::new();
+    factories
+        .register(
+            "demo.Badge",
+            |id, properties: &std::collections::BTreeMap<String, UiValue>, _| {
+                let text = match properties.get("text") {
+                    Some(UiValue::String(text)) => text.clone(),
+                    _ => String::new(),
+                };
+                Ok(WidgetNode::from(StaticText::new(id, text)))
+            },
+        )
+        .map_err(std::io::Error::other)?;
+    let model = ModelId(1);
+    let resolver = MemorySourceResolver::new();
+    let request = FvuiDocumentRequest::new(
+        "hello-window-inspection.fvui",
+        SOURCE,
+        &resolver,
+        &controls,
+        &factories,
+    )
+    .initial_property("rows", UiValue::Model(model))
+    .model(
+        model,
+        ObservableModel::list(
+            PortableType::Record(TypeId(0)),
+            ["typed bindings", "observable model", "custom control"]
+                .into_iter()
+                .map(|text| {
+                    ModelRow::new(UiValue::Record {
+                        ty: TypeId(0),
+                        fields: vec![UiValue::String(text.into())],
+                    })
+                }),
+        ),
+    );
+    let mounted = app.push_fvui(request).map_err(std::io::Error::other)?;
+    let instance = mounted
+        .component("inspector")
+        .ok_or_else(|| std::io::Error::other("missing mounted inspector component"))?;
+    let action_command = |name| {
+        mounted.command_for_action(instance, name).ok_or_else(|| {
+            std::io::Error::other(format!("missing mounted inspector action `{name}`"))
+        })
+    };
+    let toggle_details = action_command("toggle_details")?;
+    let add_row = action_command("add_row")?;
+    let accept = action_command("accepted")?;
+
+    Ok(FvuiInspection {
+        mounted,
+        instance,
+        model,
+        record_type: TypeId(0),
+        toggle_details,
+        add_row,
+        accept,
+        details_visible: true,
+        next_row: 3,
+    })
 }
 
 fn control_gallery_dialog() -> Dialog {
@@ -957,7 +1252,13 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     input: &mut I,
     output: &mut O,
     sample_file_path: &Path,
+    fvui_inspection: &mut Option<FvuiInspection>,
 ) -> std::io::Result<bool> {
+    if let Some(inspection) = fvui_inspection.as_mut()
+        && inspection.dispatch(app, command)?
+    {
+        return Ok(true);
+    }
     if command == CM_STATUS_PAUSE {
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
@@ -985,7 +1286,14 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         if let CommandPaletteDispatchResult::Bubbled(command)
         | CommandPaletteDispatchResult::Command(command) = result
         {
-            return handle_demo_command(app, command, input, output, sample_file_path);
+            return handle_demo_command(
+                app,
+                command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
         }
         if !matches!(result, CommandPaletteDispatchResult::Dispatched(_)) {
             let _ = app
@@ -1018,6 +1326,13 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         app.root_mut().set_focus(WIZARD_NEXT_ID);
         return Ok(true);
     }
+    if command == CM_DEMO_FVUI {
+        *fvui_inspection = Some(open_fvui_inspection(app)?);
+        let _ = app
+            .root_mut()
+            .set_status_text(WidgetId::new(35), "Canonical .fvui 1.0 inspector mounted");
+        return Ok(true);
+    }
     if command == CM_DEMO_WIZARD_PREV {
         let page = app.root().tab_active_page(WIZARD_TAB_ID).unwrap_or(0);
         update_wizard_state(app, page.saturating_sub(1));
@@ -1048,7 +1363,14 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     }
     if is_root_window_command(command) {
         if let Some(bubbled) = app.root_mut().handle_event(&Event::Command(command)) {
-            return handle_demo_command(app, bubbled, input, output, sample_file_path);
+            return handle_demo_command(
+                app,
+                bubbled,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
         }
         return Ok(true);
     }
@@ -1610,8 +1932,16 @@ fn main() -> std::io::Result<()> {
 
     let mut driver = AutoHostDriver::autodetect();
     let (input, output) = driver.try_split()?;
+    let mut fvui_inspection = None;
     app.run_command_loop_with_drivers(input, output, |app, command, input, output| {
-        handle_demo_command(app, command, input, output, &sample_file_path)
+        handle_demo_command(
+            app,
+            command,
+            input,
+            output,
+            &sample_file_path,
+            &mut fvui_inspection,
+        )
     })?;
 
     Ok(())

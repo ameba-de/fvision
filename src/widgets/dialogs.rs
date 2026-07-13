@@ -107,6 +107,14 @@ impl Dialog {
         self
     }
 
+    /// Enables or disables user-driven resizing while retaining responsive
+    /// sizing for terminal changes.
+    #[must_use]
+    pub const fn with_resizable(mut self, resizable: bool) -> Self {
+        self.window.show_grow = resizable;
+        self
+    }
+
     #[must_use]
     pub const fn width_policy(&self) -> AxisSizePolicy {
         self.width_policy

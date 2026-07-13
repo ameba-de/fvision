@@ -1,0 +1,46 @@
+document version=1
+enum Visibility { visible, hidden, collapsed }
+enum Alignment { start, center, end, stretch }
+enum BorderStyle { none, single, double }
+enum SizeTarget { content, cells, percent, fill }
+component ResponsiveLayout
+  property in details:bool = bool(false)
+  control Dialog key=shell
+    bind title = string("Responsive layout")
+    bind width_target = enum#4294967295.2
+    bind width = int(75)
+    bind min_width = int(40)
+    bind max_width = int(120)
+    bind height_target = enum#4294967295.3
+    bind viewport_margin = int(2)
+    bind resizable = bool(true)
+    control Column key=body
+      bind gap = int(1)
+      bind padding = int(1)
+      bind align = enum#4294967293.3
+      control Text key=heading
+        bind text = string("Portable constraints")
+        bind min_width = int(20)
+        bind width_stretch = int(1)
+      control Grid key=fields
+        bind columns = int(2)
+        bind gap = int(1)
+        control Label key=name_label
+          bind text = string("Name")
+          bind grid_row = int(0)
+          bind grid_column = int(0)
+        control TextInput key=name
+          bind value = string("Ada")
+          bind grid_row = int(0)
+          bind grid_column = int(1)
+          bind column_span = int(1)
+          bind width_stretch = int(1)
+      control Text key=detail
+        bind text = string("Optional details")
+        bind visible = if(property#0,enum#4294967292.0,enum#4294967292.2)
+      control BorderBox key=framed
+        bind border = enum#4294967294.1
+        control Text key=note
+          bind text = string("Framed")
+ui
+  component ResponsiveLayout key=demo

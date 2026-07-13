@@ -1,7 +1,7 @@
 //! Top-level application runtime types.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{
@@ -12,9 +12,7 @@ use crate::{
     },
     declarative::{
         FormActionResult, FormData, FormDialog, FormDialogResult, FormSpec, FormState, FormValues,
-        MountedUi, UiComponentSpec, UiDocumentSpec, UiSpec, load_component_spec, load_form_spec,
-        load_ui_document, load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_document,
-        parse_ui_spec,
+        MountedUi, UiComponentSpec, UiDocumentSpec, UiSpec,
     },
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
@@ -50,20 +48,14 @@ fn supports_color_dialog(mode: ThemeMode) -> bool {
 
 /// Declarative UI input accepted by [`Application::push_ui`].
 ///
-/// This request-oriented layer keeps the older specific helpers available
-/// while giving new code one place to select whether it is pushing a root UI,
-/// a component, a full document, inline text, or a file.
+/// This request-oriented layer is exclusively for Rust-native semantic specs.
+/// Portable source uses [`Application::push_fvui`] or
+/// [`Application::push_fvui_text`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiSource {
     Spec(UiSpec),
-    Text(String),
-    File(PathBuf),
     Document(UiDocumentSpec),
-    DocumentText(String),
-    DocumentFile(PathBuf),
     Component(UiComponentSpec),
-    ComponentText(String),
-    ComponentFile(PathBuf),
 }
 
 impl UiSource {
@@ -73,43 +65,13 @@ impl UiSource {
     }
 
     #[must_use]
-    pub fn text(source: impl Into<String>) -> Self {
-        Self::Text(source.into())
-    }
-
-    #[must_use]
-    pub fn file(path: impl Into<PathBuf>) -> Self {
-        Self::File(path.into())
-    }
-
-    #[must_use]
     pub fn document(document: UiDocumentSpec) -> Self {
         Self::Document(document)
     }
 
     #[must_use]
-    pub fn document_text(source: impl Into<String>) -> Self {
-        Self::DocumentText(source.into())
-    }
-
-    #[must_use]
-    pub fn document_file(path: impl Into<PathBuf>) -> Self {
-        Self::DocumentFile(path.into())
-    }
-
-    #[must_use]
     pub fn component(component: UiComponentSpec) -> Self {
         Self::Component(component)
-    }
-
-    #[must_use]
-    pub fn component_text(source: impl Into<String>) -> Self {
-        Self::ComponentText(source.into())
-    }
-
-    #[must_use]
-    pub fn component_file(path: impl Into<PathBuf>) -> Self {
-        Self::ComponentFile(path.into())
     }
 
     #[must_use]
@@ -884,12 +846,29 @@ impl Application {
         &mut self.root
     }
 
+    /// Compiles and atomically mounts one canonical `.fvui` 1.0 request.
+    pub fn push_fvui(
+        &mut self,
+        request: crate::declarative::fvui::FvuiDocumentRequest<'_>,
+    ) -> Result<crate::declarative::fvui::MountedFvui, crate::declarative::fvui::FvuiError> {
+        crate::declarative::fvui::prepare_fvui(request)
+            .map(|prepared| prepared.mount(&mut self.root))
+    }
+
+    /// Compiles and atomically mounts a self-contained canonical source string.
+    pub fn push_fvui_text(
+        &mut self,
+        source: &str,
+    ) -> Result<crate::declarative::fvui::MountedFvui, crate::declarative::fvui::FvuiError> {
+        crate::declarative::fvui::prepare_fvui_text(source)
+            .map(|prepared| prepared.mount(&mut self.root))
+    }
+
     /// Pushes declarative UI from a request object into the application root.
     ///
-    /// This is the compact counterpart to the older specific helpers such as
-    /// [`Self::push_ui_text`], [`Self::push_component_file_with_state`], and
-    /// [`Self::push_ui_document`]. Those helpers remain available; this method
-    /// just moves the source and optional initial-value binding into data.
+    /// This request is for Rust-native `UiSpec`, component, and document
+    /// helpers. Canonical portable source uses [`Self::push_fvui`] or
+    /// [`Self::push_fvui_text`] and retains typed mounted state.
     pub fn push_ui(&mut self, request: impl Into<PushUiRequest>) -> io::Result<()> {
         let PushUiRequest { source, binding } = request.into();
         match binding {
@@ -930,27 +909,10 @@ impl Application {
     fn resolve_ui_source(&self, source: UiSource) -> io::Result<UiSpec> {
         match source {
             UiSource::Spec(spec) => Ok(spec),
-            UiSource::Text(source) => parse_ui_spec(&source)
-                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
-            UiSource::File(path) => load_ui_spec(path),
             UiSource::Document(document) => document
                 .expand_ui()
                 .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
-            UiSource::DocumentText(source) => parse_ui_document(&source)
-                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?
-                .expand_ui()
-                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
-            UiSource::DocumentFile(path) => load_ui_document(path)?
-                .expand_ui()
-                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
             UiSource::Component(component) => component
-                .into_root_ui_spec()
-                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
-            UiSource::ComponentText(source) => parse_component_spec(&source)
-                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?
-                .into_root_ui_spec()
-                .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
-            UiSource::ComponentFile(path) => load_component_spec(path)?
                 .into_root_ui_spec()
                 .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err)),
         }
@@ -959,14 +921,8 @@ impl Application {
     fn push_ui_source(&mut self, source: UiSource) -> io::Result<()> {
         match source {
             UiSource::Spec(spec) => self.push_ui_spec(spec),
-            UiSource::Text(source) => self.push_ui_text(&source),
-            UiSource::File(path) => self.push_ui_file(path),
             UiSource::Document(document) => self.push_ui_document(document),
-            UiSource::DocumentText(source) => self.push_ui_document_text(&source),
-            UiSource::DocumentFile(path) => self.push_ui_document_file(path),
             UiSource::Component(component) => self.push_component_spec(component),
-            UiSource::ComponentText(source) => self.push_component_text(&source),
-            UiSource::ComponentFile(path) => self.push_component_file(path),
         }
     }
 
@@ -979,44 +935,16 @@ impl Application {
         match source {
             UiSource::Spec(spec) if checked => self.push_ui_spec_checked_with_state(spec, state),
             UiSource::Spec(spec) => self.push_ui_spec_with_state(spec, state),
-            UiSource::Text(source) => {
-                let spec = parse_ui_spec(&source)
-                    .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-                self.push_ui_source_with_state(UiSource::Spec(spec), state, checked)
-            }
-            UiSource::File(path) => {
-                self.push_ui_source_with_state(UiSource::Spec(load_ui_spec(path)?), state, checked)
-            }
             UiSource::Document(document) => {
                 let spec = document
                     .expand_ui()
                     .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
                 self.push_ui_source_with_state(UiSource::Spec(spec), state, checked)
             }
-            UiSource::DocumentText(source) => {
-                let document = parse_ui_document(&source)
-                    .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-                self.push_ui_source_with_state(UiSource::Document(document), state, checked)
-            }
-            UiSource::DocumentFile(path) => self.push_ui_source_with_state(
-                UiSource::Document(load_ui_document(path)?),
-                state,
-                checked,
-            ),
             UiSource::Component(component) if checked => {
                 self.push_component_spec_checked_with_state(component, state)
             }
             UiSource::Component(component) => self.push_component_spec_with_state(component, state),
-            UiSource::ComponentText(source) => {
-                let component = parse_component_spec(&source)
-                    .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-                self.push_ui_source_with_state(UiSource::Component(component), state, checked)
-            }
-            UiSource::ComponentFile(path) => self.push_ui_source_with_state(
-                UiSource::Component(load_component_spec(path)?),
-                state,
-                checked,
-            ),
         }
     }
 
@@ -1032,18 +960,23 @@ impl Application {
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
     }
 
-    /// Parses, validates, and pushes a text declarative UI specification into
-    /// the application root.
+    /// Compiles and mounts a self-contained canonical `.fvui` document.
+    ///
+    /// Prefer [`Self::push_fvui_text`] when mounted typed properties and
+    /// actions are needed after insertion.
     pub fn push_ui_text(&mut self, source: &str) -> io::Result<()> {
-        let ui_spec = parse_ui_spec(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.push_ui_spec(ui_spec)
+        self.push_fvui_text(source)
+            .map(|_| ())
+            .map_err(io::Error::other)
     }
 
-    /// Loads, parses, validates, and pushes a text declarative UI
-    /// specification from disk into the application root.
+    /// Compiles and mounts a canonical `.fvui` file.
     pub fn push_ui_file<P: AsRef<Path>>(&mut self, path: P) -> io::Result<()> {
-        self.push_ui_spec(load_ui_spec(path)?)
+        crate::declarative::fvui::prepare_fvui_file(path)
+            .map(|prepared| {
+                let _ = prepared.mount(&mut self.root);
+            })
+            .map_err(io::Error::other)
     }
 
     /// Expands, validates, and pushes a full declarative UI document into the
@@ -1052,20 +985,6 @@ impl Application {
         document
             .build_into_root(&mut self.root)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
-    }
-
-    /// Parses, expands, validates, and pushes a full text declarative UI
-    /// document into the application root.
-    pub fn push_ui_document_text(&mut self, source: &str) -> io::Result<()> {
-        let document = parse_ui_document(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.push_ui_document(document)
-    }
-
-    /// Loads, parses, expands, validates, and pushes a full declarative UI
-    /// document from disk into the application root.
-    pub fn push_ui_document_file<P: AsRef<Path>>(&mut self, path: P) -> io::Result<()> {
-        self.push_ui_document(load_ui_document(path)?)
     }
 
     /// Validates and pushes a named semantic UI component into the application
@@ -1077,20 +996,6 @@ impl Application {
         component
             .build_into_root(&mut self.root)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
-    }
-
-    /// Parses, validates, and pushes a named text declarative UI component into
-    /// the application root.
-    pub fn push_component_text(&mut self, source: &str) -> io::Result<()> {
-        let component = parse_component_spec(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.push_component_spec(component)
-    }
-
-    /// Loads, parses, validates, and pushes a named text declarative UI
-    /// component from disk into the application root.
-    pub fn push_component_file<P: AsRef<Path>>(&mut self, path: P) -> io::Result<()> {
-        self.push_component_spec(load_component_spec(path)?)
     }
 
     /// Binds initial values from state into a semantic declarative UI root,
@@ -1121,24 +1026,6 @@ impl Application {
         self.push_ui_spec(ui_spec)
     }
 
-    /// Parses a text declarative UI specification, binds initial values from
-    /// state, and pushes it into the application root.
-    pub fn push_ui_text_with_state(&mut self, source: &str, state: &FormState) -> io::Result<()> {
-        let ui_spec = parse_ui_spec(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.push_ui_spec_with_state(ui_spec, state)
-    }
-
-    /// Loads a text declarative UI specification from disk, binds initial
-    /// values from state, and pushes it into the application root.
-    pub fn push_ui_file_with_state<P: AsRef<Path>>(
-        &mut self,
-        path: P,
-        state: &FormState,
-    ) -> io::Result<()> {
-        self.push_ui_spec_with_state(load_ui_spec(path)?, state)
-    }
-
     /// Binds initial values from state into a named semantic UI component, then
     /// validates and pushes it into the application root.
     pub fn push_component_spec_with_state(
@@ -1162,28 +1049,6 @@ impl Application {
         self.push_component_spec(component)
     }
 
-    /// Parses a named text declarative UI component, binds initial values from
-    /// state, and pushes it into the application root.
-    pub fn push_component_text_with_state(
-        &mut self,
-        source: &str,
-        state: &FormState,
-    ) -> io::Result<()> {
-        let component = parse_component_spec(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.push_component_spec_with_state(component, state)
-    }
-
-    /// Loads a named text declarative UI component from disk, binds initial
-    /// values from state, and pushes it into the application root.
-    pub fn push_component_file_with_state<P: AsRef<Path>>(
-        &mut self,
-        path: P,
-        state: &FormState,
-    ) -> io::Result<()> {
-        self.push_component_spec_with_state(load_component_spec(path)?, state)
-    }
-
     /// Converts plain app data to form state, binds initial values into a
     /// semantic declarative UI root, and pushes it into the application root.
     ///
@@ -1198,29 +1063,6 @@ impl Application {
         self.push_ui_spec_with_state(ui_spec, &state)
     }
 
-    /// Parses a text declarative UI specification, converts plain app data to
-    /// form state, and pushes the initially-bound UI into the application root.
-    pub fn push_ui_text_with_data<D: FormData + ?Sized>(
-        &mut self,
-        source: &str,
-        data: &D,
-    ) -> io::Result<()> {
-        let state = data.to_form_state();
-        self.push_ui_text_with_state(source, &state)
-    }
-
-    /// Loads a text declarative UI specification from disk, converts plain app
-    /// data to form state, and pushes the initially-bound UI into the
-    /// application root.
-    pub fn push_ui_file_with_data<P: AsRef<Path>, D: FormData + ?Sized>(
-        &mut self,
-        path: P,
-        data: &D,
-    ) -> io::Result<()> {
-        let state = data.to_form_state();
-        self.push_ui_file_with_state(path, &state)
-    }
-
     /// Converts plain app data to form state, binds initial values into a named
     /// semantic UI component, and pushes it into the application root.
     pub fn push_component_spec_with_data<D: FormData + ?Sized>(
@@ -1230,29 +1072,6 @@ impl Application {
     ) -> io::Result<()> {
         let state = data.to_form_state();
         self.push_component_spec_with_state(component, &state)
-    }
-
-    /// Parses a named text declarative UI component, converts plain app data to
-    /// form state, and pushes the initially-bound component into the root.
-    pub fn push_component_text_with_data<D: FormData + ?Sized>(
-        &mut self,
-        source: &str,
-        data: &D,
-    ) -> io::Result<()> {
-        let state = data.to_form_state();
-        self.push_component_text_with_state(source, &state)
-    }
-
-    /// Loads a named text declarative UI component from disk, converts plain app
-    /// data to form state, and pushes the initially-bound component into the
-    /// application root.
-    pub fn push_component_file_with_data<P: AsRef<Path>, D: FormData + ?Sized>(
-        &mut self,
-        path: P,
-        data: &D,
-    ) -> io::Result<()> {
-        let state = data.to_form_state();
-        self.push_component_file_with_state(path, &state)
     }
 
     /// Session behavior used by built-in platform-driver helpers.
@@ -1668,50 +1487,6 @@ impl Application {
         })
     }
 
-    /// Parses, validates, builds, and displays a text declarative form
-    /// specification using the supplied drivers.
-    pub fn form_text_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
-        &mut self,
-        source: &str,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<FormDialogResult> {
-        let form_spec = parse_form_spec(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.form_spec_with_drivers(form_spec, input, output)
-    }
-
-    /// Parses, validates, builds, and displays a text declarative form
-    /// specification with the built-in platform drivers.
-    pub fn form_text(&mut self, source: &str) -> io::Result<FormDialogResult> {
-        self.with_auto_host_drivers(|app, input, output| {
-            app.form_text_with_drivers(source, input, output)
-        })
-    }
-
-    /// Loads, parses, validates, builds, and displays a text declarative form
-    /// specification from disk using the supplied drivers.
-    pub fn form_file_with_drivers<
-        P: AsRef<Path>,
-        I: InputDriver + ?Sized,
-        O: OutputDriver + ?Sized,
-    >(
-        &mut self,
-        path: P,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<FormDialogResult> {
-        self.form_spec_with_drivers(load_form_spec(path)?, input, output)
-    }
-
-    /// Loads, parses, validates, builds, and displays a text declarative form
-    /// specification from disk with the built-in platform drivers.
-    pub fn form_file<P: AsRef<Path>>(&mut self, path: P) -> io::Result<FormDialogResult> {
-        self.with_auto_host_drivers(|app, input, output| {
-            app.form_file_with_drivers(path, input, output)
-        })
-    }
-
     /// Binds a semantic declarative form specification from state, displays it
     /// using the supplied drivers, and writes accepted results back to state.
     pub fn form_spec_with_state_and_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
@@ -1736,64 +1511,6 @@ impl Application {
     ) -> io::Result<FormDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.form_spec_with_state_and_drivers(form_spec, state, input, output)
-        })
-    }
-
-    /// Parses a text declarative form specification, binds it from state,
-    /// displays it using the supplied drivers, and writes accepted results back
-    /// to state.
-    pub fn form_text_with_state_and_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
-        &mut self,
-        source: &str,
-        state: &mut FormState,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<FormDialogResult> {
-        let form_spec = parse_form_spec(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.form_spec_with_state_and_drivers(form_spec, state, input, output)
-    }
-
-    /// Parses a text declarative form specification, binds it from state,
-    /// displays it with the built-in platform drivers, and writes accepted
-    /// results back to state.
-    pub fn form_text_with_state(
-        &mut self,
-        source: &str,
-        state: &mut FormState,
-    ) -> io::Result<FormDialogResult> {
-        self.with_auto_host_drivers(|app, input, output| {
-            app.form_text_with_state_and_drivers(source, state, input, output)
-        })
-    }
-
-    /// Loads a text declarative form specification from disk, binds it from
-    /// state, displays it using the supplied drivers, and writes accepted
-    /// results back to state.
-    pub fn form_file_with_state_and_drivers<
-        P: AsRef<Path>,
-        I: InputDriver + ?Sized,
-        O: OutputDriver + ?Sized,
-    >(
-        &mut self,
-        path: P,
-        state: &mut FormState,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<FormDialogResult> {
-        self.form_spec_with_state_and_drivers(load_form_spec(path)?, state, input, output)
-    }
-
-    /// Loads a text declarative form specification from disk, binds it from
-    /// state, displays it with the built-in platform drivers, and writes
-    /// accepted results back to state.
-    pub fn form_file_with_state<P: AsRef<Path>>(
-        &mut self,
-        path: P,
-        state: &mut FormState,
-    ) -> io::Result<FormDialogResult> {
-        self.with_auto_host_drivers(|app, input, output| {
-            app.form_file_with_state_and_drivers(path, state, input, output)
         })
     }
 
@@ -1830,69 +1547,6 @@ impl Application {
     ) -> io::Result<FormDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.form_spec_with_data_and_drivers(form_spec, data, input, output)
-        })
-    }
-
-    /// Parses a text declarative form specification, converts plain app data to
-    /// form state, displays it using the supplied drivers, and writes accepted
-    /// results back to the app data.
-    pub fn form_text_with_data_and_drivers<
-        I: InputDriver + ?Sized,
-        O: OutputDriver + ?Sized,
-        D: FormData + ?Sized,
-    >(
-        &mut self,
-        source: &str,
-        data: &mut D,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<FormDialogResult> {
-        let form_spec = parse_form_spec(source)
-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))?;
-        self.form_spec_with_data_and_drivers(form_spec, data, input, output)
-    }
-
-    /// Parses a text declarative form specification, converts plain app data to
-    /// form state, displays it with the built-in platform drivers, and writes
-    /// accepted results back to the app data.
-    pub fn form_text_with_data<D: FormData + ?Sized>(
-        &mut self,
-        source: &str,
-        data: &mut D,
-    ) -> io::Result<FormDialogResult> {
-        self.with_auto_host_drivers(|app, input, output| {
-            app.form_text_with_data_and_drivers(source, data, input, output)
-        })
-    }
-
-    /// Loads a text declarative form specification from disk, converts plain app
-    /// data to form state, displays it using the supplied drivers, and writes
-    /// accepted results back to the app data.
-    pub fn form_file_with_data_and_drivers<
-        P: AsRef<Path>,
-        I: InputDriver + ?Sized,
-        O: OutputDriver + ?Sized,
-        D: FormData + ?Sized,
-    >(
-        &mut self,
-        path: P,
-        data: &mut D,
-        input: &mut I,
-        output: &mut O,
-    ) -> io::Result<FormDialogResult> {
-        self.form_spec_with_data_and_drivers(load_form_spec(path)?, data, input, output)
-    }
-
-    /// Loads a text declarative form specification from disk, converts plain app
-    /// data to form state, displays it with the built-in platform drivers, and
-    /// writes accepted results back to the app data.
-    pub fn form_file_with_data<P: AsRef<Path>, D: FormData + ?Sized>(
-        &mut self,
-        path: P,
-        data: &mut D,
-    ) -> io::Result<FormDialogResult> {
-        self.with_auto_host_drivers(|app, input, output| {
-            app.form_file_with_data_and_drivers(path, data, input, output)
         })
     }
 

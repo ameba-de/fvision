@@ -11,6 +11,7 @@ use super::{
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeViewNode {
+    pub(super) key: Option<String>,
     pub(super) text: String,
     pub(super) expanded: bool,
     pub(super) has_children_hint: bool,
@@ -21,11 +22,20 @@ impl TreeViewNode {
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
         Self {
+            key: None,
             text: text.into(),
             expanded: true,
             has_children_hint: false,
             children: Vec::new(),
         }
+    }
+
+    /// Associates a stable model identity with this node. Tree adapters use
+    /// the identity to preserve expansion and selection across mutations.
+    #[must_use]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
     }
 
     #[must_use]
@@ -60,6 +70,7 @@ impl TreeViewNode {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OutlineVisibleEntry {
     pub(super) path: Vec<usize>,
+    pub(super) key: Option<String>,
     pub(super) text: String,
     pub(super) graph: String,
     pub(super) graph_width: usize,
@@ -135,6 +146,116 @@ impl TreeView {
     pub fn with_help_ctx(mut self, help_ctx: HelpContext) -> Self {
         self.help_ctx = help_ctx;
         self
+    }
+
+    /// Replaces the hierarchical model while preserving the nearest valid
+    /// visible selection and scroll position.
+    pub fn set_root(&mut self, mut root: TreeViewNode) {
+        let expanded = expanded_by_key(&self.root);
+        apply_expanded_by_key(&mut root, &expanded);
+        let selected = self.selected_key().map(str::to_owned);
+        let top = self.top_key();
+        self.root = root;
+        self.restore_navigation(selected.as_deref(), top.as_deref());
+    }
+
+    /// Inserts one branch below `parent`, where an empty path addresses the
+    /// synthetic root's direct children.
+    pub fn insert_node(&mut self, parent: &[usize], index: usize, node: TreeViewNode) -> bool {
+        let selected = self.selected_key().map(str::to_owned);
+        let top = self.top_key();
+        let Some(children) = self.children_at_path_mut(parent) else {
+            return false;
+        };
+        if index > children.len() {
+            return false;
+        }
+        children.insert(index, node);
+        self.restore_navigation(selected.as_deref(), top.as_deref());
+        true
+    }
+
+    pub fn remove_node(&mut self, parent: &[usize], index: usize) -> bool {
+        let selected = self.selected_key().map(str::to_owned);
+        let top = self.top_key();
+        let Some(children) = self.children_at_path_mut(parent) else {
+            return false;
+        };
+        if index >= children.len() {
+            return false;
+        }
+        children.remove(index);
+        self.restore_navigation(selected.as_deref(), top.as_deref());
+        true
+    }
+
+    pub fn replace_node(&mut self, path: &[usize], mut node: TreeViewNode) -> bool {
+        let Some((&index, parent)) = path.split_last() else {
+            return false;
+        };
+        let selected = self.selected_key().map(str::to_owned);
+        let top = self.top_key();
+        let Some(children) = self.children_at_path_mut(parent) else {
+            return false;
+        };
+        let Some(previous) = children.get(index) else {
+            return false;
+        };
+        let expanded = expanded_by_key(previous);
+        apply_expanded_by_key(&mut node, &expanded);
+        children[index] = node;
+        self.restore_navigation(selected.as_deref(), top.as_deref());
+        true
+    }
+
+    pub fn move_node(&mut self, parent: &[usize], from: usize, to: usize) -> bool {
+        let selected = self.selected_key().map(str::to_owned);
+        let top = self.top_key();
+        let Some(children) = self.children_at_path_mut(parent) else {
+            return false;
+        };
+        if from >= children.len() || to >= children.len() {
+            return false;
+        }
+        if from != to {
+            let node = children.remove(from);
+            children.insert(to, node);
+        }
+        self.restore_navigation(selected.as_deref(), top.as_deref());
+        true
+    }
+
+    #[must_use]
+    pub fn selected_key(&self) -> Option<&str> {
+        self.current_path()
+            .and_then(|path| self.node_at_path(&path))
+            .and_then(|node| node.key.as_deref())
+    }
+
+    #[must_use]
+    pub fn is_expanded_key(&self, key: &str) -> Option<bool> {
+        node_by_key(&self.root, key).map(|node| node.expanded)
+    }
+
+    pub fn set_selected_key(&mut self, key: &str) -> bool {
+        let Some(index) = self
+            .visible_entries()
+            .iter()
+            .position(|entry| entry.key.as_deref() == Some(key))
+        else {
+            return false;
+        };
+        let _ = self.focus_item(index);
+        true
+    }
+
+    pub fn set_expanded_key(&mut self, key: &str, expanded: bool) -> bool {
+        let Some(node) = node_by_key_mut(&mut self.root, key) else {
+            return false;
+        };
+        node.expanded = expanded;
+        self.clamp_state();
+        true
     }
 
     #[must_use]
@@ -544,6 +665,7 @@ impl TreeView {
             let has_children = node.has_children_hint || !node.children.is_empty();
             entries.push(OutlineVisibleEntry {
                 path: path.clone(),
+                key: node.key.clone(),
                 text: node.text.clone(),
                 graph: TreeView::graph_string(level, lines, has_children, node.expanded, last),
                 graph_width: (level * 3) + 3,
@@ -620,6 +742,47 @@ impl TreeView {
             node = node.children.get_mut(*index)?;
         }
         Some(node)
+    }
+
+    pub(super) fn node_at_path(&self, path: &[usize]) -> Option<&TreeViewNode> {
+        let mut node = &self.root;
+        for index in path {
+            node = node.children.get(*index)?;
+        }
+        Some(node)
+    }
+
+    fn children_at_path_mut(&mut self, path: &[usize]) -> Option<&mut Vec<TreeViewNode>> {
+        let mut children = &mut self.root.children;
+        for index in path {
+            children = &mut children.get_mut(*index)?.children;
+        }
+        Some(children)
+    }
+
+    fn top_key(&self) -> Option<String> {
+        self.visible_entries()
+            .get(self.top_item)
+            .and_then(|entry| entry.key.clone())
+    }
+
+    fn restore_navigation(&mut self, selected: Option<&str>, top: Option<&str>) {
+        let entries = self.visible_entries();
+        if let Some(selected) = selected
+            && let Some(index) = entries
+                .iter()
+                .position(|entry| entry.key.as_deref() == Some(selected))
+        {
+            self.focused_item = index;
+        }
+        if let Some(top) = top
+            && let Some(index) = entries
+                .iter()
+                .position(|entry| entry.key.as_deref() == Some(top))
+        {
+            self.top_item = index;
+        }
+        self.clamp_state();
     }
 
     pub(super) fn toggle_item_expanded(&mut self, item: usize) -> bool {
@@ -812,4 +975,48 @@ impl TreeView {
         };
         scrollbar.set_params(value, 0, max, page_step, 1);
     }
+}
+
+fn expanded_by_key(root: &TreeViewNode) -> std::collections::BTreeMap<String, bool> {
+    fn collect(node: &TreeViewNode, expanded: &mut std::collections::BTreeMap<String, bool>) {
+        if let Some(key) = &node.key {
+            expanded.insert(key.clone(), node.expanded);
+        }
+        for child in &node.children {
+            collect(child, expanded);
+        }
+    }
+    let mut expanded = std::collections::BTreeMap::new();
+    collect(root, &mut expanded);
+    expanded
+}
+
+fn apply_expanded_by_key(
+    node: &mut TreeViewNode,
+    expanded: &std::collections::BTreeMap<String, bool>,
+) {
+    if let Some(value) = node.key.as_ref().and_then(|key| expanded.get(key)) {
+        node.expanded = *value;
+    }
+    for child in &mut node.children {
+        apply_expanded_by_key(child, expanded);
+    }
+}
+
+fn node_by_key<'a>(node: &'a TreeViewNode, key: &str) -> Option<&'a TreeViewNode> {
+    if node.key.as_deref() == Some(key) {
+        return Some(node);
+    }
+    node.children
+        .iter()
+        .find_map(|child| node_by_key(child, key))
+}
+
+fn node_by_key_mut<'a>(node: &'a mut TreeViewNode, key: &str) -> Option<&'a mut TreeViewNode> {
+    if node.key.as_deref() == Some(key) {
+        return Some(node);
+    }
+    node.children
+        .iter_mut()
+        .find_map(|child| node_by_key_mut(child, key))
 }

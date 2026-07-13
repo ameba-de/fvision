@@ -443,6 +443,10 @@ impl RadioButtons {
         self
     }
 
+    pub(super) fn set_selected(&mut self, selected: usize) {
+        self.cluster.set_selected(selected);
+    }
+
     #[must_use]
     pub fn with_disabled_item(mut self, index: usize) -> Self {
         self.cluster.set_item_enabled(index, false);
@@ -683,6 +687,11 @@ impl CheckBoxes {
         self.value = value;
         self.clear_unused_bits();
         self
+    }
+
+    pub(super) fn set_checked_mask(&mut self, value: u32) {
+        self.value = value;
+        self.clear_unused_bits();
     }
 
     pub(super) fn is_focusable(&self) -> bool {
@@ -983,6 +992,11 @@ impl MultiCheckBoxes {
         self.value = value;
         self.clear_unused_bits();
         self
+    }
+
+    pub(super) fn set_value(&mut self, value: u32) {
+        self.value = value;
+        self.clear_unused_bits();
     }
 
     pub(super) fn is_focusable(&self) -> bool {

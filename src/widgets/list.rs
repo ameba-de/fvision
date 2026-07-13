@@ -91,6 +91,11 @@ impl ListBox {
     }
 
     #[must_use]
+    pub fn items(&self) -> &[String] {
+        &self.items
+    }
+
+    #[must_use]
     pub fn top_item(&self) -> usize {
         self.top_item
     }
@@ -105,6 +110,77 @@ impl ListBox {
     pub fn with_selected(mut self, selected: usize) -> Self {
         self.focus_item(selected);
         self
+    }
+
+    /// Replaces model rows while preserving the nearest valid selection and
+    /// scroll position.
+    pub fn set_items(&mut self, items: impl IntoIterator<Item = impl Into<String>>) {
+        self.items = items.into_iter().map(Into::into).collect();
+        self.clamp_state();
+    }
+
+    /// Moves the retained selection without replacing the row model.
+    pub fn set_selected(&mut self, selected: usize) -> bool {
+        if selected >= self.items.len() {
+            return false;
+        }
+        self.focus_item(selected)
+    }
+
+    /// Inserts one model row while keeping the same logical selection and
+    /// scroll anchor whenever their row still exists.
+    pub fn insert_item(&mut self, index: usize, item: impl Into<String>) -> bool {
+        if index > self.items.len() {
+            return false;
+        }
+        if self.focused_item >= index && !self.items.is_empty() {
+            self.focused_item += 1;
+        }
+        if self.top_item >= index && !self.items.is_empty() {
+            self.top_item += 1;
+        }
+        self.items.insert(index, item.into());
+        self.clamp_state();
+        true
+    }
+
+    pub fn remove_item(&mut self, index: usize) -> bool {
+        if index >= self.items.len() {
+            return false;
+        }
+        self.items.remove(index);
+        if self.focused_item > index {
+            self.focused_item -= 1;
+        }
+        if self.top_item > index {
+            self.top_item -= 1;
+        }
+        self.clamp_state();
+        true
+    }
+
+    pub fn replace_item(&mut self, index: usize, item: impl Into<String>) -> bool {
+        let Some(current) = self.items.get_mut(index) else {
+            return false;
+        };
+        *current = item.into();
+        self.clamp_state();
+        true
+    }
+
+    pub fn move_item(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.items.len() || to >= self.items.len() {
+            return false;
+        }
+        if from == to {
+            return true;
+        }
+        let item = self.items.remove(from);
+        self.items.insert(to, item);
+        self.focused_item = remap_moved_index(self.focused_item, from, to);
+        self.top_item = remap_moved_index(self.top_item, from, to);
+        self.clamp_state();
+        true
     }
 
     #[must_use]
@@ -603,6 +679,18 @@ impl ListBox {
             return;
         };
         scrollbar.set_params(value, 0, max, page_step, 1);
+    }
+}
+
+fn remap_moved_index(index: usize, from: usize, to: usize) -> usize {
+    if index == from {
+        to
+    } else if from < to && index > from && index <= to {
+        index - 1
+    } else if to < from && index >= to && index < from {
+        index + 1
+    } else {
+        index
     }
 }
 

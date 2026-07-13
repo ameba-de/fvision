@@ -1,3 +1,4 @@
+use super::fvui::{PortableType, UiValue};
 use super::*;
 
 /// Retained widgets plus semantic bindings produced by a tracked UI build.
@@ -140,6 +141,37 @@ impl MountedUi {
             state.set(field.key.clone(), value);
         }
         Ok(state)
+    }
+
+    /// Reads a tracked Rust-native form through the portable typed value
+    /// boundary used by canonical `.fvui` components.
+    ///
+    /// Native builders remain language-specific conveniences, but their
+    /// supported field kinds do not require callers to reimplement the old
+    /// string conversions when interoperating with typed host state.
+    pub fn read_typed_state(
+        &self,
+        root: &Root,
+    ) -> Result<BTreeMap<String, UiValue>, MountedUiError> {
+        let state = self.read_state_checked(root)?;
+        self.fields
+            .iter()
+            .map(|field| {
+                let value = state
+                    .get(field.key())
+                    .ok_or_else(|| MountedUiError::MissingField {
+                        key: field.key.clone(),
+                        widget_id: field.widget_id,
+                    })?;
+                field
+                    .typed_value(value)
+                    .map(|value| (field.key.clone(), value))
+                    .map_err(|source| MountedUiError::InvalidField {
+                        key: field.key.clone(),
+                        source,
+                    })
+            })
+            .collect()
     }
 
     pub(super) fn push_field(&mut self, field: MountedUiField) -> Result<(), MountedUiError> {
@@ -349,6 +381,16 @@ impl MountedUiField {
         self.state_type
     }
 
+    /// Returns the portable type corresponding to this native form field.
+    #[must_use]
+    pub const fn portable_type(&self) -> PortableType {
+        match self.state_type {
+            FormStateType::String => PortableType::String,
+            FormStateType::I64 | FormStateType::Usize => PortableType::Int,
+            FormStateType::Bool => PortableType::Bool,
+        }
+    }
+
     #[must_use]
     pub const fn required(&self) -> bool {
         self.required
@@ -364,6 +406,28 @@ impl MountedUiField {
             control.validate_state_value(&self.key, value)
         } else {
             validate_state_type_value(&self.key, self.state_type, self.required, value)
+        }
+    }
+
+    fn typed_value(&self, value: &str) -> Result<UiValue, FormDataError> {
+        self.validate_value(value)?;
+        match self.state_type {
+            FormStateType::String => Ok(UiValue::String(value.to_string())),
+            FormStateType::I64 => value
+                .parse::<i64>()
+                .map(UiValue::Int)
+                .map_err(|error| FormDataError::invalid_value(&self.key, error)),
+            FormStateType::Bool => parse_bool(value)
+                .map(UiValue::Bool)
+                .ok_or_else(|| FormDataError::invalid_value(&self.key, "expected true or false")),
+            FormStateType::Usize => value
+                .parse::<usize>()
+                .map_err(|error| FormDataError::invalid_value(&self.key, error))
+                .and_then(|value| {
+                    i64::try_from(value)
+                        .map(UiValue::Int)
+                        .map_err(|error| FormDataError::invalid_value(&self.key, error))
+                }),
         }
     }
 }

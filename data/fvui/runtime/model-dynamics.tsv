@@ -1,0 +1,23 @@
+# step	operation	target	value
+0	model-list	rows	10|0
+0	list-row	rows	alpha|Alpha
+0	list-row	rows	gamma|Gamma
+0	model-tree	nodes	11|0
+0	tree-row	nodes	0|alpha|Alpha
+0	tree-row	nodes	0/0|beta|Beta
+0	tree-row	nodes	1|gamma|Gamma
+1	expect-list	collections.items	Alpha|Gamma
+2	list-select	collections.items	1
+3	list-insert	rows	1|beta|Beta
+4	expect-list	collections.items	Alpha|Beta|Gamma
+5	expect-list-selected	collections.items	2
+6	list-move	rows	2|0
+7	expect-list	collections.items	Gamma|Alpha|Beta
+8	expect-list-selected	collections.items	0
+9	tree-select	collections.outline	gamma
+10	tree-expand	collections.outline	alpha|false
+11	tree-insert	nodes	0|1|delta|Delta
+12	expect-tree-state	collections.outline	alpha|false|gamma
+13	tree-field	nodes	0/0|text|Beta 2
+14	tree-move	nodes	root|1|0
+15	expect-tree-state	collections.outline	alpha|false|gamma

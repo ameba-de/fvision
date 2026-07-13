@@ -1,24 +1,24 @@
-//! Declarative UI-facing builders.
+//! Declarative UI APIs.
 //!
-//! This module is intentionally semantic: callers describe a dialog form in
-//! terms of fields and actions, and the builder composes the existing retained
-//! widgets underneath.
+//! [`fvui`] is the canonical portable `.fvui` 1.0 frontend and typed retained
+//! runtime shared conceptually by every FVision port. The remaining builders,
+//! specifications, and `macro_rules!` helpers in this module are Rust-native
+//! conveniences. They compose the same retained controls and layout behavior,
+//! but their Rust syntax is not a second portable text language.
 
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     convert::Infallible,
     error::Error,
-    fmt, fs, io,
+    fmt,
     num::ParseIntError,
-    path::Path,
 };
 
 use crate::{
     core::{
         AxisConstraints, AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, CommandId,
-        LayoutAlignment, LayoutChildOptions, LayoutInsets, LayoutVisibility, MeasureContext, Rect,
-        SizeConstraints,
+        LayoutAlignment, LayoutChildOptions, LayoutInsets, MeasureContext, Rect, SizeConstraints,
     },
     widgets::{
         BorderBox, Button, ButtonRole, CheckBoxes, Dialog, DropDown, HC_NO_CONTEXT, HelpContext,
@@ -56,10 +56,12 @@ const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
 mod component;
+#[cfg(test)]
+mod conformance_tests;
 mod form_spec;
+pub mod fvui;
 mod macros;
 mod mounted;
-mod parser;
 mod runtime;
 mod schema;
 mod ui;
@@ -70,8 +72,6 @@ pub use mounted::*;
 pub use runtime::*;
 pub use schema::*;
 pub use ui::*;
-
-use parser::FormSpecTextParser;
 
 /// Starts a semantic dialog builder.
 #[must_use]
@@ -146,73 +146,6 @@ pub const fn weighted_spacer(weight: u16) -> UiNodeSpec {
 #[must_use]
 pub const fn weighted_spacer_min(minimum: u16, weight: u16) -> UiNodeSpec {
     UiNodeSpec::layout(UiLayoutSpec::weighted_spacer(minimum, weight))
-}
-
-/// Parses a small text DSL into a data-shaped semantic form specification.
-///
-/// The syntax intentionally mirrors [`crate::form_spec!`] and stays form-only for now:
-/// parse output is still just [`FormSpec`] data, so validation, binding, app
-/// data adapters, and widget construction all use the same path as builder and
-/// macro-authored forms.
-pub fn parse_form_spec(source: &str) -> Result<FormSpec, FormSpecParseError> {
-    FormSpecTextParser::new(source)?.parse()
-}
-
-/// Parses a text DSL into a semantic declarative UI specification.
-///
-/// The UI grammar starts small: `ui { form "Title" { ... } }` and
-/// `ui { window "Title" { form "Child" { ... } } }` wrap existing semantic
-/// controls in a data-shaped [`UiSpec`] root.
-pub fn parse_ui_spec(source: &str) -> Result<UiSpec, FormSpecParseError> {
-    FormSpecTextParser::new(source)?.parse_ui()
-}
-
-/// Parses a named component in the text declarative UI DSL.
-///
-/// Components are named [`UiSpec`] roots. They do not introduce a second
-/// runtime; they provide a stable declaration boundary for properties and
-/// reusable DSL files. Container components may place `@children` in their
-/// template to project semantic child nodes supplied by an instance.
-pub fn parse_component_spec(source: &str) -> Result<UiComponentSpec, FormSpecParseError> {
-    FormSpecTextParser::new(source)?.parse_component()
-}
-
-/// Parses a full declarative UI document with component declarations and a root UI.
-pub fn parse_ui_document(source: &str) -> Result<UiDocumentSpec, FormSpecParseError> {
-    FormSpecTextParser::new(source)?.parse_document()
-}
-
-/// Loads and parses a text declarative form specification from disk.
-///
-/// File-system errors are returned as-is. Syntax and semantic form validation
-/// errors are reported as [`io::ErrorKind::InvalidInput`].
-pub fn load_form_spec(path: impl AsRef<Path>) -> io::Result<FormSpec> {
-    let source = fs::read_to_string(path)?;
-    parse_form_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
-}
-
-/// Loads and parses a text declarative UI specification from disk.
-///
-/// File-system errors are returned as-is. Syntax and semantic validation errors
-/// are reported as [`io::ErrorKind::InvalidInput`].
-pub fn load_ui_spec(path: impl AsRef<Path>) -> io::Result<UiSpec> {
-    let source = fs::read_to_string(path)?;
-    parse_ui_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
-}
-
-/// Loads and parses a named text declarative UI component from disk.
-///
-/// File-system errors are returned as-is. Syntax and semantic validation errors
-/// are reported as [`io::ErrorKind::InvalidInput`].
-pub fn load_component_spec(path: impl AsRef<Path>) -> io::Result<UiComponentSpec> {
-    let source = fs::read_to_string(path)?;
-    parse_component_spec(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
-}
-
-/// Loads and parses a full declarative UI document from disk.
-pub fn load_ui_document(path: impl AsRef<Path>) -> io::Result<UiDocumentSpec> {
-    let source = fs::read_to_string(path)?;
-    parse_ui_document(&source).map_err(|err| io::Error::new(io::ErrorKind::InvalidInput, err))
 }
 
 /// Starts a single-line input builder for use inside semantic forms.

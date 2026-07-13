@@ -1,0 +1,71 @@
+fvui 1;
+
+component ControlGallery {
+    private property<string> name = "";
+    private property<int> number = 0;
+    action accept();
+    action cancel();
+
+    Column gallery {
+        Row row {}
+        Column column {}
+        Grid grid {}
+        Spacer spacer {}
+        BorderBox border_box {}
+        Window window { Column {} }
+        Dialog dialog { Column {} }
+        Section section { Column {} }
+        Text text {}
+        Label label {}
+        ParamText param_text {}
+        ColoredText colored_text {}
+        Indicator indicator {}
+        Button button {}
+        BrowseButton browse_button {}
+        CommandIcon command_icon {}
+        TextInput text_input {}
+        IntegerInput integer_input {}
+        BrowseInput browse_input {}
+        FilterInput filter_input {}
+        DropDown drop_down {}
+        HistoryTrigger history_trigger {}
+        RadioGroup radio_group {}
+        CheckGroup check_group {}
+        MultiCheckGroup multi_check_group {}
+        CommandRadioGroup command_radio_group {}
+        CommandCheckGroup command_check_group {}
+        Editor editor {}
+        FileEditor file_editor {}
+        EditorWindow editor_window { Editor {} }
+        List list {}
+        EditList edit_list {}
+        Tree tree {}
+        Progress progress {}
+        Gauge gauge {}
+        PercentGauge percent_gauge {}
+        BarGauge bar_gauge {}
+        ArrowGauge arrow_gauge {}
+        SpinnerGauge spinner_gauge {}
+        ScrollArea scroll_area { Text {} }
+        Scroller scroller { Text {} }
+        Tabs tabs { TabPage tab_page { Column {} } }
+        Notebook notebook { TabPage notebook_page { Column {} } }
+        MenuBar menu_bar { Menu menu { MenuItem menu_item {} } }
+        StatusLine status_line { StatusItem status_item {} }
+        StatusText status_text {}
+        AppStatusText app_status_text {}
+        Clock clock {}
+
+        form sample "Form" {
+            text form_name: "Name" <=> self.name;
+            integer form_number: "Number" <=> self.number;
+            checkbox form_check: "Check" <=> self.number;
+            choice form_choice: "Choice" = ["One", "Two"] <=> self.number;
+            select form_select: "Select" = ["One", "Two"] <=> self.number;
+            default form_accept: "Accept" => self.accept();
+            cancel form_cancel: "Cancel" => self.cancel();
+        }
+    }
+}
+
+ui { ControlGallery gallery {} }

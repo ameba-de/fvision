@@ -124,6 +124,11 @@ impl StaticText {
         self.bounds
     }
 
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     pub(super) fn layout_constraints(&self, context: MeasureContext) -> SizeConstraints {
         let preferred_width = self
             .text

@@ -2,23 +2,6 @@ use std::{collections::VecDeque, io};
 
 use fvision::prelude::*;
 
-const PROFILE_FORM: &str = r#"
-    form "Profile" {
-        id: 700;
-        input_width: 16;
-        fields {
-            text name: "~N~ame";
-            text city: "~C~ity";
-            checkbox logs: "~L~ogs";
-            select theme: "~T~heme" = ["Light", "Dark", "System"];
-        }
-        actions {
-            default save: "~S~ave";
-            cancel cancel: "~C~ancel";
-        }
-    }
-"#;
-
 #[derive(Debug, PartialEq, Eq)]
 struct Profile {
     name: String,
@@ -86,9 +69,24 @@ fn main() -> io::Result<()> {
         key(KeyCode::Enter),
     ]));
     let mut output = MemoryOutputDriver::new(Size::new(64, 18));
+    let profile_form = fvision::form_spec! {
+        title: "Profile",
+        id: WidgetId::new(700),
+        input_width: 16,
+        fields: {
+            text name: "~N~ame" = "";
+            text city: "~C~ity" = "";
+            checkbox logs: "~L~ogs" = false;
+            select theme: "~T~heme" = ["Light", "Dark", "System"], selected(0);
+        },
+        actions: {
+            default save: "~S~ave";
+            cancel cancel: "~C~ancel";
+        },
+    };
 
     let result =
-        app.form_text_with_data_and_drivers(PROFILE_FORM, &mut profile, &mut input, &mut output)?;
+        app.form_spec_with_data_and_drivers(profile_form, &mut profile, &mut input, &mut output)?;
 
     println!("Accepted: {}", result.accepted());
     println!("Action: {:?}", result.action_key());

@@ -1,0 +1,7 @@
+# step	operation	target	value
+1	set	profile.name	"Ada"
+2	expect	profile.name_field.value	"Ada"
+3	set	profile.advanced	true
+4	expect-active	profile.advanced_hint	true
+5	emit	profile.save	["Ada"]
+

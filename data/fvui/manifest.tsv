@@ -1,0 +1,10 @@
+# id	kind	source	expectation
+minimal	normalized	valid/minimal.fvui	normalized/minimal.txt
+complete-component	normalized	valid/complete-component.fvui	normalized/complete-component.txt
+responsive-layout	normalized	valid/responsive-layout.fvui	normalized/responsive-layout.txt
+complete-reactive-runtime	runtime	valid/complete-component.fvui	runtime/complete-component.tsv
+control-gallery	runtime	valid/control-gallery.fvui	runtime/control-gallery.tsv
+model-dynamics	runtime	valid/model-dynamics.fvui	runtime/model-dynamics.tsv
+unsupported-version	invalid	invalid/unsupported-version.fvui	diagnostics/unsupported-version.tsv
+local-assignment	invalid	invalid/local-assignment.fvui	diagnostics/local-assignment.tsv
+unknown-escape	invalid	invalid/unknown-escape.fvui	diagnostics/unknown-escape.tsv

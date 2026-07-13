@@ -6,11 +6,12 @@
 //!
 //! # Public API path
 //!
-//! The primary first-read path for application code is the semantic builder and
-//! request-object API exported through [`prelude`]. For example,
-//! `examples/minimal_declarative.rs` builds a UI with [`Application::push_ui`]
-//! and [`app::UiSource`], while `examples/declarative_form.rs` shows a typed
-//! semantic form flow.
+//! The primary declarative source format is the portable `.fvui` 1.0 language.
+//! `examples/minimal_declarative.rs` mounts a self-contained document with
+//! [`Application::push_fvui_text`], while `examples/fvui_file.rs` loads a
+//! standalone file. Rust-native semantic builders and macros remain convenient
+//! for programmatic construction; `examples/declarative_form.rs` demonstrates
+//! their typed [`declarative::FormData`] flow.
 //!
 //! The retained widget API is constraint-based as well: application code
 //! composes [`widgets::BorderBox::row`], [`widgets::BorderBox::column`], and
@@ -103,7 +104,7 @@ pub mod prelude {
         pub use crate::core::*;
     }
 
-    /// Declarative UI builders, schemas, parsers, and macros.
+    /// Canonical `.fvui` APIs plus Rust-native declarative builders and macros.
     pub mod declarative {
         pub use crate::declarative::*;
     }
@@ -127,12 +128,17 @@ pub mod prelude {
         WindowListCaptions, WindowListResult,
     };
     pub use crate::core::*;
+    pub use crate::declarative::fvui::{
+        ComponentInstanceId, ControlFactoryRegistry, ControlRegistry, CustomControlFactory,
+        FvuiActionEvent, FvuiDocumentRequest, FvuiError, ModelId, ModelRow, MountedFvui,
+        ObservableModel, PortableType, PreparedFvui, TreeModelRow, UiValue,
+    };
     pub use crate::declarative::{
         ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction, FormActionResult,
         FormActionSpec, FormControlBuilder, FormControlSpec, FormData, FormDataError, FormDialog,
         FormDialogBuilder, FormDialogResult, FormField, FormFieldBuilder, FormFieldKind,
-        FormFieldSpec, FormFieldValue, FormModel, FormSpec, FormSpecError, FormSpecParseError,
-        FormState, FormStateType, FormValues, InputLineBuilder, MountedUi, MountedUiAction,
+        FormFieldSpec, FormFieldValue, FormModel, FormSpec, FormSpecError, FormState,
+        FormStateType, FormValues, InputLineBuilder, MountedUi, MountedUiAction,
         MountedUiActionResult, MountedUiError, MountedUiField, SelectBuilder, UiBuildResult,
         UiComponentInstanceError, UiComponentInstanceSpec, UiComponentRegistry,
         UiComponentRegistryError, UiComponentSpec, UiDocumentError, UiDocumentSpec,
@@ -140,9 +146,7 @@ pub mod prelude {
         UiPropertyAssignmentSpec, UiPropertySpec, UiPropertyValueKind, UiPropertyValueSpec,
         UiSectionSpec, UiSpec, UiSpecError, UiTabPageSpec, UiTabsSpec, UiTextSpec, UiWindowSpec,
         button, checkbox, choice, column, component, component_instance, dialog, field, form,
-        form_spec, input, int_input, load_component_spec, load_form_spec, load_ui_document,
-        load_ui_spec, parse_component_spec, parse_form_spec, parse_ui_document, parse_ui_spec, row,
-        select, ui,
+        form_spec, input, int_input, row, select, ui,
     };
     #[cfg(windows)]
     pub use crate::driver::WindowsNativeConsoleDriver;

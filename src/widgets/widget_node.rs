@@ -1,6 +1,7 @@
 use crate::core::{
     AxisConstraints, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyEvent,
-    MeasureContext, MouseEvent, Point, Rect, SizeConstraints, Surface, Theme,
+    LayoutChildOptions, LayoutInvalidation, MeasureContext, MouseEvent, Point, Rect,
+    SizeConstraints, Surface, Theme,
 };
 
 use super::commands::{CommandContext, is_editor_command, is_file_editor_command};
@@ -14,8 +15,8 @@ use super::{
     EditorTabInput, FileDialog, FileEditor, FileInfoPane, FilterInput, Gauge, History, InputLine,
     InputLong, Label, ListBox, ListDlg, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg,
     PercentGauge, ProgressBar, RadioButtons, ScrollArea, Scroller, SpecialCharDialog, SpinnerGauge,
-    StaticText, StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox, TreeView, Window,
-    marked_text_width,
+    StaticText, StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox, TreeView,
+    TreeViewNode, Window, marked_text_width,
 };
 
 /// The current retained widget tree.
@@ -75,6 +76,34 @@ pub enum WidgetNode {
     Button(Button),
 }
 
+pub(super) enum ListMutation {
+    Insert { index: usize, item: String },
+    Remove { index: usize },
+    Replace { index: usize, item: String },
+    Move { from: usize, to: usize },
+}
+
+pub(super) enum TreeMutation {
+    Insert {
+        parent: Vec<usize>,
+        index: usize,
+        node: TreeViewNode,
+    },
+    Remove {
+        parent: Vec<usize>,
+        index: usize,
+    },
+    Replace {
+        path: Vec<usize>,
+        node: TreeViewNode,
+    },
+    Move {
+        parent: Vec<usize>,
+        from: usize,
+        to: usize,
+    },
+}
+
 pub(in crate::widgets) fn child_index_containing(
     children: &[WidgetNode],
     target: WidgetId,
@@ -89,6 +118,53 @@ pub(in crate::widgets) fn child_contains_target(child: &WidgetNode, target: Widg
 }
 
 impl WidgetNode {
+    pub(super) fn set_layout_child_options(
+        &mut self,
+        container: WidgetId,
+        child: WidgetId,
+        options: LayoutChildOptions,
+    ) -> Option<LayoutInvalidation> {
+        match self {
+            Self::BorderBox(layout) if layout.id() == container => {
+                Some(layout.set_child_layout_options(child, options))
+            }
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .find_map(|node| node.set_layout_child_options(container, child, options)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .find_map(|node| node.set_layout_child_options(container, child, options)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .find_map(|node| node.set_layout_child_options(container, child, options)),
+            Self::Tab(tab) => tab
+                .pages
+                .iter_mut()
+                .flat_map(|page| page.children.iter_mut())
+                .find_map(|node| node.set_layout_child_options(container, child, options)),
+            Self::BorderBox(layout) => layout
+                .children
+                .iter_mut()
+                .find_map(|node| node.set_layout_child_options(container, child, options)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .find_map(|node| node.set_layout_child_options(container, child, options)),
+            Self::EditWindow(window) => window
+                .window
+                .children
+                .iter_mut()
+                .find_map(|node| node.set_layout_child_options(container, child, options)),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub const fn id(&self) -> WidgetId {
         match self {
@@ -2949,9 +3025,9 @@ impl WidgetNode {
                 .iter()
                 .find_map(|child| child.input_line_text_owned(target)),
             Self::Tab(tab) => tab
-                .active_page_ref()?
-                .children
+                .pages
                 .iter()
+                .flat_map(|page| page.children.iter())
                 .find_map(|child| child.input_line_text_owned(target)),
             Self::BorderBox(border_box) => border_box
                 .children
@@ -3294,6 +3370,45 @@ impl WidgetNode {
             | Self::FileDialog(_)
             | Self::ChDirDialog(_) => None,
             Self::CommandCheckBoxes(_) | Self::CheckBoxes(_) => None,
+        }
+    }
+
+    pub(super) fn cluster_value_owned(&self, target: WidgetId) -> Option<u32> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.cluster_value_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.cluster_value_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.cluster_value_owned(target)),
+            Self::Tab(tab) => tab
+                .pages
+                .iter()
+                .flat_map(|page| page.children.iter())
+                .find_map(|child| child.cluster_value_owned(target)),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter()
+                .find_map(|child| child.cluster_value_owned(target)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .find_map(|child| child.cluster_value_owned(target)),
+            Self::RadioButtons(radio) if radio.id() == target => {
+                radio.selected().and_then(|value| u32::try_from(value).ok())
+            }
+            Self::CheckBoxes(checks) if checks.id() == target => Some(checks.checked_mask()),
+            Self::MultiCheckBoxes(checks) if checks.id() == target => Some(checks.value()),
+            _ => None,
         }
     }
 
@@ -3663,9 +3778,9 @@ impl WidgetNode {
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
             Self::Tab(tab) => tab
-                .active_page_mut()?
-                .children
+                .pages
                 .iter_mut()
+                .flat_map(|page| page.children.iter_mut())
                 .find_map(|child| child.set_input_line_text(target, text)),
             Self::BorderBox(border_box) => border_box
                 .children
@@ -3883,7 +3998,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
-            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
                 page.children
                     .iter_mut()
                     .any(|child| child.set_drop_down_selected(target, index))
@@ -3940,6 +4055,470 @@ impl WidgetNode {
         }
     }
 
+    pub(super) fn set_cluster_value(&mut self, target: WidgetId, value: u32) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_cluster_value(target, value)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_cluster_value(target, value)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_cluster_value(target, value)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_cluster_value(target, value))
+            }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_cluster_value(target, value)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_cluster_value(target, value)),
+            Self::RadioButtons(radio) if radio.id() == target => {
+                radio.set_selected(value as usize);
+                true
+            }
+            Self::CheckBoxes(checks) if checks.id() == target => {
+                checks.set_checked_mask(value);
+                true
+            }
+            Self::MultiCheckBoxes(checks) if checks.id() == target => {
+                checks.set_value(value);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn set_list_selected(&mut self, target: WidgetId, index: usize) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_selected(target, index)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_selected(target, index)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_selected(target, index)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_list_selected(target, index))
+            }),
+            Self::BorderBox(border_box) => border_box
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_selected(target, index)),
+            Self::ScrollArea(scroll_area) => scroll_area
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_selected(target, index)),
+            Self::ListBox(list) if list.id() == target => list.set_selected(index),
+            Self::EditListBox(list) if list.id() == target => list.list_box.set_selected(index),
+            _ => false,
+        }
+    }
+
+    pub(super) fn set_list_items(&mut self, target: WidgetId, items: &[String]) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_items(target, items)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_items(target, items)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_items(target, items)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_list_items(target, items))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_items(target, items)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.set_list_items(target, items)),
+            Self::ListBox(list) if list.id() == target => {
+                list.set_items(items.iter().cloned());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn apply_list_mutation(
+        &mut self,
+        target: WidgetId,
+        mutation: &ListMutation,
+    ) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.apply_list_mutation(target, mutation)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.apply_list_mutation(target, mutation)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.apply_list_mutation(target, mutation)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.apply_list_mutation(target, mutation))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter_mut()
+                .any(|child| child.apply_list_mutation(target, mutation)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.apply_list_mutation(target, mutation)),
+            Self::ListBox(list) if list.id() == target => apply_list_mutation(list, mutation),
+            Self::EditListBox(list) if list.id() == target => {
+                apply_list_mutation(&mut list.list_box, mutation)
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn list_items_owned(&self, target: WidgetId) -> Option<Vec<String>> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.list_items_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_items_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_items_owned(target)),
+            Self::Tab(tab) => tab
+                .pages
+                .iter()
+                .flat_map(|page| page.children.iter())
+                .find_map(|child| child.list_items_owned(target)),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter()
+                .find_map(|child| child.list_items_owned(target)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .find_map(|child| child.list_items_owned(target)),
+            Self::ListBox(list) if list.id() == target => Some(list.items().to_vec()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn list_selected_owned(&self, target: WidgetId) -> Option<usize> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.list_selected_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_selected_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.list_selected_owned(target)),
+            Self::Tab(tab) => tab
+                .pages
+                .iter()
+                .flat_map(|page| page.children.iter())
+                .find_map(|child| child.list_selected_owned(target)),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter()
+                .find_map(|child| child.list_selected_owned(target)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .find_map(|child| child.list_selected_owned(target)),
+            Self::ListBox(list) if list.id() == target => list.selected(),
+            Self::EditListBox(list) if list.id() == target => list.selected(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn set_tree_root(&mut self, target: WidgetId, root: &TreeViewNode) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_root(target, root)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_root(target, root)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_root(target, root)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_tree_root(target, root))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_root(target, root)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_root(target, root)),
+            Self::TreeView(tree) if tree.id() == target => {
+                tree.set_root(root.clone());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn apply_tree_mutation(
+        &mut self,
+        target: WidgetId,
+        mutation: &TreeMutation,
+    ) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.apply_tree_mutation(target, mutation)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.apply_tree_mutation(target, mutation)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.apply_tree_mutation(target, mutation)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.apply_tree_mutation(target, mutation))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter_mut()
+                .any(|child| child.apply_tree_mutation(target, mutation)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.apply_tree_mutation(target, mutation)),
+            Self::TreeView(tree) if tree.id() == target => match mutation {
+                TreeMutation::Insert {
+                    parent,
+                    index,
+                    node,
+                } => tree.insert_node(parent, *index, node.clone()),
+                TreeMutation::Remove { parent, index } => tree.remove_node(parent, *index),
+                TreeMutation::Replace { path, node } => tree.replace_node(path, node.clone()),
+                TreeMutation::Move { parent, from, to } => tree.move_node(parent, *from, *to),
+            },
+            _ => false,
+        }
+    }
+
+    pub(super) fn tree_selected_key_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.tree_selected_key_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.tree_selected_key_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.tree_selected_key_owned(target)),
+            Self::Tab(tab) => tab
+                .pages
+                .iter()
+                .flat_map(|page| page.children.iter())
+                .find_map(|child| child.tree_selected_key_owned(target)),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter()
+                .find_map(|child| child.tree_selected_key_owned(target)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .find_map(|child| child.tree_selected_key_owned(target)),
+            Self::TreeView(tree) if tree.id() == target => tree.selected_key().map(str::to_owned),
+            _ => None,
+        }
+    }
+
+    pub(super) fn tree_key_expanded(&self, target: WidgetId, key: &str) -> Option<bool> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.tree_key_expanded(target, key)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.tree_key_expanded(target, key)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.tree_key_expanded(target, key)),
+            Self::Tab(tab) => tab
+                .pages
+                .iter()
+                .flat_map(|page| page.children.iter())
+                .find_map(|child| child.tree_key_expanded(target, key)),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter()
+                .find_map(|child| child.tree_key_expanded(target, key)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .find_map(|child| child.tree_key_expanded(target, key)),
+            Self::TreeView(tree) if tree.id() == target => tree.is_expanded_key(key),
+            _ => None,
+        }
+    }
+
+    pub(super) fn set_tree_selected_key(&mut self, target: WidgetId, key: &str) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_selected_key(target, key)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_selected_key(target, key)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_selected_key(target, key)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_tree_selected_key(target, key))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_selected_key(target, key)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_selected_key(target, key)),
+            Self::TreeView(tree) if tree.id() == target => tree.set_selected_key(key),
+            _ => false,
+        }
+    }
+
+    pub(super) fn set_tree_key_expanded(
+        &mut self,
+        target: WidgetId,
+        key: &str,
+        expanded: bool,
+    ) -> bool {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_key_expanded(target, key, expanded)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_key_expanded(target, key, expanded)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_key_expanded(target, key, expanded)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_tree_key_expanded(target, key, expanded))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_key_expanded(target, key, expanded)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.set_tree_key_expanded(target, key, expanded)),
+            Self::TreeView(tree) if tree.id() == target => tree.set_expanded_key(key, expanded),
+            _ => false,
+        }
+    }
+
     pub(super) fn set_status_text(&mut self, target: WidgetId, text: &str) -> bool {
         match self {
             Self::Window(window) => window
@@ -3957,7 +4536,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
-            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
                 page.children
                     .iter_mut()
                     .any(|child| child.set_status_text(target, text))
@@ -4049,6 +4628,82 @@ impl WidgetNode {
             Self::StaticText(static_text) if static_text.id() == target => {
                 static_text.set_text(text)
             }
+            _ => false,
+        }
+    }
+
+    pub(super) fn static_text_owned(&self, target: WidgetId) -> Option<String> {
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .find_map(|child| child.static_text_owned(target)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.static_text_owned(target)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .find_map(|child| child.static_text_owned(target)),
+            Self::Tab(tab) => tab
+                .pages
+                .iter()
+                .flat_map(|page| page.children.iter())
+                .find_map(|child| child.static_text_owned(target)),
+            Self::BorderBox(layout) => layout
+                .children
+                .iter()
+                .find_map(|child| child.static_text_owned(target)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .find_map(|child| child.static_text_owned(target)),
+            Self::StaticText(static_text) if static_text.id() == target => {
+                Some(static_text.text().to_owned())
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn set_window_title(&mut self, target: WidgetId, title: &str) -> bool {
+        match self {
+            Self::Window(window) if window.id() == target => window.set_title(title),
+            Self::Dialog(dialog) if dialog.id() == target => dialog.window.set_title(title),
+            Self::TimedDialog(dialog) if dialog.id() == target => {
+                dialog.dialog.window.set_title(title)
+            }
+            Self::Window(window) => window
+                .children
+                .iter_mut()
+                .any(|child| child.set_window_title(target, title)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_window_title(target, title)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter_mut()
+                .any(|child| child.set_window_title(target, title)),
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
+                page.children
+                    .iter_mut()
+                    .any(|child| child.set_window_title(target, title))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter_mut()
+                .any(|child| child.set_window_title(target, title)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter_mut()
+                .any(|child| child.set_window_title(target, title)),
             _ => false,
         }
     }
@@ -4350,7 +5005,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
-            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
                 page.children
                     .iter_mut()
                     .any(|child| child.set_progress_bar_position(target, position))
@@ -4426,7 +5081,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
-            Self::Tab(tab) => tab.active_page_mut().is_some_and(|page| {
+            Self::Tab(tab) => tab.pages.iter_mut().any(|page| {
                 page.children
                     .iter_mut()
                     .any(|child| child.set_gauge_current(target, current))
@@ -4607,6 +5262,15 @@ impl WidgetNode {
             | Self::BrowseButton(_)
             | Self::Button(_) => {}
         }
+    }
+}
+
+fn apply_list_mutation(list: &mut ListBox, mutation: &ListMutation) -> bool {
+    match mutation {
+        ListMutation::Insert { index, item } => list.insert_item(*index, item),
+        ListMutation::Remove { index } => list.remove_item(*index),
+        ListMutation::Replace { index, item } => list.replace_item(*index, item),
+        ListMutation::Move { from, to } => list.move_item(*from, *to),
     }
 }
 
@@ -5176,6 +5840,46 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => false,
+        }
+    }
+
+    pub(super) fn contains_active_id(&self, id: WidgetId) -> bool {
+        if self.is_hidden_window_shell() {
+            return false;
+        }
+        if self.id() == id {
+            return true;
+        }
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .any(|child| child.contains_active_id(id)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .any(|child| child.contains_active_id(id)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .any(|child| child.contains_active_id(id)),
+            Self::Tab(tab) => tab.active_page_ref().is_some_and(|page| {
+                page.children
+                    .iter()
+                    .any(|child| child.contains_active_id(id))
+            }),
+            Self::BorderBox(box_) => box_
+                .children
+                .iter()
+                .any(|child| child.contains_active_id(id)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .any(|child| child.contains_active_id(id)),
+            _ => self.contains_id(id),
         }
     }
 

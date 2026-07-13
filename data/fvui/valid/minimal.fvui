@@ -1,0 +1,12 @@
+fvui 1;
+
+ui {
+    Window main {
+        title: "Hello";
+        Column body {
+            gap: 1;
+            Text greeting { text: "Hello from .fvui"; }
+        }
+    }
+}
+

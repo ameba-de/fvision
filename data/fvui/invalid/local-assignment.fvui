@@ -1,0 +1,10 @@
+fvui 1;
+
+component Pager {
+    private property<int> page = 0;
+    Button next {
+        text: "Next";
+        on activated: self.page = self.page + 1;
+    }
+}
+
