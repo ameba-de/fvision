@@ -6105,3 +6105,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Manual validation passed in a terminal configured with a non-black
       background: resize suspension exposes the host background and the final
       application frame repaints correctly after the quiet period.
+
+2026-07-13: OpenSpec tooling updated
+    - The repository's OpenSpec skills were updated to OpenSpec 1.6.0.
+    - Before the next OpenSpec operation, reload the current skill instructions
+      from disk in full; do not rely on workflow details retained from the
+      earlier OpenSpec version.
