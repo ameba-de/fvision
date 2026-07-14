@@ -72,8 +72,10 @@ node              = control_node | conditional_node | children_slot
 control_node      = qualified_name, [ identifier ], "{", { node_member }, "}" ;
 node_member       = property_binding | event_binding | node ;
 property_binding  = identifier, ( ":" | "<=>" ), expression, ";" ;
-event_binding     = "on", identifier, ":", action_call, ";" ;
+event_binding     = "on", identifier, ":", event_handler, ";" ;
+event_handler     = action_call | assignment ;
 action_call       = reference, "(", [ arguments ], ")" ;
+assignment        = "self", ".", identifier, "=", expression ;
 arguments         = expression, { ",", expression }, [ "," ] ;
 children_slot     = "@children", [ ";" ] ;
 
@@ -224,11 +226,23 @@ terminal-driven responsive layout remains active either way.
 - `in-out` properties are writable by host and UI.
 - `private` properties are visible only inside their component instance.
 - `on event: self.action(arguments);` forwards one typed control event to one
-  declared host action. It is not a statement block.
+  declared host action.
+- `on event: self.property = expression;` performs one component-local write.
+  The target must be exactly one lexical `self` property declared `out`,
+  `in-out`, or `private`; `in` remains UI-read-only. The right side uses the
+  existing pure typed expression language and is evaluated from current
+  instance state before the target is changed.
+- Component-instance action forwarding uses the same handler alternatives, so
+  a parent may consume a child action with one assignment to the parent's
+  lexical `self`. Concise form action rows remain action-call-only.
 
 One-way dependency cycles are invalid. Two-way bindings form an equivalence
-group with deterministic transaction propagation. Host action handlers own
-business logic and state mutation.
+group with deterministic transaction propagation. Local assignments use that
+same dependency transaction and report whether retained state changed. Host
+action handlers continue to own business logic and unrelated application
+state. An event handler is never a statement block: multiple statements,
+compound assignment, local variables, generalized l-values, and control/model
+field mutation are rejected.
 
 ## Conditional And Model Semantics
 
@@ -266,13 +280,14 @@ form API.
 valid source, rejected source, normalized output, diagnostic category/span
 expectations, and runtime transition scripts. Files under `runtime/` use a
 tab-separated operation log so every port can replay the same property,
-action, conditional, list, and tree transitions without importing Rust code.
+action, assignment outcome, conditional, list, and tree transitions without
+importing Rust code.
 Fixture paths are relative to `data/fvui`; unlisted expectation files and
 missing manifest targets are conformance failures.
 
 ## Explicitly Deferred
 
-- Local assignment handlers and statement blocks
+- Statement blocks, multiple statements, compound assignment, and local variables
 - General scripting and arbitrary host functions
 - Generic visual repeaters and general tree reconciliation
 - Named or fallback slots

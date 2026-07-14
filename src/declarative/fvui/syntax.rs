@@ -172,8 +172,18 @@ pub struct PropertyBinding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventBinding {
     pub name: Name,
-    pub action: Expression,
+    pub handler: EventHandler,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventHandler {
+    Action(Expression),
+    Assignment {
+        target: Expression,
+        value: Expression,
+        span: Span,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

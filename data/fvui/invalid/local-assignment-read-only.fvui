@@ -1,0 +1,7 @@
+fvui 1;
+component Bad {
+in property<int> input = 0;
+Button write {
+on activated: self.input = 1;
+}
+}

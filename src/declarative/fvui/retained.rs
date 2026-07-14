@@ -26,10 +26,10 @@ use crate::{
 use super::{
     ALIGNMENT_TYPE_ID, ActionId, AnalysisOutput, BORDER_STYLE_TYPE_ID, ComponentId,
     ControlRegistry, Diagnostic, ExpressionOperation, MemorySourceResolver, ModelId,
-    NormalizedActionCall, NormalizedBindingKind, NormalizedComponentInstance, NormalizedControl,
-    NormalizedDocument, NormalizedExpression, NormalizedNode, PortableType, PropertyDirection,
-    PropertyId, SIZE_TARGET_TYPE_ID, SourceResolver, UiValue, UpdateImpact, VISIBILITY_TYPE_ID,
-    analyze, compile,
+    NormalizedActionCall, NormalizedAssignment, NormalizedBindingKind, NormalizedComponentInstance,
+    NormalizedControl, NormalizedDocument, NormalizedEventHandler, NormalizedExpression,
+    NormalizedNode, PortableType, PropertyDirection, PropertyId, SIZE_TARGET_TYPE_ID,
+    SourceResolver, UiValue, UpdateImpact, VISIBILITY_TYPE_ID, analyze, compile,
 };
 
 const ACTION_COMMAND_BASE: u32 = 0x9000_0000;
@@ -343,6 +343,17 @@ pub struct FvuiActionEvent {
     pub arguments: Vec<UiValue>,
 }
 
+/// Result of routing one implementation event through a mounted `.fvui` tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FvuiDispatchOutcome {
+    /// No mounted handler owns the implementation command or control event.
+    Unhandled,
+    /// A local assignment was handled through the retained property transaction.
+    LocalMutation { changed: bool },
+    /// A typed semantic action reached the host boundary.
+    Action(FvuiActionEvent),
+}
+
 type ActionHandler = Box<dyn FnMut(&FvuiActionEvent)>;
 
 /// Mounted canonical component metadata and retained state.
@@ -352,8 +363,9 @@ pub struct MountedFvui {
     root_instances: Vec<ComponentInstanceId>,
     instance_paths: BTreeMap<String, ComponentInstanceId>,
     widget_paths: BTreeMap<String, WidgetId>,
-    actions: BTreeMap<CommandId, MountedAction>,
-    control_events: BTreeMap<(WidgetId, String), MountedAction>,
+    actions: BTreeMap<CommandId, MountedHandler>,
+    control_events: BTreeMap<(WidgetId, String), MountedHandler>,
+    event_commands: BTreeMap<(WidgetId, String), CommandId>,
     bindings: Vec<RuntimeBinding>,
     dependencies: BTreeMap<PropertyKey, Vec<usize>>,
     equivalences: BTreeMap<PropertyKey, Vec<PropertyKey>>,
@@ -380,15 +392,15 @@ impl fmt::Debug for MountedFvui {
 }
 
 #[derive(Debug, Clone)]
-struct MountedAction {
+struct MountedHandler {
     instance: Option<ComponentInstanceId>,
-    call: NormalizedActionCall,
+    handler: NormalizedEventHandler,
 }
 
 #[derive(Debug, Clone)]
 struct MountedForward {
     parent: ComponentInstanceId,
-    call: NormalizedActionCall,
+    handler: NormalizedEventHandler,
 }
 
 impl MountedFvui {
@@ -413,7 +425,11 @@ impl MountedFvui {
 
     #[must_use]
     pub fn action_for_command(&self, command: CommandId) -> Option<ActionId> {
-        self.actions.get(&command).map(|action| action.call.action)
+        let handler = &self.actions.get(&command)?.handler;
+        let NormalizedEventHandler::Action(call) = handler else {
+            return None;
+        };
+        Some(call.action)
     }
 
     /// Finds the retained implementation command for one semantic action.
@@ -425,9 +441,19 @@ impl MountedFvui {
     ) -> Option<CommandId> {
         let action = self.action_decl(instance, name).ok()?.id;
         self.actions.iter().find_map(|(command, mounted)| {
-            (mounted.instance == Some(instance) && mounted.call.action == action)
-                .then_some(*command)
+            let NormalizedEventHandler::Action(call) = &mounted.handler else {
+                return None;
+            };
+            (mounted.instance == Some(instance) && call.action == action).then_some(*command)
         })
+    }
+
+    /// Finds the implementation command for one command-producing control event.
+    #[must_use]
+    pub fn command_for_control_event(&self, widget: WidgetId, event: &str) -> Option<CommandId> {
+        self.event_commands
+            .get(&(widget, event.to_string()))
+            .copied()
     }
 
     /// Reports the invalidation class compiled for each retained binding.
@@ -546,43 +572,64 @@ impl MountedFvui {
         Ok(())
     }
 
-    /// Maps an implementation command back to a typed semantic action.
+    /// Routes an implementation command to a local assignment or typed action.
+    ///
+    /// Local assignments mutate `root` through the same dependency-directed
+    /// transaction used by host property writes and two-way controls.
     pub fn dispatch_command(
         &mut self,
+        root: &mut Root,
         command: CommandId,
-    ) -> Result<Option<FvuiActionEvent>, FvuiError> {
+    ) -> Result<FvuiDispatchOutcome, FvuiError> {
         let Some(mounted) = self.actions.get(&command).cloned() else {
-            return Ok(None);
+            return Ok(FvuiDispatchOutcome::Unhandled);
         };
-        self.dispatch_mounted_action(mounted).map(Some)
+        self.dispatch_mounted_handler(root, mounted)
     }
 
-    /// Routes a richer retained-control event through the same typed action
-    /// interface used by command-producing controls.
+    /// Routes a richer retained-control event through the same handler and
+    /// outcome model used by command-producing controls.
     pub fn dispatch_control_event(
         &mut self,
+        root: &mut Root,
         widget: WidgetId,
         event: &str,
-    ) -> Result<Option<FvuiActionEvent>, FvuiError> {
+    ) -> Result<FvuiDispatchOutcome, FvuiError> {
         let Some(mounted) = self
             .control_events
             .get(&(widget, event.to_string()))
             .cloned()
         else {
-            return Ok(None);
+            return Ok(FvuiDispatchOutcome::Unhandled);
         };
-        self.dispatch_mounted_action(mounted).map(Some)
+        self.dispatch_mounted_handler(root, mounted)
     }
 
-    fn dispatch_mounted_action(
+    fn dispatch_mounted_handler(
         &mut self,
-        mounted: MountedAction,
-    ) -> Result<FvuiActionEvent, FvuiError> {
+        root: &mut Root,
+        mounted: MountedHandler,
+    ) -> Result<FvuiDispatchOutcome, FvuiError> {
         let instance = mounted
             .instance
-            .ok_or_else(|| FvuiError::Lowering("action has no component instance".into()))?;
-        let arguments = mounted
-            .call
+            .ok_or_else(|| FvuiError::Lowering("event has no component instance".into()))?;
+        match &mounted.handler {
+            NormalizedEventHandler::Action(call) => {
+                let event = self.action_event(instance, call)?;
+                self.forward_action(root, event)
+            }
+            NormalizedEventHandler::Assignment(assignment) => {
+                self.apply_assignment(root, instance, assignment)
+            }
+        }
+    }
+
+    fn action_event(
+        &self,
+        instance: ComponentInstanceId,
+        call: &NormalizedActionCall,
+    ) -> Result<FvuiActionEvent, FvuiError> {
+        let arguments = call
             .arguments
             .iter()
             .map(|argument| {
@@ -601,7 +648,7 @@ impl MountedFvui {
             .components
             .iter()
             .flat_map(|component| component.actions.iter())
-            .find(|action| action.id == mounted.call.action)
+            .find(|action| action.id == call.action)
             .ok_or_else(|| FvuiError::Lowering("missing mounted action declaration".into()))?;
         if declaration.parameters.len() != arguments.len() {
             return Err(FvuiError::Lowering(
@@ -611,46 +658,61 @@ impl MountedFvui {
         for (parameter, value) in declaration.parameters.iter().zip(&arguments) {
             ensure_value_type(value, &parameter.ty)?;
         }
-        let event = FvuiActionEvent {
+        Ok(FvuiActionEvent {
             instance,
-            action: mounted.call.action,
+            action: call.action,
             arguments,
-        };
-        let event = self.forward_action(event)?;
-        if let Some(handlers) = self.handlers.get_mut(&(event.instance, event.action)) {
-            for handler in handlers {
-                handler(&event);
-            }
-        }
-        Ok(event)
+        })
     }
 
-    fn forward_action(&self, mut event: FvuiActionEvent) -> Result<FvuiActionEvent, FvuiError> {
+    fn apply_assignment(
+        &mut self,
+        root: &mut Root,
+        instance: ComponentInstanceId,
+        assignment: &NormalizedAssignment,
+    ) -> Result<FvuiDispatchOutcome, FvuiError> {
+        let value = eval_expression(
+            &self.document,
+            &self.models,
+            &self.instances,
+            &assignment.value,
+            Some(instance),
+        )?
+        .into_value()?;
+        let changed = self.transact(
+            root,
+            PropertyKey {
+                instance,
+                property: assignment.property,
+            },
+            value,
+        )?;
+        Ok(FvuiDispatchOutcome::LocalMutation { changed })
+    }
+
+    fn forward_action(
+        &mut self,
+        root: &mut Root,
+        mut event: FvuiActionEvent,
+    ) -> Result<FvuiDispatchOutcome, FvuiError> {
         const FORWARD_LIMIT: usize = 128;
         for _ in 0..FORWARD_LIMIT {
-            let Some(forward) = self.forwards.get(&(event.instance, event.action)) else {
-                return Ok(event);
+            let Some(forward) = self.forwards.get(&(event.instance, event.action)).cloned() else {
+                if let Some(handlers) = self.handlers.get_mut(&(event.instance, event.action)) {
+                    for handler in handlers {
+                        handler(&event);
+                    }
+                }
+                return Ok(FvuiDispatchOutcome::Action(event));
             };
-            let arguments = forward
-                .call
-                .arguments
-                .iter()
-                .map(|argument| {
-                    eval_expression(
-                        &self.document,
-                        &self.models,
-                        &self.instances,
-                        argument,
-                        Some(forward.parent),
-                    )?
-                    .into_value()
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            event = FvuiActionEvent {
-                instance: forward.parent,
-                action: forward.call.action,
-                arguments,
-            };
+            match &forward.handler {
+                NormalizedEventHandler::Action(call) => {
+                    event = self.action_event(forward.parent, call)?;
+                }
+                NormalizedEventHandler::Assignment(assignment) => {
+                    return self.apply_assignment(root, forward.parent, assignment);
+                }
+            }
         }
         Err(FvuiError::Lowering(
             "component action forwarding exceeded its limit".into(),
@@ -1331,8 +1393,9 @@ struct Lowerer<'a> {
     root_instances: Vec<ComponentInstanceId>,
     instance_paths: BTreeMap<String, ComponentInstanceId>,
     widget_paths: BTreeMap<String, WidgetId>,
-    actions: BTreeMap<CommandId, MountedAction>,
-    control_events: BTreeMap<(WidgetId, String), MountedAction>,
+    actions: BTreeMap<CommandId, MountedHandler>,
+    control_events: BTreeMap<(WidgetId, String), MountedHandler>,
+    event_commands: BTreeMap<(WidgetId, String), CommandId>,
     bindings: Vec<RuntimeBinding>,
     equivalences: BTreeMap<PropertyKey, Vec<PropertyKey>>,
     widget_sources: BTreeMap<WidgetId, PropertyKey>,
@@ -1363,6 +1426,7 @@ impl<'a> Lowerer<'a> {
             widget_paths: BTreeMap::new(),
             actions: BTreeMap::new(),
             control_events: BTreeMap::new(),
+            event_commands: BTreeMap::new(),
             bindings: Vec::new(),
             equivalences: BTreeMap::new(),
             widget_sources: BTreeMap::new(),
@@ -1405,6 +1469,7 @@ impl<'a> Lowerer<'a> {
                 widget_paths: self.widget_paths,
                 actions: self.actions,
                 control_events: self.control_events,
+                event_commands: self.event_commands,
                 bindings: self.bindings,
                 dependencies,
                 equivalences: self.equivalences,
@@ -1595,7 +1660,7 @@ impl<'a> Lowerer<'a> {
                     (instance_id, forwarding.child_action),
                     MountedForward {
                         parent,
-                        call: forwarding.parent_action.clone(),
+                        handler: forwarding.parent_handler.clone(),
                     },
                 );
             }
@@ -1647,9 +1712,9 @@ impl<'a> Lowerer<'a> {
             for event in &control.events {
                 self.control_events.insert(
                     (id, event.name.clone()),
-                    MountedAction {
+                    MountedHandler {
                         instance: Some(instance),
-                        call: event.action.clone(),
+                        handler: event.handler.clone(),
                     },
                 );
             }
@@ -1735,7 +1800,7 @@ impl<'a> Lowerer<'a> {
         let current = value_int(&values, "value")
             .unwrap_or(min as i64)
             .clamp(0, u32::MAX as i64) as u32;
-        let command = self.command_for(control, instance);
+        let command = self.command_for(control, instance, Some(id));
         if command != CommandId::new(0) {
             let enabled = !matches!(values.get("enabled"), Some(UiValue::Bool(false)));
             self.command_states.push((command, enabled));
@@ -2236,7 +2301,11 @@ impl<'a> Lowerer<'a> {
                     self.lower_menu_items(child, instance)
                         .map(|items| MenuItem::submenu(text, 0, items))
                 } else {
-                    Ok(MenuItem::new(text, self.command_for(child, instance), 0))
+                    Ok(MenuItem::new(
+                        text,
+                        self.command_for(child, instance, None),
+                        0,
+                    ))
                 })
             })
             .collect()
@@ -2258,7 +2327,7 @@ impl<'a> Lowerer<'a> {
                     self.binding_string(child, "text", instance)
                         .unwrap_or_default(),
                     KeyEvent::char('\0'),
-                    self.command_for(child, instance),
+                    self.command_for(child, instance, None),
                 ))
             })
             .collect())
@@ -2288,6 +2357,7 @@ impl<'a> Lowerer<'a> {
         &mut self,
         control: &NormalizedControl,
         instance: Option<ComponentInstanceId>,
+        widget: Option<WidgetId>,
     ) -> CommandId {
         let Some(event) = control
             .events
@@ -2300,11 +2370,15 @@ impl<'a> Lowerer<'a> {
         self.next_action_command = self.next_action_command.saturating_add(1);
         self.actions.insert(
             command,
-            MountedAction {
+            MountedHandler {
                 instance,
-                call: event.action.clone(),
+                handler: event.handler.clone(),
             },
         );
+        if let Some(widget) = widget {
+            self.event_commands
+                .insert((widget, event.name.clone()), command);
+        }
         command
     }
 
@@ -3456,7 +3530,11 @@ mod tests {
             })
             .unwrap();
         let command = mounted.command_for_action(profile, "save").unwrap();
-        let event = mounted.dispatch_command(command).unwrap().unwrap();
+        let FvuiDispatchOutcome::Action(event) =
+            mounted.dispatch_command(&mut root, command).unwrap()
+        else {
+            panic!("expected action");
+        };
         assert_eq!(event.arguments, vec![UiValue::String("Ada".into())]);
         assert_eq!(received.borrow().as_slice(), &[event]);
     }
@@ -3480,16 +3558,18 @@ mod tests {
         let picker = mounted.component("picker").unwrap();
         let widget = stable_widget_id("ui/picker/pick");
         let event = mounted
-            .dispatch_control_event(widget, "changed")
-            .unwrap()
+            .dispatch_control_event(&mut root, widget, "changed")
             .unwrap();
+        let FvuiDispatchOutcome::Action(event) = event else {
+            panic!("expected action");
+        };
         assert_eq!(event.instance, picker);
         assert_eq!(event.arguments, vec![UiValue::Int(1)]);
         assert!(
             mounted
-                .dispatch_control_event(widget, "missing")
+                .dispatch_control_event(&mut root, widget, "missing")
                 .unwrap()
-                .is_none()
+                == FvuiDispatchOutcome::Unhandled
         );
     }
 
@@ -3937,11 +4017,190 @@ mod tests {
         let parent = mounted.component("parent").unwrap();
         let child = mounted.component("parent/shell/child").unwrap();
         let command = mounted.command_for_action(child, "fire").unwrap();
-        let event = mounted.dispatch_command(command).unwrap().unwrap();
+        let FvuiDispatchOutcome::Action(event) =
+            mounted.dispatch_command(&mut root, command).unwrap()
+        else {
+            panic!("expected action");
+        };
         assert_eq!(event.instance, parent);
         assert_eq!(
             event.action,
             mounted.action_decl(parent, "done").unwrap().id
+        );
+    }
+
+    #[test]
+    fn local_assignment_dispatch_updates_current_state_and_reactive_targets() {
+        let source = r#"
+            fvui 1;
+            component Counter {
+                private property<int> count = 0;
+                private property<bool> shown = false;
+                Window shell {
+                    Column body {
+                        Text display {
+                            text: string(self.count);
+                        }
+                        Text layout_target {
+                            text: "layout";
+                            visible: self.shown ? Visibility.visible : Visibility.collapsed;
+                        }
+                        when self.shown { Text detail { text: "visible"; } }
+                        Button increment { on activated: self.count = self.count + 1; }
+                        Button unchanged { on activated: self.count = self.count; }
+                        Button toggle { on activated: self.shown = !self.shown; }
+                        Button fail { on activated: self.count = self.count / 0; }
+                        DropDown picker { selected: 0; on changed: self.count = self.count + 1; }
+                    }
+                }
+            }
+            ui { Counter counter {} }
+        "#;
+        let prepared = prepare_fvui_text(source).unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 60, 20));
+        let mut mounted = prepared.mount(&mut root);
+        let counter = mounted.component("counter").unwrap();
+        let display = mounted.widget("counter.display").unwrap();
+        let detail = mounted.widget("counter.detail").unwrap();
+        let layout_target = mounted.widget("counter.layout_target").unwrap();
+        let increment = mounted.widget("counter.increment").unwrap();
+        let unchanged = mounted.widget("counter.unchanged").unwrap();
+        let toggle = mounted.widget("counter.toggle").unwrap();
+        let fail = mounted.widget("counter.fail").unwrap();
+        let picker = mounted.widget("counter.picker").unwrap();
+
+        assert_eq!(root.static_text_value(display).as_deref(), Some("0"));
+        assert!(!root.is_widget_active(detail));
+        assert!(root.widget_bounds_for_test(layout_target).is_none());
+        let increment_command = mounted
+            .command_for_control_event(increment, "activated")
+            .unwrap();
+        assert_eq!(
+            mounted
+                .dispatch_command(&mut root, increment_command)
+                .unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: true }
+        );
+        assert_eq!(
+            mounted
+                .dispatch_command(&mut root, increment_command)
+                .unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: true }
+        );
+        let count = mounted.property_decl(counter, "count").unwrap().id;
+        assert_eq!(mounted.property(counter, count), Some(&UiValue::Int(2)));
+        assert_eq!(root.static_text_value(display).as_deref(), Some("2"));
+
+        let unchanged_command = mounted
+            .command_for_control_event(unchanged, "activated")
+            .unwrap();
+        assert_eq!(
+            mounted
+                .dispatch_command(&mut root, unchanged_command)
+                .unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: false }
+        );
+
+        let toggle_command = mounted
+            .command_for_control_event(toggle, "activated")
+            .unwrap();
+        assert_eq!(
+            mounted.dispatch_command(&mut root, toggle_command).unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: true }
+        );
+        assert!(root.is_widget_active(detail));
+        assert!(
+            root.widget_bounds_for_test(layout_target)
+                .unwrap()
+                .size
+                .height
+                > 0
+        );
+
+        assert_eq!(
+            mounted
+                .dispatch_control_event(&mut root, picker, "changed")
+                .unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: true }
+        );
+        assert_eq!(mounted.property(counter, count), Some(&UiValue::Int(3)));
+
+        let fail_command = mounted
+            .command_for_control_event(fail, "activated")
+            .unwrap();
+        assert!(mounted.dispatch_command(&mut root, fail_command).is_err());
+        assert_eq!(mounted.property(counter, count), Some(&UiValue::Int(3)));
+        assert_eq!(
+            mounted
+                .dispatch_command(&mut root, CommandId::new(17))
+                .unwrap(),
+            FvuiDispatchOutcome::Unhandled
+        );
+    }
+
+    #[test]
+    fn local_assignment_is_isolated_between_component_instances() {
+        let source = r#"
+            fvui 1;
+            component Counter {
+                private property<int> count = 0;
+                Button increment { on activated: self.count = self.count + 1; }
+            }
+            ui { Counter left {} Counter right {} }
+        "#;
+        let prepared = prepare_fvui_text(source).unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 40, 10));
+        let mut mounted = prepared.mount(&mut root);
+        let left = mounted.component("left").unwrap();
+        let right = mounted.component("right").unwrap();
+        let left_button = mounted.widget("left.increment").unwrap();
+        let command = mounted
+            .command_for_control_event(left_button, "activated")
+            .unwrap();
+        assert_eq!(
+            mounted.dispatch_command(&mut root, command).unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: true }
+        );
+        let count = mounted.property_decl(left, "count").unwrap().id;
+        assert_eq!(mounted.property(left, count), Some(&UiValue::Int(1)));
+        assert_eq!(mounted.property(right, count), Some(&UiValue::Int(0)));
+    }
+
+    #[test]
+    fn parent_local_assignment_consumes_forwarded_child_action() {
+        let source = r#"
+            fvui 1;
+            component Child {
+                action fire();
+                Button fire_button { on activated: self.fire(); }
+            }
+            component Parent {
+                private property<int> count = 0;
+                Window shell {
+                    Column body {
+                        Child child { on fire: self.count = self.count + 1; }
+                        Text display { text: string(self.count); }
+                    }
+                }
+            }
+            ui { Parent parent {} }
+        "#;
+        let prepared = prepare_fvui_text(source).unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 50, 12));
+        let mut mounted = prepared.mount(&mut root);
+        let parent = mounted.component("parent").unwrap();
+        let child = mounted.component("parent/shell/body/child").unwrap();
+        let command = mounted.command_for_action(child, "fire").unwrap();
+        assert_eq!(
+            mounted.dispatch_command(&mut root, command).unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: true }
+        );
+        let count = mounted.property_decl(parent, "count").unwrap().id;
+        assert_eq!(mounted.property(parent, count), Some(&UiValue::Int(1)));
+        assert_eq!(
+            root.static_text_value(mounted.widget("parent.display").unwrap())
+                .as_deref(),
+            Some("1")
         );
     }
 

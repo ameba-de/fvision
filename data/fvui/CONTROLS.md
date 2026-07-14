@@ -21,6 +21,13 @@ Common runtime impact is consistent: visual values repaint; text or intrinsic
 size changes measure/arrange; visibility changes layout/focus/input; enabled
 changes focus/input and repaint.
 
+Every declared control event accepts exactly one typed handler: either
+`self.action(arguments)` or one local `self.property = expression` assignment.
+Assignment targets follow the component property-direction contract and enter
+the same retained dependency transaction as host writes and two-way controls.
+Statement blocks and arbitrary control or model-field mutation are not control
+capabilities. Concise form action rows intentionally remain typed actions.
+
 ## Layout And Shells
 
 | Portable type | Rust retained target | Children | Principal properties/events |

@@ -1,0 +1,2 @@
+# category	source	line	column	end_line	end_column
+invalid-assignment-target	invalid/local-assignment-target.fvui	5	15	5	26

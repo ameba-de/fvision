@@ -1,0 +1,2 @@
+# category	source	line	column	end_line	end_column
+expression-type-mismatch	invalid/local-assignment-type.fvui	5	28	5	35

@@ -675,8 +675,17 @@ mod tests {
                 .expect("details is host-visible"),
             &UiValue::Bool(true)
         );
+        let details = inspection
+            .mounted
+            .widget("inspector.details")
+            .and_then(|widget| {
+                inspection
+                    .mounted
+                    .command_for_control_event(widget, "activated")
+            })
+            .expect("details assignment command exists");
         inspection
-            .dispatch(&mut app, inspection.toggle_details)
+            .dispatch(&mut app, details)
             .expect("details action dispatches");
         assert_eq!(
             inspection
@@ -698,8 +707,12 @@ mod tests {
             Some(4)
         );
 
+        let accept = inspection
+            .mounted
+            .command_for_action(inspection.instance, "accepted")
+            .expect("accepted action command exists");
         inspection
-            .dispatch(&mut app, inspection.accept)
+            .dispatch(&mut app, accept)
             .expect("typed action dispatches");
         assert_eq!(
             inspection
@@ -743,39 +756,26 @@ struct FvuiInspection {
     instance: ComponentInstanceId,
     model: ModelId,
     record_type: fvision::declarative::fvui::TypeId,
-    toggle_details: CommandId,
     add_row: CommandId,
-    accept: CommandId,
-    details_visible: bool,
     next_row: usize,
 }
 
 impl FvuiInspection {
     fn dispatch(&mut self, app: &mut Application, command: CommandId) -> std::io::Result<bool> {
-        if !matches!(command, value if value == self.toggle_details || value == self.add_row || value == self.accept)
-        {
-            return Ok(false);
-        }
-
         let event = self
             .mounted
-            .dispatch_command(command)
+            .dispatch_command(app.root_mut(), command)
             .map_err(std::io::Error::other)?;
-        if event.is_none() {
+        if event == FvuiDispatchOutcome::Unhandled {
             return Ok(false);
         }
 
-        if command == self.toggle_details {
-            self.details_visible = !self.details_visible;
-            self.mounted
-                .set_property(
-                    app.root_mut(),
-                    self.instance,
-                    "details",
-                    UiValue::Bool(self.details_visible),
-                )
-                .map_err(std::io::Error::other)?;
-            let state = if self.details_visible {
+        if let FvuiDispatchOutcome::LocalMutation { .. } = event {
+            let details_visible = self
+                .mounted
+                .read_property(self.instance, "details")
+                .is_ok_and(|value| value == &UiValue::Bool(true));
+            let state = if details_visible {
                 "visible"
             } else {
                 "collapsed"
@@ -803,13 +803,15 @@ impl FvuiInspection {
                 format!(".fvui observable model now has {} rows", self.next_row),
             );
         } else {
-            let caption = event
-                .and_then(|event| event.arguments.into_iter().next())
-                .and_then(|value| match value {
-                    UiValue::String(value) => Some(value),
-                    _ => None,
-                })
-                .unwrap_or_else(|| "Portable .fvui".into());
+            let caption = match event {
+                FvuiDispatchOutcome::Action(event) => event.arguments.into_iter().next(),
+                FvuiDispatchOutcome::Unhandled | FvuiDispatchOutcome::LocalMutation { .. } => None,
+            }
+            .and_then(|value| match value {
+                UiValue::String(value) => Some(value),
+                _ => None,
+            })
+            .unwrap_or_else(|| "Portable .fvui".into());
             self.mounted
                 .set_property(
                     app.root_mut(),
@@ -839,8 +841,7 @@ fn open_fvui_inspection(app: &mut Application) -> std::io::Result<FvuiInspection
         component Inspector {
             in property<string> caption = "Portable .fvui";
             in property<model<Row>> rows;
-            in-out property<bool> details = true;
-            action toggle_details();
+            out property<bool> details = true;
             action add_row();
             action accepted(string caption);
 
@@ -876,7 +877,7 @@ fn open_fvui_inspection(app: &mut Application) -> std::io::Result<FvuiInspection
                         Spacer left { minimum: 1; weight: 1; }
                         Button details {
                             text: "~D~etails";
-                            on activated: self.toggle_details();
+                            on activated: self.details = !self.details;
                         }
                         Button add {
                             text: "~A~dd row";
@@ -954,19 +955,14 @@ fn open_fvui_inspection(app: &mut Application) -> std::io::Result<FvuiInspection
             std::io::Error::other(format!("missing mounted inspector action `{name}`"))
         })
     };
-    let toggle_details = action_command("toggle_details")?;
     let add_row = action_command("add_row")?;
-    let accept = action_command("accepted")?;
 
     Ok(FvuiInspection {
         mounted,
         instance,
         model,
         record_type: TypeId(0),
-        toggle_details,
         add_row,
-        accept,
-        details_visible: true,
         next_row: 3,
     })
 }

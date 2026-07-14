@@ -130,8 +130,8 @@ pub mod prelude {
     pub use crate::core::*;
     pub use crate::declarative::fvui::{
         ComponentInstanceId, ControlFactoryRegistry, ControlRegistry, CustomControlFactory,
-        FvuiActionEvent, FvuiDocumentRequest, FvuiError, ModelId, ModelRow, MountedFvui,
-        ObservableModel, PortableType, PreparedFvui, TreeModelRow, UiValue,
+        FvuiActionEvent, FvuiDispatchOutcome, FvuiDocumentRequest, FvuiError, ModelId, ModelRow,
+        MountedFvui, ObservableModel, PortableType, PreparedFvui, TreeModelRow, UiValue,
     };
     pub use crate::declarative::{
         ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction, FormActionResult,

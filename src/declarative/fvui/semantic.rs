@@ -3,13 +3,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{
     ALIGNMENT_TYPE_ID, ActionId, BORDER_STYLE_TYPE_ID, BinaryOperator, BindingKind, ChildRule,
     ComponentDecl, ComponentId, ControlNode, ControlRegistry, ControlTypeId, Diagnostic,
-    Expression, ExpressionOperation, ExpressionType, FormNode, FrontendOutput, Node, NodeMember,
-    NormalizedAction, NormalizedActionCall, NormalizedActionForward, NormalizedBinding,
-    NormalizedBindingKind, NormalizedComponent, NormalizedComponentInstance, NormalizedConditional,
-    NormalizedControl, NormalizedControlType, NormalizedDocument, NormalizedEvent,
-    NormalizedExpression, NormalizedField, NormalizedNode, NormalizedProperty, NormalizedTypeDecl,
-    PortableType, PropertyDirection, PropertyId, QualifiedName, SIZE_TARGET_TYPE_ID, SchemaType,
-    Span, TypeId, TypeRef, UiValue, UnaryOperator, UpdateImpact, VISIBILITY_TYPE_ID,
+    EventHandler, Expression, ExpressionOperation, ExpressionType, FormNode, FrontendOutput, Node,
+    NodeMember, NormalizedAction, NormalizedActionCall, NormalizedActionForward,
+    NormalizedAssignment, NormalizedBinding, NormalizedBindingKind, NormalizedComponent,
+    NormalizedComponentInstance, NormalizedConditional, NormalizedControl, NormalizedControlType,
+    NormalizedDocument, NormalizedEvent, NormalizedEventHandler, NormalizedExpression,
+    NormalizedField, NormalizedNode, NormalizedProperty, NormalizedTypeDecl, PortableType,
+    PropertyDirection, PropertyId, QualifiedName, SIZE_TARGET_TYPE_ID, SchemaType, Span, TypeId,
+    TypeRef, UiValue, UnaryOperator, UpdateImpact, VISIBILITY_TYPE_ID,
 };
 
 const BUILTIN_ENUMS: [(TypeId, &str, &[&str]); 4] = [
@@ -657,10 +658,10 @@ impl<'a> Analyzer<'a> {
                         ));
                         continue;
                     }
-                    let action = self.normalize_action_call(&binding.action, context);
+                    let handler = self.normalize_event_handler(&binding.handler, context);
                     events.push(NormalizedEvent {
                         name: binding.name.text.clone(),
-                        action,
+                        handler,
                         span: binding.span,
                     });
                 }
@@ -753,7 +754,7 @@ impl<'a> Analyzer<'a> {
                     };
                     actions.push(NormalizedActionForward {
                         child_action: child_action.id,
-                        parent_action: self.normalize_action_call(&binding.action, parent),
+                        parent_handler: self.normalize_event_handler(&binding.handler, parent),
                         span: binding.span,
                     });
                 }
@@ -869,7 +870,7 @@ impl<'a> Analyzer<'a> {
                 vec![("text", self.string_expression(&action.label, action.span))],
                 vec![NormalizedEvent {
                     name: "activated".into(),
-                    action: action_call,
+                    handler: NormalizedEventHandler::Action(action_call),
                     span: action.span,
                 }],
                 Vec::new(),
@@ -1545,6 +1546,57 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    fn normalize_event_handler(
+        &mut self,
+        handler: &EventHandler,
+        component: Option<&ComponentInfo>,
+    ) -> NormalizedEventHandler {
+        match handler {
+            EventHandler::Action(action) => {
+                NormalizedEventHandler::Action(self.normalize_action_call(action, component))
+            }
+            EventHandler::Assignment {
+                target,
+                value,
+                span,
+            } => {
+                let property = match target {
+                    Expression::Reference(name)
+                        if name.parts.len() == 2 && name.parts[0].text == "self" =>
+                    {
+                        component
+                            .and_then(|component| component.properties.get(&name.parts[1].text))
+                    }
+                    _ => None,
+                };
+                let Some(property) = property.cloned() else {
+                    self.diagnostics.push(Diagnostic::error(
+                        "invalid-assignment-target",
+                        target.span(),
+                        "assignment target must be one property of the lexical component: `self.property`",
+                    ));
+                    return NormalizedEventHandler::Assignment(NormalizedAssignment {
+                        property: PropertyId(u32::MAX),
+                        value: self.normalize_expression(value, component, None),
+                        span: *span,
+                    });
+                };
+                if property.direction == PropertyDirection::In {
+                    self.diagnostics.push(Diagnostic::error(
+                        "read-only-property-write",
+                        target.span(),
+                        "an `in` property cannot receive UI writes",
+                    ));
+                }
+                NormalizedEventHandler::Assignment(NormalizedAssignment {
+                    property: property.id,
+                    value: self.normalize_expression(value, component, Some(&property.ty)),
+                    span: *span,
+                })
+            }
+        }
+    }
+
     fn validate_two_way(
         &mut self,
         kind: BindingKind,
@@ -1873,6 +1925,61 @@ mod tests {
         let document = output.document.unwrap();
         assert_eq!(document.components.len(), 1);
         assert!(document.print().contains("component ProfileEditor"));
+    }
+
+    #[test]
+    fn normalizes_local_assignments_and_preserves_action_handlers() {
+        let output = analyze_text(
+            r#"fvui 1;
+               component Pager {
+                   private property<int> page = 0;
+                   out property<bool> touched = false;
+                   in-out property<string> name = "Ada";
+                   action accepted(string name);
+                   Button next { on activated: self.page = self.page + 1; }
+                   Button touch { on activated: self.touched = true; }
+                   Button clear { on activated: self.name = ""; }
+                   Button accept { on activated: self.accepted(self.name); }
+               }
+               ui { Pager pager {} }"#,
+        );
+        assert!(output.diagnostics.is_empty(), "{:?}", output.diagnostics);
+        let printed = output.document.unwrap().print();
+        assert!(printed.contains("event activated -> property#0 = Add(property#0,int(1))"));
+        assert!(printed.contains("event activated -> property#1 = bool(true)"));
+        assert!(printed.contains("event activated -> property#2 = string(\"\")"));
+        assert!(printed.contains("event activated -> action#0(property#2)"));
+    }
+
+    #[test]
+    fn rejects_invalid_local_assignment_targets_directions_and_types() {
+        let output = analyze_text(
+            r#"fvui 1;
+               component Bad {
+                   in property<int> input = 0;
+                   private property<int> page = 0;
+                   Button readonly { on activated: self.input = 1; }
+                   Button missing { on activated: self.missing = 1; }
+                   Button foreign { on activated: other.page = 1; }
+                   Button nested { on activated: self.page.value = 1; }
+                   Button indexed { on activated: self.page[0] = 1; }
+                   Button mismatch { on activated: self.page = "wrong"; }
+               }"#,
+        );
+        let categories = output
+            .diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.category.as_str())
+            .collect::<Vec<_>>();
+        assert!(categories.contains(&"read-only-property-write"));
+        assert_eq!(
+            categories
+                .iter()
+                .filter(|category| **category == "invalid-assignment-target")
+                .count(),
+            4
+        );
+        assert!(categories.contains(&"expression-type-mismatch"));
     }
 
     #[test]

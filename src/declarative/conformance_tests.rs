@@ -5,9 +5,10 @@ use std::{
 };
 
 use super::fvui::{
-    ControlFactoryRegistry, ControlRegistry, ControlTypeId, FvuiDocumentRequest,
-    MemorySourceResolver, ModelId, ModelRow, NormalizedNode, ObservableModel, PortableType,
-    SourceTable, TreeModelRow, TypeId, UiValue, analyze, compile, parse, prepare_fvui,
+    ControlFactoryRegistry, ControlRegistry, ControlTypeId, FvuiDispatchOutcome,
+    FvuiDocumentRequest, MemorySourceResolver, ModelId, ModelRow, NormalizedNode, ObservableModel,
+    PortableType, SourceTable, TreeModelRow, TypeId, UiValue, analyze, compile, parse,
+    prepare_fvui,
 };
 use crate::{core::Rect, widgets::Root};
 
@@ -217,7 +218,7 @@ fn canonical_syntax_fixtures_parse_with_expected_diagnostics() {
         let text =
             fs::read_to_string(root.join(&entry.source)).expect("fixture source is readable");
         let mut sources = SourceTable::new();
-        let source_id = sources.add(entry.source.clone(), text);
+        let source_id = sources.add(entry.source.clone(), text.clone());
         let output = parse(sources.get(source_id).unwrap());
         if entry.kind != "invalid" {
             assert!(
@@ -229,12 +230,14 @@ fn canonical_syntax_fixtures_parse_with_expected_diagnostics() {
             continue;
         }
 
+        let frontend = compile(&entry.source, text, &MemorySourceResolver::new());
+        let output = analyze(&frontend, &ControlRegistry::standard());
         let expected = fs::read_to_string(root.join(&entry.expectation))
             .expect("diagnostic expectation is readable");
         for diagnostic in parse_expected_diagnostics(&expected) {
             assert!(
                 output.diagnostics.iter().any(|actual| {
-                    let source = sources.get(actual.primary.source()).unwrap();
+                    let source = frontend.sources.get(actual.primary.source()).unwrap();
                     let (start, end) = source.span_locations(actual.primary);
                     actual.category.as_str() == diagnostic.category
                         && start.line == diagnostic.line
@@ -243,7 +246,22 @@ fn canonical_syntax_fixtures_parse_with_expected_diagnostics() {
                         && end.column == diagnostic.end_column
                 }),
                 "missing expected diagnostic {diagnostic:?}; actual: {:?}",
-                output.diagnostics
+                output
+                    .diagnostics
+                    .iter()
+                    .map(|actual| {
+                        let source = frontend.sources.get(actual.primary.source()).unwrap();
+                        let (start, end) = source.span_locations(actual.primary);
+                        (
+                            actual.category.as_str(),
+                            source.name(),
+                            start.line,
+                            start.column,
+                            end.line,
+                            end.column,
+                        )
+                    })
+                    .collect::<Vec<_>>()
             );
         }
     }
@@ -328,6 +346,16 @@ fn parse_runtime_value(source: &str) -> UiValue {
             UiValue::String(value[1..value.len() - 1].to_string())
         }
         value => UiValue::Int(value.parse().expect("runtime fixture integer is valid")),
+    }
+}
+
+fn assert_dispatch_outcome(outcome: FvuiDispatchOutcome, expected: &str) {
+    match (outcome, expected) {
+        (FvuiDispatchOutcome::Unhandled, "unhandled")
+        | (FvuiDispatchOutcome::LocalMutation { changed: true }, "changed")
+        | (FvuiDispatchOutcome::LocalMutation { changed: false }, "unchanged")
+        | (FvuiDispatchOutcome::Action(_), "action") => {}
+        (actual, expected) => panic!("expected dispatch outcome `{expected}`, found {actual:?}"),
     }
 }
 
@@ -550,6 +578,72 @@ fn canonical_runtime_fixtures_execute_against_the_retained_runtime() {
                     let widget = mounted.widget(target).expect("widget path is mounted");
                     assert_eq!(root.is_widget_active(widget), value == "true");
                 }
+                "expect-property" => {
+                    let (component, property) = target
+                        .rsplit_once('.')
+                        .expect("property target contains a component path");
+                    let instance = mounted.component(component).expect("component is mounted");
+                    assert_eq!(
+                        mounted
+                            .read_property(instance, property)
+                            .expect("property is host-readable"),
+                        &parse_runtime_value(value)
+                    );
+                }
+                "expect-text" => {
+                    let widget = mounted.widget(target).expect("text widget is mounted");
+                    assert_eq!(
+                        root.static_text_value(widget).as_deref(),
+                        Some(value.trim_matches('"'))
+                    );
+                }
+                "dispatch" => {
+                    let widget = mounted.widget(target).expect("control is mounted");
+                    let command = mounted
+                        .command_for_control_event(widget, "activated")
+                        .expect("control event has an implementation command");
+                    let outcome = mounted
+                        .dispatch_command(&mut root, command)
+                        .expect("local assignment dispatch succeeds");
+                    assert_dispatch_outcome(outcome, value);
+                }
+                "dispatch-event" => {
+                    let widget = mounted.widget(target).expect("control is mounted");
+                    let (event, expected) = value
+                        .split_once('|')
+                        .expect("rich event expectation is event|outcome");
+                    let outcome = mounted
+                        .dispatch_control_event(&mut root, widget, event)
+                        .expect("rich event dispatch succeeds");
+                    assert_dispatch_outcome(outcome, expected);
+                }
+                "dispatch-action" => {
+                    let (component, action) = target
+                        .rsplit_once('.')
+                        .expect("action target contains a component path");
+                    let instance = mounted.component(component).expect("component is mounted");
+                    let command = mounted
+                        .command_for_action(instance, action)
+                        .expect("action has an implementation command");
+                    let outcome = mounted
+                        .dispatch_command(&mut root, command)
+                        .expect("forwarded action dispatch succeeds");
+                    assert_dispatch_outcome(outcome, value);
+                }
+                "dispatch-error" => {
+                    let widget = mounted.widget(target).expect("control is mounted");
+                    let command = mounted
+                        .command_for_control_event(widget, "activated")
+                        .expect("control event has an implementation command");
+                    assert_eq!(value, "error");
+                    assert!(mounted.dispatch_command(&mut root, command).is_err());
+                }
+                "dispatch-unknown" => {
+                    let outcome = mounted
+                        .dispatch_command(&mut root, crate::core::CommandId::new(17))
+                        .expect("unknown dispatch does not fail");
+                    assert_dispatch_outcome(outcome, value);
+                }
                 "emit" => {
                     let (component, action) = target
                         .rsplit_once('.')
@@ -559,9 +653,11 @@ fn canonical_runtime_fixtures_execute_against_the_retained_runtime() {
                         .command_for_action(instance, action)
                         .expect("action has an implementation command");
                     let event = mounted
-                        .dispatch_command(command)
-                        .expect("action dispatch succeeds")
-                        .expect("command maps to an action");
+                        .dispatch_command(&mut root, command)
+                        .expect("action dispatch succeeds");
+                    let FvuiDispatchOutcome::Action(event) = event else {
+                        panic!("command maps to an action");
+                    };
                     let expected = value
                         .trim()
                         .strip_prefix('[')

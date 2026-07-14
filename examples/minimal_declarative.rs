@@ -53,14 +53,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
         let mut input = MemoryInputDriver::new(VecDeque::from(vec![Event::Command(command)]));
         app.run_command_loop_with_drivers(&mut input, &mut output, |app, command, _, _| {
-            if let Some(event) = mounted
-                .dispatch_command(command)
+            if let FvuiDispatchOutcome::Action(event) = mounted
+                .dispatch_command(app.root_mut(), command)
                 .map_err(std::io::Error::other)?
             {
                 println!("action result: {:?}", event.arguments);
                 return Ok(false);
             }
-            let _ = app;
             Ok(true)
         })?;
     }

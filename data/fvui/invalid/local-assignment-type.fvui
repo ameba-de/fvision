@@ -1,0 +1,7 @@
+fvui 1;
+component Bad {
+private property<int> value = 0;
+Button write {
+on activated: self.value = "wrong";
+}
+}

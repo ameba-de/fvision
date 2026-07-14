@@ -1,0 +1,43 @@
+document version=1
+enum Visibility { visible, hidden, collapsed }
+enum Alignment { start, center, end, stretch }
+enum BorderStyle { none, single, double }
+enum SizeTarget { content, cells, percent, fill }
+component Trigger
+  action fire()
+  control Button key=fire_button
+    event activated -> action#0()
+component Counter
+  property out count:int = int(0)
+  property private shown:bool = bool(false)
+  control Window key=shell
+    control Column key=body
+      control Text key=display
+        bind text = string(property#0)
+      conditional property#1
+        true
+          control Text key=detail
+            bind text = string("visible")
+      control Button key=increment
+        event activated -> property#0 = Add(property#0,int(1))
+      control Button key=unchanged
+        event activated -> property#0 = property#0
+      control Button key=toggle
+        event activated -> property#1 = Not(property#1)
+      control Button key=fail
+        event activated -> property#0 = Divide(property#0,int(0))
+      control DropDown key=picker
+        bind selected = int(0)
+        event changed -> property#0 = Add(property#0,int(1))
+component Parent
+  property out count:int = int(0)
+  control Window key=shell
+    control Column key=body
+      component Trigger key=child
+        forward action#0 -> property#2 = Add(property#2,int(1))
+      control Text key=display
+        bind text = string(property#2)
+ui
+  component Counter key=left
+  component Counter key=right
+  component Parent key=parent

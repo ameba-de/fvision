@@ -6234,3 +6234,77 @@ That will turn the current analysis into a concrete, reviewable code structure.
       builder/text/macro layout scenario identities; this prevented the sync
       from accidentally dropping established contract coverage. The portable
       `.fvui` 1.0 implementation change is now complete and archived.
+
+2026-07-14: Portable `.fvui` local-assignment proposal
+    - Active OpenSpec change:
+      `openspec/changes/add-fvui-local-assignments`.
+    - The agreed feature boundary is one event handler containing exactly one
+      existing typed host action call or one assignment of a pure expression
+      to `self.property`:
+      `on activated: self.page = self.page + 1;`.
+    - Local assignment targets are limited to lexical-component `private`,
+      `out`, and `in-out` properties. Host-owned `in` properties, control
+      properties, model fields, imported/child state, and generalized l-values
+      remain invalid. The existing expression type/evaluation rules apply to
+      the right-hand side.
+    - Assignment dispatch will use the existing dependency-directed retained
+      transaction and report an explicit mounted outcome distinct from both an
+      unhandled command and a typed host action. Component action forwarding
+      may be consumed by a parent-local assignment with `self` resolved in the
+      lexical parent component.
+    - Explicit non-goals for this change: statement blocks, multiple or
+      compound assignments, local variables, control flow, arbitrary
+      functions/scripting, concise-form assignment rows, model mutation
+      statements, and Rust compile-time `.fvui` integration. Compile-time Rust
+      translation remains the next separate exploration after this change.
+
+2026-07-14: Portable `.fvui` local assignments implemented
+    - The completed OpenSpec change was archived as
+      `openspec/changes/archive/2026-07-14-add-fvui-local-assignments`.
+      Its deltas were synced into the curated `fvui-language` and
+      `declarative-ui` main specs before archiving.
+    - Event bindings now normalize to one language-neutral tagged handler:
+      either the existing typed action call or one assignment to exactly one
+      lexical `self.property`. `private`, `out`, and `in-out` are writable;
+      host-owned `in` properties are rejected. The right side remains a pure,
+      type-checked portable expression and is evaluated from current instance
+      state before any write occurs.
+    - Control events and component action forwarding share the handler model.
+      A child action may be consumed by an assignment in its lexical parent;
+      action forwarding and host callbacks retain their previous behavior.
+      Concise form rows remain action-call-only.
+    - Mounted dispatch now takes `&mut Root` and returns
+      `FvuiDispatchOutcome::{Unhandled, LocalMutation { changed }, Action}`.
+      Local writes enter the existing dependency transaction, so bindings,
+      conditionals, two-way equivalences, and layout targets update without a
+      remount. Rich control events use the same outcome contract.
+    - `command_for_control_event(widget, event)` provides a stable test/host
+      lookup for command-producing events without exposing authored command
+      IDs. The `hello_window` inspector's Details button now toggles its
+      visible conditional with `self.details = !self.details`, with no host
+      action round trip.
+    - The shared corpus promotes `local-assignment.fvui` to valid normalized
+      and runtime coverage. It verifies repeated current-state evaluation,
+      unchanged writes, rich-event dispatch, reactive updates, evaluation
+      failure before write, instance isolation, parent consumption of a child
+      action, explicit outcomes, and unhandled commands. New invalid fixtures
+      cover read-only `in`, malformed target, type mismatch, and statement
+      block diagnostics.
+    - Final validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --all-targets --all-features`: 945 library tests and all
+        examples, including 10 `hello_window` tests
+      - `cargo test --release --lib --all-features`: 945 optimized tests
+      - `cargo clippy --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --all-features`
+      - `cargo llvm-cov --all-targets --summary-only`: 81.42% line, 80.48%
+        function, and 80.32% region coverage overall; changed modules report
+        94.09% line for normalized, 85.40% parser, 82.47% retained, and 80.76%
+        semantic coverage
+      - `git diff --check`
+      - strict OpenSpec validation of the active change and, after syncing,
+        all 14 main-spec/archive items
+    - Still deferred to separate changes: statement blocks/multiple or
+      compound statements, local variables and general scripting, generalized
+      l-values/model mutation, and Rust compile-time `.fvui` translation plus
+      generated wrappers.

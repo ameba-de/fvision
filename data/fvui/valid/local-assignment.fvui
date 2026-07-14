@@ -1,0 +1,39 @@
+fvui 1;
+
+component Trigger {
+    action fire();
+    Button fire_button { on activated: self.fire(); }
+}
+
+component Counter {
+    out property<int> count = 0;
+    private property<bool> shown = false;
+
+    Window shell {
+        Column body {
+            Text display { text: string(self.count); }
+            when self.shown { Text detail { text: "visible"; } }
+            Button increment { on activated: self.count = self.count + 1; }
+            Button unchanged { on activated: self.count = self.count; }
+            Button toggle { on activated: self.shown = !self.shown; }
+            Button fail { on activated: self.count = self.count / 0; }
+            DropDown picker { selected: 0; on changed: self.count = self.count + 1; }
+        }
+    }
+}
+
+component Parent {
+    out property<int> count = 0;
+    Window shell {
+        Column body {
+            Trigger child { on fire: self.count = self.count + 1; }
+            Text display { text: string(self.count); }
+        }
+    }
+}
+
+ui {
+    Counter left {}
+    Counter right {}
+    Parent parent {}
+}

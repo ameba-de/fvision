@@ -137,14 +137,27 @@ pub struct NormalizedBinding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NormalizedEvent {
     pub name: String,
-    pub action: NormalizedActionCall,
+    pub handler: NormalizedEventHandler,
     pub span: Span,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NormalizedActionForward {
     pub child_action: ActionId,
-    pub parent_action: NormalizedActionCall,
+    pub parent_handler: NormalizedEventHandler,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NormalizedEventHandler {
+    Action(NormalizedActionCall),
+    Assignment(NormalizedAssignment),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedAssignment {
+    pub property: PropertyId,
+    pub value: NormalizedExpression,
     pub span: Span,
 }
 
@@ -292,17 +305,11 @@ fn print_nodes(
                     );
                 }
                 for event in &control.events {
-                    let arguments = event
-                        .action
-                        .arguments
-                        .iter()
-                        .map(print_expression)
-                        .collect::<Vec<_>>()
-                        .join(",");
                     let _ = writeln!(
                         output,
-                        "{prefix}  event {} -> action#{}({arguments})",
-                        event.name, event.action.action.0,
+                        "{prefix}  event {} -> {}",
+                        event.name,
+                        print_event_handler(&event.handler),
                     );
                 }
                 print_nodes(output, &control.children, depth + 1, document);
@@ -333,8 +340,9 @@ fn print_nodes(
                 for forwarding in &instance.actions {
                     let _ = writeln!(
                         output,
-                        "{prefix}  forward action#{} -> action#{}",
-                        forwarding.child_action.0, forwarding.parent_action.action.0
+                        "{prefix}  forward action#{} -> {}",
+                        forwarding.child_action.0,
+                        print_event_handler(&forwarding.parent_handler),
                     );
                 }
                 if !instance.projected_children.is_empty() {
@@ -359,6 +367,25 @@ fn print_nodes(
                 let _ = writeln!(output, "{prefix}children-slot");
             }
         }
+    }
+}
+
+fn print_event_handler(handler: &NormalizedEventHandler) -> String {
+    match handler {
+        NormalizedEventHandler::Action(call) => {
+            let arguments = call
+                .arguments
+                .iter()
+                .map(print_expression)
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("action#{}({arguments})", call.action.0)
+        }
+        NormalizedEventHandler::Assignment(assignment) => format!(
+            "property#{} = {}",
+            assignment.property.0,
+            print_expression(&assignment.value)
+        ),
     }
 }
 

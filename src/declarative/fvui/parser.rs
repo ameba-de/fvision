@@ -2,8 +2,8 @@ use std::mem;
 
 use super::{
     ActionDecl, BinaryOperator, BindingKind, ComponentDecl, ConditionalNode, ControlNode,
-    Diagnostic, Document, EnumDecl, EventBinding, Expression, FormAction, FormField, FormNode,
-    ImportDecl, LexOutput, Name, Node, NodeMember, PropertyBinding, PropertyDecl,
+    Diagnostic, Document, EnumDecl, EventBinding, EventHandler, Expression, FormAction, FormField,
+    FormNode, ImportDecl, LexOutput, Name, Node, NodeMember, PropertyBinding, PropertyDecl,
     PropertyDirection, QualifiedName, RecordDecl, RecordField, SourceFile, Span, Token, TokenKind,
     TypeRef, UiDecl, UnaryOperator, lex,
 };
@@ -430,12 +430,49 @@ impl Parser {
         let start = self.take_keyword("on").unwrap().span;
         let name = self.name().unwrap_or_else(|| self.synthetic_name("event"));
         self.expect_symbol(TokenKind::Colon);
-        let action = self.expression();
-        if self.at_symbol(&TokenKind::Equal) {
+        if self.at_symbol(&TokenKind::LBrace) {
+            let block_start = self.advance().span;
             self.diagnostics.push(Diagnostic::error(
-                "unsupported-local-assignment",
+                "unsupported-event-statement",
+                block_start,
+                "event handlers accept one action call or one local assignment, not a statement block",
+            ));
+            let mut depth = 1usize;
+            let mut end = block_start;
+            while depth > 0 && !self.at_symbol(&TokenKind::Eof) {
+                let token = self.advance();
+                end = token.span;
+                match token.kind {
+                    TokenKind::LBrace => depth += 1,
+                    TokenKind::RBrace => depth -= 1,
+                    _ => {}
+                }
+            }
+            if let Some(token) = self.take_symbol(&TokenKind::Semicolon) {
+                end = token.span;
+            }
+            return EventBinding {
+                name,
+                handler: EventHandler::Action(Expression::Error(block_start.through(end))),
+                span: start.through(end),
+            };
+        }
+        let target_or_action = self.expression();
+        let handler = if self.take_symbol(&TokenKind::Equal).is_some() {
+            let value = self.expression();
+            EventHandler::Assignment {
+                span: target_or_action.span().through(value.span()),
+                target: target_or_action,
+                value,
+            }
+        } else {
+            EventHandler::Action(target_or_action)
+        };
+        if !self.at_symbol(&TokenKind::Semicolon) {
+            self.diagnostics.push(Diagnostic::error(
+                "unsupported-event-statement",
                 self.current().span,
-                "event handlers may only call typed actions",
+                "event handlers accept exactly one action call or one local assignment",
             ));
             while !self.at_symbol(&TokenKind::Semicolon) && !self.at_symbol(&TokenKind::Eof) {
                 self.advance();
@@ -444,7 +481,7 @@ impl Parser {
         let end = self.expect_symbol(TokenKind::Semicolon).span;
         EventBinding {
             name,
-            action,
+            handler,
             span: start.through(end),
         }
     }
@@ -891,7 +928,7 @@ mod tests {
     }
 
     #[test]
-    fn reports_unsupported_version_and_local_assignment() {
+    fn reports_unsupported_version_but_parses_local_assignment() {
         let output = parse_text(
             "fvui 2; component Pager { private property<int> page = 0; Button next { on activated: self.page = self.page + 1; } }",
         );
@@ -901,6 +938,29 @@ mod tests {
             .map(|diagnostic| diagnostic.category.as_str())
             .collect::<Vec<_>>();
         assert!(categories.contains(&"unsupported-version"));
-        assert!(categories.contains(&"unsupported-local-assignment"));
+        assert!(!categories.contains(&"unsupported-local-assignment"));
+        let document = output.document.expect("recoverable document");
+        let Node::Control(button) = &document.components[0].nodes[0] else {
+            panic!("expected button");
+        };
+        assert!(matches!(
+            button.members[0],
+            NodeMember::Event(EventBinding {
+                handler: EventHandler::Assignment { .. },
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_event_statement_blocks_with_a_stable_diagnostic() {
+        let output = parse_text(
+            "fvui 1; component Pager { private property<int> page = 0; Button next { on activated: { self.page = 1; self.page = 2; } } }",
+        );
+        assert!(
+            output.diagnostics.iter().any(|diagnostic| {
+                diagnostic.category.as_str() == "unsupported-event-statement"
+            })
+        );
     }
 }

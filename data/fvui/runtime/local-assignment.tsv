@@ -1,0 +1,16 @@
+# step	operation	target	value
+1	dispatch	left.increment	changed
+2	dispatch	left.increment	changed
+3	expect-property	left.count	2
+4	expect-property	right.count	0
+5	expect-text	left.display	"2"
+6	dispatch	left.unchanged	unchanged
+7	dispatch	left.toggle	changed
+8	expect-active	left.detail	true
+9	dispatch-event	left.picker	changed|changed
+10	expect-property	left.count	3
+11	dispatch-error	left.fail	error
+12	expect-property	left.count	3
+13	dispatch-action	parent/shell/body/child.fire	changed
+14	expect-property	parent.count	1
+15	dispatch-unknown	-	unhandled
