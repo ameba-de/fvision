@@ -1,0 +1,15 @@
+[package]
+name = "fvision-build-fixture"
+version = "0.0.0"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+[dependencies]
+fvision = { path = "../../.." }
+
+[build-dependencies]
+fvision-build = { path = "../.." }
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -1,0 +1,14 @@
+fvui 1;
+
+component BuildGeneratedExample {
+    Window shell {
+        title: "Build-generated .fvui";
+        Column body {
+            gap: 1;
+            Text message { text: "Parsed and validated by build.rs"; }
+            Button close { text: "~C~lose"; }
+        }
+    }
+}
+
+ui { BuildGeneratedExample example {} }

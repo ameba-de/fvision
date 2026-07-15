@@ -1,0 +1,8 @@
+fvui 1;
+
+ui {
+    Window other {
+        title: "Other generated entry";
+        Text label { text: "second module"; }
+    }
+}

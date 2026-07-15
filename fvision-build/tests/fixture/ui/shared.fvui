@@ -1,0 +1,6 @@
+fvui 1;
+
+component SharedCaption {
+    in property<string> text = "shared";
+    Text caption { text: self.text; }
+}

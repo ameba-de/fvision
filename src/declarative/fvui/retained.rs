@@ -165,6 +165,62 @@ impl<'a> FvuiDocumentRequest<'a> {
     }
 }
 
+/// Host-owned values used to prepare an already compiled `.fvui` document.
+///
+/// Build-generated modules accept this request in their configured preparation
+/// and mounting helpers. The source-facing runtime request remains
+/// [`FvuiDocumentRequest`].
+#[derive(Debug, Clone, Default)]
+pub struct CompiledFvuiRequest {
+    initial_properties: BTreeMap<String, UiValue>,
+    models: BTreeMap<ModelId, super::ObservableModel>,
+    factories: ControlFactoryRegistry,
+}
+
+impl CompiledFvuiRequest {
+    /// Creates an empty request using authored defaults and built-in factories.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Overrides one host-writable property by its stable semantic path.
+    #[must_use]
+    pub fn initial_property(mut self, name: impl Into<String>, value: UiValue) -> Self {
+        self.initial_properties.insert(name.into(), value);
+        self
+    }
+
+    /// Supplies one observable model referenced by an initial model property.
+    #[must_use]
+    pub fn model(mut self, id: ModelId, model: super::ObservableModel) -> Self {
+        self.models.insert(id, model);
+        self
+    }
+
+    /// Replaces the native custom-control factory registry for preparation.
+    #[must_use]
+    pub fn factories(mut self, factories: ControlFactoryRegistry) -> Self {
+        self.factories = factories;
+        self
+    }
+
+    /// Returns the factory registry for incremental custom-factory registration.
+    pub fn factory_registry_mut(&mut self) -> &mut ControlFactoryRegistry {
+        &mut self.factories
+    }
+
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        BTreeMap<String, UiValue>,
+        BTreeMap<ModelId, super::ObservableModel>,
+        ControlFactoryRegistry,
+    ) {
+        (self.initial_properties, self.models, self.factories)
+    }
+}
+
 #[derive(Debug)]
 pub enum FvuiError {
     Io(std::io::Error),
@@ -1332,6 +1388,15 @@ pub fn prepare_fvui(request: FvuiDocumentRequest<'_>) -> Result<PreparedFvui, Fv
         request.models,
     )
     .lower()
+}
+
+/// Lowers an already validated document without running the source frontend.
+pub(crate) fn prepare_compiled_fvui(
+    document: NormalizedDocument,
+    request: CompiledFvuiRequest,
+) -> Result<PreparedFvui, FvuiError> {
+    let (initial_properties, models, factories) = request.into_parts();
+    Lowerer::new(Arc::new(document), &factories, initial_properties, models).lower()
 }
 
 /// Self-contained convenience for runtime-loaded source without imports/extensions.

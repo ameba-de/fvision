@@ -1,0 +1,16 @@
+[package]
+name = "fvision-build"
+version = "0.1.0"
+edition = "2024"
+description = "Cargo build-time compiler for portable FVision .fvui files"
+license = "LGPL-2.1-or-later"
+publish = false
+
+[dependencies]
+fvision = { path = "..", version = "0.1.0" }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"

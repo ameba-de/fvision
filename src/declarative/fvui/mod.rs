@@ -12,7 +12,7 @@ mod model;
 mod normalized;
 mod parser;
 mod resolver;
-mod retained;
+pub(crate) mod retained;
 mod source;
 mod span;
 mod syntax;

@@ -6308,3 +6308,55 @@ That will turn the current analysis into a concrete, reviewable code structure.
       compound statements, local variables and general scripting, generalized
       l-values/model mutation, and Rust compile-time `.fvui` translation plus
       generated wrappers.
+
+2026-07-15: Rust build-time `.fvui` translation apply
+    - Active OpenSpec change:
+      `openspec/changes/compile-fvui-to-rust`.
+    - The repository is now a Cargo workspace retaining the root `fvision`
+      package and adding the optional `fvision-build` helper, a generated-code
+      fixture crate, and a concise runnable build-generated example package.
+    - `build.rs` can compile one or several external portable `.fvui` entries,
+      including transitive imports and optional custom control schemas. It
+      emits deterministic Rust constructors for the canonical
+      `NormalizedDocument` beneath `OUT_DIR`, publishes one aggregate path,
+      and applications include its entry modules with
+      `fvision::include_fvui!()`.
+    - Generated entry modules expose `prepare`, `prepare_with`, `mount`, and
+      `mount_with`. They enter the existing retained lowerer through the
+      versioned private `fvui_codegen_v1` boundary, so source is not reparsed
+      at startup and incompatible helper/runtime versions fail at Rust compile
+      time. Runtime text/file loading remains available and may coexist with
+      generated entries.
+    - `CompiledFvuiRequest` supplies initial semantic-path properties,
+      observable models, and runtime native factories. Portable custom schemas
+      are validated by the build helper; native factory closures remain a host
+      runtime concern. Generated typed property/action wrappers are explicitly
+      deferred rather than implied by this change.
+    - Exact parity tests compare generated reconstruction with canonical
+      runtime normalization, including identities and source spans. Retained
+      parity replays host property writes, local assignments, richer control
+      events, typed actions, conditionals, model insertion, layout rendering,
+      custom controls, and unhandled commands against memory surfaces.
+    - Build-helper regressions cover Unicode/string escaping, every normalized
+      leaf variant, deterministic naming/output, invalid source, missing and
+      subsequently created imports, collisions, absent schemas/factories,
+      incompatible support ABI, atomic publication, stale-output prevention,
+      and Cargo tracking for entries and transitive imports.
+    - Final automated validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 945 root
+        library tests, 10 `hello_window` tests, 12 build-helper tests, 5
+        generated/runtime parity fixture tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 945
+        optimized root tests plus build-helper and parity fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --all-features`
+      - `cargo llvm-cov --workspace --all-targets --all-features
+        --summary-only`: 81.50% workspace line coverage; 86.50% for the new
+        emitter, 81.49% for the build helper, and 82.55% for retained `.fvui`
+      - `git diff --check`
+      - strict OpenSpec validation of `compile-fvui-to-rust`
+    - All 21 OpenSpec tasks are complete. The change was archived as
+      `openspec/changes/archive/2026-07-15-compile-fvui-to-rust`; archive-time
+      synchronization added seven requirements and modified one requirement
+      in the canonical specs.

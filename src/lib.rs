@@ -9,7 +9,9 @@
 //! The primary declarative source format is the portable `.fvui` 1.0 language.
 //! `examples/minimal_declarative.rs` mounts a self-contained document with
 //! [`Application::push_fvui_text`], while `examples/fvui_file.rs` loads a
-//! standalone file. Rust-native semantic builders and macros remain convenient
+//! standalone file. The `examples/fvui_build` workspace package translates an
+//! external file into Rust from `build.rs` and includes it with
+//! [`include_fvui!`]. Rust-native semantic builders and macros remain convenient
 //! for programmatic construction; `examples/declarative_form.rs` demonstrates
 //! their typed [`declarative::FormData`] flow.
 //!
@@ -89,6 +91,66 @@ pub mod core;
 pub mod declarative;
 pub mod widgets;
 
+/// Includes Rust modules emitted by `fvision-build` from external `.fvui`
+/// entry files.
+///
+/// This macro must be invoked in a crate whose build script successfully ran
+/// `fvision_build::compile` or `fvision_build::CompilerConfiguration::compile`.
+/// Without that build step, Rust's `env!` diagnostic identifies the missing
+/// `FVISION_FVUI_GENERATED` build variable.
+#[macro_export]
+macro_rules! include_fvui {
+    () => {
+        include!(env!("FVISION_FVUI_GENERATED"));
+    };
+}
+
+/// Unstable implementation details referenced only by generated Rust.
+#[doc(hidden)]
+pub mod __private {
+    /// Generated `.fvui` ABI version 1.
+    pub mod fvui_codegen_v1 {
+        pub use crate::Application;
+        pub use crate::declarative::fvui::{
+            ActionId, BinaryOperator, CompiledFvuiRequest, ComponentId, ControlTypeId,
+            ExpressionOperation, ExpressionType, FvuiError, ModelId, MountedFvui, NormalizedAction,
+            NormalizedActionCall, NormalizedActionForward, NormalizedAssignment, NormalizedBinding,
+            NormalizedBindingKind, NormalizedComponent, NormalizedComponentInstance,
+            NormalizedConditional, NormalizedControl, NormalizedControlType, NormalizedDocument,
+            NormalizedEvent, NormalizedEventHandler, NormalizedExpression, NormalizedField,
+            NormalizedNode, NormalizedProperty, NormalizedTypeDecl, PortableType, PreparedFvui,
+            PropertyDirection, PropertyId, TypeId, UiValue, UnaryOperator, UpdateImpact,
+        };
+
+        /// Marker referenced by generated code to make ABI mismatches fail at compile time.
+        pub const GENERATED_ABI_VERSION: u32 = 1;
+
+        #[must_use]
+        pub const fn span(source: u32, start: usize, end: usize) -> crate::declarative::fvui::Span {
+            crate::declarative::fvui::Span::new(
+                crate::declarative::fvui::SourceId::from_raw(source),
+                start,
+                end,
+            )
+        }
+
+        pub fn prepare(
+            document: NormalizedDocument,
+            request: CompiledFvuiRequest,
+        ) -> Result<PreparedFvui, FvuiError> {
+            crate::declarative::fvui::retained::prepare_compiled_fvui(document, request)
+        }
+
+        pub fn mount(
+            application: &mut Application,
+            document: NormalizedDocument,
+            request: CompiledFvuiRequest,
+        ) -> Result<MountedFvui, FvuiError> {
+            prepare(document, request).map(|prepared| prepared.mount(application.root_mut()))
+        }
+    }
+}
+
 /// Common imports for application code.
 ///
 /// The prelude intentionally keeps the broad, convenient import style available
@@ -129,9 +191,10 @@ pub mod prelude {
     };
     pub use crate::core::*;
     pub use crate::declarative::fvui::{
-        ComponentInstanceId, ControlFactoryRegistry, ControlRegistry, CustomControlFactory,
-        FvuiActionEvent, FvuiDispatchOutcome, FvuiDocumentRequest, FvuiError, ModelId, ModelRow,
-        MountedFvui, ObservableModel, PortableType, PreparedFvui, TreeModelRow, UiValue,
+        CompiledFvuiRequest, ComponentInstanceId, ControlFactoryRegistry, ControlRegistry,
+        CustomControlFactory, FvuiActionEvent, FvuiDispatchOutcome, FvuiDocumentRequest, FvuiError,
+        ModelId, ModelRow, MountedFvui, ObservableModel, PortableType, PreparedFvui, TreeModelRow,
+        UiValue,
     };
     pub use crate::declarative::{
         ButtonBuilder, CheckBoxBuilder, ChoiceBuilder, DialogBuilder, FormAction, FormActionResult,

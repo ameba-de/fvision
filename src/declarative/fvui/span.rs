@@ -10,6 +10,11 @@ impl SourceId {
     }
 
     #[must_use]
+    pub(crate) const fn from_raw(value: u32) -> Self {
+        Self(value)
+    }
+
+    #[must_use]
     pub const fn index(self) -> usize {
         self.0 as usize
     }

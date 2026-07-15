@@ -291,5 +291,5 @@ missing manifest targets are conformance failures.
 - General scripting and arbitrary host functions
 - Generic visual repeaters and general tree reconciliation
 - Named or fallback slots
-- Rust compile-time `.fvui` macros and generated component wrappers
+- Inline Rust procedural-macro syntax and generated typed component wrappers
 - Python, MISRA-C++, and Ada generators or runtime implementations

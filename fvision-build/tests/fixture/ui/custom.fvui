@@ -1,0 +1,3 @@
+fvui 1;
+
+ui { fixture.Badge badge { text: "custom generated control"; } }

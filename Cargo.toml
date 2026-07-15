@@ -1,3 +1,11 @@
+[workspace]
+members = [
+    "examples/fvui_build",
+    "fvision-build",
+    "fvision-build/tests/fixture",
+]
+resolver = "3"
+
 [package]
 name = "fvision"
 version = "0.1.0"

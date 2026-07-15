@@ -1,0 +1,15 @@
+[package]
+name = "fvision-fvui-build-example"
+version = "0.0.0"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+[dependencies]
+fvision = { path = "../.." }
+
+[build-dependencies]
+fvision-build = { path = "../../fvision-build" }
+
+[lints.rust]
+unsafe_code = "forbid"

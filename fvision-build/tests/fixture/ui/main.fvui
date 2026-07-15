@@ -1,0 +1,39 @@
+fvui 1;
+
+import { SharedCaption } from "shared.fvui";
+
+record RowData {
+    string text;
+}
+
+component MainProbe {
+    in-out property<int> page = 0;
+    in property<model<RowData>> rows;
+    action accepted(int page);
+
+    Dialog shell {
+        title: "Generated fixture";
+        Column body {
+            SharedCaption caption { text: "Generated from an import"; }
+            Text value { text: format("page {}", self.page); }
+            when self.page > 0 {
+                Text details { text: "details visible"; }
+            }
+            List items { model: self.rows; text_field: "text"; }
+            DropDown picker {
+                selected: 0;
+                on changed: self.page = self.page + 1;
+            }
+            Button next {
+                text: "~N~ext";
+                on activated: self.page = self.page + 1;
+            }
+            Button accept {
+                text: "~O~K";
+                on activated: self.accepted(self.page);
+            }
+        }
+    }
+}
+
+ui { MainProbe main {} }

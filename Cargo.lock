@@ -13,6 +13,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "fvision-build"
+version = "0.1.0"
+dependencies = [
+ "fvision",
+]
+
+[[package]]
+name = "fvision-build-fixture"
+version = "0.0.0"
+dependencies = [
+ "fvision",
+ "fvision-build",
+]
+
+[[package]]
+name = "fvision-fvui-build-example"
+version = "0.0.0"
+dependencies = [
+ "fvision",
+ "fvision-build",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.186"
 source = "registry+https://github.com/rust-lang/crates.io-index"
