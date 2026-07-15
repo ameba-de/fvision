@@ -2,7 +2,7 @@ fvision::include_fvui!();
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::BTreeMap, fs, path::Path};
+    use std::{cell::Cell, collections::BTreeMap, fs, path::Path, rc::Rc};
 
     use fvision::{
         Application, CommandId, Rect,
@@ -102,6 +102,181 @@ mod tests {
     }
 
     #[test]
+    fn generated_typed_entry_covers_properties_actions_and_models() {
+        let mut builder = crate::main::Ui::builder();
+        let rows = {
+            let mut main = builder.main();
+            main.page(2);
+            main.rows_model(crate::main::Model::list([crate::main::ModelRow::new(
+                crate::main::RowData {
+                    text: "Alpha".into(),
+                },
+            )
+            .with_key("alpha")]))
+        };
+
+        let mut application = Application::new("typed", Rect::new(0, 0, 80, 25));
+        let mut ui = builder.mount(&mut application).expect("typed entry mounts");
+        assert_eq!(ui.main().page(), 2);
+        assert_eq!(ui.main().rows(), rows);
+        assert!(
+            ui.main_mut()
+                .set_page(&mut application, 3)
+                .expect("typed setter updates")
+        );
+        assert!(
+            !ui.main_mut()
+                .set_page(&mut application, 3)
+                .expect("unchanged typed setter succeeds")
+        );
+
+        let callback_page = Rc::new(Cell::new(-1));
+        let callback_target = Rc::clone(&callback_page);
+        ui.main_mut()
+            .on_accepted(move |page| callback_target.set(page))
+            .expect("typed callback registers");
+        let main_instance = ui.as_mounted().component("main").unwrap();
+        let command = ui
+            .as_mounted()
+            .command_for_action(main_instance, "accepted")
+            .unwrap();
+        assert_eq!(
+            ui.dispatch_command(&mut application, command).unwrap(),
+            crate::main::DispatchOutcome::Action(crate::main::Action::MainAccepted { page: 3 })
+        );
+        assert_eq!(callback_page.get(), 3);
+
+        let next = ui.as_mounted().widget("main.next").unwrap();
+        let next_command = ui
+            .as_mounted()
+            .command_for_control_event(next, "activated")
+            .unwrap();
+        assert_eq!(
+            ui.dispatch_command(&mut application, next_command).unwrap(),
+            crate::main::DispatchOutcome::LocalMutation { changed: true }
+        );
+        assert_eq!(
+            ui.dispatch_command(&mut application, CommandId::new(u32::MAX))
+                .unwrap(),
+            crate::main::DispatchOutcome::Unhandled
+        );
+
+        ui.list_model_mut(&mut application, rows)
+            .unwrap()
+            .insert(
+                1,
+                crate::main::ModelRow::new(crate::main::RowData {
+                    text: "Beta".into(),
+                }),
+            )
+            .unwrap();
+        assert_eq!(ui.as_mounted().model(rows.raw_id()).unwrap().revision(), 1);
+    }
+
+    #[test]
+    fn generated_boundary_types_multiple_roots_and_shared_models_work() {
+        use crate::typed_boundary::{
+            Action, Details, DispatchOutcome, Entry, Mode, Model, ModelRow, TreeRow, Ui,
+        };
+
+        let alpha = Entry {
+            text: "Alpha".into(),
+            mode: Mode::Compact,
+            details: Details {
+                label: "first".into(),
+                count: Some(1),
+            },
+        };
+        let mut builder = Ui::builder();
+        let shared = builder.register_model(Model::list([ModelRow::new(alpha.clone())]));
+        let tree = builder.register_model(Model::tree([TreeRow::new(alpha.clone())
+            .with_key("root")
+            .with_expanded(false)
+            .with_children([TreeRow::new(alpha.clone()).with_key("child")])]));
+        let details = Details {
+            label: "host".into(),
+            count: None,
+        };
+        builder
+            .primary()
+            .page(4)
+            .note(Some("note".into()))
+            .mode(Mode::Detailed)
+            .details(details.clone())
+            .rows(shared);
+        builder
+            .secondary()
+            .title("Second".into())
+            .details(details.clone())
+            .rows(shared);
+
+        let mut application = Application::new("boundary", Rect::new(0, 0, 100, 35));
+        let mut ui = builder.mount(&mut application).unwrap();
+        assert_eq!(ui.primary().page(), 4);
+        assert_eq!(ui.primary().note(), Some("note".into()));
+        assert_eq!(ui.primary().mode(), Mode::Detailed);
+        assert_eq!(ui.primary().details(), details);
+        assert_eq!(ui.primary().rows(), ui.secondary().rows());
+        assert!(ui.primary().valid());
+
+        let callback_page = Rc::new(Cell::new(-1));
+        let callback_target = Rc::clone(&callback_page);
+        ui.primary_mut()
+            .on_accepted(move |page, note, mode, details| {
+                assert_eq!(note.as_deref(), Some("note"));
+                assert_eq!(mode, Mode::Detailed);
+                assert_eq!(details.label, "host");
+                callback_target.set(page);
+            })
+            .unwrap();
+        let primary = ui.as_mounted().component("primary").unwrap();
+        let command = ui
+            .as_mounted()
+            .command_for_action(primary, "accepted")
+            .unwrap();
+        assert_eq!(
+            ui.dispatch_command(&mut application, command).unwrap(),
+            DispatchOutcome::Action(Action::PrimaryAccepted {
+                page: 4,
+                note: Some("note".into()),
+                mode: Mode::Detailed,
+                details: Details {
+                    label: "host".into(),
+                    count: None,
+                },
+            })
+        );
+        assert_eq!(callback_page.get(), 4);
+
+        let previous = ui
+            .list_model_mut(&mut application, shared)
+            .unwrap()
+            .set_text(0, "Renamed".into())
+            .unwrap();
+        assert_eq!(previous, "Alpha");
+        {
+            let mut tree_model = ui.tree_model_mut(&mut application, tree).unwrap();
+            tree_model.insert(vec![], 1, TreeRow::new(alpha)).unwrap();
+            assert!(!tree_model.set_expanded(vec![0], true).unwrap());
+            assert_eq!(
+                tree_model
+                    .set_key(vec![0, 0], Some("renamed-child".into()))
+                    .unwrap(),
+                Some("child".into())
+            );
+        }
+        assert_eq!(
+            ui.list_model_mut(&mut application, shared)
+                .unwrap()
+                .set_key(0, Some("renamed".into()))
+                .unwrap(),
+            None
+        );
+        assert!(ui.list_model_mut(&mut application, tree).is_err());
+        assert!(ui.tree_model_mut(&mut application, shared).is_err());
+    }
+
+    #[test]
     fn generated_document_exactly_matches_runtime_normalization() {
         let controls = fixture_controls();
         assert_eq!(
@@ -183,6 +358,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             generated
+                .as_mounted_mut()
                 .dispatch_command(generated_app.root_mut(), generated_next_command)
                 .unwrap(),
             runtime
@@ -194,6 +370,7 @@ mod tests {
         let runtime_picker = runtime.widget("main.picker").unwrap();
         assert_eq!(
             generated
+                .as_mounted_mut()
                 .dispatch_control_event(generated_app.root_mut(), generated_picker, "changed")
                 .unwrap(),
             runtime
@@ -209,6 +386,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             generated
+                .as_mounted_mut()
                 .dispatch_command(generated_app.root_mut(), generated_accept)
                 .unwrap(),
             runtime
@@ -217,6 +395,7 @@ mod tests {
         );
         assert_eq!(
             generated
+                .as_mounted_mut()
                 .dispatch_command(generated_app.root_mut(), CommandId::new(u32::MAX))
                 .unwrap(),
             FvuiDispatchOutcome::Unhandled

@@ -7,16 +7,24 @@ use fvision::declarative::fvui::{
     PortableType, PropertyDirection, Span, UiValue, UnaryOperator, UpdateImpact,
 };
 
-const ABI_VERSION: u32 = 1;
+mod bindings;
 
-pub(crate) fn emit_entry_module(module: &str, document: &NormalizedDocument) -> String {
+const ABI_VERSION: u32 = 2;
+
+pub(crate) fn emit_entry_module(
+    module: &str,
+    document: &NormalizedDocument,
+) -> Result<String, String> {
+    let bindings = bindings::emit_bindings(document)?;
     let document = emit_document(document);
     let compatibility = emit_compatibility_check();
-    format!(
+    Ok(format!(
         r#"pub mod {module} {{
-    use fvision::__private::fvui_codegen_v1 as __fv;
+    use fvision::__private::fvui_codegen_v2 as __fv;
 
 {compatibility}
+
+{bindings}
 
     #[doc(hidden)]
     #[must_use]
@@ -24,23 +32,46 @@ pub(crate) fn emit_entry_module(module: &str, document: &NormalizedDocument) -> 
         {document}
     }}
 
-    pub fn prepare() -> Result<__fv::PreparedFvui, __fv::FvuiError> {{
+    pub fn prepare() -> Result<PreparedUi, __fv::FvuiError> {{
         prepare_with(__fv::CompiledFvuiRequest::new())
     }}
 
     pub fn prepare_with(
         request: __fv::CompiledFvuiRequest,
-    ) -> Result<__fv::PreparedFvui, __fv::FvuiError> {{
-        __fv::prepare(__document(), request)
+    ) -> Result<PreparedUi, __fv::FvuiError> {{
+        prepare_raw_with(request).map(|prepared| PreparedUi {{ prepared }})
     }}
 
     pub fn mount(
         application: &mut __fv::Application,
-    ) -> Result<__fv::MountedFvui, __fv::FvuiError> {{
+    ) -> Result<Ui, __fv::FvuiError> {{
         mount_with(application, __fv::CompiledFvuiRequest::new())
     }}
 
     pub fn mount_with(
+        application: &mut __fv::Application,
+        request: __fv::CompiledFvuiRequest,
+    ) -> Result<Ui, __fv::FvuiError> {{
+        prepare_with(request).map(|prepared| prepared.mount(application))
+    }}
+
+    pub fn prepare_raw() -> Result<__fv::PreparedFvui, __fv::FvuiError> {{
+        prepare_raw_with(__fv::CompiledFvuiRequest::new())
+    }}
+
+    pub fn prepare_raw_with(
+        request: __fv::CompiledFvuiRequest,
+    ) -> Result<__fv::PreparedFvui, __fv::FvuiError> {{
+        __fv::prepare(__document(), request)
+    }}
+
+    pub fn mount_raw(
+        application: &mut __fv::Application,
+    ) -> Result<__fv::MountedFvui, __fv::FvuiError> {{
+        mount_raw_with(application, __fv::CompiledFvuiRequest::new())
+    }}
+
+    pub fn mount_raw_with(
         application: &mut __fv::Application,
         request: __fv::CompiledFvuiRequest,
     ) -> Result<__fv::MountedFvui, __fv::FvuiError> {{
@@ -48,7 +79,7 @@ pub(crate) fn emit_entry_module(module: &str, document: &NormalizedDocument) -> 
     }}
 }}
 "#
-    )
+    ))
 }
 
 fn emit_compatibility_check() -> String {
@@ -475,15 +506,15 @@ mod tests {
     };
 
     use fvision::declarative::fvui::{
-        ComponentId, ControlTypeId, ExpressionOperation, ExpressionType, ModelId,
-        NormalizedComponent, NormalizedControl, NormalizedDocument, NormalizedExpression,
-        NormalizedNode, PropertyId, Span, TypeId,
+        ComponentId, ControlRegistry, ControlTypeId, ExpressionOperation, ExpressionType,
+        MemorySourceResolver, ModelId, NormalizedComponent, NormalizedControl, NormalizedDocument,
+        NormalizedExpression, NormalizedNode, PropertyId, Span, TypeId, analyze, compile,
     };
 
     use super::*;
 
     fn span(start: usize, end: usize) -> Span {
-        fvision::__private::fvui_codegen_v1::span(0, start, end)
+        fvision::__private::fvui_codegen_v2::span(0, start, end)
     }
 
     fn representative_document() -> NormalizedDocument {
@@ -529,6 +560,46 @@ mod tests {
         }
     }
 
+    fn normalized_source(source: &str) -> NormalizedDocument {
+        let frontend = compile("bindings.fvui", source, &MemorySourceResolver::new());
+        let analysis = analyze(&frontend, &ControlRegistry::standard());
+        assert!(
+            analysis.diagnostics.is_empty(),
+            "{:?}",
+            analysis.diagnostics
+        );
+        analysis.document.unwrap()
+    }
+
+    fn compile_compatibility_probe(runtime_version: u32) -> std::process::Output {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("fvision-abi-{unique}"));
+        fs::create_dir_all(&root).unwrap();
+        let source = root.join("abi.rs");
+        fs::write(
+            &source,
+            format!(
+                "mod __fv {{ pub const GENERATED_ABI_VERSION: u32 = {runtime_version}; }}\n{}\n",
+                emit_compatibility_check()
+            ),
+        )
+        .unwrap();
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let output = Command::new(rustc)
+            .arg("--crate-type=lib")
+            .arg("--emit=metadata")
+            .arg("--out-dir")
+            .arg(&root)
+            .arg(&source)
+            .output()
+            .unwrap();
+        fs::remove_dir_all(root).unwrap();
+        output
+    }
+
     #[test]
     fn generated_document_is_deterministic_and_escaped() {
         let document = representative_document();
@@ -542,8 +613,8 @@ mod tests {
 
     #[test]
     fn entry_module_references_versioned_support_and_helpers() {
-        let output = emit_entry_module("main_ui", &representative_document());
-        assert!(output.contains("fvui_codegen_v1"));
+        let output = emit_entry_module("main_ui", &representative_document()).unwrap();
+        assert!(output.contains("fvui_codegen_v2"));
         assert!(output.contains("pub fn prepare_with"));
         assert!(output.contains("pub fn mount_with"));
         assert!(output.contains("GENERATED_ABI_VERSION"));
@@ -687,32 +758,80 @@ mod tests {
 
     #[test]
     fn incompatible_generated_support_version_fails_rust_compilation() {
-        let unique = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("fvision-abi-{unique}"));
-        fs::create_dir_all(&root).unwrap();
-        let source = root.join("abi.rs");
-        fs::write(
-            &source,
-            format!(
-                "mod __fv {{ pub const GENERATED_ABI_VERSION: u32 = 2; }}\n{}\n",
-                emit_compatibility_check()
-            ),
-        )
-        .unwrap();
-        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-        let output = Command::new(rustc)
-            .arg("--crate-type=lib")
-            .arg("--emit=metadata")
-            .arg("--out-dir")
-            .arg(&root)
-            .arg(&source)
-            .output()
-            .unwrap();
+        let output = compile_compatibility_probe(1);
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("mismatched types"));
-        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn matching_generated_support_version_compiles() {
+        let output = compile_compatibility_probe(ABI_VERSION);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    fn typed_binding_names_are_deterministic_keyword_safe_and_source_ordered() {
+        let document = normalized_source(
+            r#"fvui 1;
+               enum displayMode { firstChoice, second_choice }
+               record rowData { string type; optional<int> itemCount; }
+               component HTTPProbe {
+                   in-out property<int> match = 1;
+                   in property<model<rowData>> rows;
+                   action type(int match);
+                   Dialog shell { title: "probe"; Column body {} }
+               }
+               ui { HTTPProbe {} HTTPProbe secondaryRoot {} }"#,
+        );
+        let first = emit_entry_module("bindings", &document).unwrap();
+        let second = emit_entry_module("bindings", &document).unwrap();
+        assert_eq!(first, second);
+        assert!(first.contains("pub struct Root0Builder"));
+        assert!(first.contains("pub fn root_0("));
+        assert!(first.contains("pub fn secondary_root("));
+        assert!(first.contains("pub fn r#match("));
+        assert!(first.contains("pub fn on_type"));
+        assert!(first.contains("pub struct RowData"));
+        assert!(first.find("Root0Type").unwrap() < first.find("SecondaryRootType").unwrap());
+    }
+
+    #[test]
+    fn typed_binding_name_collisions_report_both_source_spans() {
+        let document = normalized_source(
+            r#"fvui 1;
+               component Collision {
+                   in property<int> itemCount = 1;
+                   in property<int> item_count = 2;
+                   Dialog shell { title: "collision"; Column body {} }
+               }
+               ui { Collision root {} }"#,
+        );
+        let error = emit_entry_module("bindings", &document).unwrap_err();
+        assert!(error.contains("property accessor"));
+        assert!(error.contains("itemCount"));
+        assert!(error.contains("item_count"));
+        assert_eq!(error.matches("source 0 bytes").count(), 2);
+    }
+
+    #[test]
+    fn typed_binding_planner_rejects_collisions_created_by_generated_prefixes() {
+        let document = normalized_source(
+            r#"fvui 1;
+               component Collision {
+                   in-out property<int> value = 1;
+                   in property<int> setValue = 2;
+                   Dialog shell { title: "collision"; Column body {} }
+               }
+               ui { Collision root {} }"#,
+        );
+        let error = emit_entry_module("bindings", &document).unwrap_err();
+        assert!(error.contains("component method"));
+        assert!(error.contains("set_value"));
+        assert!(error.contains("value"));
+        assert!(error.contains("setValue"));
     }
 }

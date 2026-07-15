@@ -6360,3 +6360,97 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `openspec/changes/archive/2026-07-15-compile-fvui-to-rust`; archive-time
       synchronization added seven requirements and modified one requirement
       in the canonical specs.
+
+2026-07-15: Typed Rust `.fvui` binding proposal
+    - Active OpenSpec change:
+      `openspec/changes/generate-typed-rust-fvui-bindings`.
+    - The change will complete the Rust build-generated host boundary without
+      changing portable `.fvui` 1.0: each entry gains an owning typed `Ui`, a
+      mount builder, typed direct-root views, native enum/record/optional
+      values, typed observable models, action callbacks, and typed dispatch
+      outcomes. Raw `MountedFvui` operations remain explicit escape hatches.
+    - Direct root keys become stable accessors; unkeyed roots receive
+      deterministic source-order fallback names. Generated names handle Rust
+      keywords and fail at build time on final-name collisions instead of
+      silently adding unstable suffixes.
+    - Property directions shape the generated API: all non-private properties
+      are readable, `in` and `in-out` are settable and builder-initializable,
+      `out` is read-only to the host, and `private` is absent.
+    - The design keeps one retained state machine. Generated calls cache root
+      instance IDs once and use emitted property/action/type IDs thereafter;
+      updates, models, local assignments, callbacks, and dispatch continue
+      through `MountedFvui` rather than a second generated runtime.
+    - The proposal also corrects an existing low-level mismatch: unqualified
+      initial properties currently affect every matching root despite the
+      documented semantic-path contract. Generated builders will use
+      structured root targets; unqualified values remain valid only when one
+      root match is unambiguous.
+    - New generated output targets a versioned `fvui_codegen_v2` support
+      boundary. Primary prepare/mount operations return typed wrappers;
+      explicitly named raw operations preserve generic prepared/mounted
+      handles. Generated callbacks are synchronous and non-reentrant, while
+      typed dispatch outcomes provide the natural command-loop integration.
+    - Proposal, design, two capability deltas, and the 28-task implementation
+      checklist are complete. Strict OpenSpec validation passes; the change is
+      ready for `/opsx:apply` and is not yet implemented.
+
+2026-07-15: Typed Rust `.fvui` bindings implemented
+    - The completed OpenSpec change was archived as
+      `openspec/changes/archive/2026-07-15-generate-typed-rust-fvui-bindings`.
+      Archive-time synchronization created the canonical
+      `rust-fvui-bindings` capability and updated `rust-fvui-build` with typed
+      mounting, root-scoped initialization, and v2 runtime compatibility.
+    - `fvision-build` now emits a typed host API for every compiled entry:
+      `UiBuilder`, `PreparedUi`, owning `Ui`, direct-root views, typed property
+      accessors, action callbacks, typed dispatch outcomes, and explicit raw
+      retained-runtime escape hatches. Generated roots cache their retained
+      instance IDs after mount and generated operations use semantic IDs rather
+      than repeating reflective string lookup.
+    - Portable enums and records become deterministic native Rust types, with
+      recursive support for primitive, optional, enum, record, and model
+      boundaries. Property direction controls the generated surface: readable
+      non-private values get getters, `in`/`in-out` values get setters and
+      builder initialization, `out` remains host-read-only, and `private`
+      properties are omitted.
+    - Typed observable-model bindings provide copyable model identities,
+      concise root initialization, shared registration, list/tree mutation,
+      record-field updates, keys, hierarchy, and expansion state while keeping
+      the existing retained transaction and notification machinery as the one
+      runtime implementation.
+    - Name planning is deterministic and covers Rust keywords, case mapping,
+      unkeyed roots, generated prefixes/suffixes, and combined action names.
+      Final-name collisions fail the build with both source spans. Generated
+      code now targets the versioned `fvui_codegen_v2` support boundary while
+      retaining v1 for previously generated modules.
+    - Initial-property handling now supports structured root-path/property
+      targets and rejects missing, non-writable, mistyped, or ambiguous values
+      atomically. Unqualified initialization remains a convenience only when
+      exactly one direct root matches.
+    - The generated fixture exercises all portable boundary types, property
+      directions, multiple roots, imports, custom controls, typed actions and
+      dispatch, local assignments, shared list/tree models, and model mutation.
+      Build-helper failures cover direct and generated-name collisions, ABI
+      mismatch, ambiguous initialization, stale output, and partial publication.
+      The runnable build-generated example and helper documentation now lead
+      with the typed API and show raw escape hatches explicitly.
+    - Final automated validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 948 root
+        library tests, 10 `hello_window` tests, 17 build-helper tests, 7 typed
+        generated fixture tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 948
+        optimized root tests plus build-helper and generated fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --all-features`
+      - `cargo run -p fvision-fvui-build-example`
+      - `cargo llvm-cov --workspace --all-targets --all-features
+        --summary-only`: 81.74% workspace line coverage; 89.53% for the new
+        binding generator, 93.91% for normalized-document code generation,
+        81.98% for the build helper, and 83.91% for retained `.fvui`
+      - `git diff --check`
+      - strict OpenSpec validation of the active change and all 15 curated
+        spec/change items
+    - No new rendering or event-loop path was introduced: typed bindings are
+      build-time code generation plus thin calls into the existing retained
+      runtime. Runtime file/string loading remains available and portable
+      `.fvui` 1.0 is unchanged.

@@ -13,20 +13,21 @@
 //! Compile one or more external entry files from `build.rs`:
 //!
 //! ```no_run
-//! fn main() {
-//!     fvision_build::CompilerConfiguration::new()
-//!         .entry("ui/main.fvui")
-//!         .named_entry("ui/preferences.fvui", "preferences_ui")
-//!         .compile()
-//!         .expect(".fvui build succeeds");
-//! }
+//! fvision_build::CompilerConfiguration::new()
+//!     .entry("ui/main.fvui")
+//!     .named_entry("ui/preferences.fvui", "preferences_ui")
+//!     .compile()
+//!     .expect(".fvui build succeeds");
 //! ```
 //!
 //! Then include and mount the generated modules from ordinary Rust:
 //!
 //! ```ignore
 //! fvision::include_fvui!();
-//! let mounted = main::mount(&mut application)?;
+//! let mut builder = main::Ui::builder();
+//! builder.main().title("Account".into());
+//! let mut ui = builder.mount(&mut application)?;
+//! ui.main_mut().set_title(&mut application, "Settings".into())?;
 //! ```
 //!
 //! Paths are rooted at `CARGO_MANIFEST_DIR`. By default, a file stem becomes a
@@ -40,11 +41,12 @@
 //! resolvable missing imports. Output is published atomically only after every
 //! configured entry succeeds.
 //!
-//! Generated modules expose `prepare`, `prepare_with`, `mount`, and
-//! `mount_with`. Configured variants accept initial properties, observable
-//! models, and runtime native factories through `CompiledFvuiRequest`. They
-//! deliberately return the existing `PreparedFvui`/`MountedFvui` APIs; this
-//! version does not generate property- or action-specific Rust wrappers.
+//! Generated modules expose typed `UiBuilder`, `PreparedUi`, `Ui`, direct-root
+//! component views, portable records/enums, observable models, callbacks, and
+//! dispatch outcomes. `prepare`, `prepare_with`, `mount`, and `mount_with`
+//! return typed wrappers. Explicit `prepare_raw[_with]` and `mount_raw[_with]`
+//! operations retain the reflective `PreparedFvui`/`MountedFvui` boundary, and
+//! `Ui::as_mounted[_mut]` provides an advanced escape hatch after typed mount.
 //!
 //! Runtime loading remains independent and can coexist with generated entries
 //! through `prepare_fvui_file`, `prepare_fvui_text`, and `Application::push_fvui`.
@@ -273,7 +275,8 @@ fn compile_in(
                 previous
             )));
         }
-        generated.push_str(&emit_entry_module(&module, &document));
+        let entry_source = emit_entry_module(&module, &document).map_err(CompileError::new)?;
+        generated.push_str(&entry_source);
         generated.push('\n');
     }
 
@@ -776,6 +779,32 @@ mod tests {
             error.to_string().contains("missing-custom-control"),
             "unexpected diagnostic: {error}"
         );
+        assert!(generated_files(&out).is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn generated_binding_name_collisions_never_publish_partial_output() {
+        let root = temporary_directory("binding-collision");
+        let out = root.join("out");
+        fs::write(
+            root.join("collision.fvui"),
+            r#"fvui 1;
+               component Collision {
+                   in property<int> itemCount = 1;
+                   in property<int> item_count = 2;
+                   Dialog shell { title: "collision"; Column body {} }
+               }
+               ui { Collision root {} }"#,
+        )
+        .unwrap();
+        let mut configuration = CompilerConfiguration::new();
+        configuration.entry("collision.fvui");
+        let error = compile_in(&configuration, &root, &out, &mut |_| {}).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("generated property accessor name"));
+        assert!(message.contains("itemCount"));
+        assert!(message.contains("item_count"));
         assert!(generated_files(&out).is_empty());
         fs::remove_dir_all(root).unwrap();
     }

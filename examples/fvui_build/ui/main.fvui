@@ -1,12 +1,18 @@
 fvui 1;
 
 component BuildGeneratedExample {
+    in-out property<string> message = "Parsed and validated by build.rs";
+    action close();
+
     Window shell {
         title: "Build-generated .fvui";
         Column body {
             gap: 1;
-            Text message { text: "Parsed and validated by build.rs"; }
-            Button close { text: "~C~lose"; }
+            Text message { text: self.message; }
+            Button close {
+                text: "~C~lose";
+                on activated: self.close();
+            }
         }
     }
 }

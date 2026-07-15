@@ -14,6 +14,7 @@ fn main() {
         )
         .expect("fixture custom schema registers")
         .entry("ui/main.fvui")
+        .entry("ui/typed-boundary.fvui")
         .entry("ui/other-screen.fvui")
         .entry("ui/custom.fvui");
     configuration

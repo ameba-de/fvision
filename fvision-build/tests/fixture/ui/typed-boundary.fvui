@@ -1,0 +1,46 @@
+fvui 1;
+
+enum Mode { compact, detailed }
+
+record Details {
+    string label;
+    optional<int> count;
+}
+
+record Entry {
+    string text;
+    Mode mode;
+    Details details;
+}
+
+component BoundaryProbe {
+    in property<bool> enabled = true;
+    in-out property<int> page = 0;
+    in-out property<string> title = "Boundary";
+    in-out property<optional<string>> note = none;
+    in-out property<Mode> mode = Mode.compact;
+    in property<Details> details;
+    in property<model<Entry>> rows;
+    out property<bool> valid = true;
+    private property<int> hidden = 7;
+
+    action accepted(int page, optional<string> note, Mode mode, Details details);
+
+    Dialog shell {
+        title: self.title;
+        Column body {
+            Text page { text: format("page {}", self.page); }
+            List rows { model: self.rows; text_field: "text"; }
+            Button accept {
+                text: "~O~K";
+                enabled: self.enabled;
+                on activated: self.accepted(self.page, self.note, self.mode, self.details);
+            }
+        }
+    }
+}
+
+ui {
+    BoundaryProbe primary {}
+    BoundaryProbe secondary {}
+}

@@ -26,10 +26,11 @@ use crate::{
 use super::{
     ALIGNMENT_TYPE_ID, ActionId, AnalysisOutput, BORDER_STYLE_TYPE_ID, ComponentId,
     ControlRegistry, Diagnostic, ExpressionOperation, MemorySourceResolver, ModelId,
-    NormalizedActionCall, NormalizedAssignment, NormalizedBindingKind, NormalizedComponentInstance,
-    NormalizedControl, NormalizedDocument, NormalizedEventHandler, NormalizedExpression,
-    NormalizedNode, PortableType, PropertyDirection, PropertyId, SIZE_TARGET_TYPE_ID,
-    SourceResolver, UiValue, UpdateImpact, VISIBILITY_TYPE_ID, analyze, compile,
+    NormalizedActionCall, NormalizedAssignment, NormalizedBindingKind, NormalizedComponent,
+    NormalizedComponentInstance, NormalizedControl, NormalizedDocument, NormalizedEventHandler,
+    NormalizedExpression, NormalizedNode, NormalizedProperty, PortableType, PropertyDirection,
+    PropertyId, SIZE_TARGET_TYPE_ID, SourceResolver, UiValue, UpdateImpact, VISIBILITY_TYPE_ID,
+    analyze, compile,
 };
 
 const ACTION_COMMAND_BASE: u32 = 0x9000_0000;
@@ -129,6 +130,7 @@ pub struct FvuiDocumentRequest<'a> {
     pub controls: &'a ControlRegistry,
     pub factories: &'a ControlFactoryRegistry,
     pub initial_properties: BTreeMap<String, UiValue>,
+    pub root_properties: BTreeMap<(String, String), UiValue>,
     pub models: BTreeMap<ModelId, super::ObservableModel>,
 }
 
@@ -148,13 +150,33 @@ impl<'a> FvuiDocumentRequest<'a> {
             controls,
             factories,
             initial_properties: BTreeMap::new(),
+            root_properties: BTreeMap::new(),
             models: BTreeMap::new(),
         }
     }
 
     #[must_use]
     pub fn initial_property(mut self, name: impl Into<String>, value: UiValue) -> Self {
-        self.initial_properties.insert(name.into(), value);
+        let name = name.into();
+        if let Some((root, property)) = split_root_property(&name) {
+            self.root_properties
+                .insert((root.to_owned(), property.to_owned()), value);
+        } else {
+            self.initial_properties.insert(name, value);
+        }
+        self
+    }
+
+    /// Overrides one host-writable property on a specific semantic root path.
+    #[must_use]
+    pub fn root_property(
+        mut self,
+        root: impl Into<String>,
+        property: impl Into<String>,
+        value: UiValue,
+    ) -> Self {
+        self.root_properties
+            .insert((root.into(), property.into()), value);
         self
     }
 
@@ -173,6 +195,16 @@ impl<'a> FvuiDocumentRequest<'a> {
 #[derive(Debug, Clone, Default)]
 pub struct CompiledFvuiRequest {
     initial_properties: BTreeMap<String, UiValue>,
+    root_properties: BTreeMap<(String, String), UiValue>,
+    generated_root_properties: BTreeMap<(String, PropertyId), UiValue>,
+    models: BTreeMap<ModelId, super::ObservableModel>,
+    factories: ControlFactoryRegistry,
+}
+
+struct CompiledFvuiParts {
+    initial_properties: BTreeMap<String, UiValue>,
+    root_properties: BTreeMap<(String, String), UiValue>,
+    generated_root_properties: BTreeMap<(String, PropertyId), UiValue>,
     models: BTreeMap<ModelId, super::ObservableModel>,
     factories: ControlFactoryRegistry,
 }
@@ -187,7 +219,26 @@ impl CompiledFvuiRequest {
     /// Overrides one host-writable property by its stable semantic path.
     #[must_use]
     pub fn initial_property(mut self, name: impl Into<String>, value: UiValue) -> Self {
-        self.initial_properties.insert(name.into(), value);
+        let name = name.into();
+        if let Some((root, property)) = split_root_property(&name) {
+            self.root_properties
+                .insert((root.to_owned(), property.to_owned()), value);
+        } else {
+            self.initial_properties.insert(name, value);
+        }
+        self
+    }
+
+    /// Overrides one host-writable property on a specific semantic root path.
+    #[must_use]
+    pub fn root_property(
+        mut self,
+        root: impl Into<String>,
+        property: impl Into<String>,
+        value: UiValue,
+    ) -> Self {
+        self.root_properties
+            .insert((root.into(), property.into()), value);
         self
     }
 
@@ -210,15 +261,47 @@ impl CompiledFvuiRequest {
         &mut self.factories
     }
 
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        BTreeMap<String, UiValue>,
-        BTreeMap<ModelId, super::ObservableModel>,
-        ControlFactoryRegistry,
+    pub(crate) fn generated_root_property(
+        &mut self,
+        root: String,
+        property: PropertyId,
+        value: UiValue,
     ) {
-        (self.initial_properties, self.models, self.factories)
+        self.generated_root_properties
+            .insert((root, property), value);
     }
+
+    pub(crate) fn generated_model(&mut self, id: ModelId, model: super::ObservableModel) {
+        self.models.insert(id, model);
+    }
+
+    pub(crate) fn generated_register_model(&mut self, model: super::ObservableModel) -> ModelId {
+        let next = self
+            .models
+            .keys()
+            .map(|id| id.0)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        let id = ModelId(next);
+        self.models.insert(id, model);
+        id
+    }
+
+    fn into_parts(self) -> CompiledFvuiParts {
+        CompiledFvuiParts {
+            initial_properties: self.initial_properties,
+            root_properties: self.root_properties,
+            generated_root_properties: self.generated_root_properties,
+            models: self.models,
+            factories: self.factories,
+        }
+    }
+}
+
+fn split_root_property(name: &str) -> Option<(&str, &str)> {
+    let (root, property) = name.rsplit_once('.')?;
+    (!root.is_empty() && !property.is_empty()).then_some((root, property))
 }
 
 #[derive(Debug)]
@@ -545,6 +628,26 @@ impl MountedFvui {
             .ok_or_else(|| FvuiError::Lowering(format!("property `{name}` has no value")))
     }
 
+    pub(crate) fn generated_read_property(
+        &self,
+        instance: ComponentInstanceId,
+        property: PropertyId,
+    ) -> Result<&UiValue, FvuiError> {
+        let declaration = self.property_decl_by_id(instance, property)?;
+        if declaration.direction == PropertyDirection::Private {
+            return Err(FvuiError::Lowering(format!(
+                "private generated property `{}` is not host-readable",
+                declaration.name
+            )));
+        }
+        self.property(instance, property).ok_or_else(|| {
+            FvuiError::Lowering(format!(
+                "generated property `{}` has no value",
+                declaration.name
+            ))
+        })
+    }
+
     /// Writes a host-writable property and updates dependency-indexed targets.
     pub fn set_property(
         &mut self,
@@ -571,6 +674,27 @@ impl MountedFvui {
             },
             value,
         )
+    }
+
+    pub(crate) fn generated_set_property(
+        &mut self,
+        root: &mut Root,
+        instance: ComponentInstanceId,
+        property: PropertyId,
+        value: UiValue,
+    ) -> Result<bool, FvuiError> {
+        let declaration = self.property_decl_by_id(instance, property)?.clone();
+        if !matches!(
+            declaration.direction,
+            PropertyDirection::In | PropertyDirection::InOut
+        ) {
+            return Err(FvuiError::Lowering(format!(
+                "generated property `{}` is not host-writable",
+                declaration.name
+            )));
+        }
+        ensure_value_type(&value, &declaration.ty)?;
+        self.transact(root, PropertyKey { instance, property }, value)
     }
 
     /// Pulls an editable retained control through its two-way binding.
@@ -621,6 +745,23 @@ impl MountedFvui {
         F: FnMut(&FvuiActionEvent) + 'static,
     {
         let action = self.action_decl(instance, name)?.id;
+        self.handlers
+            .entry((instance, action))
+            .or_default()
+            .push(Box::new(handler));
+        Ok(())
+    }
+
+    pub(crate) fn generated_on_action<F>(
+        &mut self,
+        instance: ComponentInstanceId,
+        action: ActionId,
+        handler: F,
+    ) -> Result<(), FvuiError>
+    where
+        F: FnMut(&FvuiActionEvent) + 'static,
+    {
+        self.action_decl_by_id(instance, action)?;
         self.handlers
             .entry((instance, action))
             .or_default()
@@ -937,6 +1078,60 @@ impl MountedFvui {
         self.refresh_list_move(root, id, from, to)
     }
 
+    pub fn update_model_key(
+        &mut self,
+        root: &mut Root,
+        id: ModelId,
+        index: usize,
+        key: Option<String>,
+    ) -> Result<Option<String>, FvuiError> {
+        let mut row = self
+            .models
+            .get(&id)
+            .ok_or(super::ModelError::Unknown(id))?
+            .rows()
+            .and_then(|rows| rows.get(index))
+            .cloned()
+            .ok_or(super::ModelError::IndexOutOfRange)?;
+        let previous = std::mem::replace(&mut row.key, key);
+        self.replace_model_row(root, id, index, row)?;
+        Ok(previous)
+    }
+
+    pub fn update_tree_model_key(
+        &mut self,
+        root: &mut Root,
+        id: ModelId,
+        path: Vec<usize>,
+        key: Option<String>,
+    ) -> Result<Option<String>, FvuiError> {
+        let mut row = tree_model_row_at_path(
+            self.models.get(&id).ok_or(super::ModelError::Unknown(id))?,
+            &path,
+        )?
+        .clone();
+        let previous = std::mem::replace(&mut row.row.key, key);
+        self.replace_tree_model_row(root, id, path, row)?;
+        Ok(previous)
+    }
+
+    pub fn update_tree_model_expanded(
+        &mut self,
+        root: &mut Root,
+        id: ModelId,
+        path: Vec<usize>,
+        expanded: bool,
+    ) -> Result<bool, FvuiError> {
+        let mut row = tree_model_row_at_path(
+            self.models.get(&id).ok_or(super::ModelError::Unknown(id))?,
+            &path,
+        )?
+        .clone();
+        let previous = std::mem::replace(&mut row.expanded, expanded);
+        self.replace_tree_model_row(root, id, path, row)?;
+        Ok(previous)
+    }
+
     /// Replaces one named field of a record-backed model row after checking
     /// the canonical record schema, then updates only that retained row.
     pub fn update_model_field(
@@ -1211,6 +1406,30 @@ impl MountedFvui {
             .ok_or_else(|| FvuiError::Lowering(format!("unknown property `{name}`")))
     }
 
+    fn property_decl_by_id(
+        &self,
+        instance: ComponentInstanceId,
+        property: PropertyId,
+    ) -> Result<&super::NormalizedProperty, FvuiError> {
+        let state = self
+            .instances
+            .get(&instance)
+            .ok_or_else(|| FvuiError::Lowering("unknown component instance".into()))?;
+        self.document
+            .components
+            .iter()
+            .find(|component| component.id == state.component)
+            .and_then(|component| {
+                component
+                    .properties
+                    .iter()
+                    .find(|declaration| declaration.id == property)
+            })
+            .ok_or_else(|| {
+                FvuiError::Lowering(format!("unknown generated property #{}", property.0))
+            })
+    }
+
     fn action_decl(
         &self,
         instance: ComponentInstanceId,
@@ -1226,6 +1445,28 @@ impl MountedFvui {
             .find(|component| component.id == state.component)
             .and_then(|component| component.actions.iter().find(|action| action.name == name))
             .ok_or_else(|| FvuiError::Lowering(format!("unknown action `{name}`")))
+    }
+
+    fn action_decl_by_id(
+        &self,
+        instance: ComponentInstanceId,
+        action: ActionId,
+    ) -> Result<&super::NormalizedAction, FvuiError> {
+        let state = self
+            .instances
+            .get(&instance)
+            .ok_or_else(|| FvuiError::Lowering("unknown component instance".into()))?;
+        self.document
+            .components
+            .iter()
+            .find(|component| component.id == state.component)
+            .and_then(|component| {
+                component
+                    .actions
+                    .iter()
+                    .find(|declaration| declaration.id == action)
+            })
+            .ok_or_else(|| FvuiError::Lowering(format!("unknown generated action #{}", action.0)))
     }
 
     fn transact(
@@ -1385,8 +1626,10 @@ pub fn prepare_fvui(request: FvuiDocumentRequest<'_>) -> Result<PreparedFvui, Fv
         Arc::new(document),
         request.factories,
         request.initial_properties,
+        request.root_properties,
+        BTreeMap::new(),
         request.models,
-    )
+    )?
     .lower()
 }
 
@@ -1395,8 +1638,16 @@ pub(crate) fn prepare_compiled_fvui(
     document: NormalizedDocument,
     request: CompiledFvuiRequest,
 ) -> Result<PreparedFvui, FvuiError> {
-    let (initial_properties, models, factories) = request.into_parts();
-    Lowerer::new(Arc::new(document), &factories, initial_properties, models).lower()
+    let request = request.into_parts();
+    Lowerer::new(
+        Arc::new(document),
+        &request.factories,
+        request.initial_properties,
+        request.root_properties,
+        request.generated_root_properties,
+        request.models,
+    )?
+    .lower()
 }
 
 /// Self-contained convenience for runtime-loaded source without imports/extensions.
@@ -1450,10 +1701,201 @@ enum EvalValue {
 type ControlValues = BTreeMap<String, UiValue>;
 type ControlArrays = BTreeMap<String, Vec<EvalValue>>;
 
+#[derive(Debug, Clone, Copy)]
+struct RootComponent<'a> {
+    path: &'a str,
+    component: &'a NormalizedComponent,
+}
+
+fn resolve_initial_properties(
+    document: &NormalizedDocument,
+    unqualified: &BTreeMap<String, UiValue>,
+    scoped: &BTreeMap<(String, String), UiValue>,
+    generated: &BTreeMap<(String, PropertyId), UiValue>,
+) -> Result<BTreeMap<String, BTreeMap<PropertyId, UiValue>>, FvuiError> {
+    let mut paths = Vec::new();
+    collect_root_component_paths(document, &document.root, "ui", &mut paths)?;
+    let roots = paths
+        .iter()
+        .map(|(path, component)| RootComponent { path, component })
+        .collect::<Vec<_>>();
+    let mut resolved = BTreeMap::<String, BTreeMap<PropertyId, UiValue>>::new();
+
+    for (name, value) in unqualified {
+        let matches = roots
+            .iter()
+            .filter_map(|root| {
+                root.component
+                    .properties
+                    .iter()
+                    .find(|property| property.name == *name)
+                    .map(|property| (*root, property))
+            })
+            .collect::<Vec<_>>();
+        match matches.as_slice() {
+            [] => {
+                return Err(FvuiError::Lowering(format!(
+                    "initial property `{name}` does not match any root component"
+                )));
+            }
+            [(root, property)] => {
+                validate_initial_property(root.path, property, value)?;
+                resolved
+                    .entry(root.path.to_owned())
+                    .or_default()
+                    .insert(property.id, value.clone());
+            }
+            _ => {
+                let paths = matches
+                    .iter()
+                    .map(|(root, _)| root.path)
+                    .collect::<Vec<_>>()
+                    .join("`, `");
+                return Err(FvuiError::Lowering(format!(
+                    "initial property `{name}` is ambiguous across roots `{paths}`; use a root-scoped property"
+                )));
+            }
+        }
+    }
+
+    for ((path, name), value) in scoped {
+        let matching_roots = roots
+            .iter()
+            .filter(|root| root.path == path)
+            .copied()
+            .collect::<Vec<_>>();
+        let root = match matching_roots.as_slice() {
+            [] => {
+                return Err(FvuiError::Lowering(format!(
+                    "initial property `{path}.{name}` names an unknown root component"
+                )));
+            }
+            [root] => *root,
+            _ => {
+                return Err(FvuiError::Lowering(format!(
+                    "initial property `{path}.{name}` names an ambiguous root path"
+                )));
+            }
+        };
+        let property = root
+            .component
+            .properties
+            .iter()
+            .find(|property| property.name == *name)
+            .ok_or_else(|| {
+                FvuiError::Lowering(format!(
+                    "root component `{path}` has no initial property `{name}`"
+                ))
+            })?;
+        validate_initial_property(path, property, value)?;
+        resolved
+            .entry(path.clone())
+            .or_default()
+            .insert(property.id, value.clone());
+    }
+
+    for ((path, property_id), value) in generated {
+        let root = roots.iter().find(|root| root.path == path).ok_or_else(|| {
+            FvuiError::Lowering(format!(
+                "generated initial property names an unknown root component `{path}`"
+            ))
+        })?;
+        let property = root
+            .component
+            .properties
+            .iter()
+            .find(|property| property.id == *property_id)
+            .ok_or_else(|| {
+                FvuiError::Lowering(format!(
+                    "root component `{path}` has no generated property id {}",
+                    property_id.0
+                ))
+            })?;
+        validate_initial_property(path, property, value)?;
+        resolved
+            .entry(path.clone())
+            .or_default()
+            .insert(*property_id, value.clone());
+    }
+
+    Ok(resolved)
+}
+
+fn collect_root_component_paths<'a>(
+    document: &'a NormalizedDocument,
+    nodes: &'a [NormalizedNode],
+    path: &str,
+    output: &mut Vec<(String, &'a NormalizedComponent)>,
+) -> Result<(), FvuiError> {
+    for (index, node) in nodes.iter().enumerate() {
+        let segment = node_key(node).unwrap_or_else(|| index.to_string());
+        let child_path = format!("{path}/{segment}");
+        match node {
+            NormalizedNode::Component(instance) => {
+                let component = document
+                    .components
+                    .iter()
+                    .find(|component| component.id == instance.component)
+                    .ok_or_else(|| {
+                        FvuiError::Lowering("missing normalized root component".into())
+                    })?;
+                output.push((
+                    child_path
+                        .strip_prefix("ui/")
+                        .unwrap_or(&child_path)
+                        .to_owned(),
+                    component,
+                ));
+            }
+            NormalizedNode::Control(control) => {
+                collect_root_component_paths(document, &control.children, &child_path, output)?;
+            }
+            NormalizedNode::Conditional(conditional) => {
+                collect_root_component_paths(
+                    document,
+                    &conditional.when_true,
+                    &format!("{child_path}/true"),
+                    output,
+                )?;
+                collect_root_component_paths(
+                    document,
+                    &conditional.when_false,
+                    &format!("{child_path}/false"),
+                    output,
+                )?;
+            }
+            NormalizedNode::ChildrenSlot(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn validate_initial_property(
+    root: &str,
+    property: &NormalizedProperty,
+    value: &UiValue,
+) -> Result<(), FvuiError> {
+    if !matches!(
+        property.direction,
+        PropertyDirection::In | PropertyDirection::InOut
+    ) {
+        return Err(FvuiError::Lowering(format!(
+            "initial property `{root}.{}` is not host-writable",
+            property.name
+        )));
+    }
+    ensure_value_type(value, &property.ty).map_err(|_| {
+        FvuiError::Lowering(format!(
+            "initial property `{root}.{}` has the wrong value type",
+            property.name
+        ))
+    })
+}
+
 struct Lowerer<'a> {
     document: Arc<NormalizedDocument>,
     factories: &'a ControlFactoryRegistry,
-    initial_properties: BTreeMap<String, UiValue>,
+    initial_properties: BTreeMap<String, BTreeMap<PropertyId, UiValue>>,
     instances: BTreeMap<ComponentInstanceId, ComponentInstanceState>,
     root_instances: Vec<ComponentInstanceId>,
     instance_paths: BTreeMap<String, ComponentInstanceId>,
@@ -1479,9 +1921,17 @@ impl<'a> Lowerer<'a> {
         document: Arc<NormalizedDocument>,
         factories: &'a ControlFactoryRegistry,
         initial_properties: BTreeMap<String, UiValue>,
+        root_properties: BTreeMap<(String, String), UiValue>,
+        generated_root_properties: BTreeMap<(String, PropertyId), UiValue>,
         models: BTreeMap<ModelId, super::ObservableModel>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, FvuiError> {
+        let initial_properties = resolve_initial_properties(
+            &document,
+            &initial_properties,
+            &root_properties,
+            &generated_root_properties,
+        )?;
+        Ok(Self {
             document,
             factories,
             initial_properties,
@@ -1503,7 +1953,7 @@ impl<'a> Lowerer<'a> {
             menu_bar: None,
             status_line: None,
             command_states: Vec::new(),
-        }
+        })
     }
 
     fn lower(mut self) -> Result<PreparedFvui, FvuiError> {
@@ -1672,14 +2122,13 @@ impl<'a> Lowerer<'a> {
             properties.insert(property.id, value);
         }
         if parent.is_none() {
-            for (name, value) in &self.initial_properties {
-                if let Some(property) = component
-                    .properties
-                    .iter()
-                    .find(|property| &property.name == name)
-                {
-                    properties.insert(property.id, value.clone());
-                }
+            let root_path = path.strip_prefix("ui/").unwrap_or(path);
+            if let Some(overrides) = self.initial_properties.get(root_path) {
+                properties.extend(
+                    overrides
+                        .iter()
+                        .map(|(property, value)| (*property, value.clone())),
+                );
             }
             self.root_instances.push(instance_id);
         }
@@ -3486,6 +3935,14 @@ mod tests {
         }
     }
 
+    fn normalized(source: &str) -> NormalizedDocument {
+        let resolver = MemorySourceResolver::new();
+        let frontend = compile("test.fvui", source, &resolver);
+        analyze(&frontend, &ControlRegistry::standard())
+            .document
+            .expect("test source normalizes")
+    }
+
     #[test]
     fn prepares_static_ui_without_touching_root() {
         let prepared = prepare_fvui_text(
@@ -3493,6 +3950,100 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prepared.widget_count(), 1);
+    }
+
+    #[test]
+    fn scoped_initial_properties_target_only_the_named_root() {
+        let source = r#"
+            fvui 1;
+            component Panel { in-out property<string> title = "default"; Text text { text: self.title; } }
+            ui { Panel left {} Panel right {} }
+        "#;
+        let request = CompiledFvuiRequest::new()
+            .initial_property("left.title", UiValue::String("Left".into()));
+        let mounted = prepare_compiled_fvui(normalized(source), request)
+            .unwrap()
+            .mount(&mut Root::new(crate::core::Rect::new(0, 0, 40, 10)));
+        let left = mounted.component("left").unwrap();
+        let right = mounted.component("right").unwrap();
+        assert_eq!(
+            mounted.read_property(left, "title").unwrap(),
+            &UiValue::String("Left".into())
+        );
+        assert_eq!(
+            mounted.read_property(right, "title").unwrap(),
+            &UiValue::String("default".into())
+        );
+    }
+
+    #[test]
+    fn unqualified_initial_property_requires_one_matching_root() {
+        let single = r#"
+            fvui 1;
+            component Panel { in-out property<int> value = 1; Text text { text: string(self.value); } }
+            ui { Panel only {} }
+        "#;
+        let mounted = prepare_compiled_fvui(
+            normalized(single),
+            CompiledFvuiRequest::new().initial_property("value", UiValue::Int(7)),
+        )
+        .unwrap()
+        .mount(&mut Root::new(crate::core::Rect::new(0, 0, 20, 5)));
+        let only = mounted.component("only").unwrap();
+        assert_eq!(
+            mounted.read_property(only, "value").unwrap(),
+            &UiValue::Int(7)
+        );
+
+        let multiple = r#"
+            fvui 1;
+            component Panel { in-out property<int> value = 1; Text text { text: string(self.value); } }
+            ui { Panel left {} Panel right {} }
+        "#;
+        let error = prepare_compiled_fvui(
+            normalized(multiple),
+            CompiledFvuiRequest::new().initial_property("value", UiValue::Int(7)),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("ambiguous"));
+        assert!(error.contains("left"));
+        assert!(error.contains("right"));
+    }
+
+    #[test]
+    fn invalid_initial_properties_fail_before_mounting() {
+        let source = r#"
+            fvui 1;
+            component Panel {
+                out property<int> output = 1;
+                in property<int> input = 2;
+                Text text { text: string(self.input); }
+            }
+            ui { Panel main {} }
+        "#;
+        let document = normalized(source);
+        let cases = [
+            CompiledFvuiRequest::new().root_property("missing", "input", UiValue::Int(3)),
+            CompiledFvuiRequest::new().root_property("main", "missing", UiValue::Int(3)),
+            CompiledFvuiRequest::new().root_property("main", "output", UiValue::Int(3)),
+            CompiledFvuiRequest::new().root_property(
+                "main",
+                "input",
+                UiValue::String("wrong".into()),
+            ),
+        ];
+        for request in cases {
+            assert!(prepare_compiled_fvui(document.clone(), request).is_err());
+        }
+
+        let resolver = MemorySourceResolver::new();
+        let controls = ControlRegistry::standard();
+        let factories = ControlFactoryRegistry::new();
+        let request =
+            FvuiDocumentRequest::new("test.fvui", source, &resolver, &controls, &factories)
+                .root_property("main", "input", UiValue::String("wrong".into()));
+        assert!(prepare_fvui(request).is_err());
     }
 
     #[test]

@@ -149,6 +149,290 @@ pub mod __private {
             prepare(document, request).map(|prepared| prepared.mount(application.root_mut()))
         }
     }
+
+    /// Generated `.fvui` ABI version 2 with typed binding support.
+    pub mod fvui_codegen_v2 {
+        pub use crate::Application;
+        pub use crate::core::CommandId;
+        pub use crate::declarative::fvui::{
+            ActionId, BinaryOperator, CompiledFvuiRequest, ComponentId, ComponentInstanceId,
+            ControlFactoryRegistry, ControlTypeId, ExpressionOperation, ExpressionType,
+            FvuiActionEvent, FvuiDispatchOutcome, FvuiError, ModelId, ModelRow, MountedFvui,
+            NormalizedAction, NormalizedActionCall, NormalizedActionForward, NormalizedAssignment,
+            NormalizedBinding, NormalizedBindingKind, NormalizedComponent,
+            NormalizedComponentInstance, NormalizedConditional, NormalizedControl,
+            NormalizedControlType, NormalizedDocument, NormalizedEvent, NormalizedEventHandler,
+            NormalizedExpression, NormalizedField, NormalizedNode, NormalizedProperty,
+            NormalizedTypeDecl, ObservableModel, PortableType, PreparedFvui, PropertyDirection,
+            PropertyId, TreeModelRow, TypeId, UiValue, UnaryOperator, UpdateImpact,
+        };
+        pub use crate::widgets::WidgetId;
+
+        /// Marker referenced by generated code to make ABI mismatches fail at compile time.
+        pub const GENERATED_ABI_VERSION: u32 = 2;
+
+        #[must_use]
+        pub const fn span(source: u32, start: usize, end: usize) -> crate::declarative::fvui::Span {
+            crate::declarative::fvui::Span::new(
+                crate::declarative::fvui::SourceId::from_raw(source),
+                start,
+                end,
+            )
+        }
+
+        pub fn prepare(
+            document: NormalizedDocument,
+            request: CompiledFvuiRequest,
+        ) -> Result<PreparedFvui, FvuiError> {
+            crate::declarative::fvui::retained::prepare_compiled_fvui(document, request)
+        }
+
+        pub fn mount(
+            application: &mut Application,
+            document: NormalizedDocument,
+            request: CompiledFvuiRequest,
+        ) -> Result<MountedFvui, FvuiError> {
+            prepare(document, request).map(|prepared| prepared.mount(application.root_mut()))
+        }
+
+        pub fn root_instance(
+            mounted: &MountedFvui,
+            path: &str,
+        ) -> Result<ComponentInstanceId, FvuiError> {
+            mounted.component(path).ok_or_else(|| {
+                FvuiError::Lowering(format!(
+                    "generated root component `{path}` is missing after mount"
+                ))
+            })
+        }
+
+        pub fn read_property(
+            mounted: &MountedFvui,
+            instance: ComponentInstanceId,
+            property: PropertyId,
+        ) -> Result<&UiValue, FvuiError> {
+            mounted.generated_read_property(instance, property)
+        }
+
+        pub fn set_property(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            instance: ComponentInstanceId,
+            property: PropertyId,
+            value: UiValue,
+        ) -> Result<bool, FvuiError> {
+            mounted.generated_set_property(application.root_mut(), instance, property, value)
+        }
+
+        pub fn on_action<F>(
+            mounted: &mut MountedFvui,
+            instance: ComponentInstanceId,
+            action: ActionId,
+            handler: F,
+        ) -> Result<(), FvuiError>
+        where
+            F: FnMut(&FvuiActionEvent) + 'static,
+        {
+            mounted.generated_on_action(instance, action, handler)
+        }
+
+        pub fn request_root_property(
+            request: &mut CompiledFvuiRequest,
+            root: &str,
+            property: PropertyId,
+            value: UiValue,
+        ) {
+            request.generated_root_property(root.to_owned(), property, value);
+        }
+
+        pub fn request_model(
+            request: &mut CompiledFvuiRequest,
+            id: ModelId,
+            model: ObservableModel,
+        ) {
+            request.generated_model(id, model);
+        }
+
+        pub fn request_register_model(
+            request: &mut CompiledFvuiRequest,
+            model: ObservableModel,
+        ) -> ModelId {
+            request.generated_register_model(model)
+        }
+
+        pub fn dispatch_command(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            command: CommandId,
+        ) -> Result<FvuiDispatchOutcome, FvuiError> {
+            mounted.dispatch_command(application.root_mut(), command)
+        }
+
+        pub fn dispatch_control_event(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            widget: WidgetId,
+            event: &str,
+        ) -> Result<FvuiDispatchOutcome, FvuiError> {
+            mounted.dispatch_control_event(application.root_mut(), widget, event)
+        }
+
+        #[must_use]
+        pub fn model(mounted: &MountedFvui, id: ModelId) -> Option<&ObservableModel> {
+            mounted.model(id)
+        }
+
+        pub fn reset_model(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            rows: Vec<ModelRow>,
+        ) -> Result<(), FvuiError> {
+            mounted.reset_model(application.root_mut(), id, rows)
+        }
+
+        pub fn reset_tree_model(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            rows: Vec<TreeModelRow>,
+        ) -> Result<(), FvuiError> {
+            mounted.reset_tree_model(application.root_mut(), id, rows)
+        }
+
+        pub fn insert_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            index: usize,
+            row: ModelRow,
+        ) -> Result<(), FvuiError> {
+            mounted.insert_model_row(application.root_mut(), id, index, row)
+        }
+
+        pub fn remove_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            index: usize,
+        ) -> Result<ModelRow, FvuiError> {
+            mounted.remove_model_row(application.root_mut(), id, index)
+        }
+
+        pub fn replace_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            index: usize,
+            row: ModelRow,
+        ) -> Result<ModelRow, FvuiError> {
+            mounted.replace_model_row(application.root_mut(), id, index, row)
+        }
+
+        pub fn move_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            from: usize,
+            to: usize,
+        ) -> Result<(), FvuiError> {
+            mounted.move_model_row(application.root_mut(), id, from, to)
+        }
+
+        pub fn update_model_key(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            index: usize,
+            key: Option<String>,
+        ) -> Result<Option<String>, FvuiError> {
+            mounted.update_model_key(application.root_mut(), id, index, key)
+        }
+
+        pub fn insert_tree_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            parent: Vec<usize>,
+            index: usize,
+            row: TreeModelRow,
+        ) -> Result<(), FvuiError> {
+            mounted.insert_tree_model_row(application.root_mut(), id, parent, index, row)
+        }
+
+        pub fn remove_tree_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            parent: Vec<usize>,
+            index: usize,
+        ) -> Result<TreeModelRow, FvuiError> {
+            mounted.remove_tree_model_row(application.root_mut(), id, parent, index)
+        }
+
+        pub fn replace_tree_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            path: Vec<usize>,
+            row: TreeModelRow,
+        ) -> Result<TreeModelRow, FvuiError> {
+            mounted.replace_tree_model_row(application.root_mut(), id, path, row)
+        }
+
+        pub fn move_tree_model_row(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            parent: Vec<usize>,
+            from: usize,
+            to: usize,
+        ) -> Result<(), FvuiError> {
+            mounted.move_tree_model_row(application.root_mut(), id, parent, from, to)
+        }
+
+        pub fn update_tree_model_key(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            path: Vec<usize>,
+            key: Option<String>,
+        ) -> Result<Option<String>, FvuiError> {
+            mounted.update_tree_model_key(application.root_mut(), id, path, key)
+        }
+
+        pub fn update_tree_model_expanded(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            path: Vec<usize>,
+            expanded: bool,
+        ) -> Result<bool, FvuiError> {
+            mounted.update_tree_model_expanded(application.root_mut(), id, path, expanded)
+        }
+
+        pub fn update_model_field(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            index: usize,
+            field: &str,
+            value: UiValue,
+        ) -> Result<UiValue, FvuiError> {
+            mounted.update_model_field(application.root_mut(), id, index, field, value)
+        }
+
+        pub fn update_tree_model_field(
+            mounted: &mut MountedFvui,
+            application: &mut Application,
+            id: ModelId,
+            path: Vec<usize>,
+            field: &str,
+            value: UiValue,
+        ) -> Result<UiValue, FvuiError> {
+            mounted.update_tree_model_field(application.root_mut(), id, path, field, value)
+        }
+    }
 }
 
 /// Common imports for application code.
