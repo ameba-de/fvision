@@ -6767,3 +6767,61 @@ That will turn the current analysis into a concrete, reviewable code structure.
         specifications
     - Next audit remediation finding: F-106 quadratic retained `.fvui`
       component-default preparation.
+
+2026-07-16: F-106 component defaults prepare in dependency order
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-16-linearize-component-default-preparation`.
+    - The retained lowerer derives and caches one deterministic topological
+      default order per normalized component. Dependencies constrain the order;
+      otherwise source order is preserved.
+    - Every component instance starts with portable type-default values.
+      Authored defaults then evaluate exactly once in dependency order, before
+      instance assignments and host/root initial overrides.
+    - Defaults remain construction-time initializers rather than reactive
+      bindings. A default that reads a property without an authored default
+      therefore sees that property's portable type value, even when the
+      instance later overrides it.
+    - Default-expression failures now abort preparation instead of silently
+      leaving a type default in place. A malformed generated normalized
+      document whose defaults contain a cycle is rejected with a recoverable
+      lowering error.
+    - Runtime-loaded and build-generated `.fvui` documents share the same
+      lowerer and have focused parity coverage for ordering, overrides, and
+      failures.
+    - Disposable release measurements repeated the audit's increasing-property
+      shape:
+
+      | Properties | Runtime before | Runtime after | Generated before | Generated after |
+      | ---: | ---: | ---: | ---: | ---: |
+      | 10 | 0.212 ms | 0.203 ms | 0.072 ms | 0.012 ms |
+      | 100 | 1.803 ms | 0.356 ms | 1.257 ms | 0.030 ms |
+      | 200 | 5.678 ms | 0.472 ms | 4.357 ms | 0.045 ms |
+      | 300 | 10.648 ms | 0.580 ms | 9.206 ms | 0.067 ms |
+      | 500 | 26.998 ms | 0.901 ms | 24.222 ms | 0.110 ms |
+      | 1,000 | 96.196 ms | 1.682 ms | 90.185 ms | 0.254 ms |
+      | 2,000 | 371.260 ms | 3.342 ms | 358.629 ms | 0.494 ms |
+
+      The post-change curve is linear rather than the previous repeated-pass
+      quadratic growth. The disposable probe was removed after recording the
+      result.
+    - Final validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 976 root tests,
+        10 `hello_window` tests, 18 build-helper tests, 8 generated-fixture
+        tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 976
+        optimized root tests plus build-helper and generated-fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - `cargo run -p fvision-fvui-build-example --quiet`
+      - `RUSTFLAGS='-D warnings' cargo check --workspace --all-features
+        --target wasm32-unknown-unknown`
+      - `RUSTFLAGS='-D warnings' cargo check --target
+        wasm32-unknown-unknown --example custom_driver --all-features`
+      - `git diff --check`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications
+    - Next audit remediation finding: F-107 release metadata and licensing
+      alignment. This likely requires product-policy input before changes are
+      proposed.

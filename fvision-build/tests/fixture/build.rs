@@ -16,6 +16,8 @@ fn main() {
         .entry("ui/main.fvui")
         .entry("ui/typed-boundary.fvui")
         .entry("ui/other-screen.fvui")
+        .entry("ui/default-order.fvui")
+        .entry("ui/default-failure.fvui")
         .entry("ui/custom.fvui");
     configuration
         .compile()

@@ -2219,10 +2219,75 @@ fn validate_initial_property(
     })
 }
 
+fn component_default_orders(
+    document: &NormalizedDocument,
+) -> Result<BTreeMap<ComponentId, Vec<usize>>, FvuiError> {
+    document
+        .components
+        .iter()
+        .map(|component| component_default_order(component).map(|order| (component.id, order)))
+        .collect()
+}
+
+fn component_default_order(component: &NormalizedComponent) -> Result<Vec<usize>, FvuiError> {
+    let indices = component
+        .properties
+        .iter()
+        .enumerate()
+        .map(|(index, property)| (property.id, index))
+        .collect::<BTreeMap<_, _>>();
+    let mut dependency_counts = vec![0usize; component.properties.len()];
+    let mut dependents = vec![Vec::<usize>::new(); component.properties.len()];
+    let mut ready = BTreeSet::new();
+    let mut default_count = 0usize;
+
+    for (index, property) in component.properties.iter().enumerate() {
+        let Some(default) = &property.default else {
+            continue;
+        };
+        default_count += 1;
+        for dependency in &default.dependencies {
+            let dependency_index = indices.get(dependency).copied().ok_or_else(|| {
+                FvuiError::Lowering(format!(
+                    "component `{}` default references unknown property #{}",
+                    component.name, dependency.0
+                ))
+            })?;
+            if component.properties[dependency_index].default.is_some() {
+                dependency_counts[index] += 1;
+                dependents[dependency_index].push(index);
+            }
+        }
+        if dependency_counts[index] == 0 {
+            ready.insert(index);
+        }
+    }
+
+    let mut order = Vec::with_capacity(default_count);
+    while let Some(index) = ready.pop_first() {
+        order.push(index);
+        for dependent in &dependents[index] {
+            dependency_counts[*dependent] -= 1;
+            if dependency_counts[*dependent] == 0 {
+                ready.insert(*dependent);
+            }
+        }
+    }
+
+    if order.len() != default_count {
+        return Err(FvuiError::Lowering(format!(
+            "component `{}` property defaults contain a dependency cycle",
+            component.name
+        )));
+    }
+    Ok(order)
+}
+
 struct Lowerer<'a> {
     document: Arc<NormalizedDocument>,
     factories: &'a ControlFactoryRegistry,
     initial_properties: BTreeMap<String, BTreeMap<PropertyId, UiValue>>,
+    component_default_orders: BTreeMap<ComponentId, Vec<usize>>,
     instances: BTreeMap<ComponentInstanceId, ComponentInstanceState>,
     root_instances: Vec<ComponentInstanceId>,
     instance_paths: BTreeMap<String, ComponentInstanceId>,
@@ -2258,10 +2323,12 @@ impl<'a> Lowerer<'a> {
             &root_properties,
             &generated_root_properties,
         )?;
+        let component_default_orders = component_default_orders(&document)?;
         Ok(Self {
             document,
             factories,
             initial_properties,
+            component_default_orders,
             instances: BTreeMap::new(),
             root_instances: Vec::new(),
             instance_paths: BTreeMap::new(),
@@ -2433,6 +2500,11 @@ impl<'a> Lowerer<'a> {
             .find(|component| component.id == instance_spec.component)
             .cloned()
             .ok_or_else(|| FvuiError::Lowering("missing normalized component".into()))?;
+        let default_order = self
+            .component_default_orders
+            .get(&component.id)
+            .cloned()
+            .ok_or_else(|| FvuiError::Lowering("missing component default order".into()))?;
         let instance_id = ComponentInstanceId(self.next_instance);
         self.next_instance += 1;
         let mut properties = component
@@ -2447,15 +2519,20 @@ impl<'a> Lowerer<'a> {
                 properties: properties.clone(),
             },
         );
-        for _ in 0..component.properties.len().max(1) {
-            for property in &component.properties {
-                if let Some(default) = &property.default
-                    && let Ok(EvalValue::Value(value)) = self.eval(default, Some(instance_id))
-                {
-                    properties.insert(property.id, value);
-                }
-            }
-            self.instances.get_mut(&instance_id).unwrap().properties = properties.clone();
+        for property_index in default_order {
+            let property = &component.properties[property_index];
+            let default = property.default.as_ref().ok_or_else(|| {
+                FvuiError::Lowering(
+                    "component default order contains a non-default property".into(),
+                )
+            })?;
+            let value = self.eval(default, Some(instance_id))?.into_value()?;
+            properties.insert(property.id, value.clone());
+            self.instances
+                .get_mut(&instance_id)
+                .ok_or_else(|| FvuiError::Lowering("missing component instance state".into()))?
+                .properties
+                .insert(property.id, value);
         }
         for binding in &instance_spec.properties {
             let property = component
@@ -4571,6 +4648,115 @@ mod tests {
         }
         source.push_str(" }");
         source
+    }
+
+    #[test]
+    fn component_defaults_use_deterministic_dependency_order() {
+        let document = normalized(
+            r#"
+                fvui 1;
+                component Defaults {
+                    out property<int> total = self.forward + self.branch;
+                    private property<int> forward = self.late + 1;
+                    private property<int> branch = self.late + 2;
+                    private property<int> late = 4;
+                    Text value { text: string(self.total); }
+                }
+                ui { Defaults main {} }
+            "#,
+        );
+        let component = &document.components[0];
+        let names = component_default_order(component)
+            .unwrap()
+            .into_iter()
+            .map(|index| component.properties[index].name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["late", "forward", "branch", "total"]);
+
+        let mounted = prepare_compiled_fvui(document, CompiledFvuiRequest::new())
+            .unwrap()
+            .mount(&mut Root::new(crate::core::Rect::new(0, 0, 20, 5)));
+        let main = mounted.component("main").unwrap();
+        assert_eq!(
+            mounted.read_property(main, "total").unwrap(),
+            &UiValue::Int(11)
+        );
+    }
+
+    #[test]
+    fn component_defaults_observe_type_defaults_before_instance_overrides() {
+        let source = r#"
+            fvui 1;
+            component Defaults {
+                in property<int> input;
+                out property<int> derived = self.input + 1;
+                Text value { text: string(self.derived); }
+            }
+            ui { Defaults main { input: 9; } }
+        "#;
+        let mounted = prepare_fvui_text(source)
+            .unwrap()
+            .mount(&mut Root::new(crate::core::Rect::new(0, 0, 20, 5)));
+        let main = mounted.component("main").unwrap();
+        assert_eq!(
+            mounted.read_property(main, "input").unwrap(),
+            &UiValue::Int(9)
+        );
+        assert_eq!(
+            mounted.read_property(main, "derived").unwrap(),
+            &UiValue::Int(1)
+        );
+    }
+
+    #[test]
+    fn component_default_failures_abort_preparation() {
+        let error = prepare_fvui_text(
+            r#"
+                fvui 1;
+                component Invalid {
+                    private property<int> value = 1 / 0;
+                    Text text { text: string(self.value); }
+                }
+                ui { Invalid main {} }
+            "#,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(error.contains("zero"), "{error}");
+    }
+
+    #[test]
+    fn malformed_compiled_default_cycle_is_recoverable() {
+        let mut document = normalized(
+            r#"
+                fvui 1;
+                component Defaults {
+                    private property<int> first = 1;
+                    private property<int> second = self.first;
+                    Text value { text: string(self.second); }
+                }
+                ui { Defaults main {} }
+            "#,
+        );
+        let component = &mut document.components[0];
+        let first = component.properties[0].id;
+        let second = component.properties[1].id;
+        let default = component.properties[0].default.as_mut().unwrap();
+        default.operation = ExpressionOperation::Property(second);
+        default.dependencies = BTreeSet::from([second]);
+        assert_eq!(
+            component.properties[1]
+                .default
+                .as_ref()
+                .unwrap()
+                .dependencies,
+            BTreeSet::from([first])
+        );
+
+        let error = prepare_compiled_fvui(document, CompiledFvuiRequest::new())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("dependency cycle"), "{error}");
     }
 
     #[test]

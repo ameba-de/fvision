@@ -1,0 +1,12 @@
+fvui 1;
+
+component DefaultOrder {
+    in-out property<int> total = self.forward + self.branch;
+    in-out property<int> forward = self.late + 1;
+    in-out property<int> branch = self.late + 2;
+    in-out property<int> late = 4;
+
+    Text value { text: string(self.total); }
+}
+
+ui { DefaultOrder main {} }

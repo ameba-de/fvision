@@ -94,6 +94,68 @@ mod tests {
     }
 
     #[test]
+    fn generated_and_runtime_component_defaults_share_order_and_failures() {
+        let mut generated_builder = crate::default_order::Ui::builder();
+        generated_builder.main().late(10);
+        let mut generated_application =
+            Application::new("generated defaults", Rect::new(0, 0, 40, 10));
+        let generated = generated_builder
+            .mount(&mut generated_application)
+            .expect("generated defaults prepare");
+        assert_eq!(generated.main().late(), 10);
+        assert_eq!(generated.main().forward(), 5);
+        assert_eq!(generated.main().branch(), 6);
+        assert_eq!(generated.main().total(), 11);
+
+        let controls = fixture_controls();
+        let source = fs::read_to_string(fixture_root().join("ui/default-order.fvui")).unwrap();
+        let resolver = FileSourceResolver::new(fixture_root());
+        let factories = ControlFactoryRegistry::new();
+        let request = FvuiDocumentRequest::new(
+            "ui/default-order.fvui",
+            source,
+            &resolver,
+            &controls,
+            &factories,
+        )
+        .root_property("main", "late", UiValue::Int(10));
+        let mut runtime_application = Application::new("runtime defaults", Rect::new(0, 0, 40, 10));
+        let runtime = prepare_fvui(request)
+            .expect("runtime defaults prepare")
+            .mount(runtime_application.root_mut());
+        let main = runtime.component("main").unwrap();
+        assert_eq!(
+            runtime.read_property(main, "late").unwrap(),
+            &UiValue::Int(10)
+        );
+        assert_eq!(
+            runtime.read_property(main, "forward").unwrap(),
+            &UiValue::Int(5)
+        );
+        assert_eq!(
+            runtime.read_property(main, "branch").unwrap(),
+            &UiValue::Int(6)
+        );
+        assert_eq!(
+            runtime.read_property(main, "total").unwrap(),
+            &UiValue::Int(11)
+        );
+
+        assert!(crate::default_failure::prepare().is_err());
+        let source = fs::read_to_string(fixture_root().join("ui/default-failure.fvui")).unwrap();
+        let resolver = FileSourceResolver::new(fixture_root());
+        let factories = ControlFactoryRegistry::new();
+        let request = FvuiDocumentRequest::new(
+            "ui/default-failure.fvui",
+            source,
+            &resolver,
+            &controls,
+            &factories,
+        );
+        assert!(prepare_fvui(request).is_err());
+    }
+
+    #[test]
     fn generated_document_contains_no_runtime_source_compilation() {
         let generated = crate::main::__document();
         assert_eq!(generated.version, 1);
