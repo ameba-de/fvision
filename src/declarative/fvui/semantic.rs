@@ -3,14 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{
     ALIGNMENT_TYPE_ID, ActionId, BORDER_STYLE_TYPE_ID, BinaryOperator, BindingKind, ChildRule,
     ComponentDecl, ComponentId, ControlNode, ControlRegistry, ControlTypeId, Diagnostic,
-    EventHandler, Expression, ExpressionOperation, ExpressionType, FormNode, FrontendOutput, Node,
-    NodeMember, NormalizedAction, NormalizedActionCall, NormalizedActionForward,
-    NormalizedAssignment, NormalizedBinding, NormalizedBindingKind, NormalizedComponent,
-    NormalizedComponentInstance, NormalizedConditional, NormalizedControl, NormalizedControlType,
-    NormalizedDocument, NormalizedEvent, NormalizedEventHandler, NormalizedExpression,
-    NormalizedField, NormalizedNode, NormalizedProperty, NormalizedTypeDecl, PortableType,
-    PropertyDirection, PropertyId, QualifiedName, SIZE_TARGET_TYPE_ID, SchemaType, Span, TypeId,
-    TypeRef, UiValue, UnaryOperator, UpdateImpact, VISIBILITY_TYPE_ID,
+    EventHandler, Expression, ExpressionOperation, ExpressionType, FormNode, FrontendOutput,
+    MAX_COMPONENT_EXPANSION_DEPTH, MAX_CONTROL_DEPTH, Node, NodeMember, NormalizedAction,
+    NormalizedActionCall, NormalizedActionForward, NormalizedAssignment, NormalizedBinding,
+    NormalizedBindingKind, NormalizedComponent, NormalizedComponentInstance, NormalizedConditional,
+    NormalizedControl, NormalizedControlType, NormalizedDocument, NormalizedEvent,
+    NormalizedEventHandler, NormalizedExpression, NormalizedField, NormalizedNode,
+    NormalizedProperty, NormalizedTypeDecl, PortableType, PropertyDirection, PropertyId,
+    QualifiedName, SIZE_TARGET_TYPE_ID, SchemaType, Span, TypeId, TypeRef, UiValue, UnaryOperator,
+    UpdateImpact, VISIBILITY_TYPE_ID,
 };
 
 const BUILTIN_ENUMS: [(TypeId, &str, &[&str]); 4] = [
@@ -151,6 +152,7 @@ impl<'a> Analyzer<'a> {
                 self.normalize_nodes(&root.nodes, None, false, &mut root_keys)
             });
 
+        self.validate_expanded_structure(&components, &root);
         self.validate_component_cycles(&components);
         self.validate_property_cycles(&components);
         let two_way_groups = build_two_way_groups(&self.two_way_pairs);
@@ -1673,10 +1675,9 @@ impl<'a> Analyzer<'a> {
                 (component.id, targets)
             })
             .collect::<BTreeMap<_, _>>();
-        let mut active = BTreeSet::new();
         let mut complete = BTreeSet::new();
         for component in components {
-            if component_cycle(component.id, &graph, &mut active, &mut complete) {
+            if graph_cycle_from(component.id, &graph, &mut complete) {
                 self.diagnostics.push(Diagnostic::error(
                     "component-cycle",
                     component.span,
@@ -1701,10 +1702,9 @@ impl<'a> Analyzer<'a> {
                 spans.insert(property.id, property.span);
             }
         }
-        let mut active = BTreeSet::new();
         let mut complete = BTreeSet::new();
         for property in graph.keys().copied().collect::<Vec<_>>() {
-            if property_cycle(property, &graph, &mut active, &mut complete) {
+            if graph_cycle_from(property, &graph, &mut complete) {
                 self.diagnostics.push(Diagnostic::error(
                     "property-dependency-cycle",
                     spans[&property],
@@ -1712,6 +1712,49 @@ impl<'a> Analyzer<'a> {
                 ));
             }
         }
+    }
+
+    fn validate_expanded_structure(
+        &mut self,
+        components: &[NormalizedComponent],
+        root: &[NormalizedNode],
+    ) {
+        let by_id = components
+            .iter()
+            .map(|component| (component.id, component))
+            .collect::<BTreeMap<_, _>>();
+
+        for component in components {
+            if let Err(limit) = validate_expanded_nodes(&component.nodes, &by_id, None, 1, 1) {
+                self.push_structure_limit(limit);
+                return;
+            }
+        }
+
+        if let Err(limit) = validate_expanded_nodes(root, &by_id, None, 0, 0) {
+            self.push_structure_limit(limit);
+        }
+    }
+
+    fn push_structure_limit(&mut self, limit: StructureLimit) {
+        let (category, span, message) = match limit {
+            StructureLimit::Control(span) => (
+                "control-depth-limit",
+                span,
+                format!(
+                    "expanded retained structure exceeds the depth limit of {MAX_CONTROL_DEPTH}"
+                ),
+            ),
+            StructureLimit::Component(span) => (
+                "component-expansion-limit",
+                span,
+                format!(
+                    "component expansion exceeds the depth limit of {MAX_COMPONENT_EXPANSION_DEPTH}"
+                ),
+            ),
+        };
+        self.diagnostics
+            .push(Diagnostic::error(category, span, message));
     }
 }
 
@@ -1823,48 +1866,142 @@ fn collect_component_targets(nodes: &[NormalizedNode], values: &mut BTreeSet<Com
     }
 }
 
-fn component_cycle(
-    current: ComponentId,
-    graph: &BTreeMap<ComponentId, BTreeSet<ComponentId>>,
-    active: &mut BTreeSet<ComponentId>,
-    complete: &mut BTreeSet<ComponentId>,
-) -> bool {
-    if active.contains(&current) {
-        return true;
-    }
-    if !complete.insert(current) {
-        return false;
-    }
-    active.insert(current);
-    let cycle = graph.get(&current).is_some_and(|targets| {
-        targets
-            .iter()
-            .any(|target| component_cycle(*target, graph, active, complete))
-    });
-    active.remove(&current);
-    cycle
+#[derive(Debug, Clone, Copy)]
+enum StructureLimit {
+    Control(Span),
+    Component(Span),
 }
 
-fn property_cycle(
-    current: PropertyId,
-    graph: &BTreeMap<PropertyId, BTreeSet<PropertyId>>,
-    active: &mut BTreeSet<PropertyId>,
-    complete: &mut BTreeSet<PropertyId>,
-) -> bool {
-    if active.contains(&current) {
-        return true;
+fn validate_expanded_nodes(
+    nodes: &[NormalizedNode],
+    components: &BTreeMap<ComponentId, &NormalizedComponent>,
+    projection: Option<&[NormalizedNode]>,
+    structural_depth: usize,
+    component_depth: usize,
+) -> Result<(), StructureLimit> {
+    for node in nodes {
+        let next_structural_depth = structural_depth + 1;
+        if next_structural_depth > MAX_CONTROL_DEPTH {
+            return Err(StructureLimit::Control(normalized_node_span(node)));
+        }
+        match node {
+            NormalizedNode::Control(control) => validate_expanded_nodes(
+                &control.children,
+                components,
+                projection,
+                next_structural_depth,
+                component_depth,
+            )?,
+            NormalizedNode::Conditional(conditional) => {
+                validate_expanded_nodes(
+                    &conditional.when_true,
+                    components,
+                    projection,
+                    next_structural_depth,
+                    component_depth,
+                )?;
+                validate_expanded_nodes(
+                    &conditional.when_false,
+                    components,
+                    projection,
+                    next_structural_depth,
+                    component_depth,
+                )?;
+            }
+            NormalizedNode::Component(instance) => {
+                let next_component_depth = component_depth + 1;
+                if next_component_depth > MAX_COMPONENT_EXPANSION_DEPTH {
+                    return Err(StructureLimit::Component(instance.span));
+                }
+                let Some(component) = components.get(&instance.component) else {
+                    continue;
+                };
+                validate_expanded_nodes(
+                    &component.nodes,
+                    components,
+                    Some(&instance.projected_children),
+                    next_structural_depth,
+                    next_component_depth,
+                )?;
+            }
+            NormalizedNode::ChildrenSlot(_) => {
+                if let Some(projected) = projection {
+                    validate_expanded_nodes(
+                        projected,
+                        components,
+                        None,
+                        structural_depth,
+                        component_depth,
+                    )?;
+                }
+            }
+        }
     }
-    if !complete.insert(current) {
+    Ok(())
+}
+
+fn normalized_node_span(node: &NormalizedNode) -> Span {
+    match node {
+        NormalizedNode::Control(control) => control.span,
+        NormalizedNode::Component(component) => component.span,
+        NormalizedNode::Conditional(conditional) => conditional.span,
+        NormalizedNode::ChildrenSlot(span) => *span,
+    }
+}
+
+fn graph_cycle_from<T>(
+    start: T,
+    graph: &BTreeMap<T, BTreeSet<T>>,
+    complete: &mut BTreeSet<T>,
+) -> bool
+where
+    T: Copy + Ord,
+{
+    if complete.contains(&start) {
         return false;
     }
-    active.insert(current);
-    let cycle = graph.get(&current).is_some_and(|targets| {
-        targets
-            .iter()
-            .any(|target| property_cycle(*target, graph, active, complete))
-    });
-    active.remove(&current);
-    cycle
+    let mut active = BTreeSet::from([start]);
+    let mut stack = vec![(
+        start,
+        graph
+            .get(&start)
+            .map_or_else(Vec::new, |targets| targets.iter().copied().collect()),
+        0usize,
+    )];
+
+    while !stack.is_empty() {
+        let next = {
+            let (_, targets, index) = stack.last_mut().unwrap();
+            if *index < targets.len() {
+                let target = targets[*index];
+                *index += 1;
+                Some(target)
+            } else {
+                None
+            }
+        };
+        if let Some(target) = next {
+            if active.contains(&target) {
+                return true;
+            }
+            if complete.contains(&target) {
+                continue;
+            }
+            active.insert(target);
+            stack.push((
+                target,
+                graph
+                    .get(&target)
+                    .map_or_else(Vec::new, |targets| targets.iter().copied().collect()),
+                0,
+            ));
+        } else {
+            let (node, _, _) = stack.pop().unwrap();
+            active.remove(&node);
+            complete.insert(node);
+        }
+    }
+    false
 }
 
 fn build_two_way_groups(pairs: &[(PropertyId, PropertyId)]) -> Vec<Vec<PropertyId>> {
@@ -1903,6 +2040,55 @@ mod tests {
     fn analyze_text(source: &str) -> AnalysisOutput {
         let frontend = compile("test.fvui", source, &MemorySourceResolver::new());
         analyze(&frontend, &ControlRegistry::standard())
+    }
+
+    fn nested_control_source(depth: usize) -> String {
+        assert!(depth > 0);
+        let mut source = String::from("fvui 1; ui {");
+        for index in 0..depth - 1 {
+            source.push_str(&format!(" Column c{index} {{"));
+        }
+        source.push_str(" Text leaf { text: \"ok\"; }");
+        for _ in 0..depth - 1 {
+            source.push_str(" }");
+        }
+        source.push_str(" }");
+        source
+    }
+
+    fn component_chain_source(depth: usize) -> String {
+        assert!(depth > 0);
+        let mut source = String::from("fvui 1;");
+        for index in 0..depth {
+            source.push_str(&format!(" component C{index} {{"));
+            if index + 1 < depth {
+                source.push_str(&format!(" C{} child {{}}", index + 1));
+            } else {
+                source.push_str(" Text leaf { text: \"ok\"; }");
+            }
+            source.push_str(" }");
+        }
+        source.push_str(" ui { C0 root {} }");
+        source
+    }
+
+    fn projected_depth_source(wrapper_count: usize, tail_depth: usize) -> String {
+        let mut source = String::from("fvui 1; component Wrap { Column body { @children; } } ui {");
+        for index in 0..wrapper_count {
+            source.push_str(&format!(" Wrap w{index} {{"));
+        }
+        for index in 0..tail_depth - 1 {
+            source.push_str(&format!(" Column tail{index} {{"));
+        }
+        source.push_str(" Text leaf { text: \"ok\"; }");
+        for _ in 0..tail_depth - 1 {
+            source.push_str(" }");
+        }
+        for _ in 0..wrapper_count {
+            source.push_str(" }");
+        }
+        source.push_str(" }");
+        source
     }
 
     #[test]
@@ -2053,6 +2239,93 @@ mod tests {
         );
         assert!(linked.diagnostics.is_empty(), "{:?}", linked.diagnostics);
         assert_eq!(linked.document.unwrap().two_way_groups.len(), 1);
+    }
+
+    #[test]
+    fn expanded_control_depth_accepts_the_limit_and_rejects_the_next_node() {
+        for depth in [MAX_CONTROL_DEPTH - 1, MAX_CONTROL_DEPTH] {
+            let output = analyze_text(&nested_control_source(depth));
+            assert!(
+                output.document.is_some(),
+                "depth {depth} should be accepted: {:?}",
+                output.diagnostics
+            );
+        }
+
+        let output = analyze_text(&nested_control_source(MAX_CONTROL_DEPTH + 1));
+        assert!(output.document.is_none());
+        assert_eq!(
+            output
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.category.as_str() == "control-depth-limit")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn component_expansion_depth_accepts_the_limit_and_rejects_the_next_instance() {
+        for depth in [
+            MAX_COMPONENT_EXPANSION_DEPTH - 1,
+            MAX_COMPONENT_EXPANSION_DEPTH,
+        ] {
+            let output = analyze_text(&component_chain_source(depth));
+            assert!(
+                output.document.is_some(),
+                "component depth {depth} should be accepted: {:?}",
+                output.diagnostics
+            );
+        }
+
+        let output = analyze_text(&component_chain_source(MAX_COMPONENT_EXPANSION_DEPTH + 1));
+        assert!(output.document.is_none());
+        assert_eq!(
+            output
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| {
+                    diagnostic.category.as_str() == "component-expansion-limit"
+                })
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn projected_children_participate_in_expanded_control_depth() {
+        let wrapper_count = MAX_COMPONENT_EXPANSION_DEPTH - 1;
+        let accepted = analyze_text(&projected_depth_source(wrapper_count, 2));
+        assert!(
+            accepted.document.is_some(),
+            "projected depth at the control limit should pass: {:?}",
+            accepted.diagnostics
+        );
+
+        let rejected = analyze_text(&projected_depth_source(wrapper_count, 3));
+        assert!(rejected.document.is_none());
+        assert!(
+            rejected
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.category.as_str() == "control-depth-limit")
+        );
+    }
+
+    #[test]
+    fn graph_cycle_detection_is_iterative_for_long_dependency_chains() {
+        let mut graph = BTreeMap::<u32, BTreeSet<u32>>::new();
+        for node in 0..20_000 {
+            graph.insert(node, BTreeSet::from([node + 1]));
+        }
+        graph.insert(20_000, BTreeSet::new());
+
+        let mut complete = BTreeSet::new();
+        assert!(!graph_cycle_from(0, &graph, &mut complete));
+        assert_eq!(complete.len(), 20_001);
+
+        graph.get_mut(&20_000).unwrap().insert(0);
+        assert!(graph_cycle_from(0, &graph, &mut BTreeSet::new()));
     }
 
     #[test]

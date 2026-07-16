@@ -3,9 +3,9 @@ use std::mem;
 use super::{
     ActionDecl, BinaryOperator, BindingKind, ComponentDecl, ConditionalNode, ControlNode,
     Diagnostic, Document, EnumDecl, EventBinding, EventHandler, Expression, FormAction, FormField,
-    FormNode, ImportDecl, LexOutput, Name, Node, NodeMember, PropertyBinding, PropertyDecl,
-    PropertyDirection, QualifiedName, RecordDecl, RecordField, SourceFile, Span, Token, TokenKind,
-    TypeRef, UiDecl, UnaryOperator, lex,
+    FormNode, ImportDecl, LexOutput, MAX_SYNTAX_NESTING, Name, Node, NodeMember, PropertyBinding,
+    PropertyDecl, PropertyDirection, QualifiedName, RecordDecl, RecordField, SourceFile, Span,
+    Token, TokenKind, TypeRef, UiDecl, UnaryOperator, lex,
 };
 
 /// Recoverable parser output for one source.
@@ -20,23 +20,60 @@ pub struct ParseOutput {
 pub fn parse(source: &SourceFile) -> ParseOutput {
     let LexOutput {
         tokens,
-        diagnostics,
+        mut diagnostics,
     } = lex(source);
+    if let Some(diagnostic) = delimiter_nesting_diagnostic(&tokens) {
+        diagnostics.push(diagnostic);
+        return ParseOutput {
+            document: None,
+            diagnostics,
+        };
+    }
     Parser::new(tokens, diagnostics).document()
+}
+
+fn delimiter_nesting_diagnostic(tokens: &[Token]) -> Option<Diagnostic> {
+    let mut depth = 0usize;
+    for token in tokens {
+        match token.kind {
+            TokenKind::LBrace | TokenKind::LBracket | TokenKind::LParen => {
+                depth += 1;
+                if depth > MAX_SYNTAX_NESTING {
+                    return Some(Diagnostic::error(
+                        "syntax-nesting-limit",
+                        token.span,
+                        format!(".fvui syntax nesting exceeds the limit of {MAX_SYNTAX_NESTING}"),
+                    ));
+                }
+            }
+            TokenKind::RBrace | TokenKind::RBracket | TokenKind::RParen => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 struct Parser {
     tokens: Vec<Token>,
     index: usize,
     diagnostics: Vec<Diagnostic>,
+    lexical_diagnostic_count: usize,
+    recursion_depth: usize,
+    nesting_diagnostic: Option<Diagnostic>,
 }
 
 impl Parser {
     fn new(tokens: Vec<Token>, diagnostics: Vec<Diagnostic>) -> Self {
+        let lexical_diagnostic_count = diagnostics.len();
         Self {
             tokens,
             index: 0,
             diagnostics,
+            lexical_diagnostic_count,
+            recursion_depth: 0,
+            nesting_diagnostic: None,
         }
     }
 
@@ -106,18 +143,28 @@ impl Parser {
             }
         }
         let end = self.current().span;
-        ParseOutput {
-            document: Some(Document {
-                version,
-                version_span,
-                imports,
-                enums,
-                records,
-                components,
-                root,
-                span: start.through(end),
-            }),
-            diagnostics: self.diagnostics,
+        let document = Document {
+            version,
+            version_span,
+            imports,
+            enums,
+            records,
+            components,
+            root,
+            span: start.through(end),
+        };
+        if let Some(diagnostic) = self.nesting_diagnostic {
+            self.diagnostics.truncate(self.lexical_diagnostic_count);
+            self.diagnostics.push(diagnostic);
+            ParseOutput {
+                document: None,
+                diagnostics: self.diagnostics,
+            }
+        } else {
+            ParseOutput {
+                document: Some(document),
+                diagnostics: self.diagnostics,
+            }
         }
     }
 
@@ -548,6 +595,16 @@ impl Parser {
     }
 
     fn type_ref(&mut self) -> Option<TypeRef> {
+        if !self.enter_recursive_syntax() {
+            self.advance();
+            return None;
+        }
+        let value = self.type_ref_inner();
+        self.leave_recursive_syntax();
+        value
+    }
+
+    fn type_ref_inner(&mut self) -> Option<TypeRef> {
         if self.at_keyword("optional") || self.at_keyword("model") {
             let wrapper = self.advance();
             self.expect_symbol(TokenKind::Less);
@@ -568,6 +625,16 @@ impl Parser {
     }
 
     fn expression_bp(&mut self, minimum_bp: u8) -> Expression {
+        if !self.enter_recursive_syntax() {
+            let span = self.advance().span;
+            return Expression::Error(span);
+        }
+        let value = self.expression_bp_inner(minimum_bp);
+        self.leave_recursive_syntax();
+        value
+    }
+
+    fn expression_bp_inner(&mut self, minimum_bp: u8) -> Expression {
         let mut left = self.prefix_expression();
         loop {
             if self.at_symbol(&TokenKind::LParen) {
@@ -644,6 +711,25 @@ impl Parser {
             };
         }
         left
+    }
+
+    fn enter_recursive_syntax(&mut self) -> bool {
+        if self.recursion_depth > MAX_SYNTAX_NESTING {
+            if self.nesting_diagnostic.is_none() {
+                self.nesting_diagnostic = Some(Diagnostic::error(
+                    "syntax-nesting-limit",
+                    self.current().span,
+                    format!(".fvui syntax nesting exceeds the limit of {MAX_SYNTAX_NESTING}"),
+                ));
+            }
+            return false;
+        }
+        self.recursion_depth += 1;
+        true
+    }
+
+    fn leave_recursive_syntax(&mut self) {
+        self.recursion_depth -= 1;
     }
 
     fn prefix_expression(&mut self) -> Expression {
@@ -905,6 +991,34 @@ mod tests {
         parse(sources.get(id).unwrap())
     }
 
+    fn nested_control_source(depth: usize) -> String {
+        let mut source = String::from("fvui 1; ui {");
+        for index in 0..depth {
+            source.push_str(&format!(" Column c{index} {{"));
+        }
+        source.push_str(" Text leaf { text: \"ok\"; }");
+        for _ in 0..depth {
+            source.push_str(" }");
+        }
+        source.push_str(" }");
+        source
+    }
+
+    fn unary_source(depth: usize) -> String {
+        format!(
+            "fvui 1; component Test {{ private property<bool> value = {}true; }}",
+            "!".repeat(depth)
+        )
+    }
+
+    fn nested_type_source(depth: usize) -> String {
+        let mut ty = "string".to_string();
+        for _ in 0..depth {
+            ty = format!("optional<{ty}>");
+        }
+        format!("fvui 1; record Test {{ {ty} value; }}")
+    }
+
     #[test]
     fn parses_complete_component_shape() {
         let output = parse_text(
@@ -962,5 +1076,51 @@ mod tests {
                 diagnostic.category.as_str() == "unsupported-event-statement"
             })
         );
+    }
+
+    #[test]
+    fn syntax_delimiter_nesting_accepts_the_limit_and_rejects_the_next_level() {
+        for depth in [MAX_SYNTAX_NESTING - 3, MAX_SYNTAX_NESTING - 2] {
+            assert!(
+                parse_text(&nested_control_source(depth)).document.is_some(),
+                "the ui block, controls, and leaf stay within the syntax limit"
+            );
+        }
+
+        let above = nested_control_source(MAX_SYNTAX_NESTING - 1);
+        let output = parse_text(&above);
+        assert!(output.document.is_none());
+        assert_eq!(
+            output
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.category.as_str() == "syntax-nesting-limit")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn recursive_expression_and_type_forms_share_the_syntax_limit() {
+        for depth in [MAX_SYNTAX_NESTING - 1, MAX_SYNTAX_NESTING] {
+            assert!(parse_text(&unary_source(depth)).document.is_some());
+            assert!(parse_text(&nested_type_source(depth)).document.is_some());
+        }
+
+        for source in [
+            unary_source(MAX_SYNTAX_NESTING + 1),
+            nested_type_source(MAX_SYNTAX_NESTING + 1),
+        ] {
+            let output = parse_text(&source);
+            assert!(output.document.is_none());
+            assert_eq!(
+                output
+                    .diagnostics
+                    .iter()
+                    .filter(|diagnostic| diagnostic.category.as_str() == "syntax-nesting-limit")
+                    .count(),
+                1
+            );
+        }
     }
 }

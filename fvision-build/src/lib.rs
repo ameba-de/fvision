@@ -739,6 +739,31 @@ mod tests {
     }
 
     #[test]
+    fn excessive_fvui_depth_reports_portable_error_without_publishing() {
+        let root = temporary_directory("depth-limit");
+        let out = root.join("out");
+        let depth = fvision::declarative::fvui::MAX_CONTROL_DEPTH + 1;
+        let mut source = String::from("fvui 1; ui {");
+        for index in 0..depth - 1 {
+            source.push_str(&format!(" Column c{index} {{"));
+        }
+        source.push_str(" Text leaf { text: \"ok\"; }");
+        for _ in 0..depth - 1 {
+            source.push_str(" }");
+        }
+        source.push_str(" }");
+        fs::write(root.join("deep.fvui"), source).unwrap();
+
+        let mut configuration = CompilerConfiguration::new();
+        configuration.entry("deep.fvui");
+        let error = compile_in(&configuration, &root, &out, &mut |_| {}).unwrap_err();
+        assert!(error.to_string().contains("error[control-depth-limit]"));
+        assert!(generated_files(&out).is_empty());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn rejects_module_collisions_and_invalid_overrides() {
         let root = temporary_directory("modules");
         let out = root.join("out");

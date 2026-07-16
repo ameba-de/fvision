@@ -6647,3 +6647,49 @@ That will turn the current analysis into a concrete, reviewable code structure.
         specifications
     - Next audit remediation finding: F-103 bounded failure for deeply nested
       controls, component expansion, and import graphs.
+
+2026-07-16: F-103 excessive `.fvui` complexity now fails recoverably
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-16-bound-fvui-input-complexity`.
+    - The change defines inclusive portable `.fvui` 1.0 maxima:
+      - 128 active syntax-nesting constructs
+      - 32 expanded retained structural steps on one root-to-leaf path
+      - 16 active component instances on one expansion path
+      - 256 active imported sources in one chain, including the root
+      - 4,096 distinct logical sources in one compilation, including the root
+    - Stable diagnostic categories are `syntax-nesting-limit`,
+      `control-depth-limit`, `component-expansion-limit`,
+      `import-depth-limit`, and `source-count-limit`. The primary span is the
+      first excessive construct or import edge. Runtime and build translation
+      reject without constructing or publishing partial output.
+    - The parser preflights delimiter nesting and guards recursive unary/type
+      forms. Import traversal checks active depth and logical source count
+      before insertion/descent while preserving alias, duplicate, cycle,
+      missing-import, and deterministic source-order behavior.
+    - Semantic analysis validates expanded controls, conditionals, component
+      instances, and projected `@children` before retained lowering. Component
+      and property dependency cycle traversal is iterative, including long
+      shallow declaration graphs.
+    - Retained lowering was also simplified to keep recursive dispatch frames
+      small and box only transient `WidgetNode` return values. The public
+      retained tree remains unboxed. Boundary preparation passes for nested
+      rows/columns, generic border containers, tabs/notebooks, and component
+      chains. The audit's former depth-80 abort shape now returns
+      `control-depth-limit`.
+    - Final validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 966 root tests,
+        10 `hello_window` tests, 18 build-helper tests, 7 generated-fixture
+        tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 966
+        optimized root tests plus build-helper and generated-fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - `cargo run -p fvision-fvui-build-example --quiet`
+      - `git diff --check`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications
+    - Next audit remediation finding: F-104 zero-width/empty-axis `Surface`
+      row iteration and custom-output semantics, followed by F-105 custom-host
+      compilation.

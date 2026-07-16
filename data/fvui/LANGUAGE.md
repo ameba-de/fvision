@@ -26,6 +26,26 @@ aliases of one target therefore participate in duplicate and cycle handling as
 one source. Resource and in-memory resolvers preserve the same relative-path
 and stable-identity behavior without requiring filesystem mechanics.
 
+## Portable Complexity Limits
+
+Canonical `.fvui` 1.0 uses inclusive, language-neutral complexity limits:
+
+- 128 active nested syntax constructs;
+- 32 expanded retained structural steps on one root-to-leaf path, counting the
+  first root control as depth 1;
+- 16 active component instances on one expansion path;
+- 256 active imported sources in one chain, including the root source; and
+- 4,096 distinct logical sources in one compilation, including the root.
+
+The first construct beyond a limit is rejected recoverably with, respectively,
+`syntax-nesting-limit`, `control-depth-limit`,
+`component-expansion-limit`, `import-depth-limit`, or `source-count-limit`.
+The diagnostic span identifies that first excessive construct or import edge.
+Projected `@children` content is measured at its expansion position. Existing
+source aliases count once by logical identity. Runtime loading and build-time
+translation use the same limits and must not construct or publish partial
+output after a limit diagnostic.
+
 ## Lexical Grammar
 
 ```ebnf

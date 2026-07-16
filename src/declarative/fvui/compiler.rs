@@ -1,6 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Diagnostic, Document, SourceId, SourceResolver, SourceTable, parse};
+use super::{
+    Diagnostic, Document, MAX_IMPORT_DEPTH, MAX_SOURCE_COUNT, SourceId, SourceResolver,
+    SourceTable, parse,
+};
 
 /// Parsed multi-source frontend output before semantic normalization.
 #[derive(Debug, Clone)]
@@ -31,6 +34,8 @@ pub fn compile(
         diagnostics: Vec::new(),
         visiting: Vec::new(),
         complete: BTreeSet::new(),
+        import_depth_reported: false,
+        source_count_reported: false,
     };
     let root = compiler
         .sources
@@ -51,6 +56,8 @@ struct Compiler {
     diagnostics: Vec<Diagnostic>,
     visiting: Vec<SourceId>,
     complete: BTreeSet<SourceId>,
+    import_depth_reported: bool,
+    source_count_reported: bool,
 }
 
 impl Compiler {
@@ -102,6 +109,32 @@ impl Compiler {
                 }
                 existing_id
             } else {
+                if self.visiting.len() >= MAX_IMPORT_DEPTH {
+                    if !self.import_depth_reported {
+                        self.diagnostics.push(Diagnostic::error(
+                            "import-depth-limit",
+                            import.path_span,
+                            format!(
+                                ".fvui import depth exceeds the limit of {MAX_IMPORT_DEPTH} sources"
+                            ),
+                        ));
+                        self.import_depth_reported = true;
+                    }
+                    continue;
+                }
+                if self.sources.len() >= MAX_SOURCE_COUNT {
+                    if !self.source_count_reported {
+                        self.diagnostics.push(Diagnostic::error(
+                            "source-count-limit",
+                            import.path_span,
+                            format!(
+                                ".fvui compilation exceeds the limit of {MAX_SOURCE_COUNT} distinct sources"
+                            ),
+                        ));
+                        self.source_count_reported = true;
+                    }
+                    continue;
+                }
                 self.sources
                     .add_unique(logical_name, text)
                     .expect("source name was checked above")
@@ -138,6 +171,41 @@ mod tests {
     use super::*;
     use crate::declarative::fvui::{FileSourceResolver, MemorySourceResolver};
     use std::{cell::Cell, io};
+
+    fn import_chain(source_count: usize) -> (String, MemorySourceResolver) {
+        let mut resolver = MemorySourceResolver::new();
+        let mut root = String::from("fvui 1;");
+        for index in 0..source_count {
+            let mut source = format!("fvui 1; component C{index} {{}}");
+            if index + 1 < source_count {
+                source.push_str(&format!(
+                    " import {{ C{} }} from \"s{}.fvui\";",
+                    index + 1,
+                    index + 1
+                ));
+            }
+            if index == 0 {
+                root = format!("{source} ui {{}}");
+            } else {
+                resolver = resolver.source(format!("s{index}.fvui"), source);
+            }
+        }
+        (root, resolver)
+    }
+
+    fn import_fanout(source_count: usize) -> (String, MemorySourceResolver) {
+        let mut resolver = MemorySourceResolver::new();
+        let mut root = String::from("fvui 1;");
+        for index in 1..source_count {
+            root.push_str(&format!(" import {{ C{index} }} from \"s{index}.fvui\";"));
+            resolver = resolver.source(
+                format!("s{index}.fvui"),
+                format!("fvui 1; component C{index} {{}}"),
+            );
+        }
+        root.push_str(" ui {}");
+        (root, resolver)
+    }
 
     #[test]
     fn resolves_relative_imports_and_detects_cycles() {
@@ -245,5 +313,61 @@ mod tests {
         );
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn import_depth_accepts_the_limit_and_rejects_the_next_source() {
+        for source_count in [MAX_IMPORT_DEPTH - 1, MAX_IMPORT_DEPTH] {
+            let (root, resolver) = import_chain(source_count);
+            let output = compile("s0.fvui", root, &resolver);
+            assert!(
+                !output
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.category.as_str() == "import-depth-limit"),
+                "source count {source_count} should be accepted"
+            );
+            assert_eq!(output.sources.len(), source_count);
+        }
+
+        let (root, resolver) = import_chain(MAX_IMPORT_DEPTH + 1);
+        let output = compile("s0.fvui", root, &resolver);
+        assert_eq!(output.sources.len(), MAX_IMPORT_DEPTH);
+        assert_eq!(
+            output
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.category.as_str() == "import-depth-limit")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn source_count_accepts_the_limit_and_reports_one_excess_diagnostic() {
+        for source_count in [MAX_SOURCE_COUNT - 1, MAX_SOURCE_COUNT] {
+            let (root, resolver) = import_fanout(source_count);
+            let output = compile("s0.fvui", root, &resolver);
+            assert!(
+                !output
+                    .diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.category.as_str() == "source-count-limit"),
+                "source count {source_count} should be accepted"
+            );
+            assert_eq!(output.sources.len(), source_count);
+        }
+
+        let (root, resolver) = import_fanout(MAX_SOURCE_COUNT + 1);
+        let output = compile("s0.fvui", root, &resolver);
+        assert_eq!(output.sources.len(), MAX_SOURCE_COUNT);
+        assert_eq!(
+            output
+                .diagnostics
+                .iter()
+                .filter(|diagnostic| diagnostic.category.as_str() == "source-count-limit")
+                .count(),
+            1
+        );
     }
 }

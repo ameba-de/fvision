@@ -27,10 +27,10 @@ use super::{
     ALIGNMENT_TYPE_ID, ActionId, AnalysisOutput, BORDER_STYLE_TYPE_ID, ComponentId,
     ControlRegistry, Diagnostic, ExpressionOperation, MemorySourceResolver, ModelId,
     NormalizedActionCall, NormalizedAssignment, NormalizedBindingKind, NormalizedComponent,
-    NormalizedComponentInstance, NormalizedControl, NormalizedDocument, NormalizedEventHandler,
-    NormalizedExpression, NormalizedNode, NormalizedProperty, PortableType, PropertyDirection,
-    PropertyId, SIZE_TARGET_TYPE_ID, SourceResolver, UiValue, UpdateImpact, VISIBILITY_TYPE_ID,
-    analyze, compile,
+    NormalizedComponentInstance, NormalizedConditional, NormalizedControl, NormalizedDocument,
+    NormalizedEventHandler, NormalizedExpression, NormalizedNode, NormalizedProperty, PortableType,
+    PropertyDirection, PropertyId, SIZE_TARGET_TYPE_ID, SourceResolver, UiValue, UpdateImpact,
+    VISIBILITY_TYPE_ID, analyze, compile,
 };
 
 const ACTION_COMMAND_BASE: u32 = 0x9000_0000;
@@ -2336,70 +2336,88 @@ impl<'a> Lowerer<'a> {
         for (index, node) in nodes.iter().enumerate() {
             let segment = node_key(node).unwrap_or_else(|| index.to_string());
             let child_path = format!("{path}/{segment}");
-            match node {
-                NormalizedNode::Control(control) => {
-                    if let Some(widget) = self.lower_control(control, instance, &child_path)? {
-                        widgets.push(widget);
-                    }
-                }
-                NormalizedNode::Component(component) => {
-                    let widget = self.lower_component(component, instance, &child_path)?;
-                    widgets.extend(widget);
-                }
-                NormalizedNode::Conditional(conditional) => {
-                    let active = self.eval(&conditional.condition, instance)?.as_bool()?;
-                    let true_children = self.lower_nodes(
-                        &conditional.when_true,
-                        instance,
-                        &format!("{child_path}/true"),
-                        projection,
-                    )?;
-                    let false_children = self.lower_nodes(
-                        &conditional.when_false,
-                        instance,
-                        &format!("{child_path}/false"),
-                        projection,
-                    )?;
-                    let true_page = TabPage::new("").with_child(wrap_children(
-                        stable_widget_id(&format!("{child_path}/true/page")),
-                        true_children,
-                    ));
-                    let false_page = TabPage::new("").with_child(wrap_children(
-                        stable_widget_id(&format!("{child_path}/false/page")),
-                        false_children,
-                    ));
-                    let mut tab =
-                        Tab::with_pages(stable_widget_id(&child_path), vec![true_page, false_page])
-                            .with_render_mode(TabRenderMode::Headless);
-                    let _ = tab.set_active_page(usize::from(!active));
-                    if let Some(instance) = instance
-                        && !conditional.condition.dependencies.is_empty()
-                    {
-                        self.bindings.push(RuntimeBinding {
-                            context: instance,
-                            expression: compile_runtime_expression(&conditional.condition),
-                            target: MutationTarget::Conditional {
-                                widget: stable_widget_id(&child_path),
-                            },
-                            impact: UpdateImpact::Structure,
-                            last_value: EvalValue::Value(UiValue::Bool(active)),
-                        });
-                    }
-                    widgets.push(tab.into());
-                }
-                NormalizedNode::ChildrenSlot(_) => {
-                    if let Some((projected, projected_instance)) = projection {
-                        widgets.extend(self.lower_nodes(
-                            projected,
-                            projected_instance,
-                            &format!("{child_path}/projected"),
-                            None,
-                        )?);
-                    }
+            widgets.extend(self.lower_node(node, instance, &child_path, projection)?);
+        }
+        Ok(widgets)
+    }
+
+    fn lower_node(
+        &mut self,
+        node: &NormalizedNode,
+        instance: Option<ComponentInstanceId>,
+        path: &str,
+        projection: Option<(&[NormalizedNode], Option<ComponentInstanceId>)>,
+    ) -> Result<Vec<WidgetNode>, FvuiError> {
+        match node {
+            NormalizedNode::Control(control) => Ok(self
+                .lower_control(control, instance, path)?
+                .map(|widget| *widget)
+                .into_iter()
+                .collect()),
+            NormalizedNode::Component(component) => self.lower_component(component, instance, path),
+            NormalizedNode::Conditional(conditional) => {
+                self.lower_conditional(conditional, instance, path, projection)
+            }
+            NormalizedNode::ChildrenSlot(_) => {
+                if let Some((projected, projected_instance)) = projection {
+                    self.lower_nodes(
+                        projected,
+                        projected_instance,
+                        &format!("{path}/projected"),
+                        None,
+                    )
+                } else {
+                    Ok(Vec::new())
                 }
             }
         }
-        Ok(widgets)
+    }
+
+    fn lower_conditional(
+        &mut self,
+        conditional: &NormalizedConditional,
+        instance: Option<ComponentInstanceId>,
+        path: &str,
+        projection: Option<(&[NormalizedNode], Option<ComponentInstanceId>)>,
+    ) -> Result<Vec<WidgetNode>, FvuiError> {
+        let active = self.eval(&conditional.condition, instance)?.as_bool()?;
+        let true_children = self.lower_nodes(
+            &conditional.when_true,
+            instance,
+            &format!("{path}/true"),
+            projection,
+        )?;
+        let false_children = self.lower_nodes(
+            &conditional.when_false,
+            instance,
+            &format!("{path}/false"),
+            projection,
+        )?;
+        let true_page = TabPage::new("").with_child(wrap_children(
+            stable_widget_id(&format!("{path}/true/page")),
+            true_children,
+        ));
+        let false_page = TabPage::new("").with_child(wrap_children(
+            stable_widget_id(&format!("{path}/false/page")),
+            false_children,
+        ));
+        let mut tab = Tab::with_pages(stable_widget_id(path), vec![true_page, false_page])
+            .with_render_mode(TabRenderMode::Headless);
+        let _ = tab.set_active_page(usize::from(!active));
+        if let Some(instance) = instance
+            && !conditional.condition.dependencies.is_empty()
+        {
+            self.bindings.push(RuntimeBinding {
+                context: instance,
+                expression: compile_runtime_expression(&conditional.condition),
+                target: MutationTarget::Conditional {
+                    widget: stable_widget_id(path),
+                },
+                impact: UpdateImpact::Structure,
+                last_value: EvalValue::Value(UiValue::Bool(active)),
+            });
+        }
+        Ok(vec![tab.into()])
     }
 
     fn lower_component(
@@ -2519,7 +2537,50 @@ impl<'a> Lowerer<'a> {
         control: &NormalizedControl,
         instance: Option<ComponentInstanceId>,
         path: &str,
-    ) -> Result<Option<WidgetNode>, FvuiError> {
+    ) -> Result<Option<Box<WidgetNode>>, FvuiError> {
+        let control_name = self
+            .document
+            .controls
+            .iter()
+            .find(|value| value.id == control.control_type)
+            .map(|value| value.name.clone())
+            .ok_or_else(|| FvuiError::Lowering("unknown normalized control id".into()))?;
+        let id = stable_widget_id(path);
+        if matches!(control_name.as_str(), "Row" | "Column" | "Grid") {
+            self.register_control_path_and_events(control, instance, id);
+            return match control_name.as_str() {
+                "Row" | "Column" => self
+                    .lower_linear_layout(control, instance, path, control_name == "Row")
+                    .map(Some),
+                "Grid" => self.lower_grid_layout(control, instance, path).map(Some),
+                _ => unreachable!(),
+            };
+        }
+        let lowers_children_directly = matches!(
+            control_name.as_str(),
+            "Tabs" | "Notebook" | "MenuBar" | "StatusLine"
+        );
+        let tab_pages = if matches!(control_name.as_str(), "Tabs" | "Notebook") {
+            Some(self.lower_tab_pages(control, instance, path)?)
+        } else {
+            None
+        };
+        let children = if lowers_children_directly {
+            Vec::new()
+        } else {
+            self.lower_nodes(&control.children, instance, path, None)?
+        };
+        self.lower_prepared_control(control, instance, path, children, tab_pages)
+    }
+
+    fn lower_prepared_control(
+        &mut self,
+        control: &NormalizedControl,
+        instance: Option<ComponentInstanceId>,
+        path: &str,
+        children: Vec<WidgetNode>,
+        tab_pages: Option<Vec<TabPage>>,
+    ) -> Result<Option<Box<WidgetNode>>, FvuiError> {
         let control_type = self
             .document
             .controls
@@ -2540,35 +2601,7 @@ impl<'a> Lowerer<'a> {
             }
         }
         let id = stable_widget_id(path);
-        if let (Some(instance), Some(key)) = (instance, control.key.as_ref())
-            && let Some(instance_path) = self
-                .instance_paths
-                .iter()
-                .find_map(|(path, candidate)| (*candidate == instance).then_some(path.as_str()))
-        {
-            self.widget_paths
-                .insert(format!("{instance_path}.{key}"), id);
-        }
-        if let Some(instance) = instance {
-            for event in &control.events {
-                self.control_events.insert(
-                    (id, event.name.clone()),
-                    MountedHandler {
-                        instance: Some(instance),
-                        handler: event.handler.clone(),
-                    },
-                );
-            }
-        }
-        let lowers_children_directly = matches!(
-            control_type.name.as_str(),
-            "Row" | "Column" | "Grid" | "Tabs" | "Notebook" | "MenuBar" | "StatusLine"
-        );
-        let children = if lowers_children_directly {
-            Vec::new()
-        } else {
-            self.lower_nodes(&control.children, instance, path, None)?
-        };
+        self.register_control_path_and_events(control, instance, id);
         if control_type.custom {
             let factory = self.factories.get(&control_type.name).ok_or_else(|| {
                 FvuiError::Lowering(format!("missing native factory `{}`", control_type.name))
@@ -2605,6 +2638,7 @@ impl<'a> Lowerer<'a> {
             }
             return factory
                 .build(id, &values, children)
+                .map(Box::new)
                 .map(Some)
                 .map_err(FvuiError::Lowering);
         }
@@ -2705,10 +2739,6 @@ impl<'a> Lowerer<'a> {
             }
         }
         let widget = match control_type.name.as_str() {
-            "Row" | "Column" => {
-                self.lower_linear_layout(control, instance, path, control_type.name == "Row")?
-            }
-            "Grid" => self.lower_grid_layout(control, instance, path)?,
             "BorderBox" | "Section" => {
                 let mut container = match control_type.name.as_str() {
                     "BorderBox" => BorderBox::bordered(
@@ -2855,46 +2885,18 @@ impl<'a> Lowerer<'a> {
             }
             "Scroller" => Scroller::new(id, text).into(),
             "Tabs" | "Notebook" => {
-                let pages = control
-                    .children
-                    .iter()
-                    .enumerate()
-                    .map(|(index, page)| {
-                        let (title, page_nodes) = match page {
-                            NormalizedNode::Control(page) => {
-                                let title = page
-                                    .properties
-                                    .iter()
-                                    .find(|binding| binding.name == "title")
-                                    .and_then(|binding| self.eval(&binding.value, instance).ok())
-                                    .and_then(|value| value.into_value().ok())
-                                    .and_then(|value| match value {
-                                        UiValue::String(value) => Some(value),
-                                        _ => None,
-                                    })
-                                    .unwrap_or_default();
-                                (title, page.children.clone())
-                            }
-                            _ => (String::new(), Vec::new()),
-                        };
-                        let child_widgets = self.lower_nodes(
-                            &page_nodes,
-                            instance,
-                            &format!("{path}/page{index}"),
-                            None,
-                        )?;
-                        Ok(TabPage::new(title).with_child(wrap_children(
-                            stable_widget_id(&format!("{path}/page{index}/body")),
-                            child_widgets,
-                        )))
-                    })
-                    .collect::<Result<Vec<_>, FvuiError>>()?;
                 let mode = if control_type.name == "Notebook" {
                     TabRenderMode::Headless
                 } else {
                     TabRenderMode::Wide
                 };
-                Tab::with_pages(id, pages).with_render_mode(mode).into()
+                Tab::with_pages(
+                    id,
+                    tab_pages
+                        .ok_or_else(|| FvuiError::Lowering("tab pages were not prepared".into()))?,
+                )
+                .with_render_mode(mode)
+                .into()
             }
             "TabPage" => wrap_children(id, children),
             "MenuBar" => {
@@ -2917,7 +2919,73 @@ impl<'a> Lowerer<'a> {
                 )));
             }
         };
-        Ok(Some(widget))
+        Ok(Some(Box::new(widget)))
+    }
+
+    fn lower_tab_pages(
+        &mut self,
+        control: &NormalizedControl,
+        instance: Option<ComponentInstanceId>,
+        path: &str,
+    ) -> Result<Vec<TabPage>, FvuiError> {
+        control
+            .children
+            .iter()
+            .enumerate()
+            .map(|(index, page)| {
+                let (title, page_nodes) = match page {
+                    NormalizedNode::Control(page) => {
+                        let title = page
+                            .properties
+                            .iter()
+                            .find(|binding| binding.name == "title")
+                            .and_then(|binding| self.eval(&binding.value, instance).ok())
+                            .and_then(|value| value.into_value().ok())
+                            .and_then(|value| match value {
+                                UiValue::String(value) => Some(value),
+                                _ => None,
+                            })
+                            .unwrap_or_default();
+                        (title, page.children.clone())
+                    }
+                    _ => (String::new(), Vec::new()),
+                };
+                let child_widgets =
+                    self.lower_nodes(&page_nodes, instance, &format!("{path}/page{index}"), None)?;
+                Ok(TabPage::new(title).with_child(wrap_children(
+                    stable_widget_id(&format!("{path}/page{index}/body")),
+                    child_widgets,
+                )))
+            })
+            .collect()
+    }
+
+    fn register_control_path_and_events(
+        &mut self,
+        control: &NormalizedControl,
+        instance: Option<ComponentInstanceId>,
+        id: WidgetId,
+    ) {
+        if let (Some(instance), Some(key)) = (instance, control.key.as_ref())
+            && let Some(instance_path) = self
+                .instance_paths
+                .iter()
+                .find_map(|(path, candidate)| (*candidate == instance).then_some(path.as_str()))
+        {
+            self.widget_paths
+                .insert(format!("{instance_path}.{key}"), id);
+        }
+        if let Some(instance) = instance {
+            for event in &control.events {
+                self.control_events.insert(
+                    (id, event.name.clone()),
+                    MountedHandler {
+                        instance: Some(instance),
+                        handler: event.handler.clone(),
+                    },
+                );
+            }
+        }
     }
 
     fn lower_linear_layout(
@@ -2926,7 +2994,7 @@ impl<'a> Lowerer<'a> {
         instance: Option<ComponentInstanceId>,
         path: &str,
         row: bool,
-    ) -> Result<WidgetNode, FvuiError> {
+    ) -> Result<Box<WidgetNode>, FvuiError> {
         let mut container = if row {
             BorderBox::row(stable_widget_id(path))
         } else {
@@ -2988,7 +3056,7 @@ impl<'a> Lowerer<'a> {
                 container.push_layout_child(widget, options);
             }
         }
-        Ok(container.into())
+        Ok(Box::new(container.into()))
     }
 
     fn lower_grid_layout(
@@ -2996,7 +3064,7 @@ impl<'a> Lowerer<'a> {
         control: &NormalizedControl,
         instance: Option<ComponentInstanceId>,
         path: &str,
-    ) -> Result<WidgetNode, FvuiError> {
+    ) -> Result<Box<WidgetNode>, FvuiError> {
         let values = self.control_values(control, instance)?.0;
         let columns =
             nonnegative_u16(value_int(&values, "columns").unwrap_or(1), "columns")?.max(1);
@@ -3031,7 +3099,7 @@ impl<'a> Lowerer<'a> {
                 container.push_layout_child(widget, options);
             }
         }
-        Ok(container.into())
+        Ok(Box::new(container.into()))
     }
 
     fn layout_options_for_node(
@@ -4447,6 +4515,64 @@ mod tests {
             .expect("test source normalizes")
     }
 
+    fn nested_retained_source(depth: usize) -> String {
+        nested_retained_control_source(depth, "Column")
+    }
+
+    fn nested_retained_control_source(depth: usize, control: &str) -> String {
+        assert!(depth > 0);
+        let mut source = String::from("fvui 1; ui {");
+        for index in 0..depth - 1 {
+            source.push_str(&format!(" {control} c{index} {{"));
+        }
+        source.push_str(" Text leaf { text: \"ok\"; }");
+        for _ in 0..depth - 1 {
+            source.push_str(" }");
+        }
+        source.push_str(" }");
+        source
+    }
+
+    fn nested_retained_component_source(depth: usize) -> String {
+        assert!(depth > 0);
+        let mut source = String::from("fvui 1;");
+        for index in 0..depth {
+            source.push_str(&format!(" component C{index} {{"));
+            if index + 1 < depth {
+                source.push_str(&format!(" C{} child {{}}", index + 1));
+            } else {
+                source.push_str(" Text leaf { text: \"ok\"; }");
+            }
+            source.push_str(" }");
+        }
+        source.push_str(" ui { C0 root {} }");
+        source
+    }
+
+    fn nested_retained_tab_source(depth: usize) -> String {
+        assert!(depth >= 3);
+        let tab_count = (depth - 1) / 2;
+        let tail_depth = depth - tab_count * 2;
+        let mut source = String::from("fvui 1; ui {");
+        for index in 0..tab_count {
+            source.push_str(&format!(
+                " Tabs tabs{index} {{ TabPage page{index} {{ title: \"Page\";"
+            ));
+        }
+        for index in 0..tail_depth - 1 {
+            source.push_str(&format!(" Column tail{index} {{"));
+        }
+        source.push_str(" Text leaf { text: \"ok\"; }");
+        for _ in 0..tail_depth - 1 {
+            source.push_str(" }");
+        }
+        for _ in 0..tab_count {
+            source.push_str(" } }");
+        }
+        source.push_str(" }");
+        source
+    }
+
     #[test]
     fn prepares_static_ui_without_touching_root() {
         let prepared = prepare_fvui_text(
@@ -4454,6 +4580,36 @@ mod tests {
         )
         .unwrap();
         assert_eq!(prepared.widget_count(), 1);
+    }
+
+    #[test]
+    fn retained_preparation_is_bounded_before_deep_widget_construction() {
+        for source in [
+            nested_retained_source(crate::declarative::fvui::MAX_CONTROL_DEPTH),
+            nested_retained_control_source(
+                crate::declarative::fvui::MAX_CONTROL_DEPTH,
+                "BorderBox",
+            ),
+            nested_retained_tab_source(crate::declarative::fvui::MAX_CONTROL_DEPTH),
+            nested_retained_component_source(
+                crate::declarative::fvui::MAX_COMPONENT_EXPANSION_DEPTH,
+            ),
+        ] {
+            let prepared = prepare_fvui_text(&source).unwrap();
+            assert_eq!(prepared.widget_count(), 1);
+        }
+
+        for depth in [crate::declarative::fvui::MAX_CONTROL_DEPTH + 1, 80] {
+            let error = prepare_fvui_text(&nested_retained_source(depth)).unwrap_err();
+            let FvuiError::Diagnostics(diagnostics) = error else {
+                panic!("expected portable depth diagnostics");
+            };
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.category.as_str() == "control-depth-limit")
+            );
+        }
     }
 
     #[test]

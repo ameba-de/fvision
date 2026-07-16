@@ -8,6 +8,7 @@ mod compiler;
 mod control_schema;
 mod diagnostic;
 mod lexer;
+mod limits;
 mod model;
 mod normalized;
 mod parser;
@@ -22,6 +23,10 @@ pub use compiler::{FrontendOutput, compile};
 pub use control_schema::*;
 pub use diagnostic::{Diagnostic, DiagnosticCategory, DiagnosticSeverity, RelatedSpan};
 pub use lexer::{LexOutput, Token, TokenKind, lex};
+pub use limits::{
+    MAX_COMPONENT_EXPANSION_DEPTH, MAX_CONTROL_DEPTH, MAX_IMPORT_DEPTH, MAX_SOURCE_COUNT,
+    MAX_SYNTAX_NESTING,
+};
 pub use model::*;
 pub use normalized::*;
 pub use parser::{ParseOutput, parse};
