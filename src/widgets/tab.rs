@@ -280,6 +280,10 @@ impl Tab {
         self.select_tab(index)
     }
 
+    pub(super) fn can_activate_page(&self, index: usize) -> bool {
+        self.pages.get(index).is_some_and(|page| !page.disabled)
+    }
+
     pub(super) fn child_origin_and_clip(
         &self,
         parent_origin: Point,

@@ -6551,3 +6551,55 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `git diff --check` is clean.
     - The next OpenSpec work should explore remediation of the report findings,
       starting with F-101 retained transaction failure atomicity.
+
+2026-07-16: F-101 retained `.fvui` transactions made atomic
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-16-make-fvui-transactions-atomic`.
+    - `MountedFvui::transact` now has a sparse prepare/commit architecture.
+      Preparation evaluates the full dependency closure against staged
+      property and binding overlays, coalesces repeated target writes, converts
+      and validates typed retained mutations, prepares model projections and
+      layout options, and performs no mutation of mounted state or `Root`.
+      Commit begins only after every recoverable operation succeeds.
+    - Failed host setters, generated setters, local assignments, forwarded
+      assignments, editable two-way synchronization, custom-control
+      validation, invalid conversions, late dependent failures, and the
+      evaluation limit now preserve component properties, binding caches,
+      controls, model-target registration, focus, render damage, and rendered
+      output.
+    - Successful work remains dependency-directed. Transactions use sparse
+      maps/vectors and do not clone or remount the complete retained tree.
+      Repeated property, binding, and retained-target updates commit only their
+      final deterministic values.
+    - Built-in retained updates now have read-only target/value probes before
+      commit. This also corrected reactive text updates for `BrowseButton` and
+      `CommandIcon`, whose schemas already advertised the property but whose
+      recursive setter previously handled only ordinary `Button`.
+    - Breaking custom-factory migration:
+      - `CustomControlFactory::update(&mut Root, ...) -> Result<bool, String>`
+        was removed.
+      - Reactive factories keep `supports_update`, implement
+        `validate_update(&Root, ..., &UiValue, ...) -> Result<(), String>`, and
+        then implement infallible `apply_update(&mut Root, ..., UiValue, ...)`.
+      - Validation must be side-effect free. Application must not reject or
+        panic after successful validation.
+    - Atomicity regressions cover valid-early/failing-late bindings, exact
+      property/control/focus/damage/render preservation, generated setters,
+      unchanged writes, evaluation-limit exhaustion, custom rejection,
+      local/forwarded assignment failure, and two-way downstream failure.
+    - Final validation passed:
+      - `cargo fmt -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 952 root tests,
+        10 `hello_window` tests, 17 build-helper tests, 7 generated-fixture
+        tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 952
+        optimized root tests plus build-helper and generated-fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - `cargo run --manifest-path examples/fvui_build/Cargo.toml --quiet`
+      - `git diff --check`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications
+    - Next audit remediation finding: F-102 filesystem resolver containment
+      through symlinks.

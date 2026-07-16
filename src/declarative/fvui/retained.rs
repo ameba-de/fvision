@@ -16,10 +16,10 @@ use crate::{
         BrowseInputLine, Button, CheckBoxes, ClockView, ColoredText, CommandCheckBoxes,
         CommandIcon, CommandRadioButtons, Dialog, DropDown, EditListBox, EditWindow, Editor,
         FileEditor, FilterInput, Gauge, History, InputLine, InputLong, Label, ListBox, MenuBar,
-        MenuItem, MultiCheckBoxes, ParamText, PercentGauge, ProgressBar, RadioButtons, Root,
-        ScrollArea, Scroller, SpinnerGauge, StaticText, StatusDef, StatusItem, StatusLine,
-        StatusText, Tab, TabPage, TabRenderMode, TreeView, TreeViewNode, WidgetId, WidgetNode,
-        Window,
+        MenuItem, MultiCheckBoxes, ParamText, PercentGauge, ProgressBar, RadioButtons,
+        RetainedMutationProbe, Root, ScrollArea, Scroller, SpinnerGauge, StaticText, StatusDef,
+        StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, TreeView, TreeViewNode,
+        WidgetId, WidgetNode, Window,
     },
 };
 
@@ -49,18 +49,30 @@ pub trait CustomControlFactory: Send + Sync {
         false
     }
 
-    /// Applies one already type-checked property value to the retained
-    /// control. Implementations should invalidate only the region implied by
-    /// `impact`.
-    fn update(
+    /// Validates one reactive update without mutating the retained tree.
+    fn validate_update(
+        &self,
+        _root: &Root,
+        _id: WidgetId,
+        property: &str,
+        _value: &UiValue,
+        _impact: UpdateImpact,
+    ) -> Result<(), String> {
+        Err(format!("custom property `{property}` is construction-only"))
+    }
+
+    /// Applies an update that previously passed [`Self::validate_update`].
+    ///
+    /// Implementations must not reject the value or panic after validation.
+    fn apply_update(
         &self,
         _root: &mut Root,
         _id: WidgetId,
         property: &str,
         _value: UiValue,
         _impact: UpdateImpact,
-    ) -> Result<bool, String> {
-        Err(format!("custom property `{property}` is construction-only"))
+    ) {
+        panic!("custom property `{property}` is construction-only")
     }
 }
 
@@ -472,6 +484,157 @@ struct ModelTarget {
     widget: WidgetId,
     text_field: String,
     kind: ModelTargetKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum PreparedMutationKey {
+    Control(WidgetId, String),
+    Command(CommandId),
+    Conditional(WidgetId),
+    Model(WidgetId),
+    Layout(WidgetId, WidgetId),
+    Custom(WidgetId, String),
+}
+
+enum PreparedMutation {
+    WindowTitle {
+        widget: WidgetId,
+        value: String,
+    },
+    StaticText {
+        widget: WidgetId,
+        value: String,
+    },
+    ButtonLabel {
+        widget: WidgetId,
+        value: String,
+    },
+    CommandEnabled {
+        command: CommandId,
+        value: bool,
+    },
+    InputText {
+        widget: WidgetId,
+        value: String,
+    },
+    DropDownSelection {
+        widget: WidgetId,
+        value: usize,
+    },
+    ClusterValue {
+        widget: WidgetId,
+        value: u32,
+    },
+    ListSelection {
+        widget: WidgetId,
+        value: usize,
+    },
+    ProgressValue {
+        widget: WidgetId,
+        value: u32,
+    },
+    GaugeValue {
+        widget: WidgetId,
+        value: u32,
+    },
+    TabPage {
+        widget: WidgetId,
+        value: usize,
+    },
+    Conditional {
+        widget: WidgetId,
+        page: usize,
+    },
+    ListModel {
+        model: ModelId,
+        target: ModelTarget,
+        items: Vec<String>,
+    },
+    TreeModel {
+        model: ModelId,
+        target: ModelTarget,
+        tree: TreeViewNode,
+    },
+    Layout {
+        container: WidgetId,
+        child: WidgetId,
+        options: LayoutChildOptions,
+    },
+    Custom {
+        factory: Arc<dyn CustomControlFactory>,
+        widget: WidgetId,
+        property: String,
+        value: UiValue,
+        impact: UpdateImpact,
+    },
+}
+
+impl PreparedMutation {
+    fn key(&self) -> PreparedMutationKey {
+        match self {
+            Self::WindowTitle { widget, .. }
+            | Self::StaticText { widget, .. }
+            | Self::ButtonLabel { widget, .. }
+            | Self::InputText { widget, .. }
+            | Self::DropDownSelection { widget, .. }
+            | Self::ClusterValue { widget, .. }
+            | Self::ListSelection { widget, .. }
+            | Self::ProgressValue { widget, .. }
+            | Self::GaugeValue { widget, .. }
+            | Self::TabPage { widget, .. } => {
+                PreparedMutationKey::Control(*widget, self.property_name().to_string())
+            }
+            Self::CommandEnabled { command, .. } => PreparedMutationKey::Command(*command),
+            Self::Conditional { widget, .. } => PreparedMutationKey::Conditional(*widget),
+            Self::ListModel { target, .. } | Self::TreeModel { target, .. } => {
+                PreparedMutationKey::Model(target.widget)
+            }
+            Self::Layout {
+                container, child, ..
+            } => PreparedMutationKey::Layout(*container, *child),
+            Self::Custom {
+                widget, property, ..
+            } => PreparedMutationKey::Custom(*widget, property.clone()),
+        }
+    }
+
+    fn property_name(&self) -> &'static str {
+        match self {
+            Self::WindowTitle { .. } => "title",
+            Self::StaticText { .. } | Self::ButtonLabel { .. } => "text",
+            Self::InputText { .. } => "value",
+            Self::DropDownSelection { .. }
+            | Self::ClusterValue { .. }
+            | Self::ListSelection { .. } => "selected",
+            Self::ProgressValue { .. } | Self::GaugeValue { .. } => "value",
+            Self::TabPage { .. } => "active",
+            _ => "",
+        }
+    }
+}
+
+#[derive(Default)]
+struct TransactionPlan {
+    properties: BTreeMap<PropertyKey, UiValue>,
+    bindings: BTreeMap<usize, EvalValue>,
+    mutations: Vec<PreparedMutation>,
+    mutation_indices: BTreeMap<PreparedMutationKey, usize>,
+}
+
+impl TransactionPlan {
+    fn stage_mutation(&mut self, mutation: PreparedMutation) {
+        let key = mutation.key();
+        if let Some(index) = self.mutation_indices.get(&key).copied() {
+            self.mutations[index] = mutation;
+        } else {
+            self.mutation_indices.insert(key, self.mutations.len());
+            self.mutations.push(mutation);
+        }
+    }
+
+    fn changed(&self) -> bool {
+        !self.properties.is_empty() || !self.bindings.is_empty() || !self.mutations.is_empty()
+    }
 }
 
 /// Typed action emitted by a mounted `.fvui` component.
@@ -1356,34 +1519,6 @@ impl MountedFvui {
         Ok(())
     }
 
-    fn apply_model_reference(
-        &mut self,
-        root: &mut Root,
-        id: ModelId,
-        target: ModelTarget,
-    ) -> Result<(), FvuiError> {
-        let model = self.models.get(&id).ok_or(super::ModelError::Unknown(id))?;
-        match target.kind {
-            ModelTargetKind::List => {
-                let items = model_texts(&self.document, model, &target.text_field)?;
-                if !root.set_list_items(target.widget, &items) {
-                    return Err(FvuiError::Lowering("missing retained list target".into()));
-                }
-            }
-            ModelTargetKind::Tree => {
-                let tree = model_tree(&self.document, model, &target.text_field)?;
-                if !root.set_tree_root(target.widget, &tree) {
-                    return Err(FvuiError::Lowering("missing retained tree target".into()));
-                }
-            }
-        }
-        for targets in self.model_targets.values_mut() {
-            targets.retain(|candidate| candidate.widget != target.widget);
-        }
-        self.model_targets.entry(id).or_default().push(target);
-        Ok(())
-    }
-
     fn property_decl(
         &self,
         instance: ComponentInstanceId,
@@ -1475,9 +1610,23 @@ impl MountedFvui {
         first: PropertyKey,
         value: UiValue,
     ) -> Result<bool, FvuiError> {
+        let plan = self.prepare_transaction(root, first, value)?;
+        let changed = plan.changed();
+        if changed {
+            self.commit_transaction(root, plan);
+        }
+        Ok(changed)
+    }
+
+    fn prepare_transaction(
+        &self,
+        root: &Root,
+        first: PropertyKey,
+        value: UiValue,
+    ) -> Result<TransactionPlan, FvuiError> {
         const EVALUATION_LIMIT: usize = 4096;
         let mut queue = std::collections::VecDeque::from([(first, value)]);
-        let mut changed = false;
+        let mut plan = TransactionPlan::default();
         let mut evaluations = 0usize;
         while let Some((key, value)) = queue.pop_front() {
             evaluations += 1;
@@ -1488,13 +1637,16 @@ impl MountedFvui {
             }
             let state = self
                 .instances
-                .get_mut(&key.instance)
+                .get(&key.instance)
                 .ok_or_else(|| FvuiError::Lowering("unknown component instance".into()))?;
-            if state.properties.get(&key.property) == Some(&value) {
+            let current = plan
+                .properties
+                .get(&key)
+                .or_else(|| state.properties.get(&key.property));
+            if current == Some(&value) {
                 continue;
             }
-            state.properties.insert(key.property, value.clone());
-            changed = true;
+            plan.properties.insert(key, value.clone());
             if let Some(equivalent) = self.equivalences.get(&key) {
                 queue.extend(
                     equivalent
@@ -1505,115 +1657,290 @@ impl MountedFvui {
             }
             let affected = self.dependencies.get(&key).cloned().unwrap_or_default();
             for index in affected {
-                let (context, expression, target, impact, old) = {
+                let (context, expression, target, old) = {
                     let binding = &self.bindings[index];
                     (
                         binding.context,
                         binding.expression.clone(),
                         binding.target.clone(),
-                        binding.impact,
-                        binding.last_value.clone(),
+                        plan.bindings
+                            .get(&index)
+                            .cloned()
+                            .unwrap_or_else(|| binding.last_value.clone()),
                     )
                 };
                 let next = eval_runtime_expression(
                     &self.document,
                     &self.models,
                     &self.instances,
+                    &plan.properties,
                     &expression,
                     context,
                 )?;
                 if next == old {
                     continue;
                 }
-                self.bindings[index].last_value = next.clone();
-                match target {
-                    MutationTarget::Component(target) => {
-                        queue.push_back((target, next.into_value()?));
-                    }
-                    MutationTarget::Control {
-                        widget,
-                        property,
-                        control,
-                        command,
-                    } => apply_control_value(
-                        root,
-                        widget,
-                        &control,
-                        &property,
-                        command,
-                        next.into_value()?,
-                    )?,
-                    MutationTarget::Conditional { widget } => {
-                        root.set_tab_active_page(widget, usize::from(!next.as_bool()?));
-                    }
-                    MutationTarget::Model {
-                        widget,
-                        text_field,
-                        kind,
-                    } => {
-                        let UiValue::Model(model) = next.into_value()? else {
-                            return Err(FvuiError::Lowering(
-                                "model target received a non-model value".into(),
-                            ));
-                        };
-                        self.apply_model_reference(
-                            root,
-                            model,
-                            ModelTarget {
-                                widget,
-                                text_field,
-                                kind,
-                            },
-                        )?;
-                    }
-                    MutationTarget::LayoutChild {
-                        container,
-                        child,
-                        properties,
-                    } => {
-                        let mut values = BTreeMap::new();
-                        for (name, expression) in properties {
-                            values.insert(
-                                name,
-                                eval_runtime_expression(
-                                    &self.document,
-                                    &self.models,
-                                    &self.instances,
-                                    &expression,
-                                    context,
-                                )?
-                                .into_value()?,
-                            );
-                        }
-                        let _ = root.set_layout_child_options(
-                            container,
-                            child,
-                            layout_child_options(&values)?,
-                        );
-                    }
-                    MutationTarget::Custom {
-                        widget,
-                        property,
-                        control,
-                    } => {
-                        let factory = self.factories.get(&control).ok_or_else(|| {
-                            FvuiError::Lowering(format!(
-                                "missing native factory `{control}` during update"
-                            ))
-                        })?;
-                        if !factory
-                            .update(root, widget, &property, next.into_value()?, impact)
-                            .map_err(FvuiError::Lowering)?
-                        {
-                            return Err(FvuiError::Lowering(format!(
-                                "custom target `{control}.{property}` rejected its value"
-                            )));
-                        }
-                    }
+                plan.bindings.insert(index, next.clone());
+                if let MutationTarget::Component(target) = target {
+                    queue.push_back((target, next.into_value()?));
                 }
             }
         }
-        Ok(changed)
+
+        plan.properties.retain(|key, value| {
+            self.instances
+                .get(&key.instance)
+                .and_then(|state| state.properties.get(&key.property))
+                != Some(value)
+        });
+        plan.bindings
+            .retain(|index, value| self.bindings[*index].last_value != *value);
+
+        let staged_bindings = plan
+            .bindings
+            .iter()
+            .map(|(index, value)| (*index, value.clone()))
+            .collect::<Vec<_>>();
+        for (index, value) in staged_bindings {
+            let binding = &self.bindings[index];
+            let mutation = match &binding.target {
+                MutationTarget::Component(_) => None,
+                MutationTarget::Control {
+                    widget,
+                    property,
+                    control,
+                    command,
+                } => Some(prepare_control_value(
+                    root,
+                    *widget,
+                    control,
+                    property,
+                    *command,
+                    value.into_value()?,
+                )?),
+                MutationTarget::Conditional { widget } => {
+                    let page = usize::from(!value.as_bool()?);
+                    ensure_retained_target(
+                        root,
+                        *widget,
+                        RetainedMutationProbe::TabPage(page),
+                        "conditional tab",
+                    )?;
+                    Some(PreparedMutation::Conditional {
+                        widget: *widget,
+                        page,
+                    })
+                }
+                MutationTarget::Model {
+                    widget,
+                    text_field,
+                    kind,
+                } => {
+                    let UiValue::Model(model) = value.into_value()? else {
+                        return Err(FvuiError::Lowering(
+                            "model target received a non-model value".into(),
+                        ));
+                    };
+                    Some(self.prepare_model_reference(
+                        root,
+                        model,
+                        ModelTarget {
+                            widget: *widget,
+                            text_field: text_field.clone(),
+                            kind: *kind,
+                        },
+                    )?)
+                }
+                MutationTarget::LayoutChild {
+                    container,
+                    child,
+                    properties,
+                } => {
+                    let mut values = BTreeMap::new();
+                    for (name, expression) in properties {
+                        values.insert(
+                            name.clone(),
+                            eval_runtime_expression(
+                                &self.document,
+                                &self.models,
+                                &self.instances,
+                                &plan.properties,
+                                expression,
+                                binding.context,
+                            )?
+                            .into_value()?,
+                        );
+                    }
+                    ensure_retained_target(
+                        root,
+                        *container,
+                        RetainedMutationProbe::LayoutChild(*child),
+                        "layout child",
+                    )?;
+                    Some(PreparedMutation::Layout {
+                        container: *container,
+                        child: *child,
+                        options: layout_child_options(&values)?,
+                    })
+                }
+                MutationTarget::Custom {
+                    widget,
+                    property,
+                    control,
+                } => {
+                    let value = value.into_value()?;
+                    let factory = Arc::clone(self.factories.get(control).ok_or_else(|| {
+                        FvuiError::Lowering(format!(
+                            "missing native factory `{control}` during update"
+                        ))
+                    })?);
+                    factory
+                        .validate_update(root, *widget, property, &value, binding.impact)
+                        .map_err(FvuiError::Lowering)?;
+                    Some(PreparedMutation::Custom {
+                        factory,
+                        widget: *widget,
+                        property: property.clone(),
+                        value,
+                        impact: binding.impact,
+                    })
+                }
+            };
+            if let Some(mutation) = mutation {
+                plan.stage_mutation(mutation);
+            }
+        }
+        Ok(plan)
+    }
+
+    fn prepare_model_reference(
+        &self,
+        root: &Root,
+        model: ModelId,
+        target: ModelTarget,
+    ) -> Result<PreparedMutation, FvuiError> {
+        let source = self
+            .models
+            .get(&model)
+            .ok_or(super::ModelError::Unknown(model))?;
+        match target.kind {
+            ModelTargetKind::List => {
+                ensure_retained_target(
+                    root,
+                    target.widget,
+                    RetainedMutationProbe::ListItems,
+                    "retained list",
+                )?;
+                Ok(PreparedMutation::ListModel {
+                    model,
+                    items: model_texts(&self.document, source, &target.text_field)?,
+                    target,
+                })
+            }
+            ModelTargetKind::Tree => {
+                ensure_retained_target(
+                    root,
+                    target.widget,
+                    RetainedMutationProbe::TreeRoot,
+                    "retained tree",
+                )?;
+                Ok(PreparedMutation::TreeModel {
+                    model,
+                    tree: model_tree(&self.document, source, &target.text_field)?,
+                    target,
+                })
+            }
+        }
+    }
+
+    fn commit_transaction(&mut self, root: &mut Root, plan: TransactionPlan) {
+        for (key, value) in plan.properties {
+            self.instances
+                .get_mut(&key.instance)
+                .expect("validated component instance")
+                .properties
+                .insert(key.property, value);
+        }
+        for (index, value) in plan.bindings {
+            self.bindings[index].last_value = value;
+        }
+        for mutation in plan.mutations {
+            match mutation {
+                PreparedMutation::WindowTitle { widget, value } => {
+                    let _ = root.set_window_title(widget, value);
+                }
+                PreparedMutation::StaticText { widget, value } => {
+                    let _ = root.set_static_text(widget, value);
+                }
+                PreparedMutation::ButtonLabel { widget, value } => {
+                    let _ = root.set_button_label(widget, value);
+                }
+                PreparedMutation::CommandEnabled { command, value } => {
+                    root.set_cmd_state([command], value);
+                }
+                PreparedMutation::InputText { widget, value } => {
+                    let _ = root.set_input_line_text_value(widget, &value);
+                }
+                PreparedMutation::DropDownSelection { widget, value } => {
+                    let _ = root.set_drop_down_selected_value(widget, value);
+                }
+                PreparedMutation::ClusterValue { widget, value } => {
+                    let _ = root.set_cluster_value(widget, value);
+                }
+                PreparedMutation::ListSelection { widget, value } => {
+                    let _ = root.set_list_selected_value(widget, value);
+                }
+                PreparedMutation::ProgressValue { widget, value } => {
+                    let _ = root.set_progress_bar_position(widget, value);
+                }
+                PreparedMutation::GaugeValue { widget, value } => {
+                    let _ = root.set_gauge_current(widget, value);
+                }
+                PreparedMutation::TabPage { widget, value } => {
+                    let _ = root.set_tab_active_page(widget, value);
+                }
+                PreparedMutation::Conditional { widget, page } => {
+                    let _ = root.set_tab_active_page(widget, page);
+                }
+                PreparedMutation::ListModel {
+                    model,
+                    target,
+                    items,
+                } => {
+                    let _ = root.set_list_items(target.widget, &items);
+                    self.commit_model_target(model, target);
+                }
+                PreparedMutation::TreeModel {
+                    model,
+                    target,
+                    tree,
+                } => {
+                    let _ = root.set_tree_root(target.widget, &tree);
+                    self.commit_model_target(model, target);
+                }
+                PreparedMutation::Layout {
+                    container,
+                    child,
+                    options,
+                } => {
+                    let _ = root.set_layout_child_options(container, child, options);
+                }
+                PreparedMutation::Custom {
+                    factory,
+                    widget,
+                    property,
+                    value,
+                    impact,
+                } => factory.apply_update(root, widget, &property, value, impact),
+            }
+        }
+    }
+
+    fn commit_model_target(&mut self, model: ModelId, target: ModelTarget) {
+        for targets in self.model_targets.values_mut() {
+            targets.retain(|candidate| candidate.widget != target.widget);
+        }
+        self.model_targets.entry(model).or_default().push(target);
     }
 }
 
@@ -3075,6 +3402,7 @@ fn eval_runtime_expression(
     document: &NormalizedDocument,
     models: &BTreeMap<ModelId, super::ObservableModel>,
     instances: &BTreeMap<ComponentInstanceId, ComponentInstanceState>,
+    properties: &BTreeMap<PropertyKey, UiValue>,
     expression: &RuntimeExpression,
     instance: ComponentInstanceId,
 ) -> Result<EvalValue, FvuiError> {
@@ -3085,9 +3413,17 @@ fn eval_runtime_expression(
         match operation {
             RuntimeOperation::Value(value) => stack.push(EvalValue::Value(value.clone())),
             RuntimeOperation::Property(property) => {
-                let value = instances
-                    .get(&instance)
-                    .and_then(|state| state.properties.get(property))
+                let key = PropertyKey {
+                    instance,
+                    property: *property,
+                };
+                let value = properties
+                    .get(&key)
+                    .or_else(|| {
+                        instances
+                            .get(&instance)
+                            .and_then(|state| state.properties.get(property))
+                    })
                     .cloned()
                     .ok_or_else(|| {
                         FvuiError::Lowering(format!("uninitialized property #{}", property.0))
@@ -3253,72 +3589,170 @@ fn is_layout_child_property(property: &str) -> bool {
     )
 }
 
-fn apply_control_value(
-    root: &mut Root,
+fn ensure_retained_target(
+    root: &Root,
+    widget: WidgetId,
+    probe: RetainedMutationProbe,
+    description: &str,
+) -> Result<(), FvuiError> {
+    if root.accepts_retained_mutation(widget, probe) {
+        Ok(())
+    } else {
+        Err(FvuiError::Lowering(format!(
+            "{description} target rejected its value"
+        )))
+    }
+}
+
+fn prepare_control_value(
+    root: &Root,
     widget: WidgetId,
     control: &str,
     property: &str,
     command: CommandId,
     value: UiValue,
-) -> Result<(), FvuiError> {
-    let applied = match (control, property, value) {
+) -> Result<PreparedMutation, FvuiError> {
+    let mutation = match (control, property, value) {
         ("Window" | "Dialog", "title", UiValue::String(value)) => {
-            root.set_window_title(widget, value)
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::WindowTitle,
+                "window title",
+            )?;
+            PreparedMutation::WindowTitle { widget, value }
         }
-        ("Text", "text", UiValue::String(value)) => root.set_static_text(widget, value),
+        ("Text", "text", UiValue::String(value)) => {
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::StaticText,
+                "static text",
+            )?;
+            PreparedMutation::StaticText { widget, value }
+        }
         ("Button" | "BrowseButton" | "CommandIcon", "text", UiValue::String(value)) => {
-            root.set_button_label(widget, value)
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::ButtonLabel,
+                "button label",
+            )?;
+            PreparedMutation::ButtonLabel { widget, value }
         }
         ("Button" | "BrowseButton" | "CommandIcon", "enabled", UiValue::Bool(value)) => {
             if command == CommandId::new(0) {
-                false
-            } else {
-                root.set_cmd_state([command], value);
-                true
+                return Err(FvuiError::Lowering(format!(
+                    "retained target `{control}.{property}` rejected its value"
+                )));
             }
+            PreparedMutation::CommandEnabled { command, value }
         }
         ("TextInput" | "BrowseInput" | "FilterInput", "value", UiValue::String(value)) => {
-            root.set_input_line_text_value(widget, &value)
+            ensure_retained_target(root, widget, RetainedMutationProbe::InputText, "input")?;
+            PreparedMutation::InputText { widget, value }
         }
         ("IntegerInput", "value", UiValue::Int(value)) => {
-            root.set_input_line_text_value(widget, &value.to_string())
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::InputText,
+                "integer input",
+            )?;
+            PreparedMutation::InputText {
+                widget,
+                value: value.to_string(),
+            }
         }
         ("Editor" | "FileEditor", "text", UiValue::String(value)) => {
-            root.set_input_line_text_value(widget, &value)
+            ensure_retained_target(root, widget, RetainedMutationProbe::InputText, "editor")?;
+            PreparedMutation::InputText { widget, value }
         }
-        ("DropDown", "selected", UiValue::Int(value)) => usize::try_from(value)
-            .ok()
-            .is_some_and(|value| root.set_drop_down_selected_value(widget, value)),
-        ("RadioGroup" | "CheckGroup" | "MultiCheckGroup", "selected", UiValue::Int(value)) => {
-            u32::try_from(value)
-                .ok()
-                .is_some_and(|value| root.set_cluster_value(widget, value))
+        ("DropDown", "selected", UiValue::Int(value)) => {
+            let value = usize::try_from(value).map_err(|_| {
+                FvuiError::Lowering("dropdown selection is outside the supported range".into())
+            })?;
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::DropDownSelection(value),
+                "dropdown",
+            )?;
+            PreparedMutation::DropDownSelection { widget, value }
         }
-        ("List" | "EditList", "selected", UiValue::Int(value)) => usize::try_from(value)
-            .ok()
-            .is_some_and(|value| root.set_list_selected_value(widget, value)),
-        ("Progress", "value", UiValue::Int(value)) => u32::try_from(value)
-            .ok()
-            .is_some_and(|value| root.set_progress_bar_position(widget, value)),
+        ("RadioGroup", "selected", UiValue::Int(value)) => {
+            let selected = usize::try_from(value).map_err(|_| {
+                FvuiError::Lowering("radio selection is outside the supported range".into())
+            })?;
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::RadioSelection(selected),
+                "radio group",
+            )?;
+            PreparedMutation::ClusterValue {
+                widget,
+                value: u32::try_from(selected).map_err(|_| {
+                    FvuiError::Lowering("radio selection is outside the supported range".into())
+                })?,
+            }
+        }
+        ("CheckGroup" | "MultiCheckGroup", "selected", UiValue::Int(value)) => {
+            let value = u32::try_from(value).map_err(|_| {
+                FvuiError::Lowering("cluster value is outside the supported range".into())
+            })?;
+            ensure_retained_target(root, widget, RetainedMutationProbe::ClusterValue, "cluster")?;
+            PreparedMutation::ClusterValue { widget, value }
+        }
+        ("List" | "EditList", "selected", UiValue::Int(value)) => {
+            let value = usize::try_from(value).map_err(|_| {
+                FvuiError::Lowering("list selection is outside the supported range".into())
+            })?;
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::ListSelection(value),
+                "list",
+            )?;
+            PreparedMutation::ListSelection { widget, value }
+        }
+        ("Progress", "value", UiValue::Int(value)) => {
+            let value = u32::try_from(value).map_err(|_| {
+                FvuiError::Lowering("progress value is outside the supported range".into())
+            })?;
+            ensure_retained_target(
+                root,
+                widget,
+                RetainedMutationProbe::ProgressValue,
+                "progress",
+            )?;
+            PreparedMutation::ProgressValue { widget, value }
+        }
         (
             "Gauge" | "PercentGauge" | "BarGauge" | "ArrowGauge" | "SpinnerGauge",
             "value",
             UiValue::Int(value),
-        ) => u32::try_from(value)
-            .ok()
-            .is_some_and(|value| root.set_gauge_current(widget, value)),
-        ("Tabs" | "Notebook", "active", UiValue::Int(value)) => usize::try_from(value)
-            .ok()
-            .is_some_and(|value| root.set_tab_active_page(widget, value)),
-        _ => false,
+        ) => {
+            let value = u32::try_from(value).map_err(|_| {
+                FvuiError::Lowering("gauge value is outside the supported range".into())
+            })?;
+            ensure_retained_target(root, widget, RetainedMutationProbe::GaugeValue, "gauge")?;
+            PreparedMutation::GaugeValue { widget, value }
+        }
+        ("Tabs" | "Notebook", "active", UiValue::Int(value)) => {
+            let value = usize::try_from(value).map_err(|_| {
+                FvuiError::Lowering("tab page is outside the supported range".into())
+            })?;
+            ensure_retained_target(root, widget, RetainedMutationProbe::TabPage(value), "tab")?;
+            PreparedMutation::TabPage { widget, value }
+        }
+        _ => {
+            return Err(FvuiError::Lowering(format!(
+                "retained target `{control}.{property}` rejected its value"
+            )));
+        }
     };
-    if applied {
-        Ok(())
-    } else {
-        Err(FvuiError::Lowering(format!(
-            "retained target `{control}.{property}` rejected its value"
-        )))
-    }
+    Ok(mutation)
 }
 
 fn model_texts(
@@ -3902,6 +4336,10 @@ mod tests {
         updates: Arc<AtomicUsize>,
     }
 
+    struct RejectingBadgeFactory {
+        updates: Arc<AtomicUsize>,
+    }
+
     impl CustomControlFactory for ReactiveBadgeFactory {
         fn build(
             &self,
@@ -3916,22 +4354,88 @@ mod tests {
             property == "text"
         }
 
-        fn update(
+        fn validate_update(
             &self,
-            root: &mut Root,
+            root: &Root,
             id: WidgetId,
             property: &str,
-            value: UiValue,
+            value: &UiValue,
             _impact: UpdateImpact,
-        ) -> Result<bool, String> {
-            let UiValue::String(value) = value else {
+        ) -> Result<(), String> {
+            let UiValue::String(_) = value else {
                 return Err("badge text must be a string".into());
             };
             if property != "text" {
-                return Ok(false);
+                return Err("badge only supports text updates".into());
             }
+            root.static_text_value(id)
+                .map(|_| ())
+                .ok_or_else(|| "missing retained badge target".into())
+        }
+
+        fn apply_update(
+            &self,
+            root: &mut Root,
+            id: WidgetId,
+            _property: &str,
+            value: UiValue,
+            _impact: UpdateImpact,
+        ) {
+            let UiValue::String(value) = value else {
+                unreachable!("validated badge text")
+            };
             self.updates.fetch_add(1, Ordering::Relaxed);
-            Ok(root.set_static_text(id, value))
+            let _ = root.set_static_text(id, value);
+        }
+    }
+
+    impl CustomControlFactory for RejectingBadgeFactory {
+        fn build(
+            &self,
+            id: WidgetId,
+            properties: &BTreeMap<String, UiValue>,
+            _children: Vec<WidgetNode>,
+        ) -> Result<WidgetNode, String> {
+            Ok(StaticText::new(id, value_string(properties, "text").unwrap_or_default()).into())
+        }
+
+        fn supports_update(&self, property: &str) -> bool {
+            property == "text"
+        }
+
+        fn validate_update(
+            &self,
+            root: &Root,
+            id: WidgetId,
+            property: &str,
+            value: &UiValue,
+            _impact: UpdateImpact,
+        ) -> Result<(), String> {
+            let UiValue::String(value) = value else {
+                return Err("badge text must be a string".into());
+            };
+            if property != "text" || root.static_text_value(id).is_none() {
+                return Err("missing retained badge target".into());
+            }
+            if value == "reject" {
+                return Err("badge rejected the requested text".into());
+            }
+            Ok(())
+        }
+
+        fn apply_update(
+            &self,
+            root: &mut Root,
+            id: WidgetId,
+            _property: &str,
+            value: UiValue,
+            _impact: UpdateImpact,
+        ) {
+            let UiValue::String(value) = value else {
+                unreachable!("validated badge text")
+            };
+            self.updates.fetch_add(1, Ordering::Relaxed);
+            let _ = root.set_static_text(id, value);
         }
     }
 
@@ -4110,6 +4614,257 @@ mod tests {
         let result = prepare_fvui_text("fvui 1; ui { Missing value {} }");
         assert!(result.is_err());
         assert_eq!(root.render(), before);
+    }
+
+    #[test]
+    fn retained_transaction_failure_preserves_properties_targets_focus_and_damage() {
+        let source = r#"
+            fvui 1;
+            component Atomic {
+                in-out property<string> raw = "1";
+                Window shell {
+                    Column body {
+                        Text early { text: self.raw; }
+                        Progress late { value: int(self.raw); }
+                        TextInput input { value <=> self.raw; }
+                    }
+                }
+            }
+            ui { Atomic atomic {} }
+        "#;
+        let prepared = prepare_fvui_text(source).unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 60, 16));
+        let mut mounted = prepared.mount(&mut root);
+        let atomic = mounted.component("atomic").unwrap();
+        let raw = mounted.property_decl(atomic, "raw").unwrap().id;
+        let early = mounted.widget("atomic.early").unwrap();
+        let input = mounted.widget("atomic.input").unwrap();
+        root.set_focus(input);
+        let before = root.render_cached_with(Clone::clone);
+        let invalidation = root.render_invalidation_state_for_test();
+
+        assert!(
+            mounted
+                .set_property(&mut root, atomic, "raw", UiValue::String("bad".into()))
+                .is_err()
+        );
+        assert_eq!(
+            mounted.read_property(atomic, "raw").unwrap(),
+            &UiValue::String("1".into())
+        );
+        assert_eq!(root.static_text_value(early).as_deref(), Some("1"));
+        assert_eq!(root.focused(), Some(input));
+        assert_eq!(root.render_invalidation_state_for_test(), invalidation);
+        assert_eq!(root.render_cached_with(Clone::clone), before);
+
+        assert!(
+            mounted
+                .generated_set_property(&mut root, atomic, raw, UiValue::String("also bad".into()),)
+                .is_err()
+        );
+        assert_eq!(
+            mounted.read_property(atomic, "raw").unwrap(),
+            &UiValue::String("1".into())
+        );
+        assert_eq!(root.render_invalidation_state_for_test(), invalidation);
+    }
+
+    #[test]
+    fn unchanged_and_evaluation_limit_transactions_commit_nothing() {
+        let source = r#"
+            fvui 1;
+            component Loop {
+                in-out property<int> value = 0;
+                Text display { text: string(self.value); }
+            }
+            ui { Loop loop {} }
+        "#;
+        let prepared = prepare_fvui_text(source).unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 40, 10));
+        let mut mounted = prepared.mount(&mut root);
+        let instance = mounted.component("loop").unwrap();
+        let property = mounted.property_decl(instance, "value").unwrap().id;
+        let display = mounted.widget("loop.display").unwrap();
+        let before = root.render_cached_with(Clone::clone);
+        let invalidation = root.render_invalidation_state_for_test();
+
+        assert!(
+            !mounted
+                .set_property(&mut root, instance, "value", UiValue::Int(0))
+                .unwrap()
+        );
+        assert_eq!(root.render_invalidation_state_for_test(), invalidation);
+
+        let key = PropertyKey { instance, property };
+        let index = mounted.bindings.len();
+        mounted.bindings.push(RuntimeBinding {
+            context: instance,
+            expression: RuntimeExpression {
+                operations: vec![
+                    RuntimeOperation::Property(property),
+                    RuntimeOperation::Value(UiValue::Int(1)),
+                    RuntimeOperation::Binary(super::super::BinaryOperator::Add),
+                ],
+                dependencies: BTreeSet::from([property]),
+            },
+            target: MutationTarget::Component(key),
+            impact: UpdateImpact::Paint,
+            last_value: EvalValue::Value(UiValue::Int(0)),
+        });
+        mounted.dependencies.entry(key).or_default().push(index);
+
+        assert!(
+            mounted
+                .set_property(&mut root, instance, "value", UiValue::Int(1))
+                .is_err()
+        );
+        assert_eq!(
+            mounted.read_property(instance, "value").unwrap(),
+            &UiValue::Int(0)
+        );
+        assert_eq!(root.static_text_value(display).as_deref(), Some("0"));
+        assert_eq!(root.render_invalidation_state_for_test(), invalidation);
+        assert_eq!(root.render_cached_with(Clone::clone), before);
+    }
+
+    #[test]
+    fn custom_validation_rejection_is_atomic() {
+        let source = r#"
+            fvui 1;
+            component Host {
+                in-out property<string> label = "first";
+                Window shell {
+                    Column body {
+                        Text early { text: self.label; }
+                        demo.Badge badge { text: self.label; }
+                    }
+                }
+            }
+            ui { Host host {} }
+        "#;
+        let resolver = MemorySourceResolver::new();
+        let mut controls = ControlRegistry::standard();
+        let mut text = crate::declarative::fvui::schema_property(
+            crate::declarative::fvui::SchemaType::String,
+            Some(UiValue::String(String::new())),
+            UpdateImpact::Paint,
+        );
+        text.bindable = true;
+        controls
+            .register(
+                crate::declarative::fvui::ControlSchema::custom(
+                    "demo.Badge",
+                    crate::declarative::fvui::ChildRule::None,
+                )
+                .property("text", text),
+            )
+            .unwrap();
+        let updates = Arc::new(AtomicUsize::new(0));
+        let mut factories = ControlFactoryRegistry::new();
+        factories
+            .register(
+                "demo.Badge",
+                RejectingBadgeFactory {
+                    updates: Arc::clone(&updates),
+                },
+            )
+            .unwrap();
+        let prepared = prepare_fvui(FvuiDocumentRequest::new(
+            "atomic-custom.fvui",
+            source,
+            &resolver,
+            &controls,
+            &factories,
+        ))
+        .unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 50, 12));
+        let mut mounted = prepared.mount(&mut root);
+        let host = mounted.component("host").unwrap();
+        let early = mounted.widget("host.early").unwrap();
+        let badge = mounted.widget("host.badge").unwrap();
+        let before = root.render_cached_with(Clone::clone);
+        let invalidation = root.render_invalidation_state_for_test();
+
+        assert!(
+            mounted
+                .set_property(&mut root, host, "label", UiValue::String("reject".into()),)
+                .is_err()
+        );
+        assert_eq!(
+            mounted.read_property(host, "label").unwrap(),
+            &UiValue::String("first".into())
+        );
+        assert_eq!(root.static_text_value(early).as_deref(), Some("first"));
+        assert_eq!(root.static_text_value(badge).as_deref(), Some("first"));
+        assert_eq!(updates.load(Ordering::Relaxed), 0);
+        assert_eq!(root.render_invalidation_state_for_test(), invalidation);
+        assert_eq!(root.render_cached_with(Clone::clone), before);
+    }
+
+    #[test]
+    fn local_forwarded_and_two_way_failures_share_atomic_transactions() {
+        let source = r#"
+            fvui 1;
+            component Child {
+                action fire();
+                Button trigger { on activated: self.fire(); }
+            }
+            component Host {
+                private property<string> raw = "1";
+                Window shell {
+                    Column body {
+                        Text early { text: self.raw; }
+                        Progress late { value: int(self.raw); }
+                        TextInput input { value <=> self.raw; }
+                        Button local { on activated: self.raw = "bad"; }
+                        Child child { on fire: self.raw = "bad"; }
+                    }
+                }
+            }
+            ui { Host host {} }
+        "#;
+        let prepared = prepare_fvui_text(source).unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 60, 16));
+        let mut mounted = prepared.mount(&mut root);
+        let host = mounted.component("host").unwrap();
+        let child = mounted.component("host/shell/body/child").unwrap();
+        let early = mounted.widget("host.early").unwrap();
+        let input = mounted.widget("host.input").unwrap();
+        let local = mounted.widget("host.local").unwrap();
+        let local_command = mounted
+            .command_for_control_event(local, "activated")
+            .unwrap();
+        let forwarded_command = mounted.command_for_action(child, "fire").unwrap();
+
+        assert!(mounted.dispatch_command(&mut root, local_command).is_err());
+        assert_eq!(
+            mounted.property(host, mounted.property_decl(host, "raw").unwrap().id),
+            Some(&UiValue::String("1".into()))
+        );
+        assert_eq!(root.static_text_value(early).as_deref(), Some("1"));
+
+        assert!(
+            mounted
+                .dispatch_command(&mut root, forwarded_command)
+                .is_err()
+        );
+        assert_eq!(
+            mounted.property(host, mounted.property_decl(host, "raw").unwrap().id),
+            Some(&UiValue::String("1".into()))
+        );
+
+        assert!(root.set_input_line_text_value(input, "bad"));
+        let before = root.render_cached_with(Clone::clone);
+        let invalidation = root.render_invalidation_state_for_test();
+        assert!(mounted.sync_widget_value(&mut root, input).is_err());
+        assert_eq!(root.input_line_text_value(input).as_deref(), Some("bad"));
+        assert_eq!(
+            mounted.property(host, mounted.property_decl(host, "raw").unwrap().id),
+            Some(&UiValue::String("1".into()))
+        );
+        assert_eq!(root.static_text_value(early).as_deref(), Some("1"));
+        assert_eq!(root.render_invalidation_state_for_test(), invalidation);
+        assert_eq!(root.render_cached_with(Clone::clone), before);
     }
 
     #[test]

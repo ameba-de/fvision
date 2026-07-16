@@ -19,7 +19,7 @@ use super::identity::{HistoryId, WidgetId};
 use super::menu::{
     EventDispatch, MenuBarAction, MenuPopup, PopupAction, PopupDispatch, PopupStack,
 };
-use super::widget_node::child_contains_target;
+use super::widget_node::{RetainedMutationProbe, child_contains_target};
 use super::{
     ActionRegistry, CommandPaletteEntry, CommandPaletteOptions, EditorTabInput, HC_NO_CONTEXT,
     HelpContext, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, MenuBar, ParamTextArg, SHADOW_OFFSET_X,
@@ -447,6 +447,24 @@ impl Root {
         self.children
             .iter()
             .any(|child| child.contains_active_id(target))
+    }
+
+    pub(crate) fn accepts_retained_mutation(
+        &self,
+        target: WidgetId,
+        probe: RetainedMutationProbe,
+    ) -> bool {
+        self.children
+            .iter()
+            .any(|child| child.accepts_retained_mutation(target, probe))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn render_invalidation_state_for_test(&self) -> (bool, usize) {
+        (
+            self.render_cache_dirty.get(),
+            self.render_damage.borrow().len(),
+        )
     }
 
     #[cfg(test)]

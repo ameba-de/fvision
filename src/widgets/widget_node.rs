@@ -104,6 +104,24 @@ pub(super) enum TreeMutation {
     },
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum RetainedMutationProbe {
+    WindowTitle,
+    StaticText,
+    ButtonLabel,
+    InputText,
+    DropDownSelection(usize),
+    RadioSelection(usize),
+    ClusterValue,
+    ListSelection(usize),
+    ListItems,
+    TreeRoot,
+    ProgressValue,
+    GaugeValue,
+    TabPage(usize),
+    LayoutChild(WidgetId),
+}
+
 pub(in crate::widgets) fn child_index_containing(
     children: &[WidgetNode],
     target: WidgetId,
@@ -118,6 +136,108 @@ pub(in crate::widgets) fn child_contains_target(child: &WidgetNode, target: Widg
 }
 
 impl WidgetNode {
+    pub(crate) fn accepts_retained_mutation(
+        &self,
+        target: WidgetId,
+        probe: RetainedMutationProbe,
+    ) -> bool {
+        if self.id() == target {
+            return match (self, probe) {
+                (
+                    Self::Window(_) | Self::Dialog(_) | Self::TimedDialog(_),
+                    RetainedMutationProbe::WindowTitle,
+                ) => true,
+                (Self::StaticText(_), RetainedMutationProbe::StaticText) => true,
+                (
+                    Self::Button(_) | Self::BrowseButton(_) | Self::CommandIcon(_),
+                    RetainedMutationProbe::ButtonLabel,
+                ) => true,
+                (
+                    Self::InputLong(_)
+                    | Self::InputLine(_)
+                    | Self::BrowseInputLine(_)
+                    | Self::FilterInput(_)
+                    | Self::ModalInputLine(_)
+                    | Self::Editor(_)
+                    | Self::FileEditor(_),
+                    RetainedMutationProbe::InputText,
+                ) => true,
+                (Self::DropDown(drop_down), RetainedMutationProbe::DropDownSelection(index)) => {
+                    index < drop_down.items().len()
+                }
+                (Self::RadioButtons(radio), RetainedMutationProbe::RadioSelection(index)) => {
+                    radio.can_select(index)
+                }
+                (
+                    Self::CheckBoxes(_) | Self::MultiCheckBoxes(_),
+                    RetainedMutationProbe::ClusterValue,
+                ) => true,
+                (Self::ListBox(list), RetainedMutationProbe::ListSelection(index)) => {
+                    index < list.items().len()
+                }
+                (Self::EditListBox(list), RetainedMutationProbe::ListSelection(index)) => {
+                    index < list.items().len()
+                }
+                (Self::ListBox(_), RetainedMutationProbe::ListItems) => true,
+                (Self::TreeView(_), RetainedMutationProbe::TreeRoot) => true,
+                (Self::ProgressBar(_), RetainedMutationProbe::ProgressValue) => true,
+                (
+                    Self::Gauge(_)
+                    | Self::PercentGauge(_)
+                    | Self::BarGauge(_)
+                    | Self::ArrowGauge(_)
+                    | Self::SpinnerGauge(_),
+                    RetainedMutationProbe::GaugeValue,
+                ) => true,
+                (Self::Tab(tab), RetainedMutationProbe::TabPage(index)) => {
+                    tab.can_activate_page(index)
+                }
+                (Self::BorderBox(layout), RetainedMutationProbe::LayoutChild(child)) => layout
+                    .children
+                    .iter()
+                    .any(|candidate| candidate.id() == child),
+                _ => false,
+            };
+        }
+
+        match self {
+            Self::Window(window) => window
+                .children
+                .iter()
+                .any(|child| child.accepts_retained_mutation(target, probe)),
+            Self::Dialog(dialog) => dialog
+                .window
+                .children
+                .iter()
+                .any(|child| child.accepts_retained_mutation(target, probe)),
+            Self::TimedDialog(dialog) => dialog
+                .dialog
+                .window
+                .children
+                .iter()
+                .any(|child| child.accepts_retained_mutation(target, probe)),
+            Self::Tab(tab) => tab.pages.iter().any(|page| {
+                page.children
+                    .iter()
+                    .any(|child| child.accepts_retained_mutation(target, probe))
+            }),
+            Self::BorderBox(layout) => layout
+                .children
+                .iter()
+                .any(|child| child.accepts_retained_mutation(target, probe)),
+            Self::ScrollArea(area) => area
+                .children
+                .iter()
+                .any(|child| child.accepts_retained_mutation(target, probe)),
+            Self::EditWindow(window) => window
+                .window
+                .children
+                .iter()
+                .any(|child| child.accepts_retained_mutation(target, probe)),
+            _ => false,
+        }
+    }
+
     pub(super) fn set_layout_child_options(
         &mut self,
         container: WidgetId,
@@ -4739,6 +4859,8 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_button_label(target, label)),
             Self::Button(button) if button.id() == target => button.set_label(label),
+            Self::BrowseButton(button) if button.id() == target => button.button.set_label(label),
+            Self::CommandIcon(icon) if icon.id() == target => icon.text.set_text(label),
             _ => false,
         }
     }

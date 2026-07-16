@@ -447,6 +447,13 @@ impl RadioButtons {
         self.cluster.set_selected(selected);
     }
 
+    pub(super) fn can_select(&self, selected: usize) -> bool {
+        self.cluster
+            .items
+            .get(selected)
+            .is_some_and(|item| item.enabled)
+    }
+
     #[must_use]
     pub fn with_disabled_item(mut self, index: usize) -> Self {
         self.cluster.set_item_enabled(index, false);

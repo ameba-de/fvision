@@ -124,6 +124,7 @@ const SHADOW_OFFSET_Y: i32 = 1;
 const MIN_WINDOW_WIDTH: u16 = 16;
 const MIN_WINDOW_HEIGHT: u16 = 6;
 
+pub(crate) use widget_node::RetainedMutationProbe;
 pub use widget_node::WidgetNode;
 
 /// Rust-readable alias for builders that already support FV-style
