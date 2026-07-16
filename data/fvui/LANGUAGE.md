@@ -15,6 +15,17 @@ not the eventual tutorial/manual.
 - A source file may contain imports, type declarations, component declarations,
   and at most one root `ui` block. Imported library files may omit `ui`.
 
+## Import Resolution
+
+Import strings are portable relative paths. Absolute paths and explicit parent
+components are invalid. A filesystem-backed resolver canonicalizes its
+configured root and each existing target, rejects targets outside that root,
+and returns the target's canonical root-relative path as source identity.
+Filesystem aliases are allowed when their target remains inside the root; all
+aliases of one target therefore participate in duplicate and cycle handling as
+one source. Resource and in-memory resolvers preserve the same relative-path
+and stable-identity behavior without requiring filesystem mechanics.
+
 ## Lexical Grammar
 
 ```ebnf

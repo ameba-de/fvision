@@ -136,7 +136,7 @@ impl Compiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declarative::fvui::MemorySourceResolver;
+    use crate::declarative::fvui::{FileSourceResolver, MemorySourceResolver};
     use std::{cell::Cell, io};
 
     #[test]
@@ -208,5 +208,42 @@ mod tests {
                 .iter()
                 .any(|diagnostic| diagnostic.category.as_str() == "duplicate-source")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn filesystem_aliases_share_compiler_source_identity() {
+        use std::{
+            fs,
+            os::unix::fs::symlink,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("fvision-fvui-compiler-alias-{unique}"));
+        fs::create_dir_all(root.join("components")).unwrap();
+        let library = "fvui 1; component A: StaticText {} component B: StaticText {}";
+        fs::write(root.join("components/shared.fvui"), library).unwrap();
+        symlink(root.join("components/shared.fvui"), root.join("alias.fvui")).unwrap();
+
+        let output = compile(
+            "main.fvui",
+            "fvui 1; import { A } from \"alias.fvui\"; import { B } from \"components/shared.fvui\"; ui {}",
+            &FileSourceResolver::new(&root),
+        );
+        assert_eq!(output.sources.iter().count(), 2);
+        assert!(output.sources.find("components/shared.fvui").is_some());
+        assert!(output.sources.find("alias.fvui").is_none());
+        assert!(
+            !output
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.category.as_str() == "duplicate-source")
+        );
+
+        fs::remove_dir_all(root).unwrap();
     }
 }

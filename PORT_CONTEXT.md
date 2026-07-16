@@ -6603,3 +6603,47 @@ That will turn the current analysis into a concrete, reviewable code structure.
         specifications
     - Next audit remediation finding: F-102 filesystem resolver containment
       through symlinks.
+
+2026-07-16: F-102 filesystem-backed `.fvui` imports contained
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-16-contain-fvui-filesystem-resolver`.
+    - `FileSourceResolver` now retains the lexical relative-path checks and
+      additionally canonicalizes both its configured root and every existing
+      import target before reading source text.
+    - A target whose canonical path is outside the canonical root is rejected
+      with `PermissionDenied`, including direct file aliases, aliased
+      intermediate directories, and chained aliases. A configured root that is
+      itself an alias works normally.
+    - Filesystem aliases whose target remains inside the root are accepted.
+      The returned logical source name is the canonical root-relative path, so
+      every alias of one source shares compiler duplicate/cycle identity.
+      Imports from an aliased source consequently resolve relative to the
+      source's canonical location.
+    - Missing targets preserve `NotFound`; unreadable targets preserve their
+      filesystem error; absolute and explicit-parent imports remain rejected
+      before filesystem access.
+    - The portable language contract describes observable containment and
+      stable identity without requiring Rust's canonicalization API. The
+      implementation is a stable-filesystem containment boundary, not a
+      platform-specific race-proof sandbox against concurrent malicious
+      filesystem mutation.
+    - Regressions cover nested resolution, missing targets, direct/nested/
+      chained escapes, in-root aliases, aliased roots, and compiler source
+      identity. Alias creation tests are Unix-gated because unprivileged
+      Windows test environments cannot reliably create symlinks.
+    - Final validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 957 root tests,
+        10 `hello_window` tests, 17 build-helper tests, 7 generated-fixture
+        tests, and all examples/packages
+      - `cargo test --workspace --lib --all-features --release`: the same 957
+        optimized root tests plus build-helper and generated-fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --all-features
+        --no-deps`
+      - `cargo run -p fvision-fvui-build-example`
+      - `git diff --check`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications
+    - Next audit remediation finding: F-103 bounded failure for deeply nested
+      controls, component expansion, and import graphs.
