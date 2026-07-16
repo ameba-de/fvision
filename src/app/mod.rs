@@ -1130,7 +1130,7 @@ impl Application {
     }
 
     fn set_display_size(&mut self, size: Size) {
-        if self.bounds.size == size {
+        if size.is_empty() || self.bounds.size == size {
             return;
         }
 
@@ -2662,6 +2662,9 @@ impl Application {
                 input.read_event()?
             };
             if let Event::Resize(size) = event {
+                if size.is_empty() {
+                    continue;
+                }
                 if !input.supports_event_timeout() || !output.blank_for_resize(size)? {
                     self.set_display_size(size);
                     self.last_mouse_position = None;
@@ -2785,8 +2788,10 @@ fn wait_for_stable_resize<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         }
         match input.read_event_timeout(quiet_deadline.saturating_duration_since(now))? {
             Some(Event::Resize(size)) => {
-                let _ = output.blank_for_resize(size)?;
-                latest_size = size;
+                if !size.is_empty() {
+                    let _ = output.blank_for_resize(size)?;
+                    latest_size = size;
+                }
                 quiet_deadline = Instant::now() + RESIZE_QUIET_PERIOD;
             }
             Some(event) => {

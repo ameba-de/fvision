@@ -231,6 +231,10 @@ pub trait OutputDriver {
     }
 
     /// Returns the current drawable size of the output target.
+    ///
+    /// A host may transiently report an empty axis while it is minimized or
+    /// not yet ready. The application retains its last usable non-empty size
+    /// until a later probe or resize event reports drawable geometry.
     fn size(&mut self) -> io::Result<Size>;
 
     /// Whether the application should draw a cell-based mouse pointer into the

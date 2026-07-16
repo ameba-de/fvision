@@ -1043,6 +1043,38 @@ impl InputDriver for QuietResizeInputDriver {
 }
 
 #[derive(Debug)]
+struct TrackingTimedInputDriver {
+    events: std::collections::VecDeque<Event>,
+    timeouts: Vec<Duration>,
+}
+
+impl TrackingTimedInputDriver {
+    fn new(events: impl Into<std::collections::VecDeque<Event>>) -> Self {
+        Self {
+            events: events.into(),
+            timeouts: Vec::new(),
+        }
+    }
+}
+
+impl InputDriver for TrackingTimedInputDriver {
+    fn read_event(&mut self) -> io::Result<Event> {
+        self.events.pop_front().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::UnexpectedEof, "timed input queue is empty")
+        })
+    }
+
+    fn supports_event_timeout(&self) -> bool {
+        true
+    }
+
+    fn read_event_timeout(&mut self, timeout: Duration) -> io::Result<Option<Event>> {
+        self.timeouts.push(timeout);
+        Ok(self.events.pop_front())
+    }
+}
+
+#[derive(Debug)]
 struct NonBlankingOutputDriver {
     size: Size,
     render_count: usize,
@@ -1070,6 +1102,127 @@ impl OutputDriver for NonBlankingOutputDriver {
         self.render_count += 1;
         Ok(())
     }
+}
+
+#[derive(Debug, Default)]
+struct RowOrientedOutputDriver {
+    row_widths: Vec<usize>,
+}
+
+impl OutputDriver for RowOrientedOutputDriver {
+    fn size(&mut self) -> io::Result<Size> {
+        Ok(Size::default())
+    }
+
+    fn render(
+        &mut self,
+        surface: &crate::core::Surface,
+        _cursor_position: Option<Point>,
+    ) -> io::Result<()> {
+        self.row_widths = surface.rows().map(<[crate::core::Cell]>::len).collect();
+        Ok(())
+    }
+}
+
+#[test]
+fn row_oriented_custom_output_accepts_every_empty_axis_surface() {
+    for (size, expected) in [
+        (Size::new(0, 4), vec![0, 0, 0, 0]),
+        (Size::new(4, 0), Vec::new()),
+        (Size::new(0, 0), Vec::new()),
+    ] {
+        let mut output = RowOrientedOutputDriver::default();
+        output
+            .render(&crate::core::Surface::new(size), None)
+            .expect("custom row output accepts empty axes");
+        assert_eq!(output.row_widths, expected);
+    }
+}
+
+#[test]
+fn empty_initial_output_size_keeps_authored_application_bounds() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+        KeyEvent::plain(KeyCode::Char('q')),
+    )]));
+    let mut output = MemoryOutputDriver::new(Size::new(0, 5));
+
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("empty startup probe remains usable");
+
+    assert_eq!(app.bounds().size, Size::new(80, 25));
+    assert_eq!(
+        output.surface().map(crate::core::Surface::size),
+        Some(Size::new(80, 25))
+    );
+}
+
+#[test]
+fn standalone_empty_resize_preserves_bounds_mouse_and_output_state() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    app.last_mouse_position = Some(Point::new(12, 7));
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(0, 30)),
+        Event::Key(KeyEvent::plain(KeyCode::Char('q'))),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("empty resize is ignored");
+
+    assert_eq!(app.bounds().size, Size::new(80, 25));
+    assert_eq!(app.last_mouse_position, Some(Point::new(12, 7)));
+    assert_eq!(output.resize_blank_count(), 0);
+    assert_eq!(
+        output.surface().map(crate::core::Surface::size),
+        Some(Size::new(80, 25))
+    );
+}
+
+#[test]
+fn immediate_resize_path_skips_empty_size_and_applies_next_valid_size() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = BlockingOnlyInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(90, 0)),
+        Event::Resize(Size::new(90, 30)),
+        Event::Key(KeyEvent::plain(KeyCode::Char('q'))),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("immediate resize path skips empty geometry");
+
+    assert_eq!(app.bounds().size, Size::new(90, 30));
+    assert_eq!(output.resize_blank_count(), 0);
+    assert_eq!(
+        output.surface().map(crate::core::Surface::size),
+        Some(Size::new(90, 30))
+    );
+}
+
+#[test]
+fn empty_resize_inside_timed_burst_keeps_latest_valid_size() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    let mut input = TrackingTimedInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Resize(Size::new(92, 28)),
+        Event::Resize(Size::new(0, 28)),
+        Event::Key(KeyEvent::plain(KeyCode::Char('q'))),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    app.run_with_drivers(&mut input, &mut output)
+        .expect("timed resize ignores empty intermediate size");
+
+    assert_eq!(app.bounds().size, Size::new(92, 28));
+    assert_eq!(input.timeouts.len(), 2);
+    assert!(input.timeouts.iter().all(
+        |timeout| *timeout <= RESIZE_QUIET_PERIOD && *timeout >= Duration::from_millis(99)
+    ));
+    assert_eq!(output.resize_blank_count(), 1);
+    assert_eq!(
+        output.surface().map(crate::core::Surface::size),
+        Some(Size::new(92, 28))
+    );
 }
 
 #[test]

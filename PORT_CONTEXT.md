@@ -6693,3 +6693,39 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Next audit remediation finding: F-104 zero-width/empty-axis `Surface`
       row iteration and custom-output semantics, followed by F-105 custom-host
       compilation.
+
+2026-07-16: F-104 empty-axis surfaces and transient empty host sizes defined
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-16-define-empty-surface-semantics`.
+    - `Surface::rows()` now uses a dedicated exact-size, fused iterator rather
+      than `slice::chunks`, whose zero-width precondition made `0xN` surfaces
+      unusable.
+    - Portable row semantics are explicit:
+      - `0xN` yields exactly `N` empty rows
+      - `Nx0` and `0x0` yield no rows
+      - empty surfaces remain valid values for clone, equality, clear, and
+        bounds-checked access
+    - An empty initial host size preserves the application's authored bounds.
+      Standalone empty resize observations are ignored before output blanking,
+      retained relayout, and mouse-position reset.
+    - During a timed resize burst, an empty observation extends the quiet
+      period but does not replace or blank the latest valid size.
+    - Regressions cover all empty-axis combinations through a row-oriented
+      custom output driver, initial sizing, immediate resize delivery, and
+      timed resize coalescing.
+    - Final validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 972 root tests,
+        10 `hello_window` tests, 18 build-helper tests, 7 generated-fixture
+        tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 972
+        optimized root tests plus build-helper and generated-fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - `cargo run -p fvision-fvui-build-example --quiet`
+      - `git diff --check`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications
+    - Next audit remediation finding: F-105 custom-host compilation on targets
+      without a built-in terminal backend.

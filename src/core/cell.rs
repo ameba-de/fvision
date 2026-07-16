@@ -135,6 +135,36 @@ pub struct Surface {
     cells: Vec<Cell>,
 }
 
+#[derive(Debug, Clone)]
+struct SurfaceRows<'a> {
+    cells: &'a [Cell],
+    width: usize,
+    next_row: usize,
+    height: usize,
+}
+
+impl<'a> Iterator for SurfaceRows<'a> {
+    type Item = &'a [Cell];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next_row >= self.height {
+            return None;
+        }
+        let start = self.next_row * self.width;
+        self.next_row += 1;
+        Some(&self.cells[start..start + self.width])
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.height - self.next_row;
+        (remaining, Some(remaining))
+    }
+}
+
+impl ExactSizeIterator for SurfaceRows<'_> {}
+
+impl std::iter::FusedIterator for SurfaceRows<'_> {}
+
 impl Surface {
     #[must_use]
     pub fn new(size: Size) -> Self {
@@ -152,9 +182,17 @@ impl Surface {
         self.size
     }
 
+    /// Iterates exactly `height` rows, each containing exactly `width` cells.
+    ///
+    /// A zero-width surface therefore yields `height` empty rows.
     #[must_use]
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &[Cell]> {
-        self.cells.chunks(self.size.width as usize)
+        SurfaceRows {
+            cells: &self.cells,
+            width: self.size.width as usize,
+            next_row: 0,
+            height: self.size.height as usize,
+        }
     }
 
     #[must_use]
@@ -260,5 +298,31 @@ mod tests {
         assert_eq!(surface.get(0, 0).unwrap().symbol, "A");
         assert_eq!(surface.get(1, 0).unwrap().symbol, "🇦🇩");
         assert_eq!(surface.get(3, 0).unwrap().symbol, "B");
+    }
+
+    #[test]
+    fn empty_axis_surfaces_keep_exact_non_panicking_row_semantics() {
+        for (size, expected_rows, expected_width) in [
+            (Size::new(0, 5), 5, 0),
+            (Size::new(5, 0), 0, 5),
+            (Size::new(0, 0), 0, 0),
+            (Size::new(3, 2), 2, 3),
+        ] {
+            let mut surface = Surface::new(size);
+            {
+                let mut rows = surface.rows();
+                assert_eq!(rows.len(), expected_rows);
+                assert!(rows.all(|row| row.len() == expected_width));
+            }
+            if size.is_empty() {
+                assert_eq!(surface.get(0, 0), None);
+                assert_eq!(surface.set(0, 0, Cell::default()), None);
+            } else {
+                assert!(surface.get(0, 0).is_some());
+                assert_eq!(surface.set(0, 0, Cell::default()), Some(()));
+            }
+            surface.clear(Cell::new("x", Style::default()));
+            assert_eq!(surface.clone(), surface);
+        }
     }
 }
