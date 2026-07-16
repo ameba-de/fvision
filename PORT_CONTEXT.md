@@ -6825,3 +6825,59 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Next audit remediation finding: F-107 release metadata and licensing
       alignment. This likely requires product-policy input before changes are
       proposed.
+
+2026-07-16: F-107 release policy and Rust metadata aligned
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-16-align-release-policy-metadata`.
+    - Product licensing decisions supplied by the copyright holder:
+      - the Rust implementation is GPL version 3 only
+      - the planned Python implementation will use the same GPL-3.0-only
+        source license
+      - both may also be offered under separately negotiated commercial
+        licenses
+      - planned MISRA-C++ and Ada implementations are independent
+        commercial-only products
+    - Copyright holder: AMEBA Technologies GmbH & Co. KG.
+    - The repository now contains the unmodified GNU GPL version 3 text in
+      `LICENSE` and a separate `COMMERCIAL-LICENSE.md` availability notice.
+      The notice is not itself a commercial license and grants no rights beyond
+      the GPL; actual commercial rights require a separate written agreement.
+    - The `fvision` and `fvision-build` Cargo packages now declare:
+      - `license = "GPL-3.0-only"`
+      - `rust-version = "1.96"`
+      - `authors = ["AMEBA Technologies GmbH & Co. KG"]`
+      - `publish = false`
+    - Repository, homepage, hosted-documentation, and package-readme metadata
+      remain unset rather than using placeholders. Publication and the full
+      commercial agreement are later release/business changes.
+    - Focused package tests assert the SPDX license, MSRV, author, canonical
+      GPL heading/version, company notice, and separate-agreement wording.
+      `cargo metadata --no-deps --format-version 1` confirms the same values
+      and empty publication lists for both library packages.
+    - `cargo package --list --allow-dirty` was inspected without publishing.
+      The root package includes both license notices. The nested helper remains
+      unpublished; its standalone package-content curation, including any
+      duplicated legal text, is intentionally deferred to the publication
+      change so this repository keeps one canonical GPL text now.
+    - This resolves the final code-independent audit finding. The remaining
+      audit follow-up is the real-host validation matrix after code
+      stabilization.
+    - Final validation passed:
+      - focused root/helper release-metadata tests
+      - `cargo metadata --no-deps --format-version 1`
+      - `cargo package --list --allow-dirty` for `fvision` and
+        `fvision-build` without publishing
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 977 root tests,
+        10 `hello_window` tests, 19 build-helper tests, 8 generated-fixture
+        tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 977
+        optimized root tests plus build-helper and generated-fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - `cargo run -p fvision-fvui-build-example --quiet`
+      - warning-denied workspace and custom-driver wasm checks
+      - `git diff --check`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications

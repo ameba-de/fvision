@@ -560,3 +560,25 @@ pub use widgets::{
     Button, ButtonRole, Dialog, InputBox, InputLine, Label, ListBox, MenuBar, MenuItem, MessageBox,
     Root, StaticText, StatusDef, StatusItem, StatusLine, WidgetId, WidgetNode, Window,
 };
+
+#[cfg(test)]
+mod release_metadata_tests {
+    #[test]
+    fn package_and_repository_license_metadata_match_release_policy() {
+        assert_eq!(env!("CARGO_PKG_LICENSE"), "GPL-3.0-only");
+        assert_eq!(env!("CARGO_PKG_RUST_VERSION"), "1.96");
+        assert_eq!(
+            env!("CARGO_PKG_AUTHORS"),
+            "AMEBA Technologies GmbH & Co. KG"
+        );
+
+        let license = include_str!("../LICENSE");
+        assert!(license.contains("GNU GENERAL PUBLIC LICENSE"));
+        assert!(license.contains("Version 3, 29 June 2007"));
+
+        let commercial_notice = include_str!("../COMMERCIAL-LICENSE.md");
+        assert!(commercial_notice.contains("AMEBA Technologies GmbH & Co. KG"));
+        assert!(commercial_notice.contains("GPL-3.0-only"));
+        assert!(commercial_notice.contains("separate written agreement"));
+    }
+}

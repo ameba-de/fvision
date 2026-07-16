@@ -2,8 +2,10 @@
 name = "fvision-build"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.96"
+authors = ["AMEBA Technologies GmbH & Co. KG"]
 description = "Cargo build-time compiler for portable FVision .fvui files"
-license = "LGPL-2.1-or-later"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]

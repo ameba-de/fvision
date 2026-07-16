@@ -937,4 +937,14 @@ mod tests {
         assert_ne!(third.path, created.path);
         fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn package_metadata_matches_the_runtime_crate_release_policy() {
+        assert_eq!(env!("CARGO_PKG_LICENSE"), "GPL-3.0-only");
+        assert_eq!(env!("CARGO_PKG_RUST_VERSION"), "1.96");
+        assert_eq!(
+            env!("CARGO_PKG_AUTHORS"),
+            "AMEBA Technologies GmbH & Co. KG"
+        );
+    }
 }

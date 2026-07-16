@@ -10,8 +10,10 @@ resolver = "3"
 name = "fvision"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.96"
+authors = ["AMEBA Technologies GmbH & Co. KG"]
 description = "A portable text UI toolkit inspired by Free Vision"
-license = "LGPL-2.1-or-later"
+license = "GPL-3.0-only"
 publish = false
 
 [lib]
