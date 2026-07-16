@@ -6729,3 +6729,41 @@ That will turn the current analysis into a concrete, reviewable code structure.
         specifications
     - Next audit remediation finding: F-105 custom-host compilation on targets
       without a built-in terminal backend.
+
+2026-07-16: F-105 custom-host targets compile without built-in terminal APIs
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-16-compile-custom-host-targets`.
+    - The shared FreeBSD keymap C layout now uses
+      `core::ffi::{c_uchar, c_uint, c_ushort}`. These are standard C aliases
+      available on no-OS targets and preserve the exact native field contract.
+    - Callable FreeBSD ioctls, descriptors, requests, and error handling remain
+      under `target_os = "freebsd"` and continue to use the platform `libc`
+      contract.
+    - Backends explicitly allow dormant built-in-terminal internals on targets
+      with neither Unix nor Windows support. Warning-denied cross-compilation
+      is therefore clean without pretending that `AutoHostDriver` is usable.
+    - `AutoHostDriver` remains `Unsupported` on such targets, while explicit
+      `InputDriver`/`OutputDriver`, `DriverPair`, application, widget, event,
+      and surface APIs compile normally.
+    - Final validation passed:
+      - `RUSTFLAGS='-D warnings' cargo check --workspace --all-features
+        --target wasm32-unknown-unknown`
+      - `RUSTFLAGS='-D warnings' cargo check --target
+        wasm32-unknown-unknown --example custom_driver --all-features`
+      - focused FreeBSD decoder/capability tests: 13 passed
+      - focused automatic-host policy tests: 15 passed
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features`: 972 root tests,
+        10 `hello_window` tests, 18 build-helper tests, 7 generated-fixture
+        tests, and all examples/packages
+      - `cargo test --release --workspace --lib --all-features`: the same 972
+        optimized root tests plus build-helper and generated-fixture libraries
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - `cargo run -p fvision-fvui-build-example --quiet`
+      - `git diff --check`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications
+    - Next audit remediation finding: F-106 quadratic retained `.fvui`
+      component-default preparation.

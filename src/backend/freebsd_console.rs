@@ -1,3 +1,5 @@
+use core::ffi::{c_uchar, c_uint, c_ushort};
+
 use crate::core::{KeyCode, KeyEvent, Modifiers};
 
 use super::TerminalEvent;
@@ -17,15 +19,15 @@ const RIGHT_ALT: u8 = 0x5d;
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FreeBsdConsoleKeyEntry {
-    map: [libc::c_uint; NUM_STATES],
-    spcl: libc::c_uchar,
-    flgs: libc::c_uchar,
+    map: [c_uint; NUM_STATES],
+    spcl: c_uchar,
+    flgs: c_uchar,
 }
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FreeBsdConsoleKeyMap {
-    n_keys: libc::c_ushort,
+    n_keys: c_ushort,
     key: [FreeBsdConsoleKeyEntry; NUM_KEYS],
 }
 
@@ -314,10 +316,10 @@ mod tests {
 
     fn keymap_with_q_alt_layer() -> FreeBsdConsoleKeyMap {
         let mut keymap = unsafe { std::mem::zeroed::<FreeBsdConsoleKeyMap>() };
-        keymap.n_keys = NUM_KEYS as libc::c_ushort;
-        keymap.key[0x10].map[0] = 'q' as libc::c_uint;
-        keymap.key[0x10].map[1] = 'Q' as libc::c_uint;
-        keymap.key[0x10].map[4] = '@' as libc::c_uint;
+        keymap.n_keys = NUM_KEYS as c_ushort;
+        keymap.key[0x10].map[0] = 'q' as c_uint;
+        keymap.key[0x10].map[1] = 'Q' as c_uint;
+        keymap.key[0x10].map[4] = '@' as c_uint;
         keymap
     }
 
@@ -406,11 +408,11 @@ mod tests {
     #[test]
     fn keymap_uses_plain_fallbacks_for_control_and_alt_layers() {
         let mut keymap = unsafe { std::mem::zeroed::<FreeBsdConsoleKeyMap>() };
-        keymap.n_keys = NUM_KEYS as libc::c_ushort;
-        keymap.key[0x21].map[0] = 'f' as libc::c_uint;
-        keymap.key[0x21].map[1] = 'F' as libc::c_uint;
+        keymap.n_keys = NUM_KEYS as c_ushort;
+        keymap.key[0x21].map[0] = 'f' as c_uint;
+        keymap.key[0x21].map[1] = 'F' as c_uint;
         keymap.key[0x21].map[2] = 0x06;
-        keymap.key[0x21].map[4] = '@' as libc::c_uint;
+        keymap.key[0x21].map[4] = '@' as c_uint;
         keymap.key[0x21].spcl = 0x80 >> 2;
 
         assert_eq!(keymap.char_for(0x21, Modifiers::default()), Some('f'));

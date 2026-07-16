@@ -5,6 +5,7 @@
 //! can keep the default ANSI terminal drivers, swap in a graphical host that
 //! emulates an FV screen, or map the same UI onto an embedded display and a
 //! handful of hardware buttons.
+#![cfg_attr(not(any(unix, windows)), allow(dead_code))]
 
 use std::collections::VecDeque;
 use std::env;
