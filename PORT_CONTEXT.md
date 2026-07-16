@@ -6454,3 +6454,100 @@ That will turn the current analysis into a concrete, reviewable code structure.
       build-time code generation plus thin calls into the existing retained
       runtime. Runtime file/string loading remains available and portable
       `.fvui` 1.0 is unchanged.
+
+2026-07-16: Rust reference-implementation audit proposal
+    - Active OpenSpec change:
+      `openspec/changes/audit-rust-reference-implementation`.
+    - This is a second-generation audit using the archived July 5 deep audit as
+      a baseline. Since that audit, the implementation gained retained
+      constraint layout, resize stabilization, component child projection, a
+      complete portable `.fvui` frontend/runtime, local assignments, Cargo
+      build-time translation, and typed generated Rust bindings.
+    - The audit is deliberately report-only. Its apply phase may run existing
+      gates and disposable measurement probes, but it must not edit production
+      code, tests, manifests, dependencies, canonical behavior specs, or
+      permanent benchmark infrastructure. Even trivial defects become findings
+      for later separately reviewed remediation changes.
+    - Planned review tracks cover:
+      - reconciliation of findings F-001 through F-006 and their follow-ups
+      - baseline gates, dependencies, dangerous constructs, unsafe/FFI, panic
+        and externally influenced failure boundaries
+      - runtime state, focus/capture/commands, retained transactions,
+        components, local assignments, actions, and observable models
+      - constraint layout, rendering/damage, resize, cursors, and backends
+      - the `.fvui` lexer/parser/resolver/semantic/normalization/lowering chain
+      - Cargo build translation, generated Rust safety/determinism, typed APIs,
+        and v1/v2 compatibility
+      - scenario-based runtime/compiler performance and scaling measurements
+      - public API consistency, style, comments, complexity, tests, OpenSpec
+        alignment, portability, and real-host validation needs
+    - Every finding will carry severity, confidence, evidence, impact,
+      recommendation, remediation class, disposition, and cross-language
+      relevance. The report must distinguish portable behavior from Rust-only
+      implementation concerns and must describe Python, MISRA-C++, and Ada as
+      independent implementations, never bindings to the Rust crate.
+    - The apply deliverable will be
+      `openspec/changes/audit-rust-reference-implementation/audit-report.md`,
+      followed by dependency-ordered proposals for fixes/refactors,
+      measurements, and platform validation in later sessions.
+
+2026-07-16: Rust reference-implementation audit apply completed
+    - The report-only OpenSpec apply is complete. The durable report is:
+      `openspec/changes/audit-rust-reference-implementation/audit-report.md`.
+    - The audited implementation commit is
+      `b18287f55f977d22e23cb18d9c9e54a9ccb0471e`. Production code, tests,
+      manifests, dependencies, examples, canonical behavior specs, and
+      permanent benchmark infrastructure were not edited during the audit.
+      Disposable probes remained outside the repository under `/tmp`.
+    - Normal gates are healthy:
+      - workspace formatting, debug/all-target tests, optimized library tests,
+        strict Clippy, warning-denied rustdoc, generated-example execution, and
+        `git diff --check` passed
+      - workspace coverage is 81.74% line, 80.48% function, and 80.74% region;
+        branch coverage is unavailable
+      - the coverage-only ignored live-countdown test remains active in normal
+        debug/release runs
+    - The audit found no P0 issue. Rust remains a strong reference candidate,
+      but should not yet be frozen as the behavioral reference for the
+      independent Python, MISRA-C++, and Ada implementations.
+    - Confirmed findings:
+      - P1: a failed retained dependency evaluation can leave the initiating
+        property committed, violating atomic host/generated/local/two-way
+        transaction behavior
+      - P2: `FileSourceResolver` can escape its configured root through a
+        symlink
+      - P2: deeply valid nested UI/component/import inputs can abort with stack
+        overflow instead of returning a bounded diagnostic
+      - P2: iterating rows of a zero-width public `Surface` panics
+      - P2: `wasm32-unknown-unknown` custom-host compilation fails because
+        FreeBSD C-layout aliases are compiled unconditionally
+      - P2: component default preparation is quadratic; a 2,000-property
+        release probe took roughly 0.36-0.37 seconds in both runtime-loaded and
+        generated paths
+      - P3: Cargo license/publication/MSRV/repository metadata is not aligned
+        with the intended GPLv3/commercial release plan
+    - Explicit no-action decisions remain for the broad additive `Application`
+      compatibility facade, the large `WidgetNode` enum dispatch hub,
+      invariant-only/generated-ABI panics, coverage percentage by itself, and
+      currently linear generated-source growth.
+    - Recommended remediation order:
+      1. transaction failure atomicity
+      2. resolver containment, bounded nesting/imports, empty-axis surfaces,
+         and no-built-in-host compilation
+      3. dependency-ordered component default evaluation
+      4. release policy/metadata before public release
+      5. the recorded Windows, Linux console/GPM, FreeBSD console/sysmouse,
+         terminal-emulator, and custom-host validation matrix after code
+         stabilization
+    - All 72 apply tasks are complete. The active change is ready for
+      `/opsx:archive`; archive before committing.
+
+2026-07-16: Rust reference-implementation audit archived
+    - Archived as:
+      `openspec/changes/archive/2026-07-16-audit-rust-reference-implementation`.
+    - The six audit-process requirements were synchronized into
+      `openspec/specs/quality-portability/spec.md`.
+    - Strict validation passed for all 15 canonical specifications and
+      `git diff --check` is clean.
+    - The next OpenSpec work should explore remediation of the report findings,
+      starting with F-101 retained transaction failure atomicity.
