@@ -149,6 +149,9 @@ pub(super) struct LinuxConsolePaletteGuard {
 const GIO_CMAP: libc::c_ulong = 0x4B70;
 #[cfg(target_os = "linux")]
 const PIO_CMAP: libc::c_ulong = 0x4B71;
+#[cfg(target_os = "linux")]
+const LINUX_VGA_PALETTE_INDEX_BY_ANSI: [usize; 16] =
+    [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15];
 
 #[derive(Debug)]
 pub(super) struct ResizeSignalGuard {
@@ -371,8 +374,9 @@ fn set_linux_console_color_table(fd: libc::c_int, table: ColorTable16) -> io::Re
 #[cfg(target_os = "linux")]
 fn color_table_to_linux_cmap(table: ColorTable16) -> [u8; 48] {
     let mut bytes = [0_u8; 48];
-    for (index, color) in table.colors().iter().enumerate() {
-        bytes[index * 3..index * 3 + 3].copy_from_slice(color);
+    for (ansi_index, color) in table.colors().iter().enumerate() {
+        let vga_index = LINUX_VGA_PALETTE_INDEX_BY_ANSI[ansi_index];
+        bytes[vga_index * 3..vga_index * 3 + 3].copy_from_slice(color);
     }
     bytes
 }
@@ -380,8 +384,9 @@ fn color_table_to_linux_cmap(table: ColorTable16) -> [u8; 48] {
 #[cfg(target_os = "linux")]
 fn color_table_from_linux_cmap(bytes: [u8; 48]) -> ColorTable16 {
     let mut colors = [[0_u8; 3]; 16];
-    for (index, color) in colors.iter_mut().enumerate() {
-        color.copy_from_slice(&bytes[index * 3..index * 3 + 3]);
+    for (ansi_index, color) in colors.iter_mut().enumerate() {
+        let vga_index = LINUX_VGA_PALETTE_INDEX_BY_ANSI[ansi_index];
+        color.copy_from_slice(&bytes[vga_index * 3..vga_index * 3 + 3]);
     }
     ColorTable16::new(colors)
 }
@@ -2043,11 +2048,12 @@ mod tests {
         let table = crate::core::ColorTable16::new(std::array::from_fn(|index| {
             [index as u8, index as u8 + 16, index as u8 + 32]
         }));
+        let cmap = super::color_table_to_linux_cmap(table);
 
-        assert_eq!(
-            super::color_table_from_linux_cmap(super::color_table_to_linux_cmap(table)),
-            table
-        );
+        assert_eq!(&cmap[3..6], &[4, 20, 36]);
+        assert_eq!(&cmap[12..15], &[1, 17, 33]);
+
+        assert_eq!(super::color_table_from_linux_cmap(cmap), table);
     }
 
     #[test]
