@@ -16,7 +16,7 @@ pub use layout::{
     LayoutDirection, LayoutInsets, LayoutInvalidation, LayoutKind, LayoutVisibility,
     MeasureContext, SizeConstraints, WeightedAllocation, distribute_weighted_surplus,
 };
-pub use style::{Color, Style};
+pub use style::{Color, ColorTable16, Style};
 pub use syntax::{
     RustLikeSyntaxHighlighter, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens,
     SyntaxRole, SyntaxScope, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan,

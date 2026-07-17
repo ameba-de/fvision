@@ -5,7 +5,7 @@
 //! those concerns together so widgets can ask for intent-level roles instead
 //! of baking visual policy into each control.
 
-use super::{Color, Style, SyntaxAccent, SyntaxColorHint, SyntaxRole};
+use super::{Color, ColorTable16, Style, SyntaxAccent, SyntaxColorHint, SyntaxRole};
 
 /// Converts an ANSI/DOS 16-color slot into a fixed VGA RGB color.
 ///
@@ -87,6 +87,28 @@ const DARK_GREEN: Color = Color::Rgb(0x89, 0xD1, 0x85);
 const DARK_CYAN: Color = Color::Rgb(0x4E, 0xC9, 0xB0);
 const DARK_RED: Color = Color::Rgb(0xF4, 0x87, 0x71);
 const DARK_SHADOW: Color = Color::Rgb(0x00, 0x00, 0x00);
+
+// Sixteen physical colors selected for the dark theme's most important
+// surfaces and syntax roles. Programmable consoles use these actual RGB
+// values instead of mapping the theme onto the much brighter VGA defaults.
+const DARK_COLOR_TABLE_16: ColorTable16 = ColorTable16::new([
+    [0x1B, 0x1B, 0x1B], // field / desktop
+    [0x3A, 0x25, 0x28], // alert surface
+    [0x89, 0xD1, 0x85], // green
+    [0xD7, 0xBA, 0x7D], // hotkey
+    [0x26, 0x4F, 0x78], // selection
+    [0xC5, 0x86, 0xC0], // keyword
+    [0x4E, 0xC9, 0xB0], // cyan / type
+    [0xD4, 0xD4, 0xD4], // normal foreground
+    [0x2D, 0x2D, 0x30], // dialog / border
+    [0xF4, 0x87, 0x71], // red
+    [0xB5, 0xCE, 0xA8], // number
+    [0xDC, 0xDC, 0xAA], // function
+    [0x00, 0x7A, 0xCC], // active accent
+    [0xCE, 0x91, 0x78], // string
+    [0x56, 0x9C, 0xD6], // blue
+    [0xFF, 0xFF, 0xFF], // bright foreground
+]);
 
 const fn dark_style(foreground: Color, background: Color) -> Style {
     Style::new(foreground, background)
@@ -868,6 +890,8 @@ pub struct StatusLineTheme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Theme {
     pub mode: ThemeMode,
+    /// Optional physical palette for programmable 16-color output devices.
+    pub color_table_16: Option<ColorTable16>,
     pub background_style: Style,
     pub background_pattern: char,
     pub desktop_controls: ControlThemeSet,
@@ -886,6 +910,7 @@ impl Theme {
     pub fn color() -> Self {
         Self {
             mode: ThemeMode::Color,
+            color_table_16: None,
             background_style: Style::new(palette_color(4), palette_color(7)),
             background_pattern: '░',
             desktop_controls: ControlThemeSet {
@@ -1720,6 +1745,7 @@ impl Theme {
     pub fn dark() -> Self {
         let mut theme = Self::color();
         theme.mode = ThemeMode::Dark;
+        theme.color_table_16 = Some(DARK_COLOR_TABLE_16);
         theme.background_style = dark_style(DARK_MUTED, DARK_DESKTOP);
         theme.background_pattern = ' ';
         theme.desktop_controls = dark_control_theme(DARK_DESKTOP, DARK_FIELD);

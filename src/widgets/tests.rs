@@ -309,6 +309,23 @@ fn cached_root_surface_updates_after_theme_change() {
 }
 
 #[test]
+fn root_surfaces_carry_the_active_theme_console_color_table() {
+    let mut root = Root::new(Rect::new(0, 0, 3, 1));
+    assert_eq!(root.render().color_table_16(), None);
+
+    let dark = Theme::dark();
+    root.set_theme(dark);
+    root.render_cached_with(|surface| {
+        assert_eq!(surface.color_table_16(), dark.color_table_16);
+    });
+
+    root.set_theme(Theme::color());
+    root.render_cached_with(|surface| {
+        assert_eq!(surface.color_table_16(), None);
+    });
+}
+
+#[test]
 fn cached_root_surface_is_dropped_after_resize() {
     let mut root = Root::new(Rect::new(0, 0, 3, 1));
     root.render_cached_with(|surface| {

@@ -1611,6 +1611,7 @@ impl Root {
     }
 
     pub fn render_into(&self, surface: &mut Surface) {
+        surface.set_color_table_16(self.theme.color_table_16);
         self.render_region_into(surface, self.bounds);
     }
 

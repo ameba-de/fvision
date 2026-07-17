@@ -1,8 +1,10 @@
 use std::io::{self, Write};
 
-use crate::core::{Color, Style};
+use crate::core::{Color, ColorTable16, Style};
 
-use super::color::{TerminalOutputColor, terminal_output_color};
+#[cfg(test)]
+use super::color::ANSI16_COLOR_TABLE;
+use super::color::{TerminalOutputColor, terminal_output_color_with_table};
 use super::{
     TerminalCapabilities, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
     TerminalSessionOptions,
@@ -354,17 +356,30 @@ pub(super) fn write_cursor_position_with_profile<W: Write>(
     }
 }
 
+#[cfg(test)]
 pub(super) fn write_style_with_profile<W: Write>(
     writer: &mut W,
     profile: TerminalControlProfile,
     capabilities: TerminalCapabilities,
     style: Style,
 ) -> io::Result<()> {
+    write_style_with_profile_and_table(writer, profile, capabilities, style, ANSI16_COLOR_TABLE)
+}
+
+pub(super) fn write_style_with_profile_and_table<W: Write>(
+    writer: &mut W,
+    profile: TerminalControlProfile,
+    capabilities: TerminalCapabilities,
+    style: Style,
+    color_table_16: ColorTable16,
+) -> io::Result<()> {
     match profile {
         TerminalControlProfile::Xterm
         | TerminalControlProfile::LinuxConsole
         | TerminalControlProfile::BasicAnsi
-        | TerminalControlProfile::BasicAnsiWithAcs => write_sgr_style(writer, capabilities, style),
+        | TerminalControlProfile::BasicAnsiWithAcs => {
+            write_sgr_style(writer, capabilities, style, color_table_16)
+        }
     }
 }
 
@@ -372,6 +387,7 @@ fn write_sgr_style<W: Write>(
     writer: &mut W,
     capabilities: TerminalCapabilities,
     style: Style,
+    color_table_16: ColorTable16,
 ) -> io::Result<()> {
     write!(writer, "\x1b[0")?;
 
@@ -385,8 +401,8 @@ fn write_sgr_style<W: Write>(
         write!(writer, ";7")?;
     }
 
-    write_sgr_foreground(writer, capabilities, style.foreground)?;
-    write_sgr_background(writer, capabilities, style.background)?;
+    write_sgr_foreground(writer, capabilities, style.foreground, color_table_16)?;
+    write_sgr_background(writer, capabilities, style.background, color_table_16)?;
     write!(writer, "m")
 }
 
@@ -394,8 +410,9 @@ fn write_sgr_foreground<W: Write>(
     writer: &mut W,
     capabilities: TerminalCapabilities,
     color: Color,
+    color_table_16: ColorTable16,
 ) -> io::Result<()> {
-    match terminal_output_color(capabilities.color_mode, color) {
+    match terminal_output_color_with_table(capabilities.color_mode, color, color_table_16) {
         TerminalOutputColor::Default => write!(writer, ";39"),
         TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";3{index}"),
         TerminalOutputColor::Ansi16(index) => write!(writer, ";9{}", index - 8),
@@ -408,8 +425,9 @@ fn write_sgr_background<W: Write>(
     writer: &mut W,
     capabilities: TerminalCapabilities,
     color: Color,
+    color_table_16: ColorTable16,
 ) -> io::Result<()> {
-    match terminal_output_color(capabilities.color_mode, color) {
+    match terminal_output_color_with_table(capabilities.color_mode, color, color_table_16) {
         TerminalOutputColor::Default => write!(writer, ";49"),
         TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";4{index}"),
         TerminalOutputColor::Ansi16(index)

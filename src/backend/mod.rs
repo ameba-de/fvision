@@ -1307,7 +1307,7 @@ impl OutputDriver for WindowsOutputDriver {
 ///
 /// Input and output are exposed publicly as separate drivers, but they still
 /// reuse the same low-level decoding and rendering helpers here.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) struct AnsiBackend {
     last_style: Option<Style>,
@@ -1324,6 +1324,13 @@ pub(crate) struct AnsiBackend {
     linux_console_function_keymap: Option<Option<linux_console::LinuxConsoleFunctionKeyMap>>,
     last_known_size: Option<Size>,
     capabilities: TerminalCapabilities,
+    color_table_16: crate::core::ColorTable16,
+}
+
+impl Default for AnsiBackend {
+    fn default() -> Self {
+        Self::with_capabilities(TerminalCapabilities::default())
+    }
 }
 
 /// Lightweight renderer counters used to guide future optimization work.
@@ -1374,6 +1381,7 @@ impl AnsiBackend {
             linux_console_function_keymap: None,
             last_known_size: None,
             capabilities,
+            color_table_16: color::ANSI16_COLOR_TABLE,
         }
     }
 
@@ -1400,6 +1408,14 @@ impl AnsiBackend {
         #[cfg(target_os = "linux")]
         {
             self.linux_console_function_keymap = None;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_color_table_16(&mut self, color_table: crate::core::ColorTable16) {
+        if self.color_table_16 != color_table {
+            self.color_table_16 = color_table;
+            self.invalidate_render_cache();
         }
     }
 

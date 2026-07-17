@@ -133,6 +133,7 @@ fn is_emoji_presentation_scalar(code: u32) -> bool {
 pub struct Surface {
     size: Size,
     cells: Vec<Cell>,
+    color_table_16: Option<super::ColorTable16>,
 }
 
 #[derive(Debug, Clone)]
@@ -174,7 +175,19 @@ impl Surface {
         Self {
             size,
             cells: vec![Cell::default(); len],
+            color_table_16: None,
         }
+    }
+
+    /// Returns the optional physical palette requested for 16-color outputs.
+    #[must_use]
+    pub const fn color_table_16(&self) -> Option<super::ColorTable16> {
+        self.color_table_16
+    }
+
+    /// Sets the physical palette hint used by programmable 16-color outputs.
+    pub fn set_color_table_16(&mut self, color_table: Option<super::ColorTable16>) {
+        self.color_table_16 = color_table;
     }
 
     #[must_use]

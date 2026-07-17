@@ -546,10 +546,11 @@ pub mod prelude {
 pub use app::Application;
 pub use core::{
     CM_CANCEL, CM_FILTER_CHANGED, CM_HELP, CM_OK, CM_OPEN, CM_QUIT, CM_SAVE, CM_SAVE_AS, Cell,
-    Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
-    Point, Rect, RustLikeSyntaxHighlighter, Size, Style, Surface, SyntaxAccent, SyntaxColorHint,
-    SyntaxHighlighter, SyntaxLineTokens, SyntaxRole, SyntaxScope, SyntaxScopeStyle,
-    SyntaxScopeStyleRule, SyntaxState, SyntaxStyle, SyntaxTheme, SyntaxTokenSpan, Theme, ThemeMode,
+    Color, ColorTable16, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
+    PaletteFamily, Point, Rect, RustLikeSyntaxHighlighter, Size, Style, Surface, SyntaxAccent,
+    SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole, SyntaxScope,
+    SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxStyle, SyntaxTheme, SyntaxTokenSpan,
+    Theme, ThemeMode,
 };
 #[cfg(windows)]
 pub use driver::WindowsNativeConsoleDriver;

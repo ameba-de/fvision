@@ -3,6 +3,8 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+use crate::core::ColorTable16;
 use crate::{
     core::{Event, KeyCode, KeyEvent, Modifiers, Point, Size, Surface},
     driver::{InputDriver, OutputDriver},
@@ -64,6 +66,8 @@ pub(super) struct AnsiOutputSession {
     autowrap: Option<AutowrapGuard>,
     cursor_visibility: Option<CursorVisibilityGuard>,
     cursor_shape: Option<CursorShapeGuard>,
+    #[cfg(target_os = "linux")]
+    linux_console_palette: Option<LinuxConsolePaletteGuard>,
     nesting: usize,
 }
 
@@ -132,6 +136,19 @@ pub(super) struct AlternateScreenGuard {
 pub(super) struct AutowrapGuard {
     profile: TerminalControlProfile,
 }
+
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+pub(super) struct LinuxConsolePaletteGuard {
+    fd: libc::c_int,
+    original: ColorTable16,
+    current: ColorTable16,
+}
+
+#[cfg(target_os = "linux")]
+const GIO_CMAP: libc::c_ulong = 0x4B70;
+#[cfg(target_os = "linux")]
+const PIO_CMAP: libc::c_ulong = 0x4B71;
 
 #[derive(Debug)]
 pub(super) struct ResizeSignalGuard {
@@ -223,6 +240,35 @@ impl AutowrapGuard {
     }
 }
 
+#[cfg(target_os = "linux")]
+impl LinuxConsolePaletteGuard {
+    fn new(fd: libc::c_int) -> io::Result<Self> {
+        ensure_tty_fd(fd, "stdout")?;
+        let mut bytes = [0_u8; 48];
+        // SAFETY: `bytes` provides the 48 writable bytes required by GIO_CMAP
+        // and `fd` was validated as the active terminal output descriptor.
+        if unsafe { libc::ioctl(fd, GIO_CMAP as _, bytes.as_mut_ptr()) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let original = color_table_from_linux_cmap(bytes);
+        Ok(Self {
+            fd,
+            original,
+            current: original,
+        })
+    }
+
+    fn apply(&mut self, requested: Option<ColorTable16>) -> io::Result<ColorTable16> {
+        let requested = requested.unwrap_or(self.original);
+        if requested == self.current {
+            return Ok(self.current);
+        }
+        set_linux_console_color_table(self.fd, requested)?;
+        self.current = requested;
+        Ok(self.current)
+    }
+}
+
 impl ResizeSignalGuard {
     pub(super) fn new() -> io::Result<Self> {
         RESIZE_PENDING.store(false, Ordering::SeqCst);
@@ -300,6 +346,44 @@ impl Drop for AutowrapGuard {
     fn drop(&mut self) {
         let _ = write_terminal_control(self.profile, TerminalControl::EnableAutowrap);
     }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for LinuxConsolePaletteGuard {
+    fn drop(&mut self) {
+        if self.current != self.original {
+            let _ = set_linux_console_color_table(self.fd, self.original);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn set_linux_console_color_table(fd: libc::c_int, table: ColorTable16) -> io::Result<()> {
+    let bytes = color_table_to_linux_cmap(table);
+    // SAFETY: `bytes` provides the 48 readable bytes required by PIO_CMAP and
+    // remains alive for the duration of the ioctl call.
+    if unsafe { libc::ioctl(fd, PIO_CMAP as _, bytes.as_ptr()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn color_table_to_linux_cmap(table: ColorTable16) -> [u8; 48] {
+    let mut bytes = [0_u8; 48];
+    for (index, color) in table.colors().iter().enumerate() {
+        bytes[index * 3..index * 3 + 3].copy_from_slice(color);
+    }
+    bytes
+}
+
+#[cfg(target_os = "linux")]
+fn color_table_from_linux_cmap(bytes: [u8; 48]) -> ColorTable16 {
+    let mut colors = [[0_u8; 3]; 16];
+    for (index, color) in colors.iter_mut().enumerate() {
+        color.copy_from_slice(&bytes[index * 3..index * 3 + 3]);
+    }
+    ColorTable16::new(colors)
 }
 
 impl Drop for ResizeSignalGuard {
@@ -913,6 +997,12 @@ impl AnsiOutputSession {
         {
             self.cursor_visibility = Some(CursorVisibilityGuard::new(capabilities)?);
         }
+        #[cfg(target_os = "linux")]
+        if capabilities.family == TerminalFamily::LinuxConsole
+            && self.linux_console_palette.is_none()
+        {
+            self.linux_console_palette = LinuxConsolePaletteGuard::new(libc::STDOUT_FILENO).ok();
+        }
         self.nesting = 1;
         Ok(())
     }
@@ -927,6 +1017,30 @@ impl AnsiOutputSession {
         self.cursor_shape.take();
         self.autowrap.take();
         self.alternate_screen.take();
+        #[cfg(target_os = "linux")]
+        self.linux_console_palette.take();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn apply_color_table_16(
+        &mut self,
+        capabilities: TerminalCapabilities,
+        requested: Option<ColorTable16>,
+    ) -> io::Result<Option<ColorTable16>> {
+        if capabilities.family != TerminalFamily::LinuxConsole {
+            return Ok(None);
+        }
+        let Some(palette) = self.linux_console_palette.as_mut() else {
+            return Ok(None);
+        };
+        match palette.apply(requested) {
+            Ok(table) => Ok(Some(table)),
+            Err(_) => {
+                let original = palette.original;
+                self.linux_console_palette.take();
+                Ok(Some(original))
+            }
+        }
     }
 
     fn should_clear_on_finish(&self, options: TerminalSessionOptions) -> bool {
@@ -1898,6 +2012,13 @@ impl OutputDriver for AnsiOutputDriver {
     }
 
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
+        #[cfg(target_os = "linux")]
+        if let Some(color_table) = self
+            .platform
+            .apply_color_table_16(self.capabilities, surface.color_table_16())?
+        {
+            self.backend.set_color_table_16(color_table);
+        }
         let stdout = io::stdout();
         let handle = stdout.lock();
         let mut handle = io::BufWriter::new(handle);
@@ -1915,6 +2036,19 @@ mod tests {
         core::{KeyCode, KeyEvent, Modifiers},
         driver::{TerminalCapabilities, TerminalEvent, TerminalSessionOptions},
     };
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_console_cmap_conversion_round_trips_all_sixteen_colors() {
+        let table = crate::core::ColorTable16::new(std::array::from_fn(|index| {
+            [index as u8, index as u8 + 16, index as u8 + 32]
+        }));
+
+        assert_eq!(
+            super::color_table_from_linux_cmap(super::color_table_to_linux_cmap(table)),
+            table
+        );
+    }
 
     #[test]
     fn input_session_exit_unwinds_nesting_without_terminal_guards() {

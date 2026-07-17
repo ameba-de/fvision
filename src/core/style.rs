@@ -12,6 +12,33 @@ pub enum Color {
     Rgb(u8, u8, u8),
 }
 
+/// Physical RGB values for a programmable 16-color output device.
+///
+/// The entry order follows ANSI color indexes: normal colors `0..=7`, then
+/// their bright counterparts at `8..=15`. Most terminals ignore this hint,
+/// while native consoles may install it for the duration of an application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ColorTable16 {
+    colors: [[u8; 3]; 16],
+}
+
+impl ColorTable16 {
+    #[must_use]
+    pub const fn new(colors: [[u8; 3]; 16]) -> Self {
+        Self { colors }
+    }
+
+    #[must_use]
+    pub const fn colors(self) -> [[u8; 3]; 16] {
+        self.colors
+    }
+
+    #[must_use]
+    pub const fn color(self, index: u8) -> [u8; 3] {
+        self.colors[if index < 16 { index } else { 15 } as usize]
+    }
+}
+
 /// The visual style of a rendered cell.
 ///
 /// This is the Rust replacement for the original Free Vision palette-offset

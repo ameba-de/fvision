@@ -1,4 +1,4 @@
-use crate::core::Color;
+use crate::core::{Color, ColorTable16};
 
 use super::TerminalColorMode;
 
@@ -10,7 +10,16 @@ pub(super) enum TerminalOutputColor {
     Rgb(u8, u8, u8),
 }
 
+#[cfg(any(windows, test))]
 pub(super) fn terminal_output_color(mode: TerminalColorMode, color: Color) -> TerminalOutputColor {
+    terminal_output_color_with_table(mode, color, ANSI16_COLOR_TABLE)
+}
+
+pub(super) fn terminal_output_color_with_table(
+    mode: TerminalColorMode,
+    color: Color,
+    color_table_16: ColorTable16,
+) -> TerminalOutputColor {
     match (mode, color) {
         (_, Color::Default) => TerminalOutputColor::Default,
         (TerminalColorMode::Monochrome, _) => TerminalOutputColor::Default,
@@ -22,28 +31,29 @@ pub(super) fn terminal_output_color(mode: TerminalColorMode, color: Color) -> Te
             TerminalOutputColor::Ansi256(rgb_to_ansi256(r, g, b))
         }
         (TerminalColorMode::Ansi16, Color::Indexed(index)) => {
-            TerminalOutputColor::Ansi16(index_to_ansi16(index))
+            TerminalOutputColor::Ansi16(index_to_ansi16(index, color_table_16))
         }
         (TerminalColorMode::Ansi16, Color::Rgb(r, g, b)) => {
-            TerminalOutputColor::Ansi16(rgb_to_ansi16(r, g, b))
+            TerminalOutputColor::Ansi16(rgb_to_ansi16(r, g, b, color_table_16))
         }
     }
 }
 
-fn index_to_ansi16(index: u8) -> u8 {
+fn index_to_ansi16(index: u8, color_table_16: ColorTable16) -> u8 {
     if index < 16 {
         index
     } else {
         let (r, g, b) = ansi256_to_rgb(index);
-        rgb_to_ansi16(r, g, b)
+        rgb_to_ansi16(r, g, b, color_table_16)
     }
 }
 
-fn rgb_to_ansi16(r: u8, g: u8, b: u8) -> u8 {
-    ANSI16_RGB
+fn rgb_to_ansi16(r: u8, g: u8, b: u8, color_table: ColorTable16) -> u8 {
+    color_table
+        .colors()
         .iter()
         .enumerate()
-        .min_by_key(|(_, color)| color_distance_squared((r, g, b), **color))
+        .min_by_key(|(_, color)| color_distance_squared((r, g, b), (color[0], color[1], color[2])))
         .map(|(index, _)| index as u8)
         .expect("ANSI16 palette is non-empty")
 }
@@ -67,7 +77,10 @@ fn rgb_to_ansi256(r: u8, g: u8, b: u8) -> u8 {
 
 fn ansi256_to_rgb(index: u8) -> (u8, u8, u8) {
     match index {
-        0..=15 => ANSI16_RGB[index as usize],
+        0..=15 => {
+            let color = ANSI16_COLOR_TABLE.color(index);
+            (color[0], color[1], color[2])
+        }
         16..=231 => {
             let cube = index - 16;
             let r = cube / 36;
@@ -97,21 +110,21 @@ fn color_distance_squared(a: (u8, u8, u8), b: (u8, u8, u8)) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
-const ANSI16_RGB: [(u8, u8, u8); 16] = [
-    (0x00, 0x00, 0x00),
-    (0xAA, 0x00, 0x00),
-    (0x00, 0xAA, 0x00),
-    (0xAA, 0x55, 0x00),
-    (0x00, 0x00, 0xAA),
-    (0xAA, 0x00, 0xAA),
-    (0x00, 0xAA, 0xAA),
-    (0xAA, 0xAA, 0xAA),
-    (0x55, 0x55, 0x55),
-    (0xFF, 0x55, 0x55),
-    (0x55, 0xFF, 0x55),
-    (0xFF, 0xFF, 0x55),
-    (0x55, 0x55, 0xFF),
-    (0xFF, 0x55, 0xFF),
-    (0x55, 0xFF, 0xFF),
-    (0xFF, 0xFF, 0xFF),
-];
+pub(super) const ANSI16_COLOR_TABLE: ColorTable16 = ColorTable16::new([
+    [0x00, 0x00, 0x00],
+    [0xAA, 0x00, 0x00],
+    [0x00, 0xAA, 0x00],
+    [0xAA, 0x55, 0x00],
+    [0x00, 0x00, 0xAA],
+    [0xAA, 0x00, 0xAA],
+    [0x00, 0xAA, 0xAA],
+    [0xAA, 0xAA, 0xAA],
+    [0x55, 0x55, 0x55],
+    [0xFF, 0x55, 0x55],
+    [0x55, 0xFF, 0x55],
+    [0xFF, 0xFF, 0x55],
+    [0x55, 0x55, 0xFF],
+    [0xFF, 0x55, 0xFF],
+    [0x55, 0xFF, 0xFF],
+    [0xFF, 0xFF, 0xFF],
+]);

@@ -4,7 +4,7 @@ use crate::core::{Cell, Point, Style, Surface, terminal_cell_width};
 
 use super::control::{
     TerminalControl, TerminalControlProfile, write_control_with_profile,
-    write_cursor_position_with_profile, write_style_with_profile,
+    write_cursor_position_with_profile, write_style_with_profile_and_table,
 };
 use super::glyph::write_glyph_with_profile;
 use super::{AnsiBackend, RenderMetrics};
@@ -344,7 +344,13 @@ impl AnsiBackend {
             return Ok(());
         }
 
-        write_style_with_profile(writer, control_profile, self.capabilities, style)?;
+        write_style_with_profile_and_table(
+            writer,
+            control_profile,
+            self.capabilities,
+            style,
+            self.color_table_16,
+        )?;
         writer.metrics.style_writes += 1;
         self.last_style = Some(style);
         Ok(())

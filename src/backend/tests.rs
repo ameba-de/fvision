@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::{Cell, Size};
+use crate::core::{Cell, ColorTable16, Size};
 use std::io::{self, Write};
 use std::time::Duration;
 
@@ -43,7 +43,15 @@ fn render_fixture(
 #[cfg(unix)]
 fn read_backend_event(backend: &mut AnsiBackend) -> TerminalEvent {
     match backend
-        .read_terminal_event_from_stdin(None, false, None)
+        .read_terminal_event_from_stdin(
+            None,
+            false,
+            None,
+            #[cfg(target_os = "linux")]
+            false,
+            #[cfg(target_os = "linux")]
+            None,
+        )
         .unwrap()
     {
         unix::TerminalInputRead::Event(event) => event,
@@ -1869,6 +1877,45 @@ fn terminal_output_color_respects_capability_color_mode() {
     assert_eq!(
         terminal_output_color(TerminalColorMode::Monochrome, Color::Indexed(2)),
         TerminalOutputColor::Default
+    );
+}
+
+#[test]
+fn ansi16_rgb_quantization_uses_the_active_physical_color_table() {
+    let table = ColorTable16::new([
+        [0, 0, 0],
+        [1, 2, 3],
+        [4, 5, 6],
+        [7, 8, 9],
+        [10, 11, 12],
+        [13, 14, 15],
+        [16, 17, 18],
+        [19, 20, 21],
+        [45, 45, 48],
+        [22, 23, 24],
+        [25, 26, 27],
+        [28, 29, 30],
+        [0, 122, 204],
+        [31, 32, 33],
+        [34, 35, 36],
+        [255, 255, 255],
+    ]);
+
+    assert_eq!(
+        color::terminal_output_color_with_table(
+            TerminalColorMode::Ansi16,
+            Color::Rgb(45, 45, 48),
+            table,
+        ),
+        TerminalOutputColor::Ansi16(8)
+    );
+    assert_eq!(
+        color::terminal_output_color_with_table(
+            TerminalColorMode::Ansi16,
+            Color::Rgb(0, 122, 204),
+            table,
+        ),
+        TerminalOutputColor::Ansi16(12)
     );
 }
 

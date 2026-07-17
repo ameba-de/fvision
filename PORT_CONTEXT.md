@@ -6881,3 +6881,17 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `git diff --check`
       - strict validation of the active change and all 15 canonical OpenSpec
         specifications
+
+2026-07-17: Alpine Linux-console/GPM host validation
+    - On Alpine Linux running under UTM's Apple Virtualization backend, runtime
+      detection reports `LinuxConsole` and GPM input reaches the application.
+    - The software mouse cursor is visible and clicking/dragging works, but its
+      motion is slower than the simultaneously visible macOS host cursor.
+    - The same motion mismatch occurs with GPM on the plain Linux console while
+      FVision is not running. UTM's input-capture control does not change it.
+      This isolates the behavior below FVision, in the Apple Virtualization,
+      Linux input, or GPM motion-scaling path; the FVision GPM backend must not
+      compensate for it.
+    - Follow-up host diagnosis should inspect the GPM command line and Linux
+      input-device type, then tune GPM responsiveness if needed. This does not
+      currently block the Linux-console driver validation.
