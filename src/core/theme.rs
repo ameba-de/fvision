@@ -1775,7 +1775,7 @@ impl Theme {
         theme.window.inactive_icon_style = dark_style(DARK_MUTED, DARK_WINDOW);
         theme.window.inactive_title_style = dark_style(DARK_MUTED, DARK_WINDOW);
         theme.window.inactive_content_style = dark_style(DARK_FOREGROUND, DARK_WINDOW);
-        theme.window.dragging_frame_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_WINDOW);
+        theme.window.dragging_frame_style = dark_style(DARK_GREEN, DARK_WINDOW);
         theme.window.dragging_icon_style = dark_style(DARK_GREEN, DARK_WINDOW);
         theme.window.dragging_title_style =
             dark_style(DARK_BRIGHT_FOREGROUND, DARK_WINDOW).with_bold(true);
@@ -1791,7 +1791,7 @@ impl Theme {
         theme.dialog.inactive_icon_style = dark_style(DARK_MUTED, DARK_DIALOG);
         theme.dialog.inactive_title_style = dark_style(DARK_MUTED, DARK_DIALOG);
         theme.dialog.inactive_content_style = dark_style(DARK_FOREGROUND, DARK_DIALOG);
-        theme.dialog.dragging_frame_style = dark_style(DARK_BRIGHT_FOREGROUND, DARK_DIALOG);
+        theme.dialog.dragging_frame_style = dark_style(DARK_GREEN, DARK_DIALOG);
         theme.dialog.dragging_icon_style = dark_style(DARK_GREEN, DARK_DIALOG);
         theme.dialog.dragging_title_style =
             dark_style(DARK_BRIGHT_FOREGROUND, DARK_DIALOG).with_bold(true);
@@ -2016,7 +2016,7 @@ impl Theme {
             inactive_icon_style: dark_style(DARK_MUTED, DARK_SECONDARY_WINDOW),
             inactive_title_style: dark_style(DARK_MUTED, DARK_SECONDARY_WINDOW),
             inactive_content_style: dark_style(DARK_FOREGROUND, DARK_SECONDARY_WINDOW),
-            dragging_frame_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SECONDARY_WINDOW),
+            dragging_frame_style: dark_style(DARK_GREEN, DARK_SECONDARY_WINDOW),
             dragging_icon_style: dark_style(DARK_GREEN, DARK_SECONDARY_WINDOW),
             dragging_title_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SECONDARY_WINDOW)
                 .with_bold(true),
@@ -2042,7 +2042,7 @@ impl Theme {
             inactive_icon_style: dark_style(DARK_MUTED, DARK_ALERT_DIALOG),
             inactive_title_style: dark_style(DARK_MUTED, DARK_ALERT_DIALOG),
             inactive_content_style: dark_style(DARK_FOREGROUND, DARK_ALERT_DIALOG),
-            dragging_frame_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ALERT_DIALOG),
+            dragging_frame_style: dark_style(DARK_GREEN, DARK_ALERT_DIALOG),
             dragging_icon_style: dark_style(DARK_GREEN, DARK_ALERT_DIALOG),
             dragging_title_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ALERT_DIALOG)
                 .with_bold(true),
@@ -2354,9 +2354,9 @@ mod tests {
         Color, ControlThemeContext, ControlThemeSet, DARK_ACCENT, DARK_ACCENT_ACTIVE,
         DARK_ALERT_DIALOG, DARK_BORDER, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG,
         DARK_DISABLED, DARK_FIELD, DARK_FOREGROUND, DARK_GREEN, DARK_HOTKEY, DARK_MUTED,
-        DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW, DARK_WINDOW, FrameTheme,
-        MenuBarTheme, MenuPopupTheme, PaletteFamily, ScrollBarTheme, StatusLineTheme, Style, Theme,
-        ThemeMode, dos_style, palette_color,
+        DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW, DARK_WINDOW, FrameGlyphs,
+        FrameTheme, MenuBarTheme, MenuPopupTheme, PaletteFamily, ScrollBarTheme, StatusLineTheme,
+        Style, Theme, ThemeMode, dos_style, palette_color,
     };
 
     fn assert_achromatic_color(name: &str, color: Color) {
@@ -3035,8 +3035,9 @@ mod tests {
         );
         assert_eq!(
             theme.window.dragging_frame_style,
-            Style::new(DARK_BRIGHT_FOREGROUND, DARK_WINDOW)
+            Style::new(DARK_GREEN, DARK_WINDOW)
         );
+        assert_eq!(theme.window.dragging_glyphs, FrameGlyphs::WINDOW_INACTIVE);
         assert_eq!(
             theme.window.dragging_title_style,
             Style::new(DARK_BRIGHT_FOREGROUND, DARK_WINDOW).with_bold(true)
@@ -3047,8 +3048,9 @@ mod tests {
         );
         assert_eq!(
             theme.dialog.dragging_frame_style,
-            Style::new(DARK_BRIGHT_FOREGROUND, DARK_DIALOG)
+            Style::new(DARK_GREEN, DARK_DIALOG)
         );
+        assert_eq!(theme.dialog.dragging_glyphs, FrameGlyphs::WINDOW_INACTIVE);
         assert_eq!(
             theme.dialog.dragging_title_style,
             Style::new(DARK_BRIGHT_FOREGROUND, DARK_DIALOG).with_bold(true)
@@ -3212,7 +3214,12 @@ mod tests {
         assert_eq!(
             dark.window_frame_theme(PaletteFamily::Secondary)
                 .dragging_frame_style,
-            Style::new(DARK_BRIGHT_FOREGROUND, DARK_SECONDARY_WINDOW)
+            Style::new(DARK_GREEN, DARK_SECONDARY_WINDOW)
+        );
+        assert_eq!(
+            dark.window_frame_theme(PaletteFamily::Secondary)
+                .dragging_glyphs,
+            FrameGlyphs::WINDOW_INACTIVE
         );
         assert_eq!(
             dark.window_frame_theme(PaletteFamily::Secondary)
@@ -3222,6 +3229,16 @@ mod tests {
         assert_eq!(
             dark.dialog_frame_theme(PaletteFamily::Secondary),
             Theme::dark_secondary_dialog_frame()
+        );
+        assert_eq!(
+            dark.dialog_frame_theme(PaletteFamily::Secondary)
+                .dragging_frame_style,
+            Style::new(DARK_GREEN, DARK_ALERT_DIALOG)
+        );
+        assert_eq!(
+            dark.dialog_frame_theme(PaletteFamily::Secondary)
+                .dragging_glyphs,
+            FrameGlyphs::WINDOW_INACTIVE
         );
         assert_eq!(
             dark.window_control_themes(PaletteFamily::Secondary)

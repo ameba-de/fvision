@@ -7109,3 +7109,49 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `openspec/changes/archive/2026-07-18-adapt-freebsd-console-dark-colors`.
       Its `backend-hosts`, `rendering-model`, and `theme-palettes` deltas were
       synced into the canonical specifications before archiving.
+
+2026-07-18: Green dark-mode move/resize frames (OpenSpec apply)
+    - Active OpenSpec change:
+      `openspec/changes/green-dark-drag-frames`.
+    - Dark-mode windows and dialogs now render every border cell in the
+      existing `DARK_GREEN` role while pointer or keyboard move/resize is
+      active. This applies to primary windows, secondary windows, primary
+      dialogs, and alert/secondary dialogs.
+    - The interaction frame remains single-line. Its family-specific
+      background, title, icon, content, and shadow roles are unchanged, and
+      releasing or committing the interaction restores the appropriate
+      active/inactive frame.
+    - No terminal-driver branch was added. Pointer movement, pointer resize,
+      and keyboard move/resize already converge on `Window`'s shared dragging
+      visual state, so changing the four dark `FrameTheme` foreground roles
+      covers rich terminals, Linux console, FreeBSD console, Windows, and
+      custom outputs consistently. Classic and monochrome themes are
+      unchanged.
+    - Theme tests cover the green foreground and single-line glyph family for
+      all four dark frame families. Rendering tests cover pointer entry/exit
+      on a dialog and keyboard entry/commit on a window, including green
+      corner/edge cells, preserved backgrounds, and restored double-line
+      active frames.
+    - Automated validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features` (1009 root
+        tests, 10 `hello_window` tests, 19 build-helper tests, 8 generated
+        fixture tests, and all remaining workspace/example targets)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - strict validation of the active change and all canonical OpenSpec
+        specifications
+      - `git diff --check`
+    - Manual validation in the local rich terminal passed on 2026-07-18: the
+      dark move/resize frame is green and restores normally after the
+      interaction.
+    - Post-archive platform validation remains: repeat on the real FreeBSD
+      console. Its inactive border may remain blue according to the
+      fixed-palette adaptation, but move/resize must be visibly green and must
+      not change frame/content backgrounds. Any host-specific defect found
+      there should be handled as a focused follow-up change.
+    - Archived on 2026-07-18 as
+      `openspec/changes/archive/2026-07-18-green-dark-drag-frames` after
+      syncing its dark move/resize scenario into the canonical
+      `theme-palettes` specification.

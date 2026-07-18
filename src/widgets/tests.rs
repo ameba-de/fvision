@@ -8697,6 +8697,8 @@ fn dark_dialog_dragging_keeps_dialog_background() {
 
     let active_surface = root.render();
     let active_frame = active_surface.get(1, 1).unwrap();
+    assert_eq!(active_frame.symbol, "╔");
+    assert_eq!(active_frame.style.foreground, Color::Rgb(0xFF, 0xFF, 0xFF));
     assert_eq!(active_frame.style.background, Color::Rgb(0x2D, 0x2D, 0x30));
 
     let _ = root.handle_event(&Event::Mouse(MouseEvent::Down {
@@ -8707,11 +8709,30 @@ fn dark_dialog_dragging_keeps_dialog_background() {
     let dragged_frame = dragged_surface.get(1, 1).unwrap();
 
     assert_eq!(dragged_frame.symbol, "┌");
+    assert_eq!(dragged_frame.style.foreground, Color::Rgb(0x89, 0xD1, 0x85));
     assert_eq!(
         dragged_frame.style.background,
         active_frame.style.background
     );
     assert_ne!(dragged_frame.style.background, Color::Rgb(0x26, 0x4F, 0x78));
+    assert_eq!(dragged_surface.get(1, 2).unwrap().symbol, "│");
+    assert_eq!(
+        dragged_surface.get(1, 2).unwrap().style.foreground,
+        Color::Rgb(0x89, 0xD1, 0x85)
+    );
+    assert_eq!(dragged_surface.get(2, 5).unwrap().symbol, "─");
+    assert_eq!(
+        dragged_surface.get(2, 5).unwrap().style.foreground,
+        Color::Rgb(0x89, 0xD1, 0x85)
+    );
+
+    let _ = root.handle_event(&Event::Mouse(MouseEvent::Up {
+        button: MouseButton::Left,
+        position: Point::new(8, 1),
+    }));
+    let released_frame = root.render().get(1, 1).unwrap().clone();
+    assert_eq!(released_frame.symbol, "╔");
+    assert_eq!(released_frame.style, active_frame.style);
 }
 
 #[test]
@@ -8806,13 +8827,28 @@ fn dialog_keyboard_move_does_not_resize_with_shift_arrows() {
 #[test]
 fn keyboard_drag_ctrl_arrows_move_window_in_both_axes() {
     let mut root = Root::new(Rect::new(0, 0, 60, 24));
+    root.set_theme(Theme::dark());
     root.push_child(Window::new(
         WidgetId::new(1),
         "Demo",
         Rect::new(20, 10, 20, 6),
     ));
 
+    let active_frame = root.render().get(20, 10).unwrap().clone();
+    assert_eq!(active_frame.symbol, "╔");
+
     let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let dragging_frame = root.render().get(20, 10).unwrap().clone();
+    assert_eq!(dragging_frame.symbol, "┌");
+    assert_eq!(
+        dragging_frame.style.foreground,
+        Color::Rgb(0x89, 0xD1, 0x85)
+    );
+    assert_eq!(
+        dragging_frame.style.background,
+        active_frame.style.background
+    );
+
     let _ = root.handle_event(&Event::Key(KeyEvent {
         code: KeyCode::Left,
         modifiers: Modifiers {
@@ -8829,6 +8865,14 @@ fn keyboard_drag_ctrl_arrows_move_window_in_both_axes() {
     }));
 
     assert_eq!(root.children[0].bounds(), Rect::new(12, 2, 20, 6));
+
+    let _ = root.handle_event(&Event::Key(KeyEvent {
+        code: KeyCode::Enter,
+        modifiers: Modifiers::default(),
+    }));
+    let committed_frame = root.render().get(12, 2).unwrap().clone();
+    assert_eq!(committed_frame.symbol, "╔");
+    assert_eq!(committed_frame.style, active_frame.style);
 }
 
 #[test]
