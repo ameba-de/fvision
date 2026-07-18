@@ -408,13 +408,39 @@ impl StatusLine {
         help_ctx: HelpContext,
         is_command_enabled: &dyn Fn(CommandId) -> bool,
     ) -> EventResult {
+        self.handle_mouse_event_impl(mouse, bounds, help_ctx, is_command_enabled, false)
+    }
+
+    pub(super) fn handle_filtered_mouse_event(
+        &mut self,
+        mouse: MouseEvent,
+        bounds: Rect,
+        help_ctx: HelpContext,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+    ) -> EventResult {
+        self.handle_mouse_event_impl(mouse, bounds, help_ctx, is_command_enabled, true)
+    }
+
+    fn handle_mouse_event_impl(
+        &mut self,
+        mouse: MouseEvent,
+        bounds: Rect,
+        help_ctx: HelpContext,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+        filter_hit_test: bool,
+    ) -> EventResult {
         match mouse {
             MouseEvent::Down {
                 button: MouseButton::Left,
                 position,
             } => {
-                self.pressed_index =
-                    self.item_index_at(position, bounds, help_ctx, &is_command_enabled);
+                self.pressed_index = self.item_index_at(
+                    position,
+                    bounds,
+                    help_ctx,
+                    &is_command_enabled,
+                    filter_hit_test,
+                );
                 if self.pressed_index.is_some() {
                     EventResult::handled()
                 } else {
@@ -426,15 +452,26 @@ impl StatusLine {
                     return EventResult::ignored();
                 }
 
-                self.pressed_index =
-                    self.item_index_at(position, bounds, help_ctx, &is_command_enabled);
+                self.pressed_index = self.item_index_at(
+                    position,
+                    bounds,
+                    help_ctx,
+                    &is_command_enabled,
+                    filter_hit_test,
+                );
                 EventResult::handled()
             }
             MouseEvent::Up {
                 button: MouseButton::Left,
                 position,
             } => {
-                let released = self.item_index_at(position, bounds, help_ctx, &is_command_enabled);
+                let released = self.item_index_at(
+                    position,
+                    bounds,
+                    help_ctx,
+                    &is_command_enabled,
+                    filter_hit_test,
+                );
                 let pressed = self.pressed_index.take();
                 if let Some(index) = pressed.filter(|index| Some(*index) == released)
                     && let Some(item) = self.active_items(help_ctx).get(index)
@@ -456,12 +493,17 @@ impl StatusLine {
         }
     }
 
+    pub(super) const fn has_pointer_capture(&self) -> bool {
+        self.pressed_index.is_some()
+    }
+
     fn item_index_at(
         &self,
         position: Point,
         bounds: Rect,
         help_ctx: HelpContext,
-        _is_command_enabled: &dyn Fn(CommandId) -> bool,
+        is_command_enabled: &dyn Fn(CommandId) -> bool,
+        filter_hit_test: bool,
     ) -> Option<usize> {
         if !bounds.contains(position) {
             return None;
@@ -470,7 +512,10 @@ impl StatusLine {
         let mut x = bounds.left();
         for (index, item) in self.active_items(help_ctx).iter().enumerate() {
             let width = format!(" {} ", item.display_text()).chars().count() as i32;
-            if position.x >= x && position.x < x + width {
+            if position.x >= x
+                && position.x < x + width
+                && (!filter_hit_test || item.is_effectively_enabled(is_command_enabled))
+            {
                 return Some(index);
             }
             x += width;

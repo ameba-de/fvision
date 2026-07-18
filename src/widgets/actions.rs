@@ -167,6 +167,19 @@ impl Default for CommandPaletteOptions {
     }
 }
 
+/// Controls whether an application shortcut may terminate an active modal flow.
+///
+/// This policy affects shortcut routing only. Static action enablement and the
+/// runtime command context are still honored.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum ModalShortcutPolicy {
+    /// Keep the shortcut confined by active modal execution.
+    #[default]
+    Blocked,
+    /// End the modal flow and return the shortcut's command to application code.
+    Interrupt,
+}
+
 /// Shared command metadata for menu/status/command-palette style surfaces.
 ///
 /// The retained UI still owns actual command dispatch. This type is the
@@ -185,6 +198,7 @@ pub struct CommandAction {
     help_ctx: HelpContext,
     keywords: Vec<String>,
     enabled: bool,
+    modal_shortcut_policy: ModalShortcutPolicy,
 }
 
 impl CommandAction {
@@ -202,6 +216,7 @@ impl CommandAction {
             help_ctx: HC_NO_CONTEXT,
             keywords: Vec::new(),
             enabled: true,
+            modal_shortcut_policy: ModalShortcutPolicy::Blocked,
         }
     }
 
@@ -258,6 +273,12 @@ impl CommandAction {
     #[must_use]
     pub const fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Reports how this action's shortcut behaves during modal execution.
+    #[must_use]
+    pub const fn modal_shortcut_policy(&self) -> ModalShortcutPolicy {
+        self.modal_shortcut_policy
     }
 
     #[must_use]
@@ -369,6 +390,20 @@ impl CommandAction {
         self
     }
 
+    /// Sets how this action's shortcut behaves during modal execution.
+    #[must_use]
+    pub const fn with_modal_shortcut_policy(mut self, policy: ModalShortcutPolicy) -> Self {
+        self.modal_shortcut_policy = policy;
+        self
+    }
+
+    /// Marks this action's shortcut as an interruption of active modal flows.
+    #[must_use]
+    pub const fn interrupts_modal(mut self) -> Self {
+        self.modal_shortcut_policy = ModalShortcutPolicy::Interrupt;
+        self
+    }
+
     #[must_use]
     pub fn command_palette_entry(&self) -> CommandPaletteEntry {
         let mut keywords = self.keywords.clone();
@@ -453,6 +488,9 @@ impl CommandAction {
             self.help_ctx = other.help_ctx;
         }
         self.enabled |= other.enabled;
+        if other.modal_shortcut_policy == ModalShortcutPolicy::Interrupt {
+            self.modal_shortcut_policy = ModalShortcutPolicy::Interrupt;
+        }
         for keyword in other.keywords {
             if !self.keywords.contains(&keyword) {
                 self.keywords.push(keyword);
@@ -501,6 +539,26 @@ impl ActionRegistry {
     #[must_use]
     pub fn action(&self, command: CommandId) -> Option<&CommandAction> {
         self.actions.iter().find(|action| action.command == command)
+    }
+
+    pub(crate) fn command_for_hotkey(
+        &self,
+        key: KeyEvent,
+        modal_interrupt_only: bool,
+    ) -> Option<CommandId> {
+        self.actions.iter().find_map(|action| {
+            (action.enabled
+                && action.hotkey == Some(key)
+                && (!modal_interrupt_only
+                    || action.modal_shortcut_policy == ModalShortcutPolicy::Interrupt))
+                .then_some(action.command)
+        })
+    }
+
+    pub(crate) fn is_enabled_modal_interrupt_command(&self, command: CommandId) -> bool {
+        self.action(command).is_some_and(|action| {
+            action.enabled && action.modal_shortcut_policy == ModalShortcutPolicy::Interrupt
+        })
     }
 
     #[must_use]

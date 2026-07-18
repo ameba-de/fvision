@@ -8,14 +8,14 @@ use std::{
 use crate::{
     core::{
         CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_HIDE, CM_NO, CM_OK,
-        CM_TILE, CM_WINDOW_LIST, CM_YES, Point,
+        CM_TILE, CM_WINDOW_LIST, CM_YES, MouseButton, Point,
     },
     declarative::{
         FormData, FormDataError, FormState, button, checkbox, choice, dialog, input, select,
     },
     driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
     widgets::{
-        ActionRegistry, ButtonRole, ClockView, CommandAction, CommandPaletteEntry, Dialog,
+        ActionRegistry, Button, ButtonRole, ClockView, CommandAction, CommandPaletteEntry, Dialog,
         InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, TimedDialog,
         WidgetId, Window,
     },
@@ -372,6 +372,372 @@ fn resize_updates_application_and_root_bounds() {
 
     assert_eq!(app.bounds(), Rect::new(0, 0, 100, 30));
     assert_eq!(app.root().bounds(), Rect::new(0, 0, 100, 30));
+}
+
+#[test]
+fn installed_action_shortcuts_run_without_a_menu_or_status_surface() {
+    let command = CommandId::new(0x7100);
+    let actions = ActionRegistry::new().with_action(
+        CommandAction::new("Action", command).with_hotkey("Alt+A", KeyEvent::alt('a')),
+    );
+    let mut app =
+        Application::new("fvision", Rect::new(0, 0, 80, 25)).with_action_registry(actions.clone());
+
+    assert_eq!(app.action_registry(), &actions);
+    assert_eq!(
+        app.handle_event(&Event::Key(KeyEvent::alt('a'))),
+        Some(command)
+    );
+}
+
+#[test]
+fn menu_mnemonics_keep_precedence_over_installed_action_shortcuts() {
+    let command = CommandId::new(0x7101);
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25)).with_action_registry(
+        ActionRegistry::new().with_action(
+            CommandAction::new("Action", command).with_hotkey("Alt+F", KeyEvent::alt('f')),
+        ),
+    );
+    app.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
+        "~F~ile",
+        0,
+        vec![MenuItem::new("Item", CommandId::new(0x7102), 0)],
+    )]));
+
+    assert_eq!(app.handle_event(&Event::Key(KeyEvent::alt('f'))), None);
+}
+
+fn modal_with_hotkey_button(
+    dialog_id: WidgetId,
+    button_id: WidgetId,
+    command: CommandId,
+) -> Dialog {
+    Dialog::new(dialog_id, "Modal", Rect::new(10, 5, 30, 8)).with_child(Button::new(
+        button_id,
+        "~Q~ Local",
+        command,
+    ))
+}
+
+#[test]
+fn modal_local_shortcuts_win_when_an_application_action_is_blocked() {
+    let app_command = CommandId::new(0x7110);
+    let local_command = CommandId::new(0x7111);
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25)).with_action_registry(
+        ActionRegistry::new().with_action(
+            CommandAction::new("Quit", app_command).with_hotkey("Alt+Q", KeyEvent::alt('q')),
+        ),
+    );
+    assert!(app.root_mut().begin_modal(
+        modal_with_hotkey_button(WidgetId::new(110), WidgetId::new(111), local_command).into()
+    ));
+
+    assert_eq!(
+        app.handle_event(&Event::Key(KeyEvent::alt('q'))),
+        Some(local_command)
+    );
+}
+
+#[test]
+fn modal_interrupt_shortcuts_precede_modal_local_shortcuts() {
+    let interrupt = CommandId::new(0x7120);
+    let local_command = CommandId::new(0x7121);
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25)).with_action_registry(
+        ActionRegistry::new().with_action(
+            CommandAction::new("Quit", interrupt)
+                .with_hotkey("Alt+Q", KeyEvent::alt('q'))
+                .interrupts_modal(),
+        ),
+    );
+    assert!(app.root_mut().begin_modal(
+        modal_with_hotkey_button(WidgetId::new(120), WidgetId::new(121), local_command).into()
+    ));
+
+    assert_eq!(
+        app.handle_event(&Event::Key(KeyEvent::alt('q'))),
+        Some(interrupt)
+    );
+}
+
+#[test]
+fn disabled_modal_interrupt_shortcuts_fall_back_to_modal_local_routing() {
+    let static_interrupt = CommandId::new(0x7130);
+    let dynamic_interrupt = CommandId::new(0x7131);
+    let local_q = CommandId::new(0x7132);
+    let local_x = CommandId::new(0x7133);
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25)).with_action_registry(
+        ActionRegistry::new()
+            .with_action(
+                CommandAction::new("Static", static_interrupt)
+                    .with_hotkey("Alt+Q", KeyEvent::alt('q'))
+                    .interrupts_modal()
+                    .disabled(),
+            )
+            .with_action(
+                CommandAction::new("Dynamic", dynamic_interrupt)
+                    .with_hotkey("Alt+X", KeyEvent::alt('x'))
+                    .interrupts_modal(),
+            ),
+    );
+    app.root_mut().disable_commands([dynamic_interrupt]);
+    assert!(
+        app.root_mut().begin_modal(
+            Dialog::new(WidgetId::new(130), "Modal", Rect::new(10, 5, 30, 8))
+                .with_child(Button::new(WidgetId::new(131), "~Q~ Local", local_q))
+                .with_child(Button::new(WidgetId::new(132), "~X~ Local", local_x))
+                .into()
+        )
+    );
+
+    assert_eq!(
+        app.handle_event(&Event::Key(KeyEvent::alt('q'))),
+        Some(local_q)
+    );
+    assert_eq!(
+        app.handle_event(&Event::Key(KeyEvent::alt('x'))),
+        Some(local_x)
+    );
+}
+
+#[test]
+fn menu_mnemonics_remain_blocked_while_a_modal_is_active() {
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
+    app.set_menu_bar(MenuBar::new(vec![
+        MenuItem::submenu("~F~ile", 0, vec![]),
+        MenuItem::submenu("Displa~y~", 0, vec![]),
+        MenuItem::submenu("~W~indow", 0, vec![]),
+    ]));
+    let modal_id = WidgetId::new(140);
+    assert!(
+        app.root_mut()
+            .begin_modal(MessageBox::new(modal_id, "Busy", MF_OK_BUTTON).into())
+    );
+
+    for mnemonic in ['f', 'y', 'w'] {
+        assert_eq!(app.handle_event(&Event::Key(KeyEvent::alt(mnemonic))), None);
+        assert_eq!(app.root().modal_child(), Some(modal_id));
+    }
+}
+
+#[test]
+fn modal_interrupt_helpers_return_exact_command_and_restore_focus() {
+    let interrupt = CommandId::new(0x7140);
+    let background_button = WidgetId::new(141);
+    let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25)).with_action_registry(
+        ActionRegistry::new().with_action(
+            CommandAction::new("Quit", interrupt)
+                .with_hotkey("Alt+Q", KeyEvent::alt('q'))
+                .interrupts_modal(),
+        ),
+    );
+    app.root_mut().push_child(
+        Dialog::new(WidgetId::new(142), "Background", Rect::new(2, 2, 30, 8)).with_child(
+            Button::new(background_button, "Button", CommandId::new(0x7141)),
+        ),
+    );
+    app.root_mut().set_focus(background_button);
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+        KeyEvent::alt('q'),
+    )]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .execute_modal_with_drivers(
+            MessageBox::new(WidgetId::new(143), "Busy", MF_OK_BUTTON),
+            &mut input,
+            &mut output,
+        )
+        .expect("interrupt terminates modal execution");
+
+    assert_eq!(result, Some(interrupt));
+    assert_eq!(app.root().modal_child(), None);
+    assert_eq!(app.root().focused(), Some(background_button));
+}
+
+fn app_with_interrupt(command: CommandId) -> Application {
+    Application::new("fvision", Rect::new(0, 0, 80, 25)).with_action_registry(
+        ActionRegistry::new().with_action(
+            CommandAction::new("Quit", command)
+                .with_hotkey("Alt+Q", KeyEvent::alt('q'))
+                .interrupts_modal(),
+        ),
+    )
+}
+
+fn modal_interrupt_input() -> MemoryInputDriver {
+    MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
+        KeyEvent::alt('q'),
+    )]))
+}
+
+#[test]
+fn character_picker_layers_preserve_modal_interrupt_commands() {
+    let interrupt = CommandId::new(0x7150);
+    let mut app = app_with_interrupt(interrupt);
+    let mut input = modal_interrupt_input();
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .special_char_dialog_with_drivers(
+            SpecialCharDialog::new(WidgetId::new(150)),
+            &mut input,
+            &mut output,
+        )
+        .expect("character dialog is interrupted");
+    assert!(matches!(
+        result,
+        SpecialCharDialogResult::Command { command, .. } if command == interrupt
+    ));
+    assert_eq!(app.root().modal_child(), None);
+
+    let mut input = modal_interrupt_input();
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+    let result = app
+        .insert_special_character_with_drivers(
+            SpecialCharDialog::new(WidgetId::new(151)),
+            &mut input,
+            &mut output,
+        )
+        .expect("character insertion helper is interrupted");
+    assert!(matches!(
+        result,
+        InsertSpecialCharacterResult::Command { command, .. } if command == interrupt
+    ));
+    assert_eq!(app.root().modal_child(), None);
+}
+
+#[test]
+fn character_picker_can_be_interrupted_by_clicking_its_status_item() {
+    let interrupt = CommandId::new(0x7151);
+    let mut app = app_with_interrupt(interrupt);
+    let status_def = app.action_registry().status_def(0, u16::MAX, [interrupt]);
+    app.set_status_line(StatusLine::new().with_def(status_def));
+    let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+        Event::Mouse(MouseEvent::Down {
+            button: MouseButton::Left,
+            position: Point::new(1, 24),
+        }),
+        Event::Mouse(MouseEvent::Up {
+            button: MouseButton::Left,
+            position: Point::new(1, 24),
+        }),
+    ]));
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .insert_special_character_with_drivers(
+            SpecialCharDialog::new(WidgetId::new(152)),
+            &mut input,
+            &mut output,
+        )
+        .expect("status item interrupts character picker");
+
+    assert_eq!(result.command(), Some(interrupt));
+    assert_eq!(app.root().modal_child(), None);
+}
+
+#[test]
+fn blocked_or_disabled_status_items_do_not_interrupt_character_picker() {
+    for (command, interrupt, dynamically_disabled) in [
+        (CommandId::new(0x7152), false, false),
+        (CommandId::new(0x7153), true, true),
+    ] {
+        let mut action =
+            CommandAction::new("Quit", command).with_hotkey("Alt+Q", KeyEvent::alt('q'));
+        if interrupt {
+            action = action.interrupts_modal();
+        }
+        let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25))
+            .with_action_registry(ActionRegistry::new().with_action(action));
+        let status_def = app.action_registry().status_def(0, u16::MAX, [command]);
+        app.set_status_line(StatusLine::new().with_def(status_def));
+        if dynamically_disabled {
+            app.root_mut().disable_commands([command]);
+        }
+        let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
+            Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position: Point::new(1, 24),
+            }),
+            Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position: Point::new(1, 24),
+            }),
+            key(KeyCode::Escape),
+        ]));
+        let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+        let result = app
+            .insert_special_character_with_drivers(
+                SpecialCharDialog::new(WidgetId::new(153)),
+                &mut input,
+                &mut output,
+            )
+            .expect("non-interrupting status click remains confined");
+
+        assert_ne!(result.command(), Some(command));
+        assert_eq!(app.root().modal_child(), None);
+    }
+}
+
+#[test]
+fn layered_modal_helpers_preserve_modal_interrupt_commands() {
+    let _cwd_guard = lock_cwd();
+    let interrupt = CommandId::new(0x7160);
+    let mut app = app_with_interrupt(interrupt);
+
+    let mut input = modal_interrupt_input();
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+    let save_result = app
+        .save_as_with_drivers("modal-interrupt.txt", 9, &mut input, &mut output)
+        .expect("save-as helper is interrupted");
+    assert_eq!(save_result.command(), Some(interrupt));
+    assert_eq!(app.root().modal_child(), None);
+
+    let original_directory = std::env::current_dir().expect("current directory");
+    let mut input = modal_interrupt_input();
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+    let select_result = app
+        .select_dir_with_drivers(".", 10, &mut input, &mut output)
+        .expect("select-directory helper is interrupted");
+    assert_eq!(select_result.command(), Some(interrupt));
+    assert_eq!(
+        std::env::current_dir().expect("restored current directory"),
+        original_directory
+    );
+    assert_eq!(app.root().modal_child(), None);
+
+    app.root_mut().push_child(Window::new(
+        WidgetId::new(160),
+        "Window",
+        Rect::new(2, 2, 20, 6),
+    ));
+    let mut input = modal_interrupt_input();
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+    let window_result = app
+        .window_list_with_drivers(&mut input, &mut output)
+        .expect("window-list helper is interrupted");
+    assert_eq!(window_result.command(), Some(interrupt));
+    assert_eq!(app.root().modal_child(), None);
+}
+
+#[test]
+fn transactional_color_helper_restores_theme_before_returning_interrupt() {
+    let interrupt = CommandId::new(0x7170);
+    let mut app = app_with_interrupt(interrupt);
+    let original_theme = Theme::dark();
+    app.set_theme(original_theme);
+    let mut input = modal_interrupt_input();
+    let mut output = MemoryOutputDriver::new(Size::new(80, 25));
+
+    let result = app
+        .edit_colors_with_drivers(&mut input, &mut output)
+        .expect("color helper is interrupted");
+
+    assert_eq!(result.command(), Some(interrupt));
+    assert_eq!(result.theme(), &original_theme);
+    assert_eq!(app.root().theme(), &original_theme);
+    assert_eq!(app.root().modal_child(), None);
 }
 
 #[test]

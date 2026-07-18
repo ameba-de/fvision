@@ -52,7 +52,9 @@ mod visuals;
 mod widget_node;
 mod window;
 
-pub use actions::{ActionRegistry, CommandAction, CommandPaletteOptions, MenuPathItem};
+pub use actions::{
+    ActionRegistry, CommandAction, CommandPaletteOptions, MenuPathItem, ModalShortcutPolicy,
+};
 pub use border_box::{BorderBox, BorderBoxBorder};
 /// Semantic borderless retained layout container.
 pub type Layout = BorderBox;

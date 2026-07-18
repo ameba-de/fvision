@@ -3074,6 +3074,38 @@ impl Root {
     }
 
     pub(super) fn handle_status_line_event(&mut self, event: &Event) -> Option<Option<CommandId>> {
+        self.handle_status_line_event_filtered(event, &|_| true, false)
+    }
+
+    pub(crate) fn handle_modal_interrupt_status_event(
+        &mut self,
+        event: &Event,
+        is_modal_interrupt: &dyn Fn(CommandId) -> bool,
+    ) -> Option<Option<CommandId>> {
+        let Event::Mouse(mouse) = event else {
+            return None;
+        };
+        let pointer_captured = self
+            .status_line
+            .as_ref()
+            .is_some_and(StatusLine::has_pointer_capture);
+        if !pointer_captured
+            && !self
+                .status_line_bounds()
+                .contains(Self::mouse_position(*mouse))
+        {
+            return None;
+        }
+
+        self.handle_status_line_event_filtered(event, is_modal_interrupt, true)
+    }
+
+    fn handle_status_line_event_filtered(
+        &mut self,
+        event: &Event,
+        command_allowed: &dyn Fn(CommandId) -> bool,
+        filter_mouse_hit_test: bool,
+    ) -> Option<Option<CommandId>> {
         let help_ctx = self.current_help_ctx();
         let bounds = self.status_line_bounds();
         let commands = CommandContext::new(
@@ -3088,24 +3120,36 @@ impl Root {
 
         let result = match event {
             Event::Key(key) => status_line.handle_key_event(*key, help_ctx, &|command| {
-                Self::is_command_enabled_for_children(
-                    commands,
-                    children,
-                    focused,
-                    modal_child,
-                    command,
-                )
-            }),
-            Event::Mouse(mouse) => {
-                status_line.handle_mouse_event(*mouse, bounds, help_ctx, &|command| {
-                    Self::is_command_enabled_for_children(
+                command_allowed(command)
+                    && Self::is_command_enabled_for_children(
                         commands,
                         children,
                         focused,
                         modal_child,
                         command,
                     )
-                })
+            }),
+            Event::Mouse(mouse) => {
+                let is_command_enabled = |command| {
+                    command_allowed(command)
+                        && Self::is_command_enabled_for_children(
+                            commands,
+                            children,
+                            focused,
+                            modal_child,
+                            command,
+                        )
+                };
+                if filter_mouse_hit_test {
+                    status_line.handle_filtered_mouse_event(
+                        *mouse,
+                        bounds,
+                        help_ctx,
+                        &is_command_enabled,
+                    )
+                } else {
+                    status_line.handle_mouse_event(*mouse, bounds, help_ctx, &is_command_enabled)
+                }
             }
             _ => EventResult::ignored(),
         };

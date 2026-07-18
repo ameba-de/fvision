@@ -1402,7 +1402,8 @@ fn action_registry_merges_duplicate_action_metadata() {
             .with_status_hint("Open recent file")
             .with_help_ctx(240)
             .with_keywords(["existing", "recent"])
-            .with_enabled(true),
+            .with_enabled(true)
+            .interrupts_modal(),
     );
 
     assert_eq!(registry.actions().len(), 1);
@@ -1427,11 +1428,59 @@ fn action_registry_merges_duplicate_action_metadata() {
         &["existing".to_string(), "recent".to_string()]
     );
     assert!(action.enabled());
+    assert_eq!(
+        action.modal_shortcut_policy(),
+        ModalShortcutPolicy::Interrupt
+    );
 
     let entry = action.command_palette_entry();
     assert_eq!(entry.label(), "Open");
     assert_eq!(entry.full_label(), Some("Primary Open"));
     assert_eq!(entry.hotkey_label(), Some("F4"));
+}
+
+#[test]
+fn action_registry_filters_runtime_hotkeys_by_modal_policy_and_enablement() {
+    let blocked = CommandId::new(735);
+    let interrupt = CommandId::new(736);
+    let disabled = CommandId::new(737);
+    let blocked_key = KeyEvent::alt('b');
+    let interrupt_key = KeyEvent::alt('i');
+    let disabled_key = KeyEvent::alt('d');
+    let registry = ActionRegistry::new()
+        .with_action(CommandAction::new("Blocked", blocked).with_hotkey("Alt+B", blocked_key))
+        .with_action(
+            CommandAction::new("Interrupt", interrupt)
+                .with_hotkey("Alt+I", interrupt_key)
+                .with_modal_shortcut_policy(ModalShortcutPolicy::Interrupt),
+        )
+        .with_action(
+            CommandAction::new("Disabled", disabled)
+                .with_hotkey("Alt+D", disabled_key)
+                .interrupts_modal()
+                .disabled(),
+        );
+
+    assert_eq!(
+        registry
+            .action(blocked)
+            .expect("blocked action exists")
+            .modal_shortcut_policy(),
+        ModalShortcutPolicy::Blocked
+    );
+    assert_eq!(
+        registry.command_for_hotkey(blocked_key, false),
+        Some(blocked)
+    );
+    assert_eq!(registry.command_for_hotkey(blocked_key, true), None);
+    assert_eq!(
+        registry.command_for_hotkey(interrupt_key, true),
+        Some(interrupt)
+    );
+    assert_eq!(registry.command_for_hotkey(disabled_key, false), None);
+    assert!(registry.is_enabled_modal_interrupt_command(interrupt));
+    assert!(!registry.is_enabled_modal_interrupt_command(blocked));
+    assert!(!registry.is_enabled_modal_interrupt_command(disabled));
 }
 
 #[test]

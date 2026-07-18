@@ -6969,3 +6969,48 @@ That will turn the current analysis into a concrete, reviewable code structure.
       console colors restore after leaving the application. Remaining visual
       findings are generic widget/theme issues rather than programmable-console
       palette defects and belong in separate changes.
+
+2026-07-18: modal-interrupt application shortcuts (OpenSpec apply)
+    - OpenSpec change archived after manual keyboard and status-pointer
+      confirmation at
+      `openspec/changes/archive/2026-07-18-modal-interrupt-shortcuts`.
+    - `CommandAction` now carries a public `ModalShortcutPolicy`. Its default is
+      `Blocked`; `interrupts_modal()` or the explicit policy builder opts one
+      registered shortcut into `Interrupt`. Duplicate action metadata retains
+      the stronger interrupt policy, while static and dynamic command
+      enablement remain authoritative.
+    - `Application` can install an `ActionRegistry` as a runtime shortcut source
+      through setter/builder accessors. Outside a modal, retained root routing
+      still runs first so menu mnemonics and widget shortcuts keep precedence.
+      During a modal, only an enabled interrupt action is checked first; all
+      ordinary menu, status, window, and action shortcuts remain confined.
+    - An interrupt ends the nested modal loop and returns its exact command. The
+      modal child is removed and pre-modal focus is restored before outer
+      application handling resumes; no application callback is run re-entrantly
+      inside the modal loop.
+    - The complete specialized-helper audit found command loss in Window List,
+      Save As, Select Directory, and Edit Colors. Their typed/layered results now
+      preserve unrelated commands. Select Directory restores the previous
+      working directory and Edit Colors restores the original theme before
+      bubbling an interrupt. Character selection and insertion already preserve
+      commands and now have explicit regression coverage.
+    - `hello_window` installs one canonical `CM_QUIT` action with `Alt+Q` marked
+      as modal-interrupting. Its status item is derived from the same action,
+      and every modal demo result rebubbles application commands through the
+      ordinary handler. `Alt+F`, `Alt+Y`, and `Alt+W` remain blocked while a
+      modal is active.
+    - Visible status items for enabled interrupt actions also receive a filtered
+      pointer press/drag/release sequence during a modal, so clicking Quit has
+      the same unwind behavior as its key binding. Ordinary and disabled status
+      items remain inert behind the modal. This filtered modal hit test is
+      separate from ordinary status handling, which intentionally retains
+      pressed visual feedback even for a disabled item without firing it.
+    - Automated validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features` (1001 root tests,
+        10 `hello_window` tests, and all workspace/example targets)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - strict validation of `modal-interrupt-shortcuts`
+      - `git diff --check`

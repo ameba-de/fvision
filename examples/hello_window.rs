@@ -3,7 +3,6 @@ use std::path::Path;
 
 use fvision::prelude::*;
 
-const CM_QUIT: CommandId = CommandId::new(2);
 const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
 const CM_DEMO_MESSAGE_BOX: CommandId = CommandId::new(42);
 const CM_DEMO_INPUT_BOX: CommandId = CommandId::new(43);
@@ -135,6 +134,14 @@ fn sample_action(label: &str, command: CommandId, help_ctx: HelpContext) -> Comm
 
 fn demo_actions() -> ActionRegistry {
     ActionRegistry::new()
+        .with_action(
+            CommandAction::new("~Q~uit", CM_QUIT)
+                .with_status_label("~Q~uit")
+                .with_hotkey("Alt+Q", KeyEvent::alt('q'))
+                .with_help_ctx(210)
+                .with_status_hint("Quit the demo")
+                .interrupts_modal(),
+        )
         .with_action(
             sample_action("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226)
                 .with_status_label("~B~ox")
@@ -290,17 +297,7 @@ fn palette_menu_items() -> Vec<MenuItem> {
 }
 
 fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
-    let mut items = vec![StatusItem::new(
-        "~Q~uit",
-        KeyEvent {
-            code: KeyCode::Char('q'),
-            modifiers: Modifiers {
-                alt: true,
-                ..Modifiers::default()
-            },
-        },
-        CM_QUIT,
-    )];
+    let mut items = action_registry.status_items([CM_QUIT]);
     items.extend(action_registry.status_items([CM_DEMO_MESSAGE_BOX]));
     items.extend([
         StatusItem::new(
@@ -1348,11 +1345,22 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     }
     if command == CM_WINDOW_LIST {
         let result = app.window_list_with_drivers(input, output)?;
+        if let WindowListResult::Command(command) = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let message = match &result {
             WindowListResult::Selected(entry) => format!("WindowList selected: {}", entry.title),
             WindowListResult::Cancel => "WindowList canceled".to_string(),
             WindowListResult::Dismissed => "WindowList dismissed".to_string(),
             WindowListResult::NoWindows => "WindowList found no windows".to_string(),
+            WindowListResult::Command(_) => unreachable!("handled above"),
         };
         let _ = app.root_mut().set_status_text(WidgetId::new(35), message);
         return Ok(true);
@@ -1381,6 +1389,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
+        if let MessageBoxResult::Command(command) = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!("MessageBox returned {:?}", result),
@@ -1393,6 +1411,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
+        if let InputBoxResult::Command { command, .. } = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let _ = app
             .root_mut()
             .set_status_text(WidgetId::new(35), format!("InputBox returned {:?}", result));
@@ -1420,6 +1448,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
+        if let FileDialogResult::Command { command, .. } = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let path = result.path();
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
@@ -1433,6 +1471,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     }
     if command == CM_DEMO_SAVE_AS {
         let result = app.save_as_with_drivers("demo.txt", 9, input, output)?;
+        if let SaveAsResult::Command { command, .. } = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let path = result.path();
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
@@ -1446,6 +1494,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     }
     if command == CM_DEMO_CHANGE_DIR {
         let result = app.select_dir_with_drivers(".", 10, input, output)?;
+        if let SelectDirResult::Command { command, .. } = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let directory = result.directory();
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
@@ -1473,6 +1531,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
+        if let ListDialogResult::Command { command, .. } = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let state = result.state();
         let selected_text = state
             .selected
@@ -1492,6 +1560,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     }
     if command == CM_DEMO_COLORS {
         let result = app.edit_colors_with_drivers(input, output)?;
+        if let EditColorsResult::Command { command, .. } = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         if result.accepted() {
             let _ = app
                 .root_mut()
@@ -1509,6 +1587,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
+        if let InsertSpecialCharacterResult::Command { command, .. } = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             match result {
@@ -1548,6 +1636,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             input,
             output,
         )?;
+        if let MessageBoxResult::Command(command) = &result {
+            return handle_demo_command(
+                app,
+                *command,
+                input,
+                output,
+                sample_file_path,
+                fvui_inspection,
+            );
+        }
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!("TimedMessageBox returned {:?}", result),
@@ -1670,6 +1768,7 @@ fn main() -> std::io::Result<()> {
     // across windows, dialogs, and popup menus in one screen.
     app.set_theme(Theme::default());
     let action_registry = demo_actions();
+    app.set_action_registry(action_registry.clone());
     app.set_menu_bar(
         MenuBar::new(vec![
             MenuItem::submenu(

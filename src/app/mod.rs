@@ -599,6 +599,7 @@ pub enum WindowListResult {
     Cancel,
     Dismissed,
     NoWindows,
+    Command(CommandId),
 }
 
 impl WindowListResult {
@@ -606,7 +607,15 @@ impl WindowListResult {
     pub const fn selected(&self) -> Option<&WindowListEntry> {
         match self {
             Self::Selected(entry) => Some(entry),
-            Self::Cancel | Self::Dismissed | Self::NoWindows => None,
+            Self::Cancel | Self::Dismissed | Self::NoWindows | Self::Command(_) => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Selected(_) | Self::Cancel | Self::Dismissed | Self::NoWindows => None,
+            Self::Command(command) => Some(*command),
         }
     }
 }
@@ -711,6 +720,19 @@ pub enum InsertSpecialCharacterResult {
     },
 }
 
+impl InsertSpecialCharacterResult {
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Command { command, .. } => Some(*command),
+            Self::Inserted(_)
+            | Self::AcceptedNotInserted(_)
+            | Self::Cancel(_)
+            | Self::Dismissed(_) => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChDirDialogResult {
     Ok(String),
@@ -740,19 +762,30 @@ impl ChDirDialogResult {
             Self::Command { directory, .. } => directory,
         }
     }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Ok(_) => Some(CM_OK),
+            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Command { command, .. } => Some(*command),
+            Self::Dismissed(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SaveAsResult {
     Saved(String),
     Cancel(String),
+    Command { command: CommandId, path: String },
 }
 
 impl SaveAsResult {
     #[must_use]
     pub fn path(&self) -> &str {
         match self {
-            Self::Saved(path) | Self::Cancel(path) => path,
+            Self::Saved(path) | Self::Cancel(path) | Self::Command { path, .. } => path,
         }
     }
 
@@ -760,12 +793,24 @@ impl SaveAsResult {
     pub const fn saved(&self) -> bool {
         matches!(self, Self::Saved(_))
     }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Command { command, .. } => Some(*command),
+            Self::Saved(_) | Self::Cancel(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SelectDirResult {
     Selected(String),
     Cancel(String),
+    Command {
+        command: CommandId,
+        directory: String,
+    },
 }
 
 impl SelectDirResult {
@@ -773,6 +818,7 @@ impl SelectDirResult {
     pub fn directory(&self) -> &str {
         match self {
             Self::Selected(directory) | Self::Cancel(directory) => directory,
+            Self::Command { directory, .. } => directory,
         }
     }
 
@@ -780,25 +826,42 @@ impl SelectDirResult {
     pub const fn selected(&self) -> bool {
         matches!(self, Self::Selected(_))
     }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Command { command, .. } => Some(*command),
+            Self::Selected(_) | Self::Cancel(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EditColorsResult {
     Accepted(Theme),
     Cancel(Theme),
+    Command { command: CommandId, theme: Theme },
 }
 
 impl EditColorsResult {
     #[must_use]
     pub const fn theme(&self) -> &Theme {
         match self {
-            Self::Accepted(theme) | Self::Cancel(theme) => theme,
+            Self::Accepted(theme) | Self::Cancel(theme) | Self::Command { theme, .. } => theme,
         }
     }
 
     #[must_use]
     pub const fn accepted(&self) -> bool {
         matches!(self, Self::Accepted(_))
+    }
+
+    #[must_use]
+    pub const fn command(&self) -> Option<CommandId> {
+        match self {
+            Self::Command { command, .. } => Some(*command),
+            Self::Accepted(_) | Self::Cancel(_) => None,
+        }
     }
 }
 
@@ -811,6 +874,7 @@ pub struct Application {
     title: String,
     bounds: Rect,
     root: Root,
+    action_registry: ActionRegistry,
     terminal_session_options: TerminalSessionOptions,
     last_mouse_position: Option<Point>,
 }
@@ -822,6 +886,7 @@ impl Application {
             title: title.into(),
             bounds,
             root: Root::new(bounds),
+            action_registry: ActionRegistry::new(),
             terminal_session_options: TerminalSessionOptions::default(),
             last_mouse_position: None,
         }
@@ -844,6 +909,29 @@ impl Application {
 
     pub fn root_mut(&mut self) -> &mut Root {
         &mut self.root
+    }
+
+    /// Returns the application actions used for runtime shortcut routing.
+    #[must_use]
+    pub const fn action_registry(&self) -> &ActionRegistry {
+        &self.action_registry
+    }
+
+    /// Installs application actions as the runtime shortcut source.
+    ///
+    /// Menu and status-line widgets remain presentation surfaces. Installed
+    /// actions can also provide shortcuts without a visible surface, and an
+    /// action marked with [`crate::widgets::ModalShortcutPolicy::Interrupt`]
+    /// may terminate an active modal flow.
+    pub fn set_action_registry(&mut self, actions: ActionRegistry) {
+        self.action_registry = actions;
+    }
+
+    /// Builds the application with actions installed for runtime shortcuts.
+    #[must_use]
+    pub fn with_action_registry(mut self, actions: ActionRegistry) -> Self {
+        self.set_action_registry(actions);
+        self
     }
 
     /// Compiles and atomically mounts one canonical `.fvui` 1.0 request.
@@ -1112,7 +1200,51 @@ impl Application {
     /// Routes an event into the retained tree and returns a command when a
     /// focused widget activates one.
     pub fn handle_event(&mut self, event: &Event) -> Option<CommandId> {
-        self.root.handle_event(event)
+        match self.dispatch_event_with_actions(event) {
+            EventDispatch::Consumed(command) => command,
+            EventDispatch::Continue => None,
+        }
+    }
+
+    fn registered_shortcut_command(
+        &self,
+        event: &Event,
+        modal_interrupt_only: bool,
+    ) -> Option<CommandId> {
+        let Event::Key(key) = event else {
+            return None;
+        };
+        let command = self
+            .action_registry
+            .command_for_hotkey(*key, modal_interrupt_only)?;
+        self.root.is_command_enabled(command).then_some(command)
+    }
+
+    fn dispatch_event_with_actions(&mut self, event: &Event) -> EventDispatch {
+        let modal_active = self.root.modal_child().is_some();
+        if modal_active && let Some(command) = self.registered_shortcut_command(event, true) {
+            return EventDispatch::Consumed(Some(command));
+        }
+        if modal_active {
+            let actions = &self.action_registry;
+            if let Some(command) = self
+                .root
+                .handle_modal_interrupt_status_event(event, &|command| {
+                    actions.is_enabled_modal_interrupt_command(command)
+                })
+            {
+                return EventDispatch::Consumed(command);
+            }
+        }
+
+        let dispatch = self.root.dispatch_event_with_sync(event);
+        if !modal_active
+            && matches!(dispatch, EventDispatch::Continue)
+            && let Some(command) = self.registered_shortcut_command(event, false)
+        {
+            return EventDispatch::Consumed(Some(command));
+        }
+        dispatch
     }
 
     fn inject_typed_text(&mut self, text: &str) -> bool {
@@ -1662,9 +1794,8 @@ impl Application {
             }
             ListDialogResult::Cancel(_) => Ok(WindowListResult::Cancel),
             ListDialogResult::Dismissed(_) => Ok(WindowListResult::Dismissed),
-            ListDialogResult::Help(_) | ListDialogResult::Command { .. } => {
-                Ok(WindowListResult::Dismissed)
-            }
+            ListDialogResult::Help(_) => Ok(WindowListResult::Dismissed),
+            ListDialogResult::Command { command, .. } => Ok(WindowListResult::Command(command)),
         }
     }
 
@@ -2391,6 +2522,9 @@ impl Application {
         .with_help_ctx(HC_SAVE_AS);
         let path = match self.file_dialog_with_drivers(dialog, input, output)? {
             FileDialogResult::Open(path) => path,
+            FileDialogResult::Command { command, path } => {
+                return Ok(SaveAsResult::Command { command, path });
+            }
             result => return Ok(SaveAsResult::Cancel(result.path().to_string())),
         };
         if !Path::new(&path).exists() {
@@ -2413,10 +2547,10 @@ impl Application {
             input,
             output,
         )?;
-        if confirmation == MessageBoxResult::Ok {
-            Ok(SaveAsResult::Saved(path))
-        } else {
-            Ok(SaveAsResult::Cancel(path))
+        match confirmation {
+            MessageBoxResult::Ok => Ok(SaveAsResult::Saved(path)),
+            MessageBoxResult::Command(command) => Ok(SaveAsResult::Command { command, path }),
+            _ => Ok(SaveAsResult::Cancel(path)),
         }
     }
 
@@ -2490,6 +2624,10 @@ impl Application {
                 .with_directory(&seed);
             let directory = match self.ch_dir_dialog_with_drivers(dialog, input, output)? {
                 ChDirDialogResult::Ok(directory) => directory,
+                ChDirDialogResult::Command { command, directory } => {
+                    let _ = std::env::set_current_dir(&old_directory);
+                    return Ok(SelectDirResult::Command { command, directory });
+                }
                 result => {
                     let _ = std::env::set_current_dir(&old_directory);
                     return Ok(SelectDirResult::Cancel(result.directory().to_string()));
@@ -2511,7 +2649,7 @@ impl Application {
                 ));
             }
 
-            let _ = self.message_box_with_drivers(
+            let message_result = self.message_box_with_drivers(
                 MessageBox::new(
                     WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID),
                     captions.invalid_directory_message.clone(),
@@ -2522,6 +2660,10 @@ impl Application {
                 input,
                 output,
             )?;
+            if let MessageBoxResult::Command(command) = message_result {
+                let _ = std::env::set_current_dir(&old_directory);
+                return Ok(SelectDirResult::Command { command, directory });
+            }
             seed = directory;
             let _ = std::env::set_current_dir(&old_directory);
         }
@@ -2601,7 +2743,14 @@ impl Application {
                     self.set_theme(original_theme);
                     return Ok(EditColorsResult::Cancel(original_theme));
                 }
-                Some(_) => {}
+                Some(command) => {
+                    let _ = self.root.end_modal(child_id);
+                    self.set_theme(original_theme);
+                    return Ok(EditColorsResult::Command {
+                        command,
+                        theme: original_theme,
+                    });
+                }
             }
         }
     }
@@ -2692,7 +2841,7 @@ impl Application {
                 self.last_mouse_position = Some(mouse_event_position(mouse));
             }
 
-            match self.root.dispatch_event_with_sync(&event) {
+            match self.dispatch_event_with_actions(&event) {
                 EventDispatch::Consumed(Some(command)) => {
                     if stop_on_command(command) {
                         return Ok(Some(command));
