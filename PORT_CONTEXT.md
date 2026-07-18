@@ -6895,3 +6895,55 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - Follow-up host diagnosis should inspect the GPM command line and Linux
       input-device type, then tune GPM responsiveness if needed. This does not
       currently block the Linux-console driver validation.
+
+2026-07-17: programmable-console palette stabilization (OpenSpec apply)
+    - Active OpenSpec change:
+      `openspec/changes/stabilize-programmable-console-palettes`.
+    - `ColorTable16` is always logical ANSI order: black, red, green,
+      yellow, blue, magenta, cyan, white, then the eight bright slots.
+      Linux palette controls use that order directly. Only the Windows native
+      adapter converts to VGA attribute-bit order.
+    - The incorrect Linux ANSI/VGA `GIO_CMAP`/`PIO_CMAP` byte permutation was
+      removed. `GIO_CMAP` remains an optional read-only source for the
+      configured default logical table.
+    - Linux no longer calls `PIO_CMAP`, which changes kernel defaults and all
+      allocated virtual consoles. A Linux-console output session now writes
+      one buffered set of console-local `OSC P n rrggbb` controls when a
+      custom table becomes active and `OSC R` when returning to a normal theme
+      or tearing down. Repeated requests are no-ops; failed activation attempts
+      a reset and makes quantization fall back to the discovered/default table.
+    - The dark 16-color gamut now dedicates exact physical slots to dark field,
+      dialog gray, muted/comment gray, normal/bright text, selection/accent,
+      keyword purple, type cyan, warm string, number green, warning red,
+      function yellow, and blue. Comments no longer quantize to the warm
+      string color.
+    - Linux `SGR 1` and Windows foreground intensity can silently change slot
+      `n` into slot `n+8`. While a programmable custom table is active, both
+      constrained renderers therefore preserve the quantized logical slot
+      instead of allowing bold emphasis to select an unrelated semantic color.
+    - Windows native output now captures the exact original native color
+      table, converts logical theme tables only at the Win32 boundary,
+      quantizes RGB against the table actually installed, invalidates retained
+      output after transitions, and restores the captured native table exactly.
+      Windows VT output remains on the ordinary ANSI/truecolor path.
+    - Automatic ANSI terminals, the FreeBSD console, wasm/custom drivers, and
+      embedded/LCD outputs may continue to ignore the optional surface table
+      hint; no terminal API leaked into their contract.
+    - Automated validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features` (987 root tests
+        plus workspace/example tests)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - `cargo run -p fvision-fvui-build-example --quiet`
+      - `cargo check --workspace --all-targets --target
+        x86_64-unknown-linux-musl` (only the pre-existing `libc::time_t`
+        deprecation warning)
+      - `cargo check --workspace --all-targets --target
+        x86_64-pc-windows-gnu` (successful; dormant cross-target warnings only)
+      - warning-denied wasm workspace and custom-driver checks
+      - `git diff --check`
+    - Still required before archiving: on the real Alpine Linux console,
+      inspect dark, classic TurboVision, and monochrome modes; switch repeatedly
+      among them; then exit and confirm that shell/console colors are restored.

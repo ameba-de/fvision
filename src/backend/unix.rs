@@ -3,7 +3,7 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 use crate::core::ColorTable16;
 use crate::{
     core::{Event, KeyCode, KeyEvent, Modifiers, Point, Size, Surface},
@@ -140,18 +140,18 @@ pub(super) struct AutowrapGuard {
 #[cfg(target_os = "linux")]
 #[derive(Debug)]
 pub(super) struct LinuxConsolePaletteGuard {
-    fd: libc::c_int,
-    original: ColorTable16,
-    current: ColorTable16,
+    state: LinuxConsolePaletteState,
 }
 
 #[cfg(target_os = "linux")]
 const GIO_CMAP: libc::c_ulong = 0x4B70;
-#[cfg(target_os = "linux")]
-const PIO_CMAP: libc::c_ulong = 0x4B71;
-#[cfg(target_os = "linux")]
-const LINUX_VGA_PALETTE_INDEX_BY_ANSI: [usize; 16] =
-    [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15];
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug)]
+struct LinuxConsolePaletteState {
+    default: ColorTable16,
+    active_custom: Option<ColorTable16>,
+}
 
 #[derive(Debug)]
 pub(super) struct ResizeSignalGuard {
@@ -250,25 +250,64 @@ impl LinuxConsolePaletteGuard {
         let mut bytes = [0_u8; 48];
         // SAFETY: `bytes` provides the 48 writable bytes required by GIO_CMAP
         // and `fd` was validated as the active terminal output descriptor.
-        if unsafe { libc::ioctl(fd, GIO_CMAP as _, bytes.as_mut_ptr()) } < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let original = color_table_from_linux_cmap(bytes);
+        let default = if unsafe { libc::ioctl(fd, GIO_CMAP as _, bytes.as_mut_ptr()) } < 0 {
+            super::color::ANSI16_COLOR_TABLE
+        } else {
+            color_table_from_linux_cmap(bytes)
+        };
         Ok(Self {
-            fd,
-            original,
-            current: original,
+            state: LinuxConsolePaletteState {
+                default,
+                active_custom: None,
+            },
         })
     }
 
-    fn apply(&mut self, requested: Option<ColorTable16>) -> io::Result<ColorTable16> {
-        let requested = requested.unwrap_or(self.original);
-        if requested == self.current {
-            return Ok(self.current);
+    fn apply<W: Write>(
+        &mut self,
+        requested: Option<ColorTable16>,
+        writer: &mut W,
+    ) -> io::Result<ColorTable16> {
+        self.state.apply(requested, writer)
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl LinuxConsolePaletteState {
+    fn active_table(&self) -> ColorTable16 {
+        self.active_custom.unwrap_or(self.default)
+    }
+
+    fn apply<W: Write>(
+        &mut self,
+        requested: Option<ColorTable16>,
+        writer: &mut W,
+    ) -> io::Result<ColorTable16> {
+        if requested == self.active_custom {
+            return Ok(self.active_table());
         }
-        set_linux_console_color_table(self.fd, requested)?;
-        self.current = requested;
-        Ok(self.current)
+
+        let command = linux_console_palette_command(requested);
+        if let Err(error) = writer.write_all(&command).and_then(|_| writer.flush()) {
+            let _ = writer
+                .write_all(linux_console_palette_command(None).as_slice())
+                .and_then(|_| writer.flush());
+            self.active_custom = None;
+            return Err(error);
+        }
+
+        self.active_custom = requested;
+        Ok(self.active_table())
+    }
+
+    fn reset<W: Write>(&mut self, writer: &mut W) -> io::Result<()> {
+        if self.active_custom.is_none() {
+            return Ok(());
+        }
+        writer.write_all(linux_console_palette_command(None).as_slice())?;
+        writer.flush()?;
+        self.active_custom = None;
+        Ok(())
     }
 }
 
@@ -354,39 +393,44 @@ impl Drop for AutowrapGuard {
 #[cfg(target_os = "linux")]
 impl Drop for LinuxConsolePaletteGuard {
     fn drop(&mut self) {
-        if self.current != self.original {
-            let _ = set_linux_console_color_table(self.fd, self.original);
+        let stdout = io::stdout();
+        let mut handle = stdout.lock();
+        let _ = self.state.reset(&mut handle);
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_console_palette_command(table: Option<ColorTable16>) -> Vec<u8> {
+    let Some(table) = table else {
+        return b"\x1b]R".to_vec();
+    };
+    let mut command = Vec::with_capacity(16 * 10);
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    for (index, [red, green, blue]) in table.colors().into_iter().enumerate() {
+        command.extend_from_slice(b"\x1b]P");
+        command.push(HEX[index]);
+        for channel in [red, green, blue] {
+            command.push(HEX[usize::from(channel >> 4)]);
+            command.push(HEX[usize::from(channel & 0x0f)]);
         }
     }
+    command
 }
 
-#[cfg(target_os = "linux")]
-fn set_linux_console_color_table(fd: libc::c_int, table: ColorTable16) -> io::Result<()> {
-    let bytes = color_table_to_linux_cmap(table);
-    // SAFETY: `bytes` provides the 48 readable bytes required by PIO_CMAP and
-    // remains alive for the duration of the ioctl call.
-    if unsafe { libc::ioctl(fd, PIO_CMAP as _, bytes.as_ptr()) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
+#[cfg(test)]
 fn color_table_to_linux_cmap(table: ColorTable16) -> [u8; 48] {
     let mut bytes = [0_u8; 48];
-    for (ansi_index, color) in table.colors().iter().enumerate() {
-        let vga_index = LINUX_VGA_PALETTE_INDEX_BY_ANSI[ansi_index];
-        bytes[vga_index * 3..vga_index * 3 + 3].copy_from_slice(color);
+    for (index, color) in table.colors().iter().enumerate() {
+        bytes[index * 3..index * 3 + 3].copy_from_slice(color);
     }
     bytes
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 fn color_table_from_linux_cmap(bytes: [u8; 48]) -> ColorTable16 {
     let mut colors = [[0_u8; 3]; 16];
-    for (ansi_index, color) in colors.iter_mut().enumerate() {
-        let vga_index = LINUX_VGA_PALETTE_INDEX_BY_ANSI[ansi_index];
-        color.copy_from_slice(&bytes[vga_index * 3..vga_index * 3 + 3]);
+    for (index, color) in colors.iter_mut().enumerate() {
+        color.copy_from_slice(&bytes[index * 3..index * 3 + 3]);
     }
     ColorTable16::new(colors)
 }
@@ -1031,20 +1075,17 @@ impl AnsiOutputSession {
         &mut self,
         capabilities: TerminalCapabilities,
         requested: Option<ColorTable16>,
-    ) -> io::Result<Option<ColorTable16>> {
+        writer: &mut impl Write,
+    ) -> io::Result<Option<(ColorTable16, bool)>> {
         if capabilities.family != TerminalFamily::LinuxConsole {
             return Ok(None);
         }
         let Some(palette) = self.linux_console_palette.as_mut() else {
             return Ok(None);
         };
-        match palette.apply(requested) {
-            Ok(table) => Ok(Some(table)),
-            Err(_) => {
-                let original = palette.original;
-                self.linux_console_palette.take();
-                Ok(Some(original))
-            }
+        match palette.apply(requested, writer) {
+            Ok(table) => Ok(Some((table, requested.is_some()))),
+            Err(_) => Ok(Some((palette.state.default, false))),
         }
     }
 
@@ -2017,16 +2058,18 @@ impl OutputDriver for AnsiOutputDriver {
     }
 
     fn render(&mut self, surface: &Surface, cursor_position: Option<Point>) -> io::Result<()> {
-        #[cfg(target_os = "linux")]
-        if let Some(color_table) = self
-            .platform
-            .apply_color_table_16(self.capabilities, surface.color_table_16())?
-        {
-            self.backend.set_color_table_16(color_table);
-        }
         let stdout = io::stdout();
         let handle = stdout.lock();
         let mut handle = io::BufWriter::new(handle);
+        #[cfg(target_os = "linux")]
+        if let Some((color_table, preserve_ansi16_slots)) = self.platform.apply_color_table_16(
+            self.capabilities,
+            surface.color_table_16(),
+            &mut handle,
+        )? {
+            self.backend
+                .set_color_table_16(color_table, preserve_ansi16_slots);
+        }
         self.backend
             .render_to(&mut handle, surface, cursor_position)
     }
@@ -2042,7 +2085,6 @@ mod tests {
         driver::{TerminalCapabilities, TerminalEvent, TerminalSessionOptions},
     };
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn linux_console_cmap_conversion_round_trips_all_sixteen_colors() {
         let table = crate::core::ColorTable16::new(std::array::from_fn(|index| {
@@ -2050,10 +2092,82 @@ mod tests {
         }));
         let cmap = super::color_table_to_linux_cmap(table);
 
-        assert_eq!(&cmap[3..6], &[4, 20, 36]);
-        assert_eq!(&cmap[12..15], &[1, 17, 33]);
+        assert_eq!(&cmap[3..6], &[1, 17, 33]);
+        assert_eq!(&cmap[12..15], &[4, 20, 36]);
 
         assert_eq!(super::color_table_from_linux_cmap(cmap), table);
+    }
+
+    #[test]
+    fn linux_console_palette_sequences_use_logical_ansi_order() {
+        let table = crate::core::ColorTable16::new(std::array::from_fn(|index| {
+            [index as u8, index as u8 + 16, index as u8 + 32]
+        }));
+        let command = super::linux_console_palette_command(Some(table));
+
+        assert!(command.starts_with(b"\x1b]P0001020"));
+        assert!(command.windows(10).any(|part| part == b"\x1b]P4041424"));
+        assert!(command.ends_with(b"\x1b]Pf0f1f2f"));
+        assert_eq!(super::linux_console_palette_command(None), b"\x1b]R");
+    }
+
+    #[test]
+    fn linux_console_palette_state_noops_and_resets_to_default() {
+        let default = super::super::color::ANSI16_COLOR_TABLE;
+        let custom = crate::core::ColorTable16::new([[0x23, 0x45, 0x67]; 16]);
+        let mut state = super::LinuxConsolePaletteState {
+            default,
+            active_custom: None,
+        };
+        let mut output = Vec::new();
+
+        assert_eq!(state.apply(Some(custom), &mut output).unwrap(), custom);
+        let activation_len = output.len();
+        assert_eq!(state.apply(Some(custom), &mut output).unwrap(), custom);
+        assert_eq!(output.len(), activation_len);
+        assert_eq!(state.apply(None, &mut output).unwrap(), default);
+        assert!(output.ends_with(b"\x1b]R"));
+        let reset_len = output.len();
+        state.reset(&mut output).unwrap();
+        assert_eq!(output.len(), reset_len);
+    }
+
+    #[test]
+    fn linux_console_palette_activation_failure_falls_back_and_resets() {
+        struct FailOnce {
+            failed: bool,
+            output: Vec<u8>,
+        }
+
+        impl std::io::Write for FailOnce {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                if !self.failed {
+                    self.failed = true;
+                    return Err(std::io::Error::other("intentional palette failure"));
+                }
+                self.output.extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let default = super::super::color::ANSI16_COLOR_TABLE;
+        let custom = crate::core::ColorTable16::new([[0x23, 0x45, 0x67]; 16]);
+        let mut state = super::LinuxConsolePaletteState {
+            default,
+            active_custom: None,
+        };
+        let mut writer = FailOnce {
+            failed: false,
+            output: Vec::new(),
+        };
+
+        assert!(state.apply(Some(custom), &mut writer).is_err());
+        assert_eq!(state.active_table(), default);
+        assert_eq!(writer.output, b"\x1b]R");
     }
 
     #[test]

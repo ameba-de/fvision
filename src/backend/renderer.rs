@@ -350,6 +350,7 @@ impl AnsiBackend {
             self.capabilities,
             style,
             self.color_table_16,
+            self.preserve_ansi16_slots,
         )?;
         writer.metrics.style_writes += 1;
         self.last_style = Some(style);

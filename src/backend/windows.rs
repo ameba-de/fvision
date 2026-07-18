@@ -30,12 +30,12 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 
 use crate::core::{
-    Color, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Size, Style,
-    Surface,
+    Color, ColorTable16, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Size,
+    Style, Surface,
 };
 use crate::driver::{InputDriver, OutputDriver};
 
-use super::color::{TerminalOutputColor, terminal_output_color};
+use super::color::{ANSI16_COLOR_TABLE, TerminalOutputColor, terminal_output_color_with_table};
 use super::control::write_full_terminal_reset_with_profile;
 use super::glyph::one_code_unit_cell_glyph;
 use super::{
@@ -52,27 +52,52 @@ const VK_0: u16 = b'0' as u16;
 const VK_9: u16 = b'9' as u16;
 const VK_A: u16 = b'A' as u16;
 const VK_Z: u16 = b'Z' as u16;
-const FV_NATIVE_COLOR_TABLE: [COLORREF; 16] = [
-    colorref(0x00, 0x00, 0x00),
-    colorref(0x00, 0x00, 0xAA),
-    colorref(0x00, 0xAA, 0x00),
-    colorref(0x00, 0xAA, 0xAA),
-    colorref(0xAA, 0x00, 0x00),
-    colorref(0xAA, 0x00, 0xAA),
-    colorref(0xAA, 0x55, 0x00),
-    colorref(0xAA, 0xAA, 0xAA),
-    colorref(0x55, 0x55, 0x55),
-    colorref(0x55, 0x55, 0xFF),
-    colorref(0x55, 0xFF, 0x55),
-    colorref(0x55, 0xFF, 0xFF),
-    colorref(0xFF, 0x55, 0x55),
-    colorref(0xFF, 0x55, 0xFF),
-    colorref(0xFF, 0xFF, 0x55),
-    colorref(0xFF, 0xFF, 0xFF),
-];
+const WINDOWS_NATIVE_INDEX_BY_ANSI: [usize; 16] =
+    [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15];
+#[cfg(test)]
+const FV_NATIVE_COLOR_TABLE: [COLORREF; 16] =
+    logical_color_table_to_windows_native(ANSI16_COLOR_TABLE);
 
 const fn colorref(red: u8, green: u8, blue: u8) -> COLORREF {
     red as COLORREF | ((green as COLORREF) << 8) | ((blue as COLORREF) << 16)
+}
+
+const fn logical_color_table_to_windows_native(table: ColorTable16) -> [COLORREF; 16] {
+    let logical = table.colors();
+    let mut native = [0; 16];
+    let mut index = 0;
+    while index < 16 {
+        let [red, green, blue] = logical[index];
+        native[WINDOWS_NATIVE_INDEX_BY_ANSI[index]] = colorref(red, green, blue);
+        index += 1;
+    }
+    native
+}
+
+const fn windows_native_to_logical_color_table(native: [COLORREF; 16]) -> ColorTable16 {
+    let mut logical = [[0; 3]; 16];
+    let mut index = 0;
+    while index < 16 {
+        let color = native[WINDOWS_NATIVE_INDEX_BY_ANSI[index]];
+        logical[index] = [color as u8, (color >> 8) as u8, (color >> 16) as u8];
+        index += 1;
+    }
+    ColorTable16::new(logical)
+}
+
+fn windows_palette_target(
+    original_native: [COLORREF; 16],
+    requested: Option<ColorTable16>,
+) -> (ColorTable16, [COLORREF; 16], bool) {
+    if let Some(table) = requested {
+        (table, logical_color_table_to_windows_native(table), true)
+    } else {
+        (
+            windows_native_to_logical_color_table(original_native),
+            original_native,
+            false,
+        )
+    }
 }
 
 #[derive(Debug, Default)]
@@ -92,11 +117,13 @@ pub(super) struct WindowsInputSession {
     options: TerminalSessionOptions,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct WindowsOutputSession {
     mode: Option<ConsoleModeGuard>,
     cursor: Option<ConsoleCursorGuard>,
     palette: Option<ConsolePaletteGuard>,
+    color_table_16: ColorTable16,
+    custom_color_table_active: bool,
     last_surface: Option<Surface>,
     options: TerminalSessionOptions,
     nesting: usize,
@@ -125,6 +152,9 @@ struct ConsoleCursorGuard {
 struct ConsolePaletteGuard {
     handle: HANDLE,
     original_table: [COLORREF; 16],
+    current_table: [COLORREF; 16],
+    current_logical_table: ColorTable16,
+    custom_active: bool,
 }
 
 impl fmt::Debug for ConsoleCursorGuard {
@@ -143,7 +173,14 @@ impl fmt::Debug for ConsolePaletteGuard {
         formatter
             .debug_struct("ConsolePaletteGuard")
             .field("handle", &self.handle)
+            .field("custom_active", &self.custom_active)
             .finish_non_exhaustive()
+    }
+}
+
+impl Default for WindowsOutputSession {
+    fn default() -> Self {
+        Self::with_options(TerminalSessionOptions::default())
     }
 }
 
@@ -330,6 +367,8 @@ impl WindowsOutputSession {
             mode: None,
             cursor: None,
             palette: None,
+            color_table_16: ANSI16_COLOR_TABLE,
+            custom_color_table_active: false,
             last_surface: None,
             options,
             nesting: 0,
@@ -347,6 +386,9 @@ impl WindowsOutputSession {
         }
         self.mode = Some(ConsoleModeGuard::new_output_native()?);
         self.palette = ConsolePaletteGuard::new().ok();
+        if let Some(palette) = self.palette.as_ref() {
+            self.color_table_16 = palette.current_logical_table;
+        }
         self.cursor = Some(ConsoleCursorGuard::new()?);
         self.nesting = 1;
         Ok(())
@@ -360,6 +402,9 @@ impl WindowsOutputSession {
         self.nesting = 0;
         self.cursor.take();
         self.palette.take();
+        self.color_table_16 = ANSI16_COLOR_TABLE;
+        self.custom_color_table_active = false;
+        self.last_surface = None;
         self.mode.take();
     }
 
@@ -389,12 +434,29 @@ impl WindowsOutputSession {
         surface: &Surface,
         cursor_position: Option<Point>,
     ) -> io::Result<()> {
+        let (color_table_16, custom_active) = if let Some(palette) = self.palette.as_mut() {
+            match palette.apply(surface.color_table_16()) {
+                Ok(resolved) => resolved,
+                Err(_) => {
+                    let _ = palette.apply(None);
+                    (palette.current_logical_table, palette.custom_active)
+                }
+            }
+        } else {
+            (ANSI16_COLOR_TABLE, false)
+        };
+        if self.color_table_16 != color_table_16 || self.custom_color_table_active != custom_active
+        {
+            self.color_table_16 = color_table_16;
+            self.custom_color_table_active = custom_active;
+            self.last_surface = None;
+        }
         if self.last_surface.as_ref() == Some(surface) {
             set_native_cursor(cursor_position)?;
             return Ok(());
         }
 
-        write_surface_native(surface)?;
+        write_surface_native(surface, self.color_table_16, self.custom_color_table_active)?;
         set_native_cursor(cursor_position)?;
         self.last_surface = Some(surface.clone());
         Ok(())
@@ -638,19 +700,38 @@ impl Drop for ConsoleCursorGuard {
 impl ConsolePaletteGuard {
     fn new() -> io::Result<Self> {
         let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
-        let mut info = console_screen_buffer_info_ex(handle)?;
+        let info = console_screen_buffer_info_ex(handle)?;
         let original_table = info.ColorTable;
-        info.ColorTable = FV_NATIVE_COLOR_TABLE;
-        set_console_screen_buffer_info_ex(handle, &info)?;
+        let original_logical_table = windows_native_to_logical_color_table(original_table);
         Ok(Self {
             handle,
             original_table,
+            current_table: original_table,
+            current_logical_table: original_logical_table,
+            custom_active: false,
         })
+    }
+
+    fn apply(&mut self, requested: Option<ColorTable16>) -> io::Result<(ColorTable16, bool)> {
+        let (logical, native, custom_active) =
+            windows_palette_target(self.original_table, requested);
+        if native != self.current_table {
+            let mut info = console_screen_buffer_info_ex(self.handle)?;
+            info.ColorTable = native;
+            set_console_screen_buffer_info_ex(self.handle, &info)?;
+            self.current_table = native;
+        }
+        self.current_logical_table = logical;
+        self.custom_active = custom_active;
+        Ok((logical, custom_active))
     }
 }
 
 impl Drop for ConsolePaletteGuard {
     fn drop(&mut self) {
+        if self.current_table == self.original_table {
+            return;
+        }
         let Ok(mut info) = console_screen_buffer_info_ex(self.handle) else {
             return;
         };
@@ -820,14 +901,23 @@ fn query_console_size() -> io::Result<Size> {
     ))
 }
 
-fn write_surface_native(surface: &Surface) -> io::Result<()> {
+fn write_surface_native(
+    surface: &Surface,
+    color_table_16: ColorTable16,
+    preserve_ansi16_slots: bool,
+) -> io::Result<()> {
     let handle = std_handle(STD_OUTPUT_HANDLE, "stdout")?;
     let info = console_screen_buffer_info()?;
     let size = surface.size();
     let mut cells = Vec::with_capacity(size.width as usize * size.height as usize);
     for row in surface.rows() {
         for cell in row {
-            cells.push(char_info_for_cell(&cell.symbol, cell.style));
+            cells.push(char_info_for_cell(
+                &cell.symbol,
+                cell.style,
+                color_table_16,
+                preserve_ansi16_slots,
+            ));
         }
     }
 
@@ -855,24 +945,34 @@ fn write_surface_native(surface: &Surface) -> io::Result<()> {
     Ok(())
 }
 
-fn char_info_for_cell(symbol: &str, style: Style) -> CHAR_INFO {
+fn char_info_for_cell(
+    symbol: &str,
+    style: Style,
+    color_table_16: ColorTable16,
+    preserve_ansi16_slots: bool,
+) -> CHAR_INFO {
     CHAR_INFO {
         Char: CHAR_INFO_0 {
             UnicodeChar: one_code_unit_cell_glyph(symbol) as u16,
         },
-        Attributes: attributes_for_style(style),
+        Attributes: attributes_for_style(style, color_table_16, preserve_ansi16_slots),
     }
 }
 
-fn attributes_for_style(style: Style) -> u16 {
+fn attributes_for_style(
+    style: Style,
+    color_table_16: ColorTable16,
+    preserve_ansi16_slots: bool,
+) -> u16 {
     let mut foreground = style.foreground;
     let mut background = style.background;
     if style.reverse {
         mem::swap(&mut foreground, &mut background);
     }
 
-    let mut attributes = color_attribute(foreground, false) | color_attribute(background, true);
-    if style.bold {
+    let mut attributes = color_attribute(foreground, false, color_table_16)
+        | color_attribute(background, true, color_table_16);
+    if style.bold && !preserve_ansi16_slots {
         attributes |= FOREGROUND_INTENSITY;
     }
     if style.underline {
@@ -885,18 +985,19 @@ fn attributes_for_style(style: Style) -> u16 {
     }
 }
 
-fn color_attribute(color: Color, background: bool) -> u16 {
-    let index = match terminal_output_color(TerminalColorMode::Ansi16, color) {
-        TerminalOutputColor::Default => {
-            return if background {
-                0
-            } else {
-                DEFAULT_NATIVE_ATTRIBUTES
-            };
-        }
-        TerminalOutputColor::Ansi16(index) => index,
-        TerminalOutputColor::Ansi256(_) | TerminalOutputColor::Rgb(_, _, _) => unreachable!(),
-    };
+fn color_attribute(color: Color, background: bool, color_table_16: ColorTable16) -> u16 {
+    let index =
+        match terminal_output_color_with_table(TerminalColorMode::Ansi16, color, color_table_16) {
+            TerminalOutputColor::Default => {
+                return if background {
+                    0
+                } else {
+                    DEFAULT_NATIVE_ATTRIBUTES
+                };
+            }
+            TerminalOutputColor::Ansi16(index) => index,
+            TerminalOutputColor::Ansi256(_) | TerminalOutputColor::Rgb(_, _, _) => unreachable!(),
+        };
     let mut attributes = 0;
     let low = index & 0b0111;
     if low & 0b0001 != 0 {
@@ -1097,25 +1198,26 @@ mod tests {
 
     #[test]
     fn native_char_info_uses_one_code_unit_policy() {
-        let plain = char_info_for_cell("A", Style::default());
+        let plain = char_info_for_cell("A", Style::default(), ANSI16_COLOR_TABLE, false);
         assert_eq!(unicode_char(&plain), b'A' as u16);
 
-        let line = char_info_for_cell("┌", Style::default());
+        let line = char_info_for_cell("┌", Style::default(), ANSI16_COLOR_TABLE, false);
         assert_eq!(unicode_char(&line), '┌' as u16);
 
-        let composed_ui = char_info_for_cell("▶\u{fe0f}", Style::default());
+        let composed_ui =
+            char_info_for_cell("▶\u{fe0f}", Style::default(), ANSI16_COLOR_TABLE, false);
         assert_eq!(unicode_char(&composed_ui), b'>' as u16);
 
-        let emoji = char_info_for_cell("😀", Style::default());
+        let emoji = char_info_for_cell("😀", Style::default(), ANSI16_COLOR_TABLE, false);
         assert_eq!(unicode_char(&emoji), b'?' as u16);
         assert_ne!(unicode_char(&emoji), '😀' as u16);
     }
 
     #[test]
     fn native_char_info_preserves_style_attributes_for_fallback() {
-        let style = Style::new(Color::Yellow, Color::Blue);
-        let fallback = char_info_for_cell("😀", style);
-        let direct = char_info_for_cell("?", style);
+        let style = Style::new(Color::Rgb(0xFF, 0xFF, 0x00), Color::Rgb(0x00, 0x00, 0xFF));
+        let fallback = char_info_for_cell("😀", style, ANSI16_COLOR_TABLE, false);
+        let direct = char_info_for_cell("?", style, ANSI16_COLOR_TABLE, false);
 
         assert_eq!(unicode_char(&fallback), b'?' as u16);
         assert_eq!(fallback.Attributes, direct.Attributes);
@@ -1226,6 +1328,56 @@ mod tests {
         assert_eq!(FV_NATIVE_COLOR_TABLE[3], colorref(0x00, 0xAA, 0xAA));
         assert_eq!(FV_NATIVE_COLOR_TABLE[4], colorref(0xAA, 0x00, 0x00));
         assert_eq!(FV_NATIVE_COLOR_TABLE[14], colorref(0xFF, 0xFF, 0x55));
+    }
+
+    #[test]
+    fn windows_native_palette_conversion_round_trips_logical_ansi_slots() {
+        let logical = ColorTable16::new(std::array::from_fn(|index| {
+            [index as u8, index as u8 + 16, index as u8 + 32]
+        }));
+        let native = logical_color_table_to_windows_native(logical);
+
+        assert_eq!(native[1], colorref(4, 20, 36));
+        assert_eq!(native[4], colorref(1, 17, 33));
+        assert_eq!(windows_native_to_logical_color_table(native), logical);
+    }
+
+    #[test]
+    fn windows_native_palette_target_restores_the_exact_captured_table() {
+        let original = std::array::from_fn(|index| colorref(index as u8, 255 - index as u8, 0x42));
+        let custom = ColorTable16::new([[0x23, 0x45, 0x67]; 16]);
+
+        let (active_logical, active_native, custom_active) =
+            windows_palette_target(original, Some(custom));
+        assert_eq!(active_logical, custom);
+        assert_eq!(active_native, logical_color_table_to_windows_native(custom));
+        assert!(custom_active);
+
+        let (restored_logical, restored_native, custom_active) =
+            windows_palette_target(original, None);
+        assert_eq!(restored_native, original);
+        assert_eq!(
+            restored_logical,
+            windows_native_to_logical_color_table(original)
+        );
+        assert!(!custom_active);
+    }
+
+    #[test]
+    fn windows_native_custom_palette_attributes_use_the_active_logical_table() {
+        let table = ColorTable16::new(std::array::from_fn(|index| {
+            [index as u8, index as u8, index as u8]
+        }));
+        let style = Style::new(Color::Rgb(5, 5, 5), Color::Rgb(13, 13, 13)).with_bold(true);
+
+        assert_eq!(
+            attributes_for_style(style, table, true),
+            FOREGROUND_RED
+                | FOREGROUND_BLUE
+                | BACKGROUND_RED
+                | BACKGROUND_BLUE
+                | BACKGROUND_INTENSITY
+        );
     }
 
     #[test]

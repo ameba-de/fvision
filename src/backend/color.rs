@@ -10,7 +10,7 @@ pub(super) enum TerminalOutputColor {
     Rgb(u8, u8, u8),
 }
 
-#[cfg(any(windows, test))]
+#[cfg(test)]
 pub(super) fn terminal_output_color(mode: TerminalColorMode, color: Color) -> TerminalOutputColor {
     terminal_output_color_with_table(mode, color, ANSI16_COLOR_TABLE)
 }

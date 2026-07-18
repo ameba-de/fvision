@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::{Cell, ColorTable16, Size};
+use crate::core::{Cell, ColorTable16, Size, Theme};
 use std::io::{self, Write};
 use std::time::Duration;
 
@@ -1920,6 +1920,65 @@ fn ansi16_rgb_quantization_uses_the_active_physical_color_table() {
 }
 
 #[test]
+fn dark_ansi16_table_preserves_surface_and_syntax_role_distinctions() {
+    let theme = Theme::dark();
+    let table = theme
+        .color_table_16
+        .expect("dark mode supplies a programmable ANSI16 table");
+    let index = |color| {
+        let TerminalOutputColor::Ansi16(index) =
+            color::terminal_output_color_with_table(TerminalColorMode::Ansi16, color, table)
+        else {
+            panic!("ANSI16 conversion must produce an ANSI16 index");
+        };
+        index
+    };
+
+    assert_eq!(index(theme.dialog.active_content_style.background), 13);
+    assert_eq!(
+        index(theme.dialog_controls.editor.normal_style.background),
+        0
+    );
+    assert_eq!(index(theme.dialog.inactive_title_style.foreground), 8);
+
+    let syntax = theme.dialog_controls.editor.syntax;
+    let roles = [
+        index(syntax.keyword.foreground),
+        index(syntax.type_name.foreground),
+        index(syntax.string.foreground),
+        index(syntax.number.foreground),
+        index(syntax.comment.foreground),
+        index(syntax.text.foreground),
+    ];
+    assert_eq!(roles, [5, 6, 1, 10, 8, 7]);
+    assert_eq!(
+        roles
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        6
+    );
+}
+
+#[test]
+fn indexed_ansi16_colors_keep_their_logical_slots_with_a_custom_table() {
+    let table = ColorTable16::new(std::array::from_fn(|index| {
+        [index as u8, index as u8, index as u8]
+    }));
+
+    for index in 0..16 {
+        assert_eq!(
+            color::terminal_output_color_with_table(
+                TerminalColorMode::Ansi16,
+                Color::Indexed(index),
+                table,
+            ),
+            TerminalOutputColor::Ansi16(index)
+        );
+    }
+}
+
+#[test]
 fn terminal_output_glyph_respects_capability_glyph_mode() {
     assert_eq!(
         terminal_output_glyph(TerminalGlyphMode::Unicode, "┌"),
@@ -2576,6 +2635,26 @@ fn linux_console_writes_bright_backgrounds_through_blink_attribute_bit() {
 }
 
 #[test]
+fn linux_programmable_palette_keeps_bold_text_in_its_quantized_slot() {
+    let table = Theme::dark().color_table_16.unwrap();
+    let style =
+        Style::new(Color::Rgb(0xC5, 0x86, 0xC0), Color::Rgb(0x1B, 0x1B, 0x1B)).with_bold(true);
+    let mut linux = Vec::new();
+
+    write_style_with_profile_and_table(
+        &mut linux,
+        TerminalControlProfile::LinuxConsole,
+        TerminalCapabilities::linux_console(),
+        style,
+        table,
+        true,
+    )
+    .unwrap();
+
+    assert_eq!(linux, b"\x1b[0;35;40m");
+}
+
+#[test]
 fn terminal_control_profile_writes_glyphs() {
     let capabilities = TerminalCapabilities::xterm_like()
         .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet);
@@ -2873,6 +2952,32 @@ fn ansi_renderer_records_initial_repaint_metrics() {
     assert_eq!(metrics.style_writes, 1);
     assert_eq!(metrics.glyph_writes, 2);
     assert_eq!(backend.total_render_metrics(), metrics);
+}
+
+#[test]
+fn ansi_renderer_repaints_when_the_active_physical_palette_changes() {
+    let mut surface = Surface::new(Size::new(1, 1));
+    let _ = surface.set(
+        0,
+        0,
+        Cell::new(
+            "A",
+            Style::new(Color::Rgb(0xD4, 0xD4, 0xD4), Color::Rgb(0x1B, 0x1B, 0x1B)),
+        ),
+    );
+    let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities::linux_console());
+    backend.render_to(&mut Vec::new(), &surface, None).unwrap();
+    backend.render_to(&mut Vec::new(), &surface, None).unwrap();
+    assert_eq!(backend.last_render_metrics().bytes_written, 0);
+
+    let dark = Theme::dark().color_table_16.unwrap();
+    backend.set_color_table_16(dark, true);
+    backend.render_to(&mut Vec::new(), &surface, None).unwrap();
+    assert_eq!(backend.last_render_metrics().full_repaints, 1);
+
+    backend.set_color_table_16(color::ANSI16_COLOR_TABLE, false);
+    backend.render_to(&mut Vec::new(), &surface, None).unwrap();
+    assert_eq!(backend.last_render_metrics().full_repaints, 1);
 }
 
 #[test]

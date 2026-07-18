@@ -6,8 +6,8 @@ use crate::core::{Color, ColorTable16, Style};
 use super::color::ANSI16_COLOR_TABLE;
 use super::color::{TerminalOutputColor, terminal_output_color_with_table};
 use super::{
-    TerminalCapabilities, TerminalFamily, TerminalGlyphMode, TerminalMouseTrackingMode,
-    TerminalSessionOptions,
+    TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
+    TerminalMouseTrackingMode, TerminalSessionOptions,
 };
 
 pub(super) const BRACKETED_PASTE_START: &[u8] = b"[200~";
@@ -363,7 +363,14 @@ pub(super) fn write_style_with_profile<W: Write>(
     capabilities: TerminalCapabilities,
     style: Style,
 ) -> io::Result<()> {
-    write_style_with_profile_and_table(writer, profile, capabilities, style, ANSI16_COLOR_TABLE)
+    write_style_with_profile_and_table(
+        writer,
+        profile,
+        capabilities,
+        style,
+        ANSI16_COLOR_TABLE,
+        false,
+    )
 }
 
 pub(super) fn write_style_with_profile_and_table<W: Write>(
@@ -372,26 +379,38 @@ pub(super) fn write_style_with_profile_and_table<W: Write>(
     capabilities: TerminalCapabilities,
     style: Style,
     color_table_16: ColorTable16,
+    preserve_ansi16_slots: bool,
 ) -> io::Result<()> {
     match profile {
         TerminalControlProfile::Xterm
         | TerminalControlProfile::LinuxConsole
         | TerminalControlProfile::BasicAnsi
-        | TerminalControlProfile::BasicAnsiWithAcs => {
-            write_sgr_style(writer, capabilities, style, color_table_16)
-        }
+        | TerminalControlProfile::BasicAnsiWithAcs => write_sgr_style(
+            writer,
+            profile,
+            capabilities,
+            style,
+            color_table_16,
+            preserve_ansi16_slots,
+        ),
     }
 }
 
 fn write_sgr_style<W: Write>(
     writer: &mut W,
+    profile: TerminalControlProfile,
     capabilities: TerminalCapabilities,
     style: Style,
     color_table_16: ColorTable16,
+    preserve_ansi16_slots: bool,
 ) -> io::Result<()> {
     write!(writer, "\x1b[0")?;
 
-    if style.bold {
+    if style.bold
+        && !(preserve_ansi16_slots
+            && profile == TerminalControlProfile::LinuxConsole
+            && capabilities.color_mode == TerminalColorMode::Ansi16)
+    {
         write!(writer, ";1")?;
     }
     if style.underline {

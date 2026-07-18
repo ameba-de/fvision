@@ -54,6 +54,7 @@ use control::{
     input_session_enter_controls, input_session_exit_controls, mouse_reporting_tracking_control,
     output_session_enter_controls, output_session_exit_controls, sgr_mouse_reporting_control,
     write_cursor_position_with_profile, write_style_with_profile,
+    write_style_with_profile_and_table,
 };
 pub use control::{TerminalControlProfile, TerminalSessionControl, TerminalSessionPlan};
 #[cfg(test)]
@@ -1325,6 +1326,7 @@ pub(crate) struct AnsiBackend {
     last_known_size: Option<Size>,
     capabilities: TerminalCapabilities,
     color_table_16: crate::core::ColorTable16,
+    preserve_ansi16_slots: bool,
 }
 
 impl Default for AnsiBackend {
@@ -1382,6 +1384,7 @@ impl AnsiBackend {
             last_known_size: None,
             capabilities,
             color_table_16: color::ANSI16_COLOR_TABLE,
+            preserve_ansi16_slots: false,
         }
     }
 
@@ -1411,10 +1414,16 @@ impl AnsiBackend {
         }
     }
 
-    #[cfg(target_os = "linux")]
-    fn set_color_table_16(&mut self, color_table: crate::core::ColorTable16) {
-        if self.color_table_16 != color_table {
+    #[cfg(any(target_os = "linux", test))]
+    fn set_color_table_16(
+        &mut self,
+        color_table: crate::core::ColorTable16,
+        preserve_ansi16_slots: bool,
+    ) {
+        if self.color_table_16 != color_table || self.preserve_ansi16_slots != preserve_ansi16_slots
+        {
             self.color_table_16 = color_table;
+            self.preserve_ansi16_slots = preserve_ansi16_slots;
             self.invalidate_render_cache();
         }
     }
