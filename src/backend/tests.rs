@@ -1934,7 +1934,47 @@ fn dark_ansi16_table_preserves_surface_and_syntax_role_distinctions() {
         index
     };
 
+    assert_eq!(index(theme.background_style.background), 0);
+    assert_eq!(index(theme.window.active_content_style.background), 0);
+    assert_eq!(index(theme.window.dragging_content_style.background), 0);
     assert_eq!(index(theme.dialog.active_content_style.background), 13);
+    assert_eq!(index(theme.dialog.dragging_content_style.background), 13);
+    assert_eq!(
+        index(
+            theme
+                .window_frame_theme(crate::core::PaletteFamily::Secondary)
+                .active_content_style
+                .background
+        ),
+        14
+    );
+    assert_eq!(
+        index(
+            theme
+                .window_frame_theme(crate::core::PaletteFamily::Secondary)
+                .dragging_content_style
+                .background
+        ),
+        14
+    );
+    assert_eq!(
+        index(
+            theme
+                .dialog_frame_theme(crate::core::PaletteFamily::Secondary)
+                .active_content_style
+                .background
+        ),
+        1
+    );
+    assert_eq!(
+        index(
+            theme
+                .dialog_frame_theme(crate::core::PaletteFamily::Secondary)
+                .dragging_content_style
+                .background
+        ),
+        1
+    );
     assert_eq!(
         index(theme.dialog_controls.editor.normal_style.background),
         0
@@ -1950,7 +1990,7 @@ fn dark_ansi16_table_preserves_surface_and_syntax_role_distinctions() {
         index(syntax.comment.foreground),
         index(syntax.text.foreground),
     ];
-    assert_eq!(roles, [5, 6, 1, 10, 8, 7]);
+    assert_eq!(roles, [5, 6, 9, 10, 8, 7]);
     assert_eq!(
         roles
             .into_iter()

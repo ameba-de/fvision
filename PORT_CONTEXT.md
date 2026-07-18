@@ -6917,6 +6917,13 @@ That will turn the current analysis into a concrete, reviewable code structure.
       keyword purple, type cyan, warm string, number green, warning red,
       function yellow, and blue. Comments no longer quantize to the warm
       string color.
+    - Follow-up Alpine testing showed that major frame families also need exact
+      constrained-color representatives. The normal-red slot now carries the
+      dark alarm-dialog surface, the bright-red slot carries the warm string
+      and warning family, and the bright-blue slot carries the dark secondary
+      window. Ordinary windows remain on the dark field slot and primary
+      dialogs on the dialog-gray slot; active and dragging states keep the same
+      family background.
     - Linux `SGR 1` and Windows foreground intensity can silently change slot
       `n` into slot `n+8`. While a programmable custom table is active, both
       constrained renderers therefore preserve the quantized logical slot
@@ -6950,8 +6957,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - warning-denied wasm workspace and custom-driver checks
       - `git diff --check`
     - Real Alpine testing confirmed that dark and classic palettes otherwise
-      render coherently and isolated the remaining button-mnemonic mismatch to
-      the Linux underline attribute. Still required before archiving: verify
-      that mnemonic correction, inspect monochrome mode, switch repeatedly
+      render coherently. It also confirmed the Linux-console mnemonic fix and
+      then exposed missing constrained-color entries for the alarm dialog and
+      secondary blue window. Still required before archiving: verify those
+      revised frame-family colors, inspect monochrome mode, switch repeatedly
       among all three modes, then exit and confirm that shell/console colors
       are restored.
