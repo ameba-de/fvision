@@ -1580,14 +1580,14 @@ impl Theme {
         theme.window_controls.editor.focused_style = dos_style(0x07);
         theme.window_controls.editor.selection_style = dos_style(0x70);
         theme.window_controls.editor.indicator_style = dos_style(0x0F);
-        theme.window_controls.editor.indicator_drag_style = dos_style(0x07);
+        theme.window_controls.editor.indicator_drag_style = dos_style(0x0F);
         theme.desktop_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.window_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.dialog_controls.editor.normal_style = dos_style(0x07);
         theme.dialog_controls.editor.focused_style = dos_style(0x07);
         theme.dialog_controls.editor.selection_style = dos_style(0x70);
         theme.dialog_controls.editor.indicator_style = dos_style(0x0F);
-        theme.dialog_controls.editor.indicator_drag_style = dos_style(0x07);
+        theme.dialog_controls.editor.indicator_drag_style = dos_style(0x0F);
         theme.dialog_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);

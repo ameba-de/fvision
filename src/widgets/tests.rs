@@ -9502,6 +9502,27 @@ fn dark_edit_window_dragging_indicator_matches_green_frame() {
 }
 
 #[test]
+fn monochrome_edit_window_dragging_indicator_uses_bright_foreground() {
+    let mut root = Root::new(Rect::new(0, 0, 50, 20));
+    root.set_theme(Theme::monochrome());
+    root.push_child(EditWindow::with_bounds(
+        WidgetId::new(1),
+        "demo.txt",
+        Rect::new(1, 1, 24, 8),
+        "alpha\nbeta\ngamma",
+    ));
+
+    let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let dragging = root.render();
+    for x in 3..17 {
+        let cell = dragging.get(x, 8).unwrap();
+        assert_eq!(cell.style.foreground, test_palette_color(15));
+        assert_eq!(cell.style.background, test_palette_color(0));
+    }
+    assert_eq!(dragging.get(3, 8).unwrap().symbol, "─");
+}
+
+#[test]
 fn edit_window_indicator_shows_modified_flag_after_edit() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
     let edit_window = EditWindow::with_bounds(

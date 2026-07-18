@@ -7173,3 +7173,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
       unchanged. A rendering regression verifies every indicator-owned cell
       is green during keyboard move/resize and restores afterward. The full
       workspace suite (1010 root tests) and clippy with warnings denied pass.
+    - Follow-up monochrome validation found the same dedicated editor drag
+      indicator was gray while the surrounding TP6-style interaction frame was
+      bright. `Theme::monochrome()` now gives both window and dialog editor
+      drag indicators the bright white-on-black role (`0x0F`), matching its
+      normal indicator without changing the separate legacy black/white theme.
+      A rendering regression covers the indicator-owned cells and single-line
+      glyph. The full workspace suite (1011 root tests and all workspace
+      targets) passes, and clippy remains warning-free.
