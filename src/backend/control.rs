@@ -413,7 +413,12 @@ fn write_sgr_style<W: Write>(
     {
         write!(writer, ";1")?;
     }
-    if style.underline {
+    // The Linux virtual console implements underline through a legacy
+    // attribute color rather than an independent decoration. Emitting SGR 4
+    // can therefore replace an explicitly selected foreground (commonly with
+    // cyan), which makes mnemonic colors incorrect. Preserve the foreground
+    // and omit the unsupported decoration on that profile.
+    if style.underline && profile != TerminalControlProfile::LinuxConsole {
         write!(writer, ";4")?;
     }
     if style.reverse {

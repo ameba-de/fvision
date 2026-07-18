@@ -6921,6 +6921,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `n` into slot `n+8`. While a programmable custom table is active, both
       constrained renderers therefore preserve the quantized logical slot
       instead of allowing bold emphasis to select an unrelated semantic color.
+    - The Linux virtual console also implements SGR underline through a legacy
+      attribute color, commonly replacing an explicitly selected foreground
+      with cyan. The Linux-console profile now omits underline decoration so
+      colored button mnemonics retain their dark/classic hotkey foreground;
+      terminal-emulator profiles continue to emit underline normally.
     - Windows native output now captures the exact original native color
       table, converts logical theme tables only at the Win32 boundary,
       quantizes RGB against the table actually installed, invalidates retained
@@ -6944,6 +6949,9 @@ That will turn the current analysis into a concrete, reviewable code structure.
         x86_64-pc-windows-gnu` (successful; dormant cross-target warnings only)
       - warning-denied wasm workspace and custom-driver checks
       - `git diff --check`
-    - Still required before archiving: on the real Alpine Linux console,
-      inspect dark, classic TurboVision, and monochrome modes; switch repeatedly
-      among them; then exit and confirm that shell/console colors are restored.
+    - Real Alpine testing confirmed that dark and classic palettes otherwise
+      render coherently and isolated the remaining button-mnemonic mismatch to
+      the Linux underline attribute. Still required before archiving: verify
+      that mnemonic correction, inspect monochrome mode, switch repeatedly
+      among all three modes, then exit and confirm that shell/console colors
+      are restored.

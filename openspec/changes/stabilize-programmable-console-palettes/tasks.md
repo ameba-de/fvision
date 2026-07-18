@@ -20,4 +20,5 @@
 
 - [x] 4.1 Test repeated dark, classic TurboVision, and monochrome transitions so every repaint uses indexes for the physically active table.
 - [x] 4.2 Run formatting, full workspace tests, clippy, documentation checks, musl Linux checks, Windows checks, custom-host checks, and OpenSpec strict validation.
-- [ ] 4.3 Update `PORT_CONTEXT.md` with the palette ordering and lifecycle decisions, then manually verify Linux-console dark, classic, monochrome, transitions, and post-exit shell colors.
+- [x] 4.3 Preserve colored button mnemonics on Linux consoles by suppressing the legacy underline attribute that replaces their foreground.
+- [ ] 4.4 Update `PORT_CONTEXT.md` with the palette ordering and lifecycle decisions, then manually verify Linux-console dark, classic, monochrome, transitions, and post-exit shell colors.

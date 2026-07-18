@@ -2655,6 +2655,47 @@ fn linux_programmable_palette_keeps_bold_text_in_its_quantized_slot() {
 }
 
 #[test]
+fn linux_console_preserves_button_hotkey_colors_instead_of_underlining() {
+    let dark = Theme::dark();
+    let dark_style = Style {
+        foreground: dark.dialog_controls.button.hotkey_style.foreground,
+        background: dark.dialog_controls.button.normal_style.background,
+        bold: true,
+        underline: true,
+        reverse: false,
+    };
+    let mut linux = Vec::new();
+    write_style_with_profile_and_table(
+        &mut linux,
+        TerminalControlProfile::LinuxConsole,
+        TerminalCapabilities::linux_console(),
+        dark_style,
+        dark.color_table_16.unwrap(),
+        true,
+    )
+    .unwrap();
+    assert_eq!(linux, b"\x1b[0;33;5;45m");
+
+    let classic = Theme::color();
+    let classic_style = Style {
+        foreground: classic.dialog_controls.button.hotkey_style.foreground,
+        background: classic.dialog_controls.button.normal_style.background,
+        bold: true,
+        underline: true,
+        reverse: false,
+    };
+    linux.clear();
+    write_style_with_profile(
+        &mut linux,
+        TerminalControlProfile::LinuxConsole,
+        TerminalCapabilities::linux_console(),
+        classic_style,
+    )
+    .unwrap();
+    assert_eq!(linux, b"\x1b[0;1;93;42m");
+}
+
+#[test]
 fn terminal_control_profile_writes_glyphs() {
     let capabilities = TerminalCapabilities::xterm_like()
         .with_glyph_mode(TerminalGlyphMode::AlternateCharacterSet);

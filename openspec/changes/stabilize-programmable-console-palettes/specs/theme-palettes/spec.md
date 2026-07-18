@@ -58,3 +58,9 @@ The dark theme's sixteen-color approximation SHALL preserve readability and mean
 - **WHEN** desktop, dialog, field, selection, border, disabled, and ordinary foreground roles are rendered in dark mode
 - **THEN** they preserve sufficient contrast to identify structure and state
 - **AND** the dialog does not degrade into an unrelated bright-gray slab on a black desktop
+
+#### Scenario: Linux console cannot preserve colored underline
+- **WHEN** a colored mnemonic requests underline on a Linux virtual console whose underline attribute replaces the foreground color
+- **THEN** the backend preserves the mnemonic foreground color
+- **AND** it omits the unsupported underline decoration for that output profile
+- **AND** terminal emulators that support independent underline decoration retain it
