@@ -23,4 +23,4 @@
 - [x] 4.3 Preserve colored button mnemonics on Linux consoles by suppressing the legacy underline attribute that replaces their foreground.
 - [x] 4.4 Preserve the dark alarm-dialog and secondary-window surfaces as dedicated red and blue ANSI16 entries, including while dragging.
 - [x] 4.5 Keep dark button faces distinct from dialog surfaces by sharing the nearby hotkey/function gold family and dedicating a gray entry to button chrome.
-- [ ] 4.6 Update `PORT_CONTEXT.md` with the palette ordering and lifecycle decisions, then manually verify Linux-console dark, classic, monochrome, transitions, and post-exit shell colors.
+- [x] 4.6 Update `PORT_CONTEXT.md` with the palette ordering and lifecycle decisions, then manually verify Linux-console dark, classic, monochrome, transitions, and post-exit shell colors.

@@ -6962,10 +6962,10 @@ That will turn the current analysis into a concrete, reviewable code structure.
         x86_64-pc-windows-gnu` (successful; dormant cross-target warnings only)
       - warning-denied wasm workspace and custom-driver checks
       - `git diff --check`
-    - Real Alpine testing confirmed that dark and classic palettes otherwise
-      render coherently. It also confirmed the Linux-console mnemonic fix and
-      then exposed missing constrained-color entries for the alarm dialog,
-      secondary blue window, and ordinary dark button face. Still required
-      before archiving: verify those revised surfaces, inspect monochrome mode,
-      switch repeatedly among all three modes, then exit and confirm that
-      shell/console colors are restored.
+    - Real Alpine testing confirmed the Linux-console mnemonic correction and
+      the final constrained gamut: classic, monochrome, and dark transitions
+      remain coherent; the alarm dialog is dark red; the secondary window is
+      blue; ordinary dark buttons remain distinct from the dialog surface; and
+      console colors restore after leaving the application. Remaining visual
+      findings are generic widget/theme issues rather than programmable-console
+      palette defects and belong in separate changes.
