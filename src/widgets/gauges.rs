@@ -1,6 +1,6 @@
 use crate::core::{Cell, ControlThemeSet, Point, Rect, Style, Surface, Theme};
 
-use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId};
+use super::{HelpContext, NO_HELP_CONTEXT, Themed, WidgetId};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct GaugeState {
@@ -23,7 +23,7 @@ impl GaugeState {
         let mut state = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             min,
             max,
             current: min,
@@ -86,9 +86,8 @@ impl GaugeState {
 
 /// A textual numeric gauge.
 ///
-/// This mirrors the concrete `TGauge` behavior more closely than our Rust
-/// `ProgressBar`: it is part of the status/gauge family and simply displays
-/// the current value as text.
+/// Unlike [`ProgressBar`](super::ProgressBar), it belongs to the status/gauge
+/// family and simply displays the current value as text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gauge {
     pub(super) state: GaugeState,

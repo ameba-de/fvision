@@ -1,9 +1,8 @@
 use crate::core::{
-    AxisSizePolicy, CM_COPY, CM_CUT, CM_PASTE, CM_REDO, CM_SAVE, CM_SAVE_AS, CM_UNDO, Cell,
-    CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, LayoutInsets,
-    Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style, Surface,
-    SyntaxHighlighter, SyntaxLineTokens, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState,
-    SyntaxTheme, SyntaxTokenSpan, Theme, ThemeMode,
+    AxisSizePolicy, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode,
+    KeyEvent, LayoutInsets, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style,
+    Surface, SyntaxHighlighter, SyntaxLineTokens, SyntaxScopeStyle, SyntaxScopeStyleRule,
+    SyntaxState, SyntaxTheme, SyntaxTokenSpan, Theme, ThemeMode,
 };
 use std::{
     fs,
@@ -14,7 +13,7 @@ use super::Window;
 use super::commands::{is_editor_command, is_file_editor_command, is_window_shell_command};
 use super::events::{EventResult, Feedback};
 use super::file_dialogs::normalize_file_dialog_path;
-use super::identity::{ButtonRole, HC_NO_CONTEXT, HelpContext, WidgetId};
+use super::identity::{ButtonRole, HelpContext, NO_HELP_CONTEXT, WidgetId};
 use super::indicator::Indicator;
 use super::scrollbar::{StandardScrollBar, StandardScrollBarOptions};
 use super::text::{
@@ -81,7 +80,7 @@ impl Editor {
         let mut editor = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             lines: Vec::new(),
             cursor: Point::new(0, 0),
             selection_anchor: None,
@@ -311,7 +310,7 @@ impl Editor {
         clipboard: &mut Option<String>,
     ) -> EventResult {
         match command {
-            CM_CUT => {
+            CommandId::CUT => {
                 let Some(clipped) = self.selected_text() else {
                     return EventResult::handled();
                 };
@@ -321,14 +320,14 @@ impl Editor {
                 let _ = self.delete_selection_if_any_raw();
                 EventResult::handled()
             }
-            CM_COPY => {
+            CommandId::COPY => {
                 if let Some(text) = self.selected_text() {
                     self.clipboard = Some(text.clone());
                     *clipboard = Some(text);
                 }
                 EventResult::handled()
             }
-            CM_PASTE => {
+            CommandId::PASTE => {
                 let Some(text) = clipboard.clone().or_else(|| self.clipboard.clone()) else {
                     return EventResult::handled();
                 };
@@ -337,7 +336,7 @@ impl Editor {
                 self.insert_text_raw(&text);
                 EventResult::handled()
             }
-            CM_UNDO => {
+            CommandId::UNDO => {
                 if !self.can_undo() {
                     return EventResult::handled();
                 }
@@ -349,7 +348,7 @@ impl Editor {
                 self.restore_snapshot(previous);
                 EventResult::handled()
             }
-            CM_REDO => {
+            CommandId::REDO => {
                 if !self.can_redo() {
                     return EventResult::handled();
                 }
@@ -370,10 +369,10 @@ impl Editor {
         clipboard_available: bool,
     ) -> bool {
         match command {
-            CM_CUT | CM_COPY => self.has_selection(),
-            CM_PASTE => clipboard_available || self.clipboard.is_some(),
-            CM_UNDO => self.can_undo(),
-            CM_REDO => self.can_redo(),
+            CommandId::CUT | CommandId::COPY => self.has_selection(),
+            CommandId::PASTE => clipboard_available || self.clipboard.is_some(),
+            CommandId::UNDO => self.can_undo(),
+            CommandId::REDO => self.can_redo(),
             _ => false,
         }
     }
@@ -481,11 +480,11 @@ impl Editor {
                 // Keep editing shortcuts as command signals so command surfaces can
                 // consume them before any character insertion logic runs.
                 match ch.to_ascii_lowercase() {
-                    'x' => EventResult::command(CM_CUT),
-                    'c' => EventResult::command(CM_COPY),
-                    'v' => EventResult::command(CM_PASTE),
-                    'z' => EventResult::command(CM_UNDO),
-                    'y' => EventResult::command(CM_REDO),
+                    'x' => EventResult::command(CommandId::CUT),
+                    'c' => EventResult::command(CommandId::COPY),
+                    'v' => EventResult::command(CommandId::PASTE),
+                    'z' => EventResult::command(CommandId::UNDO),
+                    'y' => EventResult::command(CommandId::REDO),
                     _ => EventResult::ignored(),
                 }
             }
@@ -1647,11 +1646,11 @@ impl FileEditor {
         clipboard: &mut Option<String>,
     ) -> EventResult {
         match command {
-            CM_SAVE => {
+            CommandId::SAVE => {
                 let _ = self.save();
                 EventResult::handled()
             }
-            CM_SAVE_AS => EventResult::ignored(),
+            CommandId::SAVE_AS => EventResult::ignored(),
             _ => self.editor.handle_command(command, clipboard),
         }
     }
@@ -1662,8 +1661,8 @@ impl FileEditor {
         clipboard_available: bool,
     ) -> bool {
         match command {
-            CM_SAVE => self.file_name.is_some(),
-            CM_SAVE_AS => false,
+            CommandId::SAVE => self.file_name.is_some(),
+            CommandId::SAVE_AS => false,
             _ => self
                 .editor
                 .command_enabled_for(command, clipboard_available),

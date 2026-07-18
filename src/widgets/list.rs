@@ -1,22 +1,17 @@
 use crate::core::{
-    CM_CANCEL, CM_EDIT, CM_OK, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
-    KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface, Theme,
+    Cell, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers,
+    MouseButton, MouseEvent, Point, Rect, Style, Surface, Theme,
 };
 
 use super::{
-    Feedback, HC_NO_CONTEXT, HelpContext, InputValidator, Themed, ValidationResult, WidgetId,
+    Feedback, HelpContext, InputValidator, NO_HELP_CONTEXT, Themed, ValidationResult, WidgetId,
     events::{EventResult, FeedbackUpdate},
     input::ModalInputLine,
     scrollbar::{StandardScrollBar, StandardScrollBarOptions},
 };
 
-/// A one-column scrolling chooser modeled after FV's `TListBox`.
-///
-/// The Pascal implementation is built on top of `TListViewer`, but for the
-/// first Rust pass we keep the public control concrete and predictable:
-/// a list of strings with FV-style focus, top-item scrolling, and palette
-/// roles. That gives dialogs a very common control now without locking us out
-/// of a later `TListViewer` extraction.
+/// A concrete one-column scrolling chooser with focus, top-item scrolling, and
+/// palette roles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListBox {
     id: WidgetId,
@@ -48,7 +43,7 @@ impl ListBox {
         let mut list_box = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             items,
             focused_item: 0,
             top_item: 0,
@@ -443,7 +438,7 @@ impl ListBox {
             None
         };
         if let Some(value) = scrollbar_value {
-            // FV pairs a list viewer with a neighboring scrollbar, so the
+            // FVision pairs a list viewer with a neighboring scrollbar, so the
             // mouse interaction should stay local to the list control even
             // though the scrollbar lives just outside the item rectangle.
             let _ = self.focus_item(value);
@@ -549,7 +544,7 @@ impl ListBox {
     }
 
     pub(super) fn content_text_width(&self) -> usize {
-        // FV list-style rows keep a one-cell left margin before the text.
+        // FVision list-style rows keep a one-cell left margin before the text.
         // When the explicit divider is suppressed, we still leave a matching
         // trailing margin so long entries do not butt directly against the
         // right edge or an attached scrollbar.
@@ -694,20 +689,18 @@ fn remap_moved_index(index: usize, from: usize, to: usize) -> usize {
     }
 }
 
-/// FV-style list box with inline modal field editing.
+/// FVision list box with inline modal field editing.
 ///
-/// The original `TEditListBox` opens a `TModalInputLine` over the focused row
-/// when `Alt+E` is pressed. Rust keeps the first public version intentionally
-/// concrete: a one-column editable list that reuses `ListBox` for scrolling
-/// and `ModalInputLine` for the transient edit session.
+/// Pressing `Alt+E` opens a [`ModalInputLine`] over the focused row. The control
+/// reuses [`ListBox`] for scrolling and the modal input for transient editing.
 #[derive(Debug, Clone)]
-pub struct EditListBox {
+pub struct EditableListBox {
     pub(super) list_box: ListBox,
     pub(super) validator: Option<InputValidator>,
     pub(super) editor: Option<ModalInputLine>,
 }
 
-impl EditListBox {
+impl EditableListBox {
     #[must_use]
     pub(crate) fn with_bounds(
         id: WidgetId,
@@ -913,7 +906,7 @@ impl EditListBox {
         command: CommandId,
         _clipboard: &mut Option<String>,
     ) -> EventResult {
-        if self.id() == target && command == CM_EDIT && self.start_editing() {
+        if self.id() == target && command == CommandId::EDIT && self.start_editing() {
             return EventResult::handled().with_focus(self.id());
         }
         EventResult::ignored()
@@ -925,7 +918,7 @@ impl EditListBox {
         command: CommandId,
         _clipboard_available: bool,
     ) -> Option<bool> {
-        (self.id() == target && command == CM_EDIT).then_some(self.selected().is_some())
+        (self.id() == target && command == CommandId::EDIT).then_some(self.selected().is_some())
     }
 
     pub(super) fn feedback_for(&self, target: WidgetId) -> Option<Feedback> {
@@ -1036,7 +1029,10 @@ impl EditListBox {
 
     pub(super) fn finish_editor_result(&mut self, result: EventResult) -> EventResult {
         match result {
-            EventResult::Command { command: CM_OK, .. } => {
+            EventResult::Command {
+                command: CommandId::OK,
+                ..
+            } => {
                 let feedback_source = self.editor.as_ref().map(ModalInputLine::id);
                 self.commit_edit();
                 let mut handled = EventResult::handled().with_focus(self.id());
@@ -1046,7 +1042,8 @@ impl EditListBox {
                 handled
             }
             EventResult::Command {
-                command: CM_CANCEL, ..
+                command: CommandId::CANCEL,
+                ..
             } => {
                 let feedback_source = self.editor.as_ref().map(ModalInputLine::id);
                 self.editor = None;

@@ -3,19 +3,18 @@ use crate::core::{
     Surface, Theme,
 };
 
-/// Orientation for a standard Free Vision scrollbar.
+/// Orientation for a standard FVision scrollbar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScrollBarOrientation {
     Horizontal,
     Vertical,
 }
 
-/// Options for `TWindow`-style standard scrollbars.
+/// Options for frame-edge standard scrollbars.
 ///
-/// In Free Vision, `TWindow.StandardScrollBar(...)` is a helper that creates a
-/// frame-edge scrollbar in one of the standard positions and optionally lets
-/// it preprocess navigation keys. We keep that meaning explicit instead of
-/// overloading ordinary child widgets with frame semantics.
+/// A standard scrollbar occupies one of the frame positions and can optionally
+/// preprocess navigation keys. This keeps frame semantics out of ordinary
+/// child widgets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct StandardScrollBarOptions {
     pub orientation: ScrollBarOrientation,

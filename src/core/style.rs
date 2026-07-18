@@ -41,7 +41,7 @@ impl ColorTable16 {
 
 /// The visual style of a rendered cell.
 ///
-/// This is the Rust replacement for the original Free Vision palette-offset
+/// This is the Rust replacement for the original FVision palette-offset
 /// model. It is more explicit and easier to reason about in application code.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Style {

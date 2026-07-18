@@ -1,13 +1,12 @@
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CLOSE, CM_HIDE, CM_NEXT, CM_PREV, CM_RESIZE, CM_ZOOM, Cell,
-    CommandId, ControlThemeContext, ControlThemeSet, Event, FrameGlyphs, KeyCode, KeyEvent,
-    LayoutInsets, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style,
-    Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    FrameGlyphs, KeyCode, KeyEvent, LayoutInsets, Modifiers, MouseButton, MouseEvent,
+    PaletteFamily, Point, Rect, Size, Style, Surface, Theme,
 };
 
 use super::commands::is_window_shell_command;
 use super::events::{EventResult, Feedback};
-use super::identity::{ButtonRole, HC_NO_CONTEXT, HelpContext, WidgetId};
+use super::identity::{ButtonRole, HelpContext, NO_HELP_CONTEXT, WidgetId};
 use super::scrollbar::{ScrollBarOrientation, StandardScrollBar, StandardScrollBarOptions};
 use super::visuals::{
     DragInteraction, FrameVisualState, Themed, clamp_dialog_origin, clamp_window_origin,
@@ -18,7 +17,7 @@ use super::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, SHADOW_OFFSET_X, SHADOW_OFFSET_
 
 /// A top-level framed region that can host other widgets.
 ///
-/// This is the Rust starting point for the `TWindow` family in Free Vision.
+/// It owns frame state, client children, palette family, and move/resize logic.
 #[derive(Debug, Clone)]
 pub struct Window {
     pub(super) id: WidgetId,
@@ -68,11 +67,11 @@ pub struct Window {
 impl Window {
     pub(super) const fn command_enabled_here(&self, command: CommandId) -> bool {
         match command {
-            CM_CLOSE => self.show_close,
-            CM_HIDE => !self.hidden,
-            CM_ZOOM => self.show_zoom,
-            CM_RESIZE => !self.hidden,
-            CM_NEXT | CM_PREV => true,
+            CommandId::CLOSE => self.show_close,
+            CommandId::HIDE => !self.hidden,
+            CommandId::ZOOM => self.show_zoom,
+            CommandId::RESIZE => !self.hidden,
+            CommandId::NEXT | CommandId::PREV => true,
             _ => false,
         }
     }
@@ -85,7 +84,7 @@ impl Window {
             title: title.into(),
             bounds,
             desktop_bounds: bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             palette_family: PaletteFamily::Primary,
             control_theme_override: None,
             active_frame_style: Themed::new(
@@ -848,7 +847,7 @@ impl Window {
             .children
             .iter()
             .find_map(|child| child.help_ctx_for(target))?;
-        if child_ctx == HC_NO_CONTEXT {
+        if child_ctx == NO_HELP_CONTEXT {
             Some(self.help_ctx)
         } else {
             Some(child_ctx)
@@ -1021,9 +1020,8 @@ impl Window {
         clip: Rect,
         surface_origin: Point,
     ) {
-        // Turbo Vision shadows affect cells outside the window proper. We keep
-        // that idea here so later shadow refinement can stay compatible with
-        // the Pascal rendering model instead of being bolted on afterwards.
+        // Shadows occupy cells outside the window bounds, so they are clipped
+        // and painted as a separate overlay rather than as client content.
         let vertical_shadow_x = bounds.right();
         let vertical_shadow_top = bounds.top() + SHADOW_OFFSET_Y;
         let vertical_shadow_bottom = bounds.bottom() + SHADOW_OFFSET_Y;
@@ -1062,7 +1060,7 @@ impl Window {
         surface_origin: Point,
         style: Style,
     ) {
-        // The client area is a real painted surface in Free Vision, not just
+        // The client area is a real painted surface in FVision, not just
         // “whatever cells happen to remain after drawing the frame”.
         for y in bounds.top()..bounds.bottom() {
             for x in bounds.left()..bounds.right() {
@@ -1169,7 +1167,7 @@ impl Window {
         self.draw_standard_scrollbars(surface, bounds, clip, surface_origin);
 
         if self.show_grow && show_active_controls {
-            // FV overlays the last two bottom-row cells with a highlighted
+            // FVision overlays the last two bottom-row cells with a highlighted
             // single-line grow mark (`─┘` in CP437 terms), replacing the
             // double-line corner instead of drawing a separate ornament.
             let _ = surface.write_cell(
@@ -1692,11 +1690,11 @@ impl Window {
                 } else if close_was_pressed
                     && close_hit_bounds.is_some_and(|bounds| bounds.contains(position))
                 {
-                    EventResult::command(CM_CLOSE)
+                    EventResult::command(CommandId::CLOSE)
                 } else if zoom_was_pressed
                     && zoom_hit_bounds.is_some_and(|bounds| bounds.contains(position))
                 {
-                    EventResult::command(CM_ZOOM)
+                    EventResult::command(CommandId::ZOOM)
                 } else if close_was_pressed || zoom_was_pressed {
                     EventResult::handled()
                 } else {

@@ -5,17 +5,15 @@ use crate::core::{
 
 use super::widget_node::child_index_containing;
 use super::{
-    ButtonRole, EventResult, Feedback, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode,
+    ButtonRole, EventResult, Feedback, HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, WidgetNode,
     scrollbar::{StandardScrollBar, StandardScrollBarOptions},
 };
 
-/// A scrolling text viewport with FV-style `Delta`/`Limit` state.
+/// A scrolling text viewport with FVision `Delta`/`Limit` state.
 ///
-/// In Pascal, `TScroller` is the reusable ancestor that reacts to scrollbar
-/// changes and keeps the visible origin (`Delta`) separate from the total
-/// content extent (`Limit`). This first Rust version uses scrollable text as a
-/// concrete payload, but it keeps the same state model so later owner-drawn or
-/// editor-style scrollers can grow from the same runtime seam.
+/// Scrollbar changes update the visible origin (`Delta`) independently from the
+/// total content extent (`Limit`). The concrete payload is scrollable text, but
+/// the state model also supports future owner-drawn or editor-style scrollers.
 #[derive(Debug, Clone)]
 pub struct ScrollArea {
     id: WidgetId,
@@ -35,7 +33,7 @@ impl ScrollArea {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             children: Vec::new(),
             delta: Point::new(0, 0),
             horizontal_scrollbar: StandardScrollBar::new(
@@ -739,13 +737,11 @@ impl ScrollArea {
     }
 }
 
-/// A scrolling text viewport with FV-style `Delta`/`Limit` state.
+/// A scrolling text viewport with FVision `Delta`/`Limit` state.
 ///
-/// In Pascal, `TScroller` is the reusable ancestor that reacts to scrollbar
-/// changes and keeps the visible origin (`Delta`) separate from the total
-/// content extent (`Limit`). This first Rust version uses scrollable text as a
-/// concrete payload, but it keeps the same state model so later owner-drawn or
-/// editor-style scrollers can grow from the same runtime seam.
+/// Scrollbar changes update the visible origin (`Delta`) independently from the
+/// total content extent (`Limit`). The concrete payload is scrollable text, but
+/// the state model also supports future owner-drawn or editor-style scrollers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scroller {
     id: WidgetId,
@@ -766,7 +762,7 @@ impl Scroller {
         let mut scroller = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             lines: Vec::new(),
             delta: Point::new(0, 0),
             limit: Point::new(0, 0),
@@ -895,8 +891,8 @@ impl Scroller {
             return EventResult::ignored();
         }
 
-        // `TScroller` itself primarily reacts to scrollbar notifications.
-        // We keep direct key handling intentionally small here and leave most
+        // The generic scroller primarily reacts to scrollbar notifications.
+        // Direct key handling stays intentionally small, leaving most
         // keyboard scrolling to bound scrollbars or future concrete scrollers.
         match event {
             Event::Key(KeyEvent {

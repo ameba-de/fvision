@@ -7220,3 +7220,57 @@ That will turn the current analysis into a concrete, reviewable code structure.
       requirement into the canonical `public-api` specification and tightening
       the canonical `theme-palettes` specification to exactly the three
       supported built-in modes.
+
+2026-07-18: Project identity and public API modernization (OpenSpec archived)
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-18-modernize-project-identity-and-api`.
+      All 17 tasks and planning artifacts were complete. The delta
+      requirements were already synchronized into the canonical
+      `project-foundation`, `public-api`, and `theme-palettes` specifications
+      before the archive was created.
+    - The canonical classic theme API is now `ThemeMode::Classic` and
+      `Theme::classic()`. The retained control names are now `ListDialog`,
+      `IntegerInput`, `EditableListBox`, `ChangeDirectoryDialog`,
+      `ChangeDirectoryDialogCaptions`, `EditableChangeDirectoryDialog`,
+      `ChangeDirectoryDialogResult`, and `DirectoryListBox`. The private
+      change-directory module and its complete dispatch/build paths were
+      renamed consistently, with no compatibility aliases retained.
+    - Built-in commands are namespaced as `CommandId::*`; message-box,
+      file-dialog, list-dialog, and status-dialog flags are associated
+      constants on their option types. `NO_HELP_CONTEXT` replaces the old
+      prefixed no-context constant. Exhaustive tests pin every retained
+      numeric command identifier and option bit value.
+    - Current package metadata, crate documentation, examples, source
+      comments, OpenSpec project material, and canonical specifications now
+      describe FVision as an independent portable text UI toolkit. The one
+      approved public origin statement says that FVision is inspired by the
+      Turbo Vision library distributed with Turbo Pascal 6 and the later Free
+      Pascal implementation, while explicitly stating that no Pascal source
+      was copied. Archived changes, this journal, and Git history remain
+      untouched as internal engineering history.
+    - `flo_notes.txt` was removed because it was a stale implementation
+      inventory. Current requirements and facts are represented by canonical
+      specs, project metadata, and this journal. `BUILD_WEEK_SUBMISSION.md`
+      now carries the approved public wording and the current submission
+      preparation status.
+    - A semantic diff review confirmed that palette/RGB/DOS-style values were
+      not changed, `.fvui` behavior remains covered by runtime/generated
+      parity tests, and command/option values remain stable. During review, a
+      mechanically emptied File demo menu was found and restored before the
+      final test run; its full command list and mnemonic uniqueness are now
+      covered. The Classic palette menu mnemonic was changed to `l` to avoid a
+      real collision with Edit Colors.
+    - Automated validation passed:
+      - `cargo fmt --all --check`
+      - `cargo check --workspace --all-targets`
+      - `cargo test --workspace --all-targets --all-features` (1014 root
+        tests, 10 `hello_window` tests, 19 build-helper tests, 8 generated
+        fixture tests, and all remaining workspace/example targets)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - strict validation of `modernize-project-identity-and-api`
+      - scoped legacy API and terminology scans
+      - `git diff --check`
+    - The strict rustdoc pass exposed and fixed one unresolved intra-doc link
+      from `StaticText` to `crate::widgets::Label`.

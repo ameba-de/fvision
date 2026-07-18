@@ -1,13 +1,13 @@
 use crate::core::{
-    CM_OPEN_DROP_DOWN, Cell, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
-    MouseEvent, Point, Rect, Style, Surface, Theme,
+    Cell, CommandId, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
+    Point, Rect, Style, Surface, Theme,
 };
 
-use super::{EventResult, FeedbackUpdate, HC_NO_CONTEXT, HelpContext, Themed, WidgetId};
+use super::{EventResult, FeedbackUpdate, HelpContext, NO_HELP_CONTEXT, Themed, WidgetId};
 
 /// A read-only single-line chooser that opens a popup list.
 ///
-/// Free Vision does not ship a stock dropdown, but the history chooser pieces
+/// FVision does not ship a stock dropdown, but the history chooser pieces
 /// already give us the right interaction model for a compact "closed field
 /// opens list window" control. The widget itself owns stable item ordering,
 /// while the popup window is reused from the history family.
@@ -37,7 +37,7 @@ impl DropDown {
         let mut drop_down = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             items,
             selected: 0,
             pressed: false,
@@ -176,7 +176,7 @@ impl DropDown {
                 code: KeyCode::Down,
                 modifiers,
             }) if *modifiers == Modifiers::default() => {
-                EventResult::command(CM_OPEN_DROP_DOWN).with_focus(self.id)
+                EventResult::command(CommandId::OPEN_DROP_DOWN).with_focus(self.id)
             }
             _ => EventResult::ignored(),
         }
@@ -220,7 +220,7 @@ impl DropDown {
                 let was_pressed = self.pressed;
                 self.pressed = false;
                 if was_pressed && hit_bounds.contains(position) {
-                    EventResult::command(CM_OPEN_DROP_DOWN).with_focus(self.id)
+                    EventResult::command(CommandId::OPEN_DROP_DOWN).with_focus(self.id)
                 } else {
                     EventResult::ignored()
                 }

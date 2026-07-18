@@ -1157,12 +1157,12 @@ impl FormDialogResult {
 
     #[must_use]
     pub const fn accepted(&self) -> bool {
-        matches!(self.command, Some(CM_OK))
+        matches!(self.command, Some(CommandId::OK))
     }
 
     #[must_use]
     pub const fn cancelled(&self) -> bool {
-        matches!(self.command, Some(CM_CANCEL))
+        matches!(self.command, Some(CommandId::CANCEL))
     }
 
     #[must_use]
@@ -1596,7 +1596,7 @@ impl InputLineBuilder {
             text: String::new(),
             password: false,
             validator: None,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
         }
     }
 
@@ -1708,7 +1708,7 @@ impl CheckBoxBuilder {
         Self {
             id: None,
             checked,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             width: None,
         }
     }
@@ -1783,7 +1783,7 @@ impl ChoiceBuilder {
             id: None,
             items: items.into_iter().map(Into::into).collect(),
             selected: 0,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             width: None,
             height: None,
         }
@@ -1874,7 +1874,7 @@ impl SelectBuilder {
             id: None,
             items: items.into_iter().map(Into::into).collect(),
             selected: 0,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             width: None,
         }
     }
@@ -1957,7 +1957,7 @@ impl ButtonBuilder {
             action_key: None,
             role: ButtonRole::Normal,
             width: None,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
         }
     }
 
@@ -2037,15 +2037,15 @@ impl ButtonBuilder {
             return generated_action_command(base_id, key);
         }
         if self.role == ButtonRole::Cancel {
-            return CM_CANCEL;
+            return CommandId::CANCEL;
         }
         if self.role == ButtonRole::Default {
-            return CM_OK;
+            return CommandId::OK;
         }
         if let Some(key) = self.action_key.as_deref() {
             return generated_action_command(base_id, key);
         }
-        CM_OK
+        CommandId::OK
     }
 
     fn build_with_command(self, id: WidgetId, bounds: Rect, command: CommandId) -> Button {

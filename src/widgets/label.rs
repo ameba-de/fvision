@@ -3,7 +3,7 @@ use crate::core::{
     Theme,
 };
 
-use super::{EventResult, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, draw_menu_text};
+use super::{EventResult, HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, draw_menu_text};
 
 /// A linked/static text widget with mnemonic behavior.
 ///
@@ -30,7 +30,7 @@ impl Label {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             text: text.into(),
             linked_to: None,
             show_markers: false,

@@ -64,69 +64,107 @@ macro_rules! define_option_flags {
 }
 
 define_option_flags!(
-    /// Standard FV status-dialog button flags.
-    ///
-    /// These intentionally mirror the Pascal constants so higher-level helpers
-    /// can stay close to the original API shape even though the Rust runtime
-    /// uses a different internal event model.
+    /// Standard status-dialog button flags.
     pub struct StatusDialogFlags
 );
 
-pub const SD_CANCEL_BUTTON: StatusDialogFlags = StatusDialogFlags::from_bits_retain(0x0001);
-pub const SD_PAUSE_BUTTON: StatusDialogFlags = StatusDialogFlags::from_bits_retain(0x0002);
-pub const SD_RESUME_BUTTON: StatusDialogFlags = StatusDialogFlags::from_bits_retain(0x0004);
-pub const SD_ALL_BUTTONS: StatusDialogFlags = StatusDialogFlags::from_bits_retain(
-    SD_CANCEL_BUTTON.bits() | SD_PAUSE_BUTTON.bits() | SD_RESUME_BUTTON.bits(),
-);
+impl StatusDialogFlags {
+    pub const CANCEL_BUTTON: Self = Self::from_bits_retain(0x0001);
+    pub const PAUSE_BUTTON: Self = Self::from_bits_retain(0x0002);
+    pub const RESUME_BUTTON: Self = Self::from_bits_retain(0x0004);
+    pub const ALL_BUTTONS: Self = Self::from_bits_retain(
+        Self::CANCEL_BUTTON.bits() | Self::PAUSE_BUTTON.bits() | Self::RESUME_BUTTON.bits(),
+    );
+}
 
 define_option_flags!(
-    /// Standard FV message-box option flags.
-    ///
-    /// These mirror `MsgBox` closely enough that classic Free Vision code
-    /// reads naturally in Rust as well.
+    /// Standard message-box option flags.
     pub struct MessageBoxOptions
 );
 
-pub const MF_WARNING: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0000);
-pub const MF_ERROR: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0001);
-pub const MF_INFORMATION: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0002);
-pub const MF_CONFIRMATION: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0003);
-
-/// Standard FV message-box button flags.
-pub const MF_YES_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0100);
-pub const MF_NO_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0200);
-pub const MF_OK_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0400);
-pub const MF_CANCEL_BUTTON: MessageBoxOptions = MessageBoxOptions::from_bits_retain(0x0800);
-pub const MF_YES_NO_CANCEL: MessageBoxOptions = MessageBoxOptions::from_bits_retain(
-    MF_YES_BUTTON.bits() | MF_NO_BUTTON.bits() | MF_CANCEL_BUTTON.bits(),
-);
-pub const MF_OK_CANCEL: MessageBoxOptions =
-    MessageBoxOptions::from_bits_retain(MF_OK_BUTTON.bits() | MF_CANCEL_BUTTON.bits());
+impl MessageBoxOptions {
+    pub const WARNING: Self = Self::from_bits_retain(0x0000);
+    pub const ERROR: Self = Self::from_bits_retain(0x0001);
+    pub const INFORMATION: Self = Self::from_bits_retain(0x0002);
+    pub const CONFIRMATION: Self = Self::from_bits_retain(0x0003);
+    pub const YES_BUTTON: Self = Self::from_bits_retain(0x0100);
+    pub const NO_BUTTON: Self = Self::from_bits_retain(0x0200);
+    pub const OK_BUTTON: Self = Self::from_bits_retain(0x0400);
+    pub const CANCEL_BUTTON: Self = Self::from_bits_retain(0x0800);
+    pub const YES_NO_CANCEL: Self = Self::from_bits_retain(
+        Self::YES_BUTTON.bits() | Self::NO_BUTTON.bits() | Self::CANCEL_BUTTON.bits(),
+    );
+    pub const OK_CANCEL: Self =
+        Self::from_bits_retain(Self::OK_BUTTON.bits() | Self::CANCEL_BUTTON.bits());
+}
 
 define_option_flags!(
-    /// Standard FV list-dialog option flags.
+    /// Standard FVision list-dialog option flags.
     pub struct ListDialogOptions
 );
 
-pub const LD_NEW: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0001);
-pub const LD_EDIT: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0002);
-pub const LD_DELETE: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0004);
-pub const LD_NEW_EDIT_DELETE: ListDialogOptions =
-    ListDialogOptions::from_bits_retain(LD_NEW.bits() | LD_EDIT.bits() | LD_DELETE.bits());
-pub const LD_HELP: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0008);
-pub const LD_ALL_BUTTONS: ListDialogOptions = ListDialogOptions::from_bits_retain(
-    LD_NEW.bits() | LD_EDIT.bits() | LD_DELETE.bits() | LD_HELP.bits(),
-);
-pub const LD_NO_SCROLLBAR: ListDialogOptions = ListDialogOptions::from_bits_retain(0x0100);
+impl ListDialogOptions {
+    pub const NEW: Self = Self::from_bits_retain(0x0001);
+    pub const EDIT: Self = Self::from_bits_retain(0x0002);
+    pub const DELETE: Self = Self::from_bits_retain(0x0004);
+    pub const NEW_EDIT_DELETE: Self =
+        Self::from_bits_retain(Self::NEW.bits() | Self::EDIT.bits() | Self::DELETE.bits());
+    pub const HELP: Self = Self::from_bits_retain(0x0008);
+    pub const ALL_BUTTONS: Self = Self::from_bits_retain(
+        Self::NEW.bits() | Self::EDIT.bits() | Self::DELETE.bits() | Self::HELP.bits(),
+    );
+    pub const NO_SCROLLBAR: Self = Self::from_bits_retain(0x0100);
+}
 
 define_option_flags!(
-    /// Standard FV file-dialog option flags.
+    /// Standard FVision file-dialog option flags.
     pub struct FileDialogOptions
 );
 
-pub const FD_OK_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0001);
-pub const FD_OPEN_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0002);
-pub const FD_REPLACE_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0004);
-pub const FD_CLEAR_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0008);
-pub const FD_HELP_BUTTON: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0010);
-pub const FD_NO_LOAD_DIR: FileDialogOptions = FileDialogOptions::from_bits_retain(0x0100);
+impl FileDialogOptions {
+    pub const OK_BUTTON: Self = Self::from_bits_retain(0x0001);
+    pub const OPEN_BUTTON: Self = Self::from_bits_retain(0x0002);
+    pub const REPLACE_BUTTON: Self = Self::from_bits_retain(0x0004);
+    pub const CLEAR_BUTTON: Self = Self::from_bits_retain(0x0008);
+    pub const HELP_BUTTON: Self = Self::from_bits_retain(0x0010);
+    pub const NO_LOAD_DIR: Self = Self::from_bits_retain(0x0100);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FileDialogOptions, ListDialogOptions, MessageBoxOptions, StatusDialogFlags};
+
+    #[test]
+    fn associated_option_values_are_stable() {
+        assert_eq!(StatusDialogFlags::CANCEL_BUTTON.bits(), 0x0001);
+        assert_eq!(StatusDialogFlags::PAUSE_BUTTON.bits(), 0x0002);
+        assert_eq!(StatusDialogFlags::RESUME_BUTTON.bits(), 0x0004);
+        assert_eq!(StatusDialogFlags::ALL_BUTTONS.bits(), 0x0007);
+
+        assert_eq!(MessageBoxOptions::WARNING.bits(), 0x0000);
+        assert_eq!(MessageBoxOptions::ERROR.bits(), 0x0001);
+        assert_eq!(MessageBoxOptions::INFORMATION.bits(), 0x0002);
+        assert_eq!(MessageBoxOptions::CONFIRMATION.bits(), 0x0003);
+        assert_eq!(MessageBoxOptions::YES_BUTTON.bits(), 0x0100);
+        assert_eq!(MessageBoxOptions::NO_BUTTON.bits(), 0x0200);
+        assert_eq!(MessageBoxOptions::OK_BUTTON.bits(), 0x0400);
+        assert_eq!(MessageBoxOptions::CANCEL_BUTTON.bits(), 0x0800);
+        assert_eq!(MessageBoxOptions::YES_NO_CANCEL.bits(), 0x0B00);
+        assert_eq!(MessageBoxOptions::OK_CANCEL.bits(), 0x0C00);
+
+        assert_eq!(ListDialogOptions::NEW.bits(), 0x0001);
+        assert_eq!(ListDialogOptions::EDIT.bits(), 0x0002);
+        assert_eq!(ListDialogOptions::DELETE.bits(), 0x0004);
+        assert_eq!(ListDialogOptions::NEW_EDIT_DELETE.bits(), 0x0007);
+        assert_eq!(ListDialogOptions::HELP.bits(), 0x0008);
+        assert_eq!(ListDialogOptions::ALL_BUTTONS.bits(), 0x000F);
+        assert_eq!(ListDialogOptions::NO_SCROLLBAR.bits(), 0x0100);
+
+        assert_eq!(FileDialogOptions::OK_BUTTON.bits(), 0x0001);
+        assert_eq!(FileDialogOptions::OPEN_BUTTON.bits(), 0x0002);
+        assert_eq!(FileDialogOptions::REPLACE_BUTTON.bits(), 0x0004);
+        assert_eq!(FileDialogOptions::CLEAR_BUTTON.bits(), 0x0008);
+        assert_eq!(FileDialogOptions::HELP_BUTTON.bits(), 0x0010);
+        assert_eq!(FileDialogOptions::NO_LOAD_DIR.bits(), 0x0100);
+    }
+}

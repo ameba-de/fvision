@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 use crate::core::{CommandId, KeyCode, KeyEvent};
 
 use super::{
-    CommandPaletteEntry, HC_NO_CONTEXT, HelpContext, MenuBar, MenuItem, StatusDef, StatusItem,
+    CommandPaletteEntry, HelpContext, MenuBar, MenuItem, NO_HELP_CONTEXT, StatusDef, StatusItem,
 };
 
 pub(super) fn command_palette_label(text: &str) -> String {
@@ -213,7 +213,7 @@ impl CommandAction {
             hotkey: None,
             hotkey_label: None,
             status_hint: None,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             keywords: Vec::new(),
             enabled: true,
             modal_shortcut_policy: ModalShortcutPolicy::Blocked,
@@ -312,7 +312,7 @@ impl CommandAction {
     {
         self.menu_path = path
             .into_iter()
-            .map(|part| MenuPathItem::new(part, HC_NO_CONTEXT))
+            .map(|part| MenuPathItem::new(part, NO_HELP_CONTEXT))
             .collect();
         self.update_full_label_from_menu_path();
         self
@@ -484,7 +484,7 @@ impl CommandAction {
         if self.status_hint.is_none() {
             self.status_hint = other.status_hint;
         }
-        if self.help_ctx == HC_NO_CONTEXT {
+        if self.help_ctx == NO_HELP_CONTEXT {
             self.help_ctx = other.help_ctx;
         }
         self.enabled |= other.enabled;

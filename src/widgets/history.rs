@@ -27,11 +27,10 @@ pub(super) enum PopupTarget {
     DropDown(WidgetId),
 }
 
-/// FV-style list viewer used inside a history chooser.
+/// FVision list viewer used inside a history chooser.
 ///
-/// The Pascal implementation derives `THistoryViewer` from `TListViewer`.
-/// Rust keeps it as a thin wrapper over `ListBox` so we can expose a stable
-/// public type now while still reusing the already-tested list mechanics.
+/// This is a thin wrapper over [`ListBox`] that adds a history identifier while
+/// reusing the established list mechanics.
 #[derive(Debug, Clone)]
 pub struct HistoryViewer {
     history_id: HistoryId,
@@ -154,11 +153,10 @@ impl HistoryViewer {
     }
 }
 
-/// A framed FV-style history chooser window.
+/// A framed FVision history chooser window.
 ///
-/// FV executes this as a separate modal window. Rust still keeps the modal
-/// ownership in `Root` for now, but exposing a real `HistoryWindow` type keeps
-/// the public model aligned with the Pascal design.
+/// Modal ownership remains in `Root`, while this type owns the chooser's
+/// framing, linked input, and pointer state.
 #[derive(Debug, Clone)]
 pub struct HistoryWindow {
     linked_input: WidgetId,

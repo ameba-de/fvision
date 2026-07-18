@@ -3,7 +3,7 @@
 //! The widget/runtime layer works only with normalized [`Event`] values and a
 //! retained [`Surface`]. Input and output are therefore replaceable: a client
 //! can keep the default ANSI terminal drivers, swap in a graphical host that
-//! emulates an FV screen, or map the same UI onto an embedded display and a
+//! emulates an FVision screen, or map the same UI onto an embedded display and a
 //! handful of hardware buttons.
 #![cfg_attr(not(any(unix, windows)), allow(dead_code))]
 
@@ -191,7 +191,7 @@ pub trait InputDriver {
     }
 }
 
-/// A replaceable renderer for the retained FV surface.
+/// A replaceable renderer for the retained FVision surface.
 ///
 /// The runtime always renders into the same cell grid abstraction. Output
 /// drivers decide how that surface reaches the user, whether via ANSI escape
@@ -1114,7 +1114,7 @@ impl Default for AnsiInputDriver {
 
 /// Built-in ANSI/VT output driver.
 ///
-/// This driver repaints the retained FV surface using ANSI escape sequences
+/// This driver repaints the retained FVision surface using ANSI escape sequences
 /// and keeps enough frame state to avoid the flicker of full-screen redraws.
 #[derive(Debug)]
 pub struct AnsiOutputDriver {

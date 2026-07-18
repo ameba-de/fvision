@@ -3,37 +3,37 @@ use std::path::Path;
 
 use fvision::prelude::*;
 
-const CM_CANCEL_DIALOG: CommandId = CommandId::new(41);
-const CM_DEMO_MESSAGE_BOX: CommandId = CommandId::new(42);
-const CM_DEMO_INPUT_BOX: CommandId = CommandId::new(43);
-const CM_DEMO_FILE_DIALOG: CommandId = CommandId::new(44);
-const CM_DEMO_SAVE_AS: CommandId = CommandId::new(45);
-const CM_DEMO_CHANGE_DIR: CommandId = CommandId::new(46);
-const CM_DEMO_INSPECT_FILE: CommandId = CommandId::new(47);
-const CM_DEMO_BROWSE: CommandId = CommandId::new(48);
-const CM_DEMO_RADIO_ANSI: CommandId = CommandId::new(49);
-const CM_DEMO_RADIO_VGA: CommandId = CommandId::new(50);
-const CM_DEMO_RADIO_DARK: CommandId = CommandId::new(51);
-const CM_DEMO_CHECK_LOG: CommandId = CommandId::new(52);
-const CM_DEMO_CHECK_SYNC: CommandId = CommandId::new(53);
-const CM_DEMO_ICON: CommandId = CommandId::new(54);
-const CM_DEMO_CHECK_TRACE: CommandId = CommandId::new(55);
-const CM_DEMO_TIMED_BOX: CommandId = CommandId::new(56);
-const CM_DEMO_LIST_DLG: CommandId = CommandId::new(57);
-const CM_DEMO_COLORS: CommandId = CommandId::new(58);
-const CM_DEMO_SPECIAL_CHARS: CommandId = CommandId::new(59);
-const CM_DEMO_CONTROL_GALLERY: CommandId = CommandId::new(69);
-const CM_DEMO_COMMAND_PALETTE: CommandId = CommandId::new(63);
-const CM_THEME_TURBO_VISION: CommandId = CommandId::new(64);
-const CM_THEME_MONOCHROME: CommandId = CommandId::new(65);
-const CM_THEME_DARK_MODE: CommandId = CommandId::new(66);
-const CM_DEMO_GALLERY_BUTTON: CommandId = CommandId::new(70);
-const CM_DEMO_GALLERY_DISABLED_BUTTON: CommandId = CommandId::new(71);
-const CM_DEMO_BORDER_BOX: CommandId = CommandId::new(72);
-const CM_DEMO_WIZARD: CommandId = CommandId::new(73);
-const CM_DEMO_WIZARD_PREV: CommandId = CommandId::new(74);
-const CM_DEMO_WIZARD_NEXT: CommandId = CommandId::new(75);
-const CM_DEMO_FVUI: CommandId = CommandId::new(76);
+const CANCEL_DIALOG_COMMAND: CommandId = CommandId::new(41);
+const DEMO_MESSAGE_BOX_COMMAND: CommandId = CommandId::new(42);
+const DEMO_INPUT_BOX_COMMAND: CommandId = CommandId::new(43);
+const DEMO_FILE_DIALOG_COMMAND: CommandId = CommandId::new(44);
+const DEMO_SAVE_AS_COMMAND: CommandId = CommandId::new(45);
+const DEMO_CHANGE_DIR_COMMAND: CommandId = CommandId::new(46);
+const DEMO_INSPECT_FILE_COMMAND: CommandId = CommandId::new(47);
+const DEMO_BROWSE_COMMAND: CommandId = CommandId::new(48);
+const DEMO_RADIO_ANSI_COMMAND: CommandId = CommandId::new(49);
+const DEMO_RADIO_VGA_COMMAND: CommandId = CommandId::new(50);
+const DEMO_RADIO_DARK_COMMAND: CommandId = CommandId::new(51);
+const DEMO_CHECK_LOG_COMMAND: CommandId = CommandId::new(52);
+const DEMO_CHECK_SYNC_COMMAND: CommandId = CommandId::new(53);
+const DEMO_ICON_COMMAND: CommandId = CommandId::new(54);
+const DEMO_CHECK_TRACE_COMMAND: CommandId = CommandId::new(55);
+const DEMO_TIMED_BOX_COMMAND: CommandId = CommandId::new(56);
+const DEMO_LIST_DIALOG_COMMAND: CommandId = CommandId::new(57);
+const DEMO_COLORS_COMMAND: CommandId = CommandId::new(58);
+const DEMO_SPECIAL_CHARS_COMMAND: CommandId = CommandId::new(59);
+const DEMO_CONTROL_GALLERY_COMMAND: CommandId = CommandId::new(69);
+const DEMO_COMMAND_PALETTE_COMMAND: CommandId = CommandId::new(63);
+const THEME_CLASSIC_COMMAND: CommandId = CommandId::new(64);
+const THEME_MONOCHROME_COMMAND: CommandId = CommandId::new(65);
+const THEME_DARK_MODE_COMMAND: CommandId = CommandId::new(66);
+const DEMO_GALLERY_BUTTON_COMMAND: CommandId = CommandId::new(70);
+const DEMO_GALLERY_DISABLED_BUTTON_COMMAND: CommandId = CommandId::new(71);
+const DEMO_BORDER_BOX_COMMAND: CommandId = CommandId::new(72);
+const DEMO_WIZARD_COMMAND: CommandId = CommandId::new(73);
+const DEMO_WIZARD_PREV_COMMAND: CommandId = CommandId::new(74);
+const DEMO_WIZARD_NEXT_COMMAND: CommandId = CommandId::new(75);
+const DEMO_FVUI_COMMAND: CommandId = CommandId::new(76);
 
 const WIZARD_TAB_ID: WidgetId = WidgetId::new(740);
 const WIZARD_PREV_ID: WidgetId = WidgetId::new(744);
@@ -43,12 +43,12 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
     match help_ctx {
         200 => Some("Open the File menu from the menu bar.".into()),
         210 => Some("Quit the demo from the menu or with F3.".into()),
-        220 => Some("Open a fake submenu tree for visual comparison with FV.".into()),
-        238 => Some("Select the next top-level window or dialog, matching FV's F6 behavior.".into()),
-        239 => Some("Select the previous top-level window or dialog, matching FV's Shift-F6 behavior.".into()),
-        240 => Some("Open FV-style top-level window management commands.".into()),
-        241 => Some("Close the active top-level window, matching FV's Alt+F3 behavior.".into()),
-        242 => Some("Zoom or restore the active top-level window, matching FV's F5 behavior.".into()),
+        220 => Some("Open a fake submenu tree for visual comparison with FVision.".into()),
+        238 => Some("Select the next top-level window or dialog, matching FVision's F6 behavior.".into()),
+        239 => Some("Select the previous top-level window or dialog, matching FVision's Shift-F6 behavior.".into()),
+        240 => Some("Open FVision top-level window management commands.".into()),
+        241 => Some("Close the active top-level window, matching FVision's Alt+F3 behavior.".into()),
+        242 => Some("Zoom or restore the active top-level window, matching FVision's F5 behavior.".into()),
         243 => Some("Start keyboard size/move mode for the active top-level window.".into()),
         244 => Some("Tile all ordinary top-level windows across the desktop area.".into()),
         245 => Some("Cascade all ordinary top-level windows across the desktop area.".into()),
@@ -63,7 +63,7 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
         224 => Some("This submenu item is intentionally disabled.".into()),
         225 => Some("A final leaf command on the third menu level.".into()),
         320 => Some(
-            "This status dialog compares the Rust progress bar against the FV gauge family.".into(),
+            "This status dialog compares the Rust progress bar against the FVision gauge family.".into(),
         ),
         321 => {
             Some("Enter a value from 0 to 100, then press Apply to update the status views.".into())
@@ -72,32 +72,32 @@ fn hint_for_context(help_ctx: HelpContext) -> Option<std::borrow::Cow<'static, s
             Some("Applies the typed percentage to the progress bar and the gauge family.".into())
         }
         323 => Some("Closes the status/gauge demo dialog.".into()),
-        324 => Some("FV-style updateable status text driven by the application loop.".into()),
+        324 => Some("FVision updateable status text driven by the application loop.".into()),
         335 => Some("Rust extension: progress bar with optional centered percentage label.".into()),
-        336 => Some("FV TGauge: plain numeric current value.".into()),
-        337 => Some("FV TPercentGauge: centered textual percentage.".into()),
-        338 => Some("FV TBarGauge: filled bar with centered percentage text.".into()),
-        339 => Some("FV TArrowGauge: directional arrow fill.".into()),
-        340 => Some("FV TSpinnerGauge: one-cell spinner frame.".into()),
-        341 => Some("FV tabs: switch pages with mouse, Alt+hotkey, or Ctrl+PgUp/PgDn.".into()),
+        336 => Some("Gauge: plain numeric current value.".into()),
+        337 => Some("PercentGauge: centered textual percentage.".into()),
+        338 => Some("BarGauge: filled bar with centered percentage text.".into()),
+        339 => Some("ArrowGauge: directional arrow fill.".into()),
+        340 => Some("SpinnerGauge: one-cell spinner frame.".into()),
+        341 => Some("FVision tabs: switch pages with mouse, Alt+hotkey, or Ctrl+PgUp/PgDn.".into()),
         342 => Some("Standalone Editor test bed inside an ordinary dialog tab page.".into()),
         343 => Some("Editable list-box playground: press Alt+E to edit the focused row.".into()),
         344 => Some("A file-backed editor window lives in the separate right-hand window.".into()),
         345 => Some("Use F2 on the file-backed editor, then inspect the saved text.".into()),
         346 => Some("This top-level EditWindow shows the integrated bottom indicator strip.".into()),
         347 => Some("This file-backed EditWindow should mirror the same shell chrome as the scratch editor.".into()),
-        348 => Some("FV-style EditListBox: Alt+E edits the current row inline.".into()),
+        348 => Some("FVision EditableListBox: Alt+E edits the current row inline.".into()),
         349 => Some("BrowseInputLine test field: type text here before triggering the browse button.".into()),
         350 => Some("BrowseButton test: triggers a browse command and records the linked browse input history.".into()),
         351 => Some("CommandRadioButtons: changing the selected item emits that row's command.".into()),
         352 => Some("CommandCheckBoxes: toggling an item emits that row's command and keeps the bit mask available to the app.".into()),
         353 => Some("CommandIcon: a clickable static-text helper that emits a command on mouse-down.".into()),
-        354 => Some("InputLong decimal field: blank is treated as zero and Tab is blocked while the value is outside its configured range.".into()),
-        355 => Some("InputLong hex field: accepts $-style hex input and keeps the FV-style numeric filtering rules.".into()),
+        354 => Some("IntegerInput decimal field: blank is treated as zero and Tab is blocked while the value is outside its configured range.".into()),
+        355 => Some("IntegerInput hex field: accepts $-style hex input and keeps the FVision numeric filtering rules.".into()),
         356 => Some("ColoredText demo: the top rows use explicit DOS attributes, while the bottom row uses explicit RGB colors.".into()),
         357 => Some("Search/FilterInput prototype: every text change emits a live filter command, and Esc clears the field while it is non-empty.".into()),
         358 => Some("Command palette: type to filter demo commands, then press Enter to execute the selected one.".into()),
-        360 => Some("Switch back to the classic Turbo Vision color palette.".into()),
+        360 => Some("Switch back to the high-contrast Classic palette.".into()),
         361 => Some("Switch to the monochrome palette with its reduced chrome and ASCII scrollbar arrows.".into()),
         362 => Some("Switch to the modern RGB dark palette.".into()),
         363 => Some("Open the palette editor for custom color experiments.".into()),
@@ -121,7 +121,7 @@ fn demo_command_palette(app: &Application) -> CommandPalette {
     let entries = app
         .command_palette_entries_with_actions_and_options(&demo_actions(), options)
         .into_iter()
-        .filter(|entry| entry.command() != CM_DEMO_COMMAND_PALETTE);
+        .filter(|entry| entry.command() != DEMO_COMMAND_PALETTE_COMMAND);
     CommandPalette::new(WidgetId::new(595), "Command Palette", entries).with_help_ctx(358)
 }
 
@@ -135,7 +135,7 @@ fn sample_action(label: &str, command: CommandId, help_ctx: HelpContext) -> Comm
 fn demo_actions() -> ActionRegistry {
     ActionRegistry::new()
         .with_action(
-            CommandAction::new("~Q~uit", CM_QUIT)
+            CommandAction::new("~Q~uit", CommandId::QUIT)
                 .with_status_label("~Q~uit")
                 .with_hotkey("Alt+Q", KeyEvent::alt('q'))
                 .with_help_ctx(210)
@@ -143,7 +143,7 @@ fn demo_actions() -> ActionRegistry {
                 .interrupts_modal(),
         )
         .with_action(
-            sample_action("Message ~B~ox", CM_DEMO_MESSAGE_BOX, 226)
+            sample_action("Message ~B~ox", DEMO_MESSAGE_BOX_COMMAND, 226)
                 .with_status_label("~B~ox")
                 .with_hotkey(
                     "Alt+B",
@@ -155,64 +155,64 @@ fn demo_actions() -> ActionRegistry {
                         },
                     },
                 )
-                .with_status_hint("Open the standard FV-style MessageBox helper")
+                .with_status_hint("Open the standard FVision MessageBox helper")
                 .with_keyword("dialog"),
         )
         .with_action(
-            sample_action("~I~nput Box", CM_DEMO_INPUT_BOX, 227)
-                .with_status_hint("Open the standard FV-style InputBox helper"),
+            sample_action("~I~nput Box", DEMO_INPUT_BOX_COMMAND, 227)
+                .with_status_hint("Open the standard FVision InputBox helper"),
         )
         .with_action(
-            sample_action("~F~ile Dialog", CM_DEMO_FILE_DIALOG, 228)
-                .with_status_hint("Open the standard FV-style FileDialog helper"),
+            sample_action("~F~ile Dialog", DEMO_FILE_DIALOG_COMMAND, 228)
+                .with_status_hint("Open the standard FVision FileDialog helper"),
         )
         .with_action(
-            sample_action("Save ~A~s", CM_DEMO_SAVE_AS, 229)
-                .with_status_hint("Open the standard FV-style Save As helper"),
+            sample_action("Save ~A~s", DEMO_SAVE_AS_COMMAND, 229)
+                .with_status_hint("Open the standard FVision Save As helper"),
         )
         .with_action(
-            sample_action("Change ~D~ir", CM_DEMO_CHANGE_DIR, 230)
-                .with_status_hint("Open the standard FV-style Change Directory helper"),
+            sample_action("Change ~D~ir", DEMO_CHANGE_DIR_COMMAND, 230)
+                .with_status_hint("Open the standard FVision Change Directory helper"),
         )
         .with_action(
-            sample_action("Timed ~M~sg Box", CM_DEMO_TIMED_BOX, 233).with_status_hint(
-                "Open the FV-style timed message box helper and watch the countdown cancel it automatically.",
+            sample_action("Timed ~M~sg Box", DEMO_TIMED_BOX_COMMAND, 233).with_status_hint(
+                "Open the FVision timed message box helper and watch the countdown cancel it automatically.",
             ),
         )
         .with_action(
-            sample_action("~L~ist Dialog", CM_DEMO_LIST_DLG, 234)
-                .with_status_hint("Open the FV-style editable list dialog helper"),
+            sample_action("~L~ist Dialog", DEMO_LIST_DIALOG_COMMAND, 234)
+                .with_status_hint("Open the FVision editable list dialog helper"),
         )
         .with_action(
-            sample_action("Control ~G~allery", CM_DEMO_CONTROL_GALLERY, 364)
+            sample_action("Control ~G~allery", DEMO_CONTROL_GALLERY_COMMAND, 364)
                 .with_status_hint("Open a dense dialog of common controls for palette inspection")
                 .with_keyword("controls")
                 .with_keyword("palette"),
         )
         .with_action(
-            sample_action("Bo~r~der Demo", CM_DEMO_BORDER_BOX, 365)
+            sample_action("Bo~r~der Demo", DEMO_BORDER_BOX_COMMAND, 365)
                 .with_status_hint("Open a focused demo of single and double bordered boxes")
                 .with_keyword("border")
                 .with_keyword("box"),
         )
         .with_action(
-            sample_action("Wi~z~ard Demo", CM_DEMO_WIZARD, 366)
+            sample_action("Wi~z~ard Demo", DEMO_WIZARD_COMMAND, 366)
                 .with_status_hint("Open a headless notebook wizard")
                 .with_keyword("wizard")
                 .with_keyword("notebook"),
         )
         .with_action(
-            sample_action(".f~v~ui 1.0", CM_DEMO_FVUI, 367)
+            sample_action(".f~v~ui 1.0", DEMO_FVUI_COMMAND, 367)
                 .with_status_hint("Mount the canonical portable .fvui language demo")
                 .with_keyword("declarative")
                 .with_keyword("portable"),
         )
         .with_action(
-            sample_action("C~o~lors", CM_DEMO_COLORS, 235)
-                .with_status_hint("Open the FV-style color dialog and apply a custom palette/theme"),
+            sample_action("C~o~lors", DEMO_COLORS_COMMAND, 235)
+                .with_status_hint("Open the FVision color dialog and apply a custom palette/theme"),
         )
         .with_action(
-            sample_action("Special ~C~hars", CM_DEMO_SPECIAL_CHARS, 236)
+            sample_action("Special ~C~hars", DEMO_SPECIAL_CHARS_COMMAND, 236)
                 .with_status_label("Ch~a~rs")
                 .with_hotkey(
                     "Alt+A",
@@ -228,11 +228,11 @@ fn demo_actions() -> ActionRegistry {
                 .with_keyword("unicode"),
         )
         .with_action(
-            sample_action("Command ~P~alette", CM_DEMO_COMMAND_PALETTE, 237)
+            sample_action("Command ~P~alette", DEMO_COMMAND_PALETTE_COMMAND, 237)
                 .with_status_hint("Open the live-filtered command palette and execute one of the demo commands"),
         )
         .with_action(
-            sample_action("~S~ave File Editor", CM_SAVE, 231)
+            sample_action("~S~ave File Editor", CommandId::SAVE, 231)
                 .with_hotkey(
                     "F2",
                     KeyEvent {
@@ -243,7 +243,7 @@ fn demo_actions() -> ActionRegistry {
                 .with_status_hint("Save the focused file-backed editor with the standard editor command"),
         )
         .with_action(
-            sample_action("Inspect Saved ~T~ext", CM_DEMO_INSPECT_FILE, 232)
+            sample_action("Inspect Saved ~T~ext", DEMO_INSPECT_FILE_COMMAND, 232)
                 .with_status_hint("Read back the demo file from disk")
                 .with_keyword("file-backed editor"),
         )
@@ -251,22 +251,22 @@ fn demo_actions() -> ActionRegistry {
 
 fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
     let mut items = actions.menu_leaf_items([
-        CM_DEMO_MESSAGE_BOX,
-        CM_DEMO_INPUT_BOX,
-        CM_DEMO_FILE_DIALOG,
-        CM_DEMO_SAVE_AS,
-        CM_DEMO_CHANGE_DIR,
-        CM_DEMO_TIMED_BOX,
-        CM_DEMO_LIST_DLG,
-        CM_DEMO_CONTROL_GALLERY,
-        CM_DEMO_BORDER_BOX,
-        CM_DEMO_WIZARD,
-        CM_DEMO_FVUI,
-        CM_DEMO_COLORS,
-        CM_DEMO_SPECIAL_CHARS,
-        CM_DEMO_COMMAND_PALETTE,
-        CM_SAVE,
-        CM_DEMO_INSPECT_FILE,
+        DEMO_MESSAGE_BOX_COMMAND,
+        DEMO_INPUT_BOX_COMMAND,
+        DEMO_FILE_DIALOG_COMMAND,
+        DEMO_SAVE_AS_COMMAND,
+        DEMO_CHANGE_DIR_COMMAND,
+        DEMO_TIMED_BOX_COMMAND,
+        DEMO_LIST_DIALOG_COMMAND,
+        DEMO_CONTROL_GALLERY_COMMAND,
+        DEMO_BORDER_BOX_COMMAND,
+        DEMO_WIZARD_COMMAND,
+        DEMO_FVUI_COMMAND,
+        DEMO_COLORS_COMMAND,
+        DEMO_SPECIAL_CHARS_COMMAND,
+        DEMO_COMMAND_PALETTE_COMMAND,
+        CommandId::SAVE,
+        DEMO_INSPECT_FILE_COMMAND,
     ]);
     items.push(MenuItem::separator());
     items.push(MenuItem::submenu(
@@ -288,17 +288,17 @@ fn sample_menu_items(actions: &ActionRegistry) -> Vec<MenuItem> {
 
 fn palette_menu_items() -> Vec<MenuItem> {
     vec![
-        MenuItem::new("~T~urbo Vision", CM_THEME_TURBO_VISION, 360),
-        MenuItem::new("~M~onochrome", CM_THEME_MONOCHROME, 361),
-        MenuItem::new("~D~ark Mode", CM_THEME_DARK_MODE, 362),
+        MenuItem::new("C~l~assic", THEME_CLASSIC_COMMAND, 360),
+        MenuItem::new("~M~onochrome", THEME_MONOCHROME_COMMAND, 361),
+        MenuItem::new("~D~ark Mode", THEME_DARK_MODE_COMMAND, 362),
         MenuItem::separator(),
-        MenuItem::new("Edit ~C~olors...", CM_DEMO_COLORS, 363),
+        MenuItem::new("Edit ~C~olors...", DEMO_COLORS_COMMAND, 363),
     ]
 }
 
 fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
-    let mut items = action_registry.status_items([CM_QUIT]);
-    items.extend(action_registry.status_items([CM_DEMO_MESSAGE_BOX]));
+    let mut items = action_registry.status_items([CommandId::QUIT]);
+    items.extend(action_registry.status_items([DEMO_MESSAGE_BOX_COMMAND]));
     items.extend([
         StatusItem::new(
             "~I~nput",
@@ -309,7 +309,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_DEMO_INPUT_BOX,
+            DEMO_INPUT_BOX_COMMAND,
         ),
         StatusItem::new(
             "F2 Save",
@@ -317,7 +317,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                 code: KeyCode::Function(2),
                 modifiers: Modifiers::default(),
             },
-            CM_SAVE,
+            CommandId::SAVE,
         ),
         StatusItem::new(
             "~D~ir",
@@ -328,7 +328,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_DEMO_CHANGE_DIR,
+            DEMO_CHANGE_DIR_COMMAND,
         ),
         StatusItem::new(
             "~L~ist",
@@ -339,7 +339,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_DEMO_LIST_DLG,
+            DEMO_LIST_DIALOG_COMMAND,
         ),
         StatusItem::new(
             "Pale~t~te",
@@ -350,10 +350,10 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_DEMO_COMMAND_PALETTE,
+            DEMO_COMMAND_PALETTE_COMMAND,
         ),
     ]);
-    items.extend(action_registry.status_items([CM_DEMO_SPECIAL_CHARS]));
+    items.extend(action_registry.status_items([DEMO_SPECIAL_CHARS_COMMAND]));
     items.extend([
         StatusItem::new(
             "Ti~m~ed",
@@ -364,7 +364,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_DEMO_TIMED_BOX,
+            DEMO_TIMED_BOX_COMMAND,
         ),
         StatusItem::new(
             "~N~ext",
@@ -372,7 +372,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                 code: KeyCode::Function(6),
                 modifiers: Modifiers::default(),
             },
-            CM_NEXT,
+            CommandId::NEXT,
         ),
         StatusItem::new(
             "~P~rev",
@@ -383,7 +383,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_PREV,
+            CommandId::PREV,
         ),
         StatusItem::new(
             "~C~lose",
@@ -394,7 +394,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_CLOSE,
+            CommandId::CLOSE,
         ),
         StatusItem::new(
             "~Z~oom",
@@ -402,7 +402,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                 code: KeyCode::Function(5),
                 modifiers: Modifiers::default(),
             },
-            CM_ZOOM,
+            CommandId::ZOOM,
         ),
         StatusItem::new(
             "~S~ize",
@@ -413,7 +413,7 @@ fn demo_status_items(action_registry: &ActionRegistry) -> Vec<StatusItem> {
                     ..Modifiers::default()
                 },
             },
-            CM_RESIZE,
+            CommandId::RESIZE,
         ),
     ]);
     items
@@ -489,22 +489,22 @@ mod tests {
         assert_eq!(
             commands,
             vec![
-                Some(CM_DEMO_MESSAGE_BOX),
-                Some(CM_DEMO_INPUT_BOX),
-                Some(CM_DEMO_FILE_DIALOG),
-                Some(CM_DEMO_SAVE_AS),
-                Some(CM_DEMO_CHANGE_DIR),
-                Some(CM_DEMO_TIMED_BOX),
-                Some(CM_DEMO_LIST_DLG),
-                Some(CM_DEMO_CONTROL_GALLERY),
-                Some(CM_DEMO_BORDER_BOX),
-                Some(CM_DEMO_WIZARD),
-                Some(CM_DEMO_FVUI),
-                Some(CM_DEMO_COLORS),
-                Some(CM_DEMO_SPECIAL_CHARS),
-                Some(CM_DEMO_COMMAND_PALETTE),
-                Some(CM_SAVE),
-                Some(CM_DEMO_INSPECT_FILE),
+                Some(DEMO_MESSAGE_BOX_COMMAND),
+                Some(DEMO_INPUT_BOX_COMMAND),
+                Some(DEMO_FILE_DIALOG_COMMAND),
+                Some(DEMO_SAVE_AS_COMMAND),
+                Some(DEMO_CHANGE_DIR_COMMAND),
+                Some(DEMO_TIMED_BOX_COMMAND),
+                Some(DEMO_LIST_DIALOG_COMMAND),
+                Some(DEMO_CONTROL_GALLERY_COMMAND),
+                Some(DEMO_BORDER_BOX_COMMAND),
+                Some(DEMO_WIZARD_COMMAND),
+                Some(DEMO_FVUI_COMMAND),
+                Some(DEMO_COLORS_COMMAND),
+                Some(DEMO_SPECIAL_CHARS_COMMAND),
+                Some(DEMO_COMMAND_PALETTE_COMMAND),
+                Some(CommandId::SAVE),
+                Some(DEMO_INSPECT_FILE_COMMAND),
             ]
         );
         assert!(
@@ -587,12 +587,12 @@ mod tests {
 
         assert_eq!(
             actions
-                .action(CM_DEMO_MESSAGE_BOX)
+                .action(DEMO_MESSAGE_BOX_COMMAND)
                 .and_then(CommandAction::full_label),
             Some("File / Samples / Message Box")
         );
         assert_eq!(items[0].text(), "Message ~B~ox");
-        assert_eq!(items[0].command_id(), Some(CM_DEMO_MESSAGE_BOX));
+        assert_eq!(items[0].command_id(), Some(DEMO_MESSAGE_BOX_COMMAND));
         assert!(items[0].submenu_items().is_none());
     }
 
@@ -602,7 +602,7 @@ mod tests {
 
         assert_eq!(
             actions.hint_for_context(227).as_deref(),
-            Some("Open the standard FV-style InputBox helper")
+            Some("Open the standard FVision InputBox helper")
         );
         assert_eq!(
             actions.hint_for_context(237).as_deref(),
@@ -628,7 +628,7 @@ mod tests {
 
         handle_demo_command(
             &mut app,
-            CM_THEME_MONOCHROME,
+            THEME_MONOCHROME_COMMAND,
             &mut input,
             &mut output,
             sample_file_path,
@@ -639,7 +639,7 @@ mod tests {
 
         handle_demo_command(
             &mut app,
-            CM_THEME_DARK_MODE,
+            THEME_DARK_MODE_COMMAND,
             &mut input,
             &mut output,
             sample_file_path,
@@ -650,14 +650,14 @@ mod tests {
 
         handle_demo_command(
             &mut app,
-            CM_THEME_TURBO_VISION,
+            THEME_CLASSIC_COMMAND,
             &mut input,
             &mut output,
             sample_file_path,
             &mut fvui_inspection,
         )
         .expect("classic switch succeeds");
-        assert_eq!(app.root().theme().mode, ThemeMode::Color);
+        assert_eq!(app.root().theme().mode, ThemeMode::Classic);
     }
 
     #[test]
@@ -726,8 +726,8 @@ mod tests {
 
         assert_eq!(
             app.root_mut()
-                .handle_event(&Event::Command(CM_DEMO_CONTROL_GALLERY)),
-            Some(CM_DEMO_CONTROL_GALLERY)
+                .handle_event(&Event::Command(DEMO_CONTROL_GALLERY_COMMAND)),
+            Some(DEMO_CONTROL_GALLERY_COMMAND)
         );
     }
 }
@@ -735,15 +735,21 @@ mod tests {
 fn is_root_window_command(command: CommandId) -> bool {
     matches!(
         command,
-        CM_TILE | CM_CASCADE | CM_CLOSE_ALL | CM_HIDE | CM_CLOSE | CM_ZOOM | CM_RESIZE
+        CommandId::TILE
+            | CommandId::CASCADE
+            | CommandId::CLOSE_ALL
+            | CommandId::HIDE
+            | CommandId::CLOSE
+            | CommandId::ZOOM
+            | CommandId::RESIZE
     )
 }
 
 fn demo_theme_for_command(command: CommandId) -> Option<(&'static str, Theme)> {
     match command {
-        CM_THEME_TURBO_VISION => Some(("Turbo Vision", Theme::color())),
-        CM_THEME_MONOCHROME => Some(("Monochrome", Theme::monochrome())),
-        CM_THEME_DARK_MODE => Some(("Dark Mode", Theme::dark())),
+        THEME_CLASSIC_COMMAND => Some(("Classic", Theme::classic())),
+        THEME_MONOCHROME_COMMAND => Some(("Monochrome", Theme::monochrome())),
+        THEME_DARK_MODE_COMMAND => Some(("Dark Mode", Theme::dark())),
         _ => None,
     }
 }
@@ -1073,9 +1079,14 @@ fn control_gallery_dialog() -> Dialog {
     let mut buttons = BorderBox::row(WidgetId::new(766)).with_spacing(2);
     buttons.push_weighted_spacer(WidgetId::new(767), 0, 1);
     for (id, label, command, is_default) in [
-        (724, "~D~efault", CM_DEMO_GALLERY_BUTTON, true),
-        (725, "~N~ormal", CM_DEMO_GALLERY_BUTTON, false),
-        (726, "~D~isabled", CM_DEMO_GALLERY_DISABLED_BUTTON, false),
+        (724, "~D~efault", DEMO_GALLERY_BUTTON_COMMAND, true),
+        (725, "~N~ormal", DEMO_GALLERY_BUTTON_COMMAND, false),
+        (
+            726,
+            "~D~isabled",
+            DEMO_GALLERY_DISABLED_BUTTON_COMMAND,
+            false,
+        ),
     ] {
         let button = Button::new(WidgetId::new(id), label, command);
         buttons.push_child(if is_default { button.default() } else { button });
@@ -1195,10 +1206,10 @@ fn wizard_demo_dialog() -> Dialog {
     let mut buttons = BorderBox::row(WidgetId::new(746)).with_spacing(2);
     buttons.push_weighted_spacer(WidgetId::new(747), 0, 1);
     buttons.push_child(
-        Button::new(WIZARD_PREV_ID, "< ~P~rev", CM_DEMO_WIZARD_PREV).with_help_ctx(366),
+        Button::new(WIZARD_PREV_ID, "< ~P~rev", DEMO_WIZARD_PREV_COMMAND).with_help_ctx(366),
     );
     buttons.push_child(
-        Button::new(WIZARD_NEXT_ID, "~N~ext >", CM_DEMO_WIZARD_NEXT)
+        Button::new(WIZARD_NEXT_ID, "~N~ext >", DEMO_WIZARD_NEXT_COMMAND)
             .default()
             .with_help_ctx(366),
     );
@@ -1231,7 +1242,7 @@ fn update_wizard_state(app: &mut Application, page: usize) {
     let page = page.min(2);
     let _ = app.root_mut().set_tab_active_page(WIZARD_TAB_ID, page);
     app.root_mut()
-        .set_cmd_state([CM_DEMO_WIZARD_PREV], page > 0);
+        .set_cmd_state([DEMO_WIZARD_PREV_COMMAND], page > 0);
     let next_label = if page == 2 { "~F~inish" } else { "~N~ext >" };
     let _ = app.root_mut().set_button_label(WIZARD_NEXT_ID, next_label);
     let _ = app
@@ -1252,14 +1263,14 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     {
         return Ok(true);
     }
-    if command == CM_STATUS_PAUSE {
+    if command == CommandId::STATUS_PAUSE {
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             "Status dialog paused - editor windows still work",
         );
         return Ok(true);
     }
-    if command == CM_STATUS_RESUME {
+    if command == CommandId::STATUS_RESUME {
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!("File editor path: {}", sample_file_path.display()),
@@ -1273,7 +1284,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             .set_status_text(WidgetId::new(35), format!("Palette switched to {label}"));
         return Ok(true);
     }
-    if command == CM_DEMO_COMMAND_PALETTE {
+    if command == DEMO_COMMAND_PALETTE_COMMAND {
         let result =
             app.dispatch_command_palette_with_drivers(demo_command_palette(app), input, output)?;
         if let CommandPaletteDispatchResult::Bubbled(command)
@@ -1295,10 +1306,10 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         }
         return Ok(true);
     }
-    if command == CM_DEMO_CONTROL_GALLERY {
+    if command == DEMO_CONTROL_GALLERY_COMMAND {
         app.root_mut().push_child(control_gallery_dialog());
         app.root_mut()
-            .disable_commands([CM_DEMO_GALLERY_DISABLED_BUTTON]);
+            .disable_commands([DEMO_GALLERY_DISABLED_BUTTON_COMMAND]);
         app.root_mut().set_focus(WidgetId::new(703));
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
@@ -1306,35 +1317,37 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_BORDER_BOX {
+    if command == DEMO_BORDER_BOX_COMMAND {
         app.root_mut().push_child(border_box_demo_dialog());
         let _ = app
             .root_mut()
             .set_status_text(WidgetId::new(35), "BorderBox demo opened");
         return Ok(true);
     }
-    if command == CM_DEMO_WIZARD {
+    if command == DEMO_WIZARD_COMMAND {
         app.root_mut().push_child(wizard_demo_dialog());
         update_wizard_state(app, 0);
         app.root_mut().set_focus(WIZARD_NEXT_ID);
         return Ok(true);
     }
-    if command == CM_DEMO_FVUI {
+    if command == DEMO_FVUI_COMMAND {
         *fvui_inspection = Some(open_fvui_inspection(app)?);
         let _ = app
             .root_mut()
             .set_status_text(WidgetId::new(35), "Canonical .fvui 1.0 inspector mounted");
         return Ok(true);
     }
-    if command == CM_DEMO_WIZARD_PREV {
+    if command == DEMO_WIZARD_PREV_COMMAND {
         let page = app.root().tab_active_page(WIZARD_TAB_ID).unwrap_or(0);
         update_wizard_state(app, page.saturating_sub(1));
         return Ok(true);
     }
-    if command == CM_DEMO_WIZARD_NEXT {
+    if command == DEMO_WIZARD_NEXT_COMMAND {
         let page = app.root().tab_active_page(WIZARD_TAB_ID).unwrap_or(0);
         if page >= 2 {
-            let _ = app.root_mut().handle_event(&Event::Command(CM_CLOSE));
+            let _ = app
+                .root_mut()
+                .handle_event(&Event::Command(CommandId::CLOSE));
             let _ = app
                 .root_mut()
                 .set_status_text(WidgetId::new(35), "Wizard finished");
@@ -1343,7 +1356,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         }
         return Ok(true);
     }
-    if command == CM_WINDOW_LIST {
+    if command == CommandId::WINDOW_LIST {
         let result = app.window_list_with_drivers(input, output)?;
         if let WindowListResult::Command(command) = &result {
             return handle_demo_command(
@@ -1378,12 +1391,12 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         }
         return Ok(true);
     }
-    if command == CM_DEMO_MESSAGE_BOX {
+    if command == DEMO_MESSAGE_BOX_COMMAND {
         let result = app.message_box_with_drivers(
             MessageBox::new(
                 WidgetId::new(500),
-                "This is the standard FV-style MessageBox helper.",
-                MF_INFORMATION | MF_OK_BUTTON,
+                "This is the standard FVision MessageBox helper.",
+                MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_BUTTON,
             )
             .with_palette_family(fvision::PaletteFamily::Secondary),
             input,
@@ -1405,9 +1418,9 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_INPUT_BOX {
+    if command == DEMO_INPUT_BOX_COMMAND {
         let result = app.input_box_with_drivers(
-            InputBox::new(WidgetId::new(520), "InputBox", "~N~ame", 24).with_text("Turbo Vision"),
+            InputBox::new(WidgetId::new(520), "InputBox", "~N~ame", 24).with_text("FVision"),
             input,
             output,
         )?;
@@ -1426,14 +1439,14 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
             .set_status_text(WidgetId::new(35), format!("InputBox returned {:?}", result));
         return Ok(true);
     }
-    if command == CM_DEMO_FILE_DIALOG {
+    if command == DEMO_FILE_DIALOG_COMMAND {
         let result = app.file_dialog_with_drivers(
             FileDialog::new(
                 WidgetId::new(540),
                 "*",
                 "Öffnen",
                 "Datei~n~ame",
-                FD_OPEN_BUTTON | FD_CLEAR_BUTTON,
+                FileDialogOptions::OPEN_BUTTON | FileDialogOptions::CLEAR_BUTTON,
                 9,
             )
             .with_captions(
@@ -1469,7 +1482,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_SAVE_AS {
+    if command == DEMO_SAVE_AS_COMMAND {
         let result = app.save_as_with_drivers("demo.txt", 9, input, output)?;
         if let SaveAsResult::Command { command, .. } = &result {
             return handle_demo_command(
@@ -1492,7 +1505,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_CHANGE_DIR {
+    if command == DEMO_CHANGE_DIR_COMMAND {
         let result = app.select_dir_with_drivers(".", 10, input, output)?;
         if let SelectDirResult::Command { command, .. } = &result {
             return handle_demo_command(
@@ -1519,14 +1532,14 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_LIST_DLG {
+    if command == DEMO_LIST_DIALOG_COMMAND {
         let result = app.list_dialog_with_drivers(
-            ListDlg::new(
+            ListDialog::new(
                 WidgetId::new(580),
                 "List Dialog",
                 "~I~tems",
                 ["Alpha", "Beta", "Gamma", "Delta"],
-                LD_NEW_EDIT_DELETE,
+                ListDialogOptions::NEW_EDIT_DELETE,
             ),
             input,
             output,
@@ -1550,7 +1563,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         let _ = app.root_mut().set_status_text(
             WidgetId::new(35),
             format!(
-                "ListDlg returned {:?}: {} items, selected {}",
+                "ListDialog returned {:?}: {} items, selected {}",
                 result,
                 state.items.len(),
                 selected_text
@@ -1558,7 +1571,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_COLORS {
+    if command == DEMO_COLORS_COMMAND {
         let result = app.edit_colors_with_drivers(input, output)?;
         if let EditColorsResult::Command { command, .. } = &result {
             return handle_demo_command(
@@ -1581,7 +1594,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         }
         return Ok(true);
     }
-    if command == CM_DEMO_SPECIAL_CHARS {
+    if command == DEMO_SPECIAL_CHARS_COMMAND {
         let result = app.insert_special_character_with_drivers(
             SpecialCharDialog::new(WidgetId::new(590)).with_help_ctx(236),
             input,
@@ -1624,12 +1637,12 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_TIMED_BOX {
+    if command == DEMO_TIMED_BOX_COMMAND {
         let result = app.timed_message_box_with_drivers(
             TimedMessageBox::new(
                 WidgetId::new(560),
                 "This message box should cancel itself after the countdown reaches zero.",
-                MF_INFORMATION | MF_OK_BUTTON,
+                MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_BUTTON,
                 15,
             )
             .with_palette_family(fvision::PaletteFamily::Secondary),
@@ -1652,7 +1665,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_FILTER_CHANGED {
+    if command == CommandId::FILTER_CHANGED {
         let query = app
             .root()
             .input_line_text_value(WidgetId::new(74))
@@ -1666,7 +1679,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_INSPECT_FILE {
+    if command == DEMO_INSPECT_FILE_COMMAND {
         let preview = fs::read_to_string(sample_file_path)
             .ok()
             .and_then(|text| text.lines().next().map(str::to_string))
@@ -1677,7 +1690,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_BROWSE {
+    if command == DEMO_BROWSE_COMMAND {
         let browse_text = app
             .root()
             .input_line_text_value(WidgetId::new(56))
@@ -1697,7 +1710,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     }
     if matches!(
         command,
-        CM_DEMO_RADIO_ANSI | CM_DEMO_RADIO_VGA | CM_DEMO_RADIO_DARK
+        DEMO_RADIO_ANSI_COMMAND | DEMO_RADIO_VGA_COMMAND | DEMO_RADIO_DARK_COMMAND
     ) {
         let selected = app
             .root()
@@ -1717,7 +1730,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
     }
     if matches!(
         command,
-        CM_DEMO_CHECK_LOG | CM_DEMO_CHECK_SYNC | CM_DEMO_CHECK_TRACE
+        DEMO_CHECK_LOG_COMMAND | DEMO_CHECK_SYNC_COMMAND | DEMO_CHECK_TRACE_COMMAND
     ) {
         let mask = app
             .root()
@@ -1729,7 +1742,7 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_ICON {
+    if command == DEMO_ICON_COMMAND {
         let decimal = app
             .root()
             .input_line_text_value(WidgetId::new(63))
@@ -1744,13 +1757,16 @@ fn handle_demo_command<I: fvision::InputDriver + ?Sized, O: fvision::OutputDrive
         );
         return Ok(true);
     }
-    if command == CM_DEMO_GALLERY_BUTTON {
+    if command == DEMO_GALLERY_BUTTON_COMMAND {
         let _ = app
             .root_mut()
             .set_status_text(WidgetId::new(35), "Control gallery button command fired");
         return Ok(true);
     }
-    if command == CM_QUIT || command == CM_CANCEL || command == CM_CANCEL_DIALOG {
+    if command == CommandId::QUIT
+        || command == CommandId::CANCEL
+        || command == CANCEL_DIALOG_COMMAND
+    {
         return Ok(false);
     }
     Ok(true)
@@ -1777,7 +1793,7 @@ fn main() -> std::io::Result<()> {
                 vec![
                     MenuItem::submenu("~S~amples", 220, sample_menu_items(&action_registry)),
                     MenuItem::separator(),
-                    MenuItem::new("~Q~uit", CM_QUIT, 210).with_hotkey(
+                    MenuItem::new("~Q~uit", CommandId::QUIT, 210).with_hotkey(
                         "F3",
                         KeyEvent {
                             code: KeyCode::Function(3),
@@ -1791,13 +1807,13 @@ fn main() -> std::io::Result<()> {
                 "~W~indow",
                 240,
                 vec![
-                    MenuItem::new("~T~ile", CM_TILE, 244),
-                    MenuItem::new("C~a~scade", CM_CASCADE, 245),
-                    MenuItem::new("Cl~o~se all", CM_CLOSE_ALL, 246),
-                    MenuItem::new("Window ~L~ist", CM_WINDOW_LIST, 247),
+                    MenuItem::new("~T~ile", CommandId::TILE, 244),
+                    MenuItem::new("C~a~scade", CommandId::CASCADE, 245),
+                    MenuItem::new("Cl~o~se all", CommandId::CLOSE_ALL, 246),
+                    MenuItem::new("Window ~L~ist", CommandId::WINDOW_LIST, 247),
                     MenuItem::separator(),
-                    MenuItem::new("~H~ide", CM_HIDE, 248),
-                    MenuItem::new("~C~lose", CM_CLOSE, 241).with_hotkey(
+                    MenuItem::new("~H~ide", CommandId::HIDE, 248),
+                    MenuItem::new("~C~lose", CommandId::CLOSE, 241).with_hotkey(
                         "Alt+F3",
                         KeyEvent {
                             code: KeyCode::Function(3),
@@ -1807,14 +1823,14 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                     ),
-                    MenuItem::new("~N~ext", CM_NEXT, 238).with_hotkey(
+                    MenuItem::new("~N~ext", CommandId::NEXT, 238).with_hotkey(
                         "F6",
                         KeyEvent {
                             code: KeyCode::Function(6),
                             modifiers: Modifiers::default(),
                         },
                     ),
-                    MenuItem::new("~P~revious", CM_PREV, 239).with_hotkey(
+                    MenuItem::new("~P~revious", CommandId::PREV, 239).with_hotkey(
                         "Shift+F6",
                         KeyEvent {
                             code: KeyCode::Function(6),
@@ -1824,14 +1840,14 @@ fn main() -> std::io::Result<()> {
                             },
                         },
                     ),
-                    MenuItem::new("~Z~oom", CM_ZOOM, 242).with_hotkey(
+                    MenuItem::new("~Z~oom", CommandId::ZOOM, 242).with_hotkey(
                         "F5",
                         KeyEvent {
                             code: KeyCode::Function(5),
                             modifiers: Modifiers::default(),
                         },
                     ),
-                    MenuItem::new("~S~ize/Move", CM_RESIZE, 243).with_hotkey(
+                    MenuItem::new("~S~ize/Move", CommandId::RESIZE, 243).with_hotkey(
                         "Ctrl+F5",
                         KeyEvent {
                             code: KeyCode::Function(5),
@@ -1861,7 +1877,7 @@ fn main() -> std::io::Result<()> {
         .with_padding(LayoutInsets::symmetric(1, 2))
         .with_child(StaticText::new(
             WidgetId::new(2),
-            "FV-style secondary window probe.\nPalette-driven passive text.",
+            "FVision secondary window probe.\nPalette-driven passive text.",
         ));
     let first_window = Window::responsive(WidgetId::new(1), "Secondary Window")
         .with_width_policy(
@@ -1912,7 +1928,7 @@ fn main() -> std::io::Result<()> {
         LayoutChildOptions::default().with_height_constraints(AxisConstraints::flexible(5, 8, 1)),
     );
     let notes_page = BorderBox::column(WidgetId::new(82)).with_child(
-        EditListBox::new(
+        EditableListBox::new(
             WidgetId::new(58),
             [
                 "Alpha item",
@@ -1980,7 +1996,7 @@ fn main() -> std::io::Result<()> {
         .with_child(
             StaticText::new(
                 WidgetId::new(75),
-                "Prototype live filter field.\nType to emit CM_FILTER_CHANGED. Esc clears it.",
+                "Prototype live filter field.\nType to emit CommandId::FILTER_CHANGED. Esc clears it.",
             )
             .with_help_ctx(357),
         )
@@ -2006,23 +2022,27 @@ fn main() -> std::io::Result<()> {
     .with_render_mode(TabRenderMode::Compact)
     .with_help_ctx(341);
 
-    let dialog = StatusDialog::new(WidgetId::new(5), "Editor Family Demo", SD_ALL_BUTTONS)
-        .with_palette_family(fvision::PaletteFamily::Primary)
-        .with_help_ctx(320)
-        .with_child(
-            StatusText::new(
-                WidgetId::new(35),
-                CommandId::new(300),
-                format!("File editor path: {}", sample_file_path.display()),
-            )
-            .with_help_ctx(324),
+    let dialog = StatusDialog::new(
+        WidgetId::new(5),
+        "Editor Family Demo",
+        StatusDialogFlags::ALL_BUTTONS,
+    )
+    .with_palette_family(fvision::PaletteFamily::Primary)
+    .with_help_ctx(320)
+    .with_child(
+        StatusText::new(
+            WidgetId::new(35),
+            CommandId::new(300),
+            format!("File editor path: {}", sample_file_path.display()),
         )
-        .with_child(tabs);
+        .with_help_ctx(324),
+    )
+    .with_child(tabs);
 
     app.root_mut().push_child(first_window);
     app.root_mut().push_child(second_window);
     app.root_mut().push_child(dialog);
-    app.root_mut().disable_commands([CM_STATUS_RESUME]);
+    app.root_mut().disable_commands([CommandId::STATUS_RESUME]);
     app.root_mut().set_focus(WidgetId::new(52));
 
     let mut driver = AutoHostDriver::autodetect();

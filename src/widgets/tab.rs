@@ -6,7 +6,7 @@ use crate::core::{
 
 use super::widget_node::child_index_containing;
 use super::{
-    EventResult, Feedback, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode,
+    EventResult, Feedback, HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, WidgetNode,
     text::{draw_menu_text, marked_text_width, text_mnemonic},
 };
 
@@ -103,7 +103,7 @@ struct TabHeaderLayout {
     draw_right_edge: bool,
 }
 
-/// FV-style tabbed group container.
+/// FVision tabbed group container.
 #[derive(Debug, Clone)]
 pub struct Tab {
     id: WidgetId,
@@ -142,7 +142,7 @@ impl Tab {
         let mut tab = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             pages,
             active_page: 0,
             frame_style: Themed::new(

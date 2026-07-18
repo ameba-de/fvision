@@ -7,15 +7,13 @@ use std::{
 };
 
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE,
-    CM_HELP, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, MouseButton, MouseEvent,
-    PaletteFamily, Point, Rect, Size, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent,
+    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Surface, Theme,
 };
 
 use super::{
-    Button, ButtonRole, FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON,
-    FD_OPEN_BUTTON, FD_REPLACE_BUTTON, Feedback, FileDialogOptions, HC_NO_CONTEXT, HelpContext,
-    History, HistoryId, InputLine, Label, ListBox, WidgetId, Window,
+    Button, ButtonRole, Feedback, FileDialogOptions, HelpContext, History, HistoryId, InputLine,
+    Label, ListBox, NO_HELP_CONTEXT, WidgetId, Window,
     buttons::{draw_button_group, set_button_label},
     events::{EventResult, FeedbackUpdate},
     file_dialog_support::{FileDialogEntry, FileInfoPane},
@@ -91,7 +89,7 @@ impl FileDialogCaptions {
     }
 }
 
-/// A first-pass FV-style standard file dialog.
+/// A first-pass FVision standard file dialog.
 ///
 /// This keeps the original `StdDlg` idea intact: a modal chooser built from an
 /// input line, history button, file list, side buttons, and a live info pane.
@@ -152,10 +150,10 @@ impl FileDialog {
         let file_list_id = WidgetId::new(id.0 + Self::FILE_LIST_OFFSET);
 
         let mut dialog = Self {
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             window,
             palette_family: PaletteFamily::Primary,
-            // Follow FV's file-dialog geometry closely here: the control block
+            // Follow FVision's file-dialog geometry closely here: the control block
             // starts high in the dialog, the text strip is a touch wider than
             // our first pass, and the file list / history strip line up with a
             // single spacer before the side-button column.
@@ -206,7 +204,7 @@ impl FileDialog {
         };
         dialog.arrange_controls();
         dialog.apply_theme(&theme);
-        if (options & FD_NO_LOAD_DIR) == 0 {
+        if (options & FileDialogOptions::NO_LOAD_DIR) == 0 {
             dialog.read_directory();
             let _ = dialog.file_name.set_text_content(&wildcard);
             dialog.sync_info_pane();
@@ -306,10 +304,14 @@ impl FileDialog {
                 button.label = captions.ok.clone();
             }
         }
-        set_button_label(&mut self.buttons, CM_FILE_REPLACE, &captions.replace);
-        set_button_label(&mut self.buttons, CM_FILE_CLEAR, &captions.clear);
-        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
-        set_button_label(&mut self.buttons, CM_HELP, &captions.help);
+        set_button_label(
+            &mut self.buttons,
+            CommandId::FILE_REPLACE,
+            &captions.replace,
+        );
+        set_button_label(&mut self.buttons, CommandId::FILE_CLEAR, &captions.clear);
+        set_button_label(&mut self.buttons, CommandId::CANCEL, &captions.cancel);
+        set_button_label(&mut self.buttons, CommandId::HELP, &captions.help);
         self.captions = captions;
         self
     }
@@ -484,14 +486,14 @@ impl FileDialog {
     }
 
     pub(super) fn handle_submit(&mut self, command: CommandId) -> EventResult {
-        if command == CM_CANCEL {
-            return EventResult::command(CM_CANCEL);
+        if command == CommandId::CANCEL {
+            return EventResult::command(CommandId::CANCEL);
         }
 
-        if command == CM_FILE_CLEAR {
+        if command == CommandId::FILE_CLEAR {
             let _ = self.file_name.set_text_content("");
             self.sync_info_pane();
-            return EventResult::command(CM_FILE_CLEAR).with_focus(self.file_name.id());
+            return EventResult::command(CommandId::FILE_CLEAR).with_focus(self.file_name.id());
         }
 
         let raw = self.file_name.text().trim().to_string();
@@ -828,9 +830,11 @@ impl FileDialog {
             .iter()
             .find(|button| button.command() == command)
             .map(|_| match command {
-                CM_FILE_OPEN | CM_FILE_REPLACE => !self.file_name.text().trim().is_empty(),
-                CM_FILE_CLEAR => !self.file_name.text().is_empty(),
-                CM_CANCEL => true,
+                CommandId::FILE_OPEN | CommandId::FILE_REPLACE => {
+                    !self.file_name.text().trim().is_empty()
+                }
+                CommandId::FILE_CLEAR => !self.file_name.text().is_empty(),
+                CommandId::CANCEL => true,
                 _ => true,
             })
     }
@@ -858,7 +862,7 @@ impl FileDialog {
                 ..
             }) if target == self.file_list.id() => {
                 self.last_clicked_item = None;
-                return self.activate_focused_entry(CM_FILE_OPEN);
+                return self.activate_focused_entry(CommandId::FILE_OPEN);
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
@@ -868,7 +872,7 @@ impl FileDialog {
                 let submit_command = self
                     .find_button_by_role(ButtonRole::Default)
                     .and_then(|button_id| self.command_for(button_id))
-                    .unwrap_or(CM_FILE_OPEN);
+                    .unwrap_or(CommandId::FILE_OPEN);
                 return self.handle_submit(submit_command);
             }
             Event::Key(KeyEvent {
@@ -978,7 +982,7 @@ impl FileDialog {
                 self.arrange_controls();
             }
             if close_activated {
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CommandId::CANCEL);
             }
             return result;
         }
@@ -1048,7 +1052,7 @@ impl FileDialog {
                     if let Some(item) = clicked_item {
                         if self.last_clicked_item == Some(item) {
                             self.last_clicked_item = None;
-                            return self.activate_focused_entry(CM_FILE_OPEN);
+                            return self.activate_focused_entry(CommandId::FILE_OPEN);
                         }
                         self.last_clicked_item = Some(item);
                     } else {
@@ -1111,23 +1115,23 @@ fn build_file_dialog_buttons(
     for (label, command, enabled) in [
         (
             captions.open.as_str(),
-            CM_FILE_OPEN,
-            (options & FD_OPEN_BUTTON) != 0,
+            CommandId::FILE_OPEN,
+            (options & FileDialogOptions::OPEN_BUTTON) != 0,
         ),
         (
             captions.ok.as_str(),
-            CM_FILE_OPEN,
-            (options & FD_OK_BUTTON) != 0,
+            CommandId::FILE_OPEN,
+            (options & FileDialogOptions::OK_BUTTON) != 0,
         ),
         (
             captions.replace.as_str(),
-            CM_FILE_REPLACE,
-            (options & FD_REPLACE_BUTTON) != 0,
+            CommandId::FILE_REPLACE,
+            (options & FileDialogOptions::REPLACE_BUTTON) != 0,
         ),
         (
             captions.clear.as_str(),
-            CM_FILE_CLEAR,
-            (options & FD_CLEAR_BUTTON) != 0,
+            CommandId::FILE_CLEAR,
+            (options & FileDialogOptions::CLEAR_BUTTON) != 0,
         ),
     ] {
         if !enabled {
@@ -1152,17 +1156,17 @@ fn build_file_dialog_buttons(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
             Rect::new(35, y, 11, 2),
             captions.cancel.as_str(),
-            CM_CANCEL,
+            CommandId::CANCEL,
         )
         .cancel(),
     );
     y += 3;
-    if (options & FD_HELP_BUTTON) != 0 {
+    if (options & FileDialogOptions::HELP_BUTTON) != 0 {
         buttons.push(Button::with_bounds(
             WidgetId::new(id.0 + FileDialog::BUTTON_BASE_OFFSET + buttons.len() as u64),
             Rect::new(35, y, 11, 2),
             captions.help.as_str(),
-            CM_HELP,
+            CommandId::HELP,
         ));
     }
     buttons

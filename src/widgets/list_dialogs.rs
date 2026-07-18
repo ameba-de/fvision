@@ -1,20 +1,18 @@
 //! Standard editable list dialog builder.
 
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_DELETE, CM_EDIT, CM_HELP, CM_NEW, CM_OK,
-    CommandId, ControlThemeContext, Event, KeyCode, KeyEvent, MouseButton, MouseEvent,
-    PaletteFamily, Point, Rect, Size, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent,
+    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Surface, Theme,
 };
 
 use super::{
-    Button, ButtonRole, EditListBox, HelpContext, LD_ALL_BUTTONS, LD_DELETE, LD_EDIT, LD_HELP,
-    LD_NEW, LD_NO_SCROLLBAR, Label, ListDialogOptions, WidgetId, Window,
+    Button, ButtonRole, EditableListBox, HelpContext, Label, ListDialogOptions, WidgetId, Window,
     buttons::{draw_button_group, set_button_label},
     events::EventResult,
     text::marked_text_width,
 };
 
-const HC_LIST_DLG: HelpContext = 0xFF0A;
+const HC_LIST_DIALOG: HelpContext = 0xFF0A;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListDialogCaptions {
@@ -77,20 +75,16 @@ impl ListDialogCaptions {
     }
 }
 
-/// A first-pass FV-style editable list dialog.
+/// An editable list dialog with standard New, Edit, Delete, and Help commands.
 ///
-/// The original Pascal control accepts any `TListBox` descendant plus
-/// application callbacks for `cmNew` and `cmEdit`. This Rust version keeps
-/// the same visual role and button set, but builds on `EditListBox` so the
-/// helper is immediately useful without requiring payload-carrying command
-/// events first.
+/// It builds on [`EditableListBox`] and keeps command events payload-free.
 #[derive(Debug, Clone)]
-pub struct ListDlg {
+pub struct ListDialog {
     pub(super) window: Window,
     help_ctx: HelpContext,
     palette_family: PaletteFamily,
     list_label: Option<Label>,
-    pub(super) list_box: EditListBox,
+    pub(super) list_box: EditableListBox,
     pub(super) buttons: Vec<Button>,
     last_clicked_item: Option<usize>,
     width_policy: AxisSizePolicy,
@@ -98,7 +92,7 @@ pub struct ListDlg {
     requested_size: Option<Size>,
 }
 
-impl ListDlg {
+impl ListDialog {
     const LIST_LABEL_OFFSET: u64 = 1;
     const LIST_BOX_OFFSET: u64 = 2;
     const BUTTON_BASE_OFFSET: u64 = 20;
@@ -111,7 +105,7 @@ impl ListDlg {
         items: impl IntoIterator<Item = impl Into<String>>,
         options: ListDialogOptions,
     ) -> Self {
-        let list_box = EditListBox::with_bounds(
+        let list_box = EditableListBox::with_bounds(
             WidgetId::new(id.0 + Self::LIST_BOX_OFFSET),
             Rect::new(0, 0, 28, 8),
             items,
@@ -126,21 +120,21 @@ impl ListDlg {
         title: impl Into<String>,
         items_label: impl Into<String>,
         options: ListDialogOptions,
-        mut list_box: EditListBox,
+        mut list_box: EditableListBox,
     ) -> Self {
         let title = title.into();
         let items_label = items_label.into();
         let theme = Theme::default();
-        let has_buttons = (options & LD_ALL_BUTTONS) != 0;
-        let has_scrollbar = (options & LD_NO_SCROLLBAR) == 0;
+        let has_buttons = (options & ListDialogOptions::ALL_BUTTONS) != 0;
+        let has_scrollbar = (options & ListDialogOptions::NO_SCROLLBAR) == 0;
         let has_items_label = !items_label.is_empty();
 
         let mut list_bounds = list_box.bounds();
         let button_count = 2
-            + usize::from((options & LD_NEW) != 0)
-            + usize::from((options & LD_EDIT) != 0)
-            + usize::from((options & LD_DELETE) != 0)
-            + usize::from((options & LD_HELP) != 0);
+            + usize::from((options & ListDialogOptions::NEW) != 0)
+            + usize::from((options & ListDialogOptions::EDIT) != 0)
+            + usize::from((options & ListDialogOptions::DELETE) != 0)
+            + usize::from((options & ListDialogOptions::HELP) != 0);
         if has_buttons && list_bounds.size.height < (button_count * 2) as u16 {
             list_bounds.size.height = (button_count * 2) as u16;
         }
@@ -182,7 +176,7 @@ impl ListDlg {
         });
 
         let buttons = if has_buttons {
-            build_list_dlg_buttons(
+            build_list_dialog_buttons(
                 id,
                 options,
                 dialog_width as i32,
@@ -195,7 +189,7 @@ impl ListDlg {
 
         let mut dialog = Self {
             window,
-            help_ctx: HC_LIST_DLG,
+            help_ctx: HC_LIST_DIALOG,
             palette_family: PaletteFamily::Primary,
             list_label,
             list_box,
@@ -275,12 +269,12 @@ impl ListDlg {
 
     #[must_use]
     pub fn with_captions(mut self, captions: ListDialogCaptions) -> Self {
-        set_button_label(&mut self.buttons, CM_NEW, &captions.new);
-        set_button_label(&mut self.buttons, CM_EDIT, &captions.edit);
-        set_button_label(&mut self.buttons, CM_DELETE, &captions.delete);
-        set_button_label(&mut self.buttons, CM_OK, &captions.ok);
-        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
-        set_button_label(&mut self.buttons, CM_HELP, &captions.help);
+        set_button_label(&mut self.buttons, CommandId::NEW, &captions.new);
+        set_button_label(&mut self.buttons, CommandId::EDIT, &captions.edit);
+        set_button_label(&mut self.buttons, CommandId::DELETE, &captions.delete);
+        set_button_label(&mut self.buttons, CommandId::OK, &captions.ok);
+        set_button_label(&mut self.buttons, CommandId::CANCEL, &captions.cancel);
+        set_button_label(&mut self.buttons, CommandId::HELP, &captions.help);
         self
     }
 
@@ -441,9 +435,11 @@ impl ListDlg {
     fn button_enabled(&self, target: WidgetId) -> Option<bool> {
         let command = self.command_for(target)?;
         Some(match command {
-            CM_NEW => true,
-            CM_EDIT | CM_DELETE | CM_OK => self.list_box.selected().is_some(),
-            CM_CANCEL | CM_HELP => true,
+            CommandId::NEW => true,
+            CommandId::EDIT | CommandId::DELETE | CommandId::OK => {
+                self.list_box.selected().is_some()
+            }
+            CommandId::CANCEL | CommandId::HELP => true,
             _ => true,
         })
     }
@@ -468,7 +464,7 @@ impl ListDlg {
         self.list_box.list_box.clamp_state();
         let _ = self
             .list_box
-            .route_command_to(self.list_box.id(), CM_EDIT, &mut None);
+            .route_command_to(self.list_box.id(), CommandId::EDIT, &mut None);
         self.last_clicked_item = None;
         true
     }
@@ -476,7 +472,7 @@ impl ListDlg {
     fn edit_selected(&mut self) -> bool {
         self.last_clicked_item = None;
         self.list_box
-            .route_command_to(self.list_box.id(), CM_EDIT, &mut None)
+            .route_command_to(self.list_box.id(), CommandId::EDIT, &mut None)
             .is_handled()
     }
 
@@ -611,7 +607,7 @@ impl ListDlg {
                 ..
             }) if self.list_box.editor.is_none() => {
                 self.last_clicked_item = None;
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CommandId::CANCEL);
             }
             _ => {}
         }
@@ -632,7 +628,7 @@ impl ListDlg {
             }
             if target == self.list_box.id() && self.list_box.editor.is_none() {
                 self.last_clicked_item = None;
-                return EventResult::command(CM_OK);
+                return EventResult::command(CommandId::OK);
             }
             if self.command_for(target).is_some() {
                 if let Some(command) = result.command_id() {
@@ -662,19 +658,19 @@ impl ListDlg {
 
     pub(super) fn handle_button_command(&mut self, command: CommandId) -> EventResult {
         match command {
-            CM_NEW => {
+            CommandId::NEW => {
                 let _ = self.add_new_item();
                 EventResult::handled().with_focus(self.list_box.id())
             }
-            CM_EDIT => {
+            CommandId::EDIT => {
                 let _ = self.edit_selected();
                 EventResult::handled().with_focus(self.list_box.id())
             }
-            CM_DELETE => {
+            CommandId::DELETE => {
                 let _ = self.delete_selected();
                 EventResult::handled().with_focus(self.list_box.id())
             }
-            CM_OK | CM_CANCEL | CM_HELP => EventResult::command(command),
+            CommandId::OK | CommandId::CANCEL | CommandId::HELP => EventResult::command(command),
             _ => EventResult::command(command),
         }
     }
@@ -724,7 +720,9 @@ impl ListDlg {
             return self
                 .list_box
                 .command_enabled_for(target, command, false)
-                .or_else(|| (command == CM_OK).then_some(self.list_box.selected().is_some()));
+                .or_else(|| {
+                    (command == CommandId::OK).then_some(self.list_box.selected().is_some())
+                });
         }
         if self.buttons.iter().any(|button| button.id() == target) {
             return self.button_enabled(target);
@@ -774,7 +772,7 @@ impl ListDlg {
                 self.arrange_controls();
             }
             if close_activated {
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CommandId::CANCEL);
             }
             return result;
         }
@@ -832,7 +830,7 @@ impl ListDlg {
                     if let Some(item) = clicked_item {
                         if self.last_clicked_item == Some(item) {
                             self.last_clicked_item = None;
-                            return EventResult::command(CM_OK);
+                            return EventResult::command(CommandId::OK);
                         }
                         self.last_clicked_item = Some(item);
                     } else {
@@ -960,17 +958,17 @@ impl ListDlg {
     }
 }
 
-fn build_list_dlg_buttons(
+fn build_list_dialog_buttons(
     id: WidgetId,
     options: ListDialogOptions,
     dialog_width: i32,
     dialog_height: i32,
     captions: &ListDialogCaptions,
 ) -> Vec<Button> {
-    let optional_count = usize::from((options & LD_NEW) != 0)
-        + usize::from((options & LD_EDIT) != 0)
-        + usize::from((options & LD_DELETE) != 0)
-        + usize::from((options & LD_HELP) != 0);
+    let optional_count = usize::from((options & ListDialogOptions::NEW) != 0)
+        + usize::from((options & ListDialogOptions::EDIT) != 0)
+        + usize::from((options & ListDialogOptions::DELETE) != 0)
+        + usize::from((options & ListDialogOptions::HELP) != 0);
     let mut gap = ((dialog_height - 2) / (optional_count as i32 + 2)).max(2);
     if gap < 2 {
         gap = 2;
@@ -982,7 +980,7 @@ fn build_list_dlg_buttons(
                        label: &str,
                        command: CommandId,
                        role: ButtonRole| {
-        let id = WidgetId::new(id.0 + ListDlg::BUTTON_BASE_OFFSET + buttons.len() as u64);
+        let id = WidgetId::new(id.0 + ListDialog::BUTTON_BASE_OFFSET + buttons.len() as u64);
         let mut button = Button::with_bounds(
             id,
             Rect::new(dialog_width.saturating_sub(13), line, 10, 2),
@@ -998,52 +996,58 @@ fn build_list_dlg_buttons(
         buttons.push(button);
     };
 
-    if (options & LD_NEW) != 0 {
+    if (options & ListDialogOptions::NEW) != 0 {
         push_button(
             &mut buttons,
             line,
             &captions.new,
-            CM_NEW,
+            CommandId::NEW,
             ButtonRole::Normal,
         );
         line += gap;
     }
-    if (options & LD_EDIT) != 0 {
+    if (options & ListDialogOptions::EDIT) != 0 {
         push_button(
             &mut buttons,
             line,
             &captions.edit,
-            CM_EDIT,
+            CommandId::EDIT,
             ButtonRole::Normal,
         );
         line += gap;
     }
-    if (options & LD_DELETE) != 0 {
+    if (options & ListDialogOptions::DELETE) != 0 {
         push_button(
             &mut buttons,
             line,
             &captions.delete,
-            CM_DELETE,
+            CommandId::DELETE,
             ButtonRole::Normal,
         );
         line += gap;
     }
-    push_button(&mut buttons, line, &captions.ok, CM_OK, ButtonRole::Default);
+    push_button(
+        &mut buttons,
+        line,
+        &captions.ok,
+        CommandId::OK,
+        ButtonRole::Default,
+    );
     line += gap;
     push_button(
         &mut buttons,
         line,
         &captions.cancel,
-        CM_CANCEL,
+        CommandId::CANCEL,
         ButtonRole::Cancel,
     );
-    if (options & LD_HELP) != 0 {
+    if (options & ListDialogOptions::HELP) != 0 {
         line += gap;
         push_button(
             &mut buttons,
             line,
             &captions.help,
-            CM_HELP,
+            CommandId::HELP,
             ButtonRole::Normal,
         );
     }

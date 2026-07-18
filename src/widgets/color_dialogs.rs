@@ -1,23 +1,22 @@
 //! Palette/theme editing dialog.
 
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, Cell, Color, CommandId, ControlThemeContext,
-    Event, KeyCode, KeyEvent, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style,
-    Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, Cell, Color, CommandId, ControlThemeContext, Event, KeyCode,
+    KeyEvent, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style, Surface, Theme,
 };
 
 use super::{
-    Button, ButtonRole, Feedback, HC_NO_CONTEXT, HelpContext, InputLong, ListBox, Themed, WidgetId,
-    Window,
+    Button, ButtonRole, Feedback, HelpContext, IntegerInput, ListBox, NO_HELP_CONTEXT, Themed,
+    WidgetId, Window,
     buttons::{draw_button_group, set_button_label},
     color_fields::{COLOR_GROUPS, ThemeStyleField, rgb_components, style_with_colors},
     events::{EventResult, FeedbackUpdate},
 };
 
-/// FV-style color-group list helper.
+/// FVision color-group list helper.
 pub type ColorGroupList = ListBox;
 
-pub(super) const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
+pub(super) const COLOR_APPLY_COMMAND: CommandId = CommandId::new(0x7F30);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColorDialogCaptions {
@@ -130,10 +129,9 @@ impl ColorDialogCaptions {
 
 /// A practical palette/theme editor dialog.
 ///
-/// FV's original `colorsel.pas` is only a skeleton, so the Rust port treats
-/// this as a useful implementation in the same spirit: browse color groups,
-/// select a concrete palette role, edit foreground/background RGB values, and
-/// preview the result live before accepting the theme.
+/// It lets users browse color groups, select a concrete palette role, edit
+/// foreground/background RGB values, and preview the result before accepting
+/// the theme.
 #[derive(Debug, Clone)]
 pub struct ColorDialog {
     pub(super) window: Window,
@@ -142,12 +140,12 @@ pub struct ColorDialog {
     pub(super) label_style: Themed<Style>,
     groups: ColorGroupList,
     items: ListBox,
-    pub(super) fg_r: InputLong,
-    pub(super) fg_g: InputLong,
-    pub(super) fg_b: InputLong,
-    pub(super) bg_r: InputLong,
-    pub(super) bg_g: InputLong,
-    pub(super) bg_b: InputLong,
+    pub(super) fg_r: IntegerInput,
+    pub(super) fg_g: IntegerInput,
+    pub(super) fg_b: IntegerInput,
+    pub(super) bg_r: IntegerInput,
+    pub(super) bg_g: IntegerInput,
+    pub(super) bg_b: IntegerInput,
     pub(super) buttons: Vec<Button>,
     edited_theme: Theme,
     pub(super) captions: ColorDialogCaptions,
@@ -178,7 +176,7 @@ impl ColorDialog {
 
         let mut dialog = Self {
             window,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             palette_family: PaletteFamily::Primary,
             label_style: Themed::new(theme.dialog_controls.label.normal_style),
             groups: ListBox::with_bounds(
@@ -195,42 +193,42 @@ impl ColorDialog {
             )
             .without_divider()
             .with_vertical_scrollbar(),
-            fg_r: InputLong::with_bounds(
+            fg_r: IntegerInput::with_bounds(
                 WidgetId::new(id.0 + Self::FG_R_OFFSET),
                 Rect::new(7, 15, 5, 1),
                 3,
                 0,
                 255,
             ),
-            fg_g: InputLong::with_bounds(
+            fg_g: IntegerInput::with_bounds(
                 WidgetId::new(id.0 + Self::FG_G_OFFSET),
                 Rect::new(16, 15, 5, 1),
                 3,
                 0,
                 255,
             ),
-            fg_b: InputLong::with_bounds(
+            fg_b: IntegerInput::with_bounds(
                 WidgetId::new(id.0 + Self::FG_B_OFFSET),
                 Rect::new(25, 15, 5, 1),
                 3,
                 0,
                 255,
             ),
-            bg_r: InputLong::with_bounds(
+            bg_r: IntegerInput::with_bounds(
                 WidgetId::new(id.0 + Self::BG_R_OFFSET),
                 Rect::new(7, 16, 5, 1),
                 3,
                 0,
                 255,
             ),
-            bg_g: InputLong::with_bounds(
+            bg_g: IntegerInput::with_bounds(
                 WidgetId::new(id.0 + Self::BG_G_OFFSET),
                 Rect::new(16, 16, 5, 1),
                 3,
                 0,
                 255,
             ),
-            bg_b: InputLong::with_bounds(
+            bg_b: IntegerInput::with_bounds(
                 WidgetId::new(id.0 + Self::BG_B_OFFSET),
                 Rect::new(25, 16, 5, 1),
                 3,
@@ -280,9 +278,9 @@ impl ColorDialog {
     #[must_use]
     pub fn with_captions(mut self, captions: ColorDialogCaptions) -> Self {
         self.window = self.window.with_title(captions.title.clone());
-        set_button_label(&mut self.buttons, CM_COLOR_APPLY, &captions.apply);
-        set_button_label(&mut self.buttons, CM_OK, &captions.ok);
-        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        set_button_label(&mut self.buttons, COLOR_APPLY_COMMAND, &captions.apply);
+        set_button_label(&mut self.buttons, CommandId::OK, &captions.ok);
+        set_button_label(&mut self.buttons, CommandId::CANCEL, &captions.cancel);
         self.captions = captions;
         self
     }
@@ -930,25 +928,25 @@ impl ColorDialog {
 
     fn handle_button_command(&mut self, command: CommandId) -> EventResult {
         match command {
-            CM_COLOR_APPLY => {
+            COLOR_APPLY_COMMAND => {
                 let apply = self.apply_inputs_to_theme();
                 if apply.is_handled() && apply.command_id().is_none() && apply.feedback().is_none()
                 {
-                    EventResult::command(CM_COLOR_APPLY).with_focus(self.items.id())
+                    EventResult::command(COLOR_APPLY_COMMAND).with_focus(self.items.id())
                 } else {
                     apply
                 }
             }
-            CM_OK => {
+            CommandId::OK => {
                 let apply = self.apply_inputs_to_theme();
                 if apply.is_handled() && apply.command_id().is_none() && apply.feedback().is_none()
                 {
-                    EventResult::command(CM_OK)
+                    EventResult::command(CommandId::OK)
                 } else {
                     apply
                 }
             }
-            CM_CANCEL => EventResult::command(CM_CANCEL),
+            CommandId::CANCEL => EventResult::command(CommandId::CANCEL),
             _ => EventResult::command(command),
         }
     }
@@ -1017,7 +1015,7 @@ impl ColorDialog {
                 self.arrange_controls();
             }
             if close_activated {
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CommandId::CANCEL);
             }
             return result;
         }
@@ -1211,12 +1209,17 @@ fn build_color_dialog_buttons(
     let button_defs = [
         (
             captions.apply.as_str(),
-            CM_COLOR_APPLY,
+            COLOR_APPLY_COMMAND,
             ButtonRole::Normal,
             2,
         ),
-        (captions.ok.as_str(), CM_OK, ButtonRole::Default, 5),
-        (captions.cancel.as_str(), CM_CANCEL, ButtonRole::Cancel, 8),
+        (captions.ok.as_str(), CommandId::OK, ButtonRole::Default, 5),
+        (
+            captions.cancel.as_str(),
+            CommandId::CANCEL,
+            ButtonRole::Cancel,
+            8,
+        ),
     ];
     button_defs
         .into_iter()

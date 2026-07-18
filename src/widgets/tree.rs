@@ -4,7 +4,7 @@ use crate::core::{
 };
 
 use super::{
-    HC_NO_CONTEXT, HelpContext, Themed, WidgetId,
+    HelpContext, NO_HELP_CONTEXT, Themed, WidgetId,
     events::EventResult,
     scrollbar::{StandardScrollBar, StandardScrollBarOptions},
 };
@@ -77,7 +77,7 @@ pub(super) struct OutlineVisibleEntry {
     pub(super) visually_expanded: bool,
 }
 
-/// FV-style tree viewer modeled after `TOutline`.
+/// A hierarchical tree viewer with expandable nodes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TreeView {
     id: WidgetId,
@@ -105,7 +105,7 @@ impl TreeView {
         let mut outline = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             root,
             focused_item: 0,
             top_item: 0,

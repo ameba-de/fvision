@@ -731,8 +731,7 @@ fn is_freebsd_console_term(term_lower: &str) -> bool {
 }
 
 fn is_known_xterm_like_term(term_lower: &str) -> bool {
-    // Keep the core Unix aliases aligned with the Pascal rtl-console
-    // terminal_names table where they share the xterm control table.
+    // These established terminal families use the xterm control profile.
     [
         "xterm",
         "rxvt",

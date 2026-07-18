@@ -1442,7 +1442,7 @@ impl UiTabsSpec {
     pub const fn new() -> Self {
         Self {
             id: None,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             render_mode: TabRenderMode::Wide,
             pages: Vec::new(),
         }
@@ -1883,7 +1883,7 @@ impl UiWindowSpec {
             width_policy: AxisSizePolicy::new(AxisSizeTarget::Content),
             height_policy: AxisSizePolicy::new(AxisSizeTarget::Content),
             viewport_margin: LayoutInsets::all(1),
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             nodes: Vec::new(),
         }
     }

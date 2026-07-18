@@ -258,7 +258,7 @@ impl FormSpec {
             width_policy: None,
             height_policy: None,
             viewport_margin: LayoutInsets::all(1),
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             label_width: None,
             input_width: None,
             fields: Vec::new(),
@@ -1294,15 +1294,15 @@ impl FormActionSpec {
             return generated_action_command(base_id, key);
         }
         if self.role == ButtonRole::Cancel {
-            return CM_CANCEL;
+            return CommandId::CANCEL;
         }
         if self.role == ButtonRole::Default {
-            return CM_OK;
+            return CommandId::OK;
         }
         if let Some(key) = self.action_key() {
             return generated_action_command(base_id, key);
         }
-        CM_OK
+        CommandId::OK
     }
 
     fn apply_command_policy(&mut self, base_id: WidgetId, policy: ActionCommandPolicy) {

@@ -7,14 +7,14 @@ use std::{
 };
 
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_CHANGE_DIR, CM_OK, CM_REVERT, CommandId,
-    ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
-    MouseEvent, PaletteFamily, Point, Rect, Size, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size,
+    Surface, Theme,
 };
 
 use super::{
-    Button, ButtonRole, Feedback, HC_NO_CONTEXT, HelpContext, History, HistoryId, InputLine, Label,
-    TreeView, TreeViewNode, WidgetId, WidgetNode, Window,
+    Button, ButtonRole, Feedback, HelpContext, History, HistoryId, InputLine, Label,
+    NO_HELP_CONTEXT, TreeView, TreeViewNode, WidgetId, WidgetNode, Window,
     buttons::{draw_button_group, set_button_label},
     events::{EventResult, FeedbackUpdate},
     file_dialogs::compare_file_names,
@@ -22,29 +22,29 @@ use super::{
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChDirDialogCaptions {
+pub struct ChangeDirectoryDialogCaptions {
     pub title: String,
     pub directory_name: String,
     pub directory_tree: String,
     pub ok: String,
-    pub chdir: String,
+    pub change_directory: String,
     pub revert: String,
 }
 
-impl Default for ChDirDialogCaptions {
+impl Default for ChangeDirectoryDialogCaptions {
     fn default() -> Self {
         Self {
             title: "Change Directory".into(),
             directory_name: "Directory ~n~ame".into(),
             directory_tree: "Directory ~t~ree".into(),
             ok: "~O~K".into(),
-            chdir: "~C~hdir".into(),
+            change_directory: "~C~hdir".into(),
             revert: "~R~evert".into(),
         }
     }
 }
 
-impl ChDirDialogCaptions {
+impl ChangeDirectoryDialogCaptions {
     #[must_use]
     pub fn with_title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
@@ -70,8 +70,8 @@ impl ChDirDialogCaptions {
     }
 
     #[must_use]
-    pub fn with_chdir(mut self, label: impl Into<String>) -> Self {
-        self.chdir = label.into();
+    pub fn with_change_directory(mut self, label: impl Into<String>) -> Self {
+        self.change_directory = label.into();
         self
     }
 
@@ -82,19 +82,30 @@ impl ChDirDialogCaptions {
     }
 }
 
-fn build_ch_dir_dialog_buttons(id: WidgetId, captions: &ChDirDialogCaptions) -> Vec<Button> {
+fn build_change_directory_dialog_buttons(
+    id: WidgetId,
+    captions: &ChangeDirectoryDialogCaptions,
+) -> Vec<Button> {
     let mut buttons = Vec::new();
     let mut y = 5;
     for (index, (label, command, role)) in [
-        (captions.ok.as_str(), CM_OK, ButtonRole::Default),
-        (captions.chdir.as_str(), CM_CHANGE_DIR, ButtonRole::Normal),
-        (captions.revert.as_str(), CM_REVERT, ButtonRole::Normal),
+        (captions.ok.as_str(), CommandId::OK, ButtonRole::Default),
+        (
+            captions.change_directory.as_str(),
+            CommandId::CHANGE_DIR,
+            ButtonRole::Normal,
+        ),
+        (
+            captions.revert.as_str(),
+            CommandId::REVERT,
+            ButtonRole::Normal,
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let mut button = Button::with_bounds(
-            WidgetId::new(id.0 + ChDirDialog::BUTTON_BASE_OFFSET + index as u64),
+            WidgetId::new(id.0 + ChangeDirectoryDialog::BUTTON_BASE_OFFSET + index as u64),
             Rect::new(34, y, 10, 2),
             label,
             command,
@@ -260,9 +271,9 @@ pub(super) fn build_directory_tree_outline(
     (root, entries, current_path)
 }
 
-/// FV-style directory tree list used by `TChDirDialog`.
+/// FVision directory tree list used by [`ChangeDirectoryDialog`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DirListBox {
+pub struct DirectoryListBox {
     pub(super) id: WidgetId,
     pub(super) bounds: Rect,
     pub(super) help_ctx: HelpContext,
@@ -272,14 +283,14 @@ pub struct DirListBox {
     pub(super) last_clicked_item: Option<usize>,
 }
 
-impl DirListBox {
+impl DirectoryListBox {
     #[must_use]
     pub(crate) fn with_bounds(id: WidgetId, bounds: Rect) -> Self {
         let current_directory = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
         let mut dir_list = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             outline: TreeView::with_bounds(id, bounds, TreeViewNode::new("/"))
                 .with_vertical_scrollbar(),
             entries: Vec::new(),
@@ -432,7 +443,7 @@ impl DirListBox {
                 code: KeyCode::Enter | KeyCode::Char(' '),
                 modifiers,
             }) if *modifiers == Modifiers::default() => {
-                return EventResult::command(CM_CHANGE_DIR).with_focus(self.id);
+                return EventResult::command(CommandId::CHANGE_DIR).with_focus(self.id);
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Right | KeyCode::Char('+'),
@@ -503,7 +514,7 @@ impl DirListBox {
                 if let Some(item) = clicked_item {
                     if self.last_clicked_item == Some(item) {
                         self.last_clicked_item = None;
-                        return EventResult::command(CM_CHANGE_DIR).with_focus(self.id);
+                        return EventResult::command(CommandId::CHANGE_DIR).with_focus(self.id);
                     }
                     self.last_clicked_item = Some(item);
                 } else {
@@ -535,25 +546,25 @@ impl DirListBox {
     }
 }
 
-/// FV-style change-directory dialog.
+/// FVision change-directory dialog.
 #[derive(Debug, Clone)]
-pub struct ChDirDialog {
+pub struct ChangeDirectoryDialog {
     pub(super) window: Window,
     pub(super) help_ctx: HelpContext,
     pub(super) palette_family: PaletteFamily,
     pub(super) dir_input: InputLine,
     pub(super) input_label: Label,
     pub(super) dir_history: History,
-    pub(super) dir_list: DirListBox,
+    pub(super) dir_list: DirectoryListBox,
     pub(super) dir_list_label: Label,
     pub(super) buttons: Vec<Button>,
-    pub(super) captions: ChDirDialogCaptions,
+    pub(super) captions: ChangeDirectoryDialogCaptions,
     width_policy: AxisSizePolicy,
     height_policy: AxisSizePolicy,
     requested_size: Option<Size>,
 }
 
-impl ChDirDialog {
+impl ChangeDirectoryDialog {
     const DIR_INPUT_OFFSET: u64 = 1;
     const INPUT_LABEL_OFFSET: u64 = 2;
     const DIR_HISTORY_OFFSET: u64 = 3;
@@ -565,7 +576,7 @@ impl ChDirDialog {
     pub fn new(id: WidgetId, history_id: HistoryId) -> Self {
         let bounds = Rect::new(0, 0, 48, 18);
         let theme = Theme::default();
-        let captions = ChDirDialogCaptions::default();
+        let captions = ChangeDirectoryDialogCaptions::default();
         let mut window = Window::new(id, captions.title.clone(), bounds);
         window.apply_frame_theme(&theme.dialog);
         window.show_zoom = false;
@@ -576,7 +587,7 @@ impl ChDirDialog {
 
         let mut dialog = Self {
             window,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             palette_family: PaletteFamily::Primary,
             dir_input: InputLine::with_bounds(dir_input_id, Rect::new(2, 2, 27, 1), 259),
             input_label: Label::with_bounds(
@@ -596,7 +607,7 @@ impl ChDirDialog {
                 dir_input_id,
                 history_id,
             ),
-            dir_list: DirListBox::with_bounds(
+            dir_list: DirectoryListBox::with_bounds(
                 WidgetId::new(id.0 + Self::DIR_LIST_OFFSET),
                 Rect::new(2, 5, 29, 10),
             ),
@@ -611,7 +622,7 @@ impl ChDirDialog {
                 captions.directory_tree.clone(),
             )
             .with_link(dir_list_id),
-            buttons: build_ch_dir_dialog_buttons(id, &captions),
+            buttons: build_change_directory_dialog_buttons(id, &captions),
             captions,
             width_policy: AxisSizePolicy::new(AxisSizeTarget::Percent(65))
                 .with_minimum(48)
@@ -674,7 +685,7 @@ impl ChDirDialog {
     }
 
     #[must_use]
-    pub fn with_captions(mut self, captions: ChDirDialogCaptions) -> Self {
+    pub fn with_captions(mut self, captions: ChangeDirectoryDialogCaptions) -> Self {
         self.window = self.window.with_title(captions.title.clone());
         self.input_label = self.input_label.with_text(captions.directory_name.clone());
         self.input_label
@@ -684,9 +695,13 @@ impl ChDirDialog {
             .with_text(captions.directory_tree.clone());
         self.dir_list_label
             .set_width((marked_text_width(&captions.directory_tree) + 1) as u16);
-        set_button_label(&mut self.buttons, CM_OK, &captions.ok);
-        set_button_label(&mut self.buttons, CM_CHANGE_DIR, &captions.chdir);
-        set_button_label(&mut self.buttons, CM_REVERT, &captions.revert);
+        set_button_label(&mut self.buttons, CommandId::OK, &captions.ok);
+        set_button_label(
+            &mut self.buttons,
+            CommandId::CHANGE_DIR,
+            &captions.change_directory,
+        );
+        set_button_label(&mut self.buttons, CommandId::REVERT, &captions.revert);
         self.captions = captions;
         self
     }
@@ -791,22 +806,24 @@ impl ChDirDialog {
 
     pub(super) fn handle_internal_command(&mut self, command: CommandId) -> EventResult {
         match command {
-            CM_CHANGE_DIR => {
+            CommandId::CHANGE_DIR => {
                 let Some(directory) = self.dir_list.selected_directory() else {
                     return EventResult::ignored();
                 };
                 self.set_directory(&directory);
                 EventResult::handled().with_focus(self.dir_list.id())
             }
-            CM_REVERT => {
+            CommandId::REVERT => {
                 self.reload_from_system_directory();
                 EventResult::handled().with_focus(self.dir_list.id())
             }
-            CM_OK | CM_CANCEL => EventResult::command(command).with_focus(if command == CM_OK {
-                self.dir_input.id()
-            } else {
-                self.dir_list.id()
-            }),
+            CommandId::OK | CommandId::CANCEL => {
+                EventResult::command(command).with_focus(if command == CommandId::OK {
+                    self.dir_input.id()
+                } else {
+                    self.dir_list.id()
+                })
+            }
             _ => EventResult::ignored(),
         }
     }
@@ -1143,9 +1160,9 @@ impl ChDirDialog {
             .iter()
             .find(|button| button.command() == command)
             .map(|_| match command {
-                CM_OK => self.resolve_input_directory().is_dir(),
-                CM_CHANGE_DIR => self.dir_list.selected_directory().is_some(),
-                CM_REVERT => true,
+                CommandId::OK => self.resolve_input_directory().is_dir(),
+                CommandId::CHANGE_DIR => self.dir_list.selected_directory().is_some(),
+                CommandId::REVERT => true,
                 _ => true,
             })
     }
@@ -1187,7 +1204,7 @@ impl ChDirDialog {
                 code: KeyCode::Enter,
                 ..
             }) if target == self.dir_list.id() => {
-                return self.handle_internal_command(CM_CHANGE_DIR);
+                return self.handle_internal_command(CommandId::CHANGE_DIR);
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
@@ -1209,7 +1226,7 @@ impl ChDirDialog {
             Event::Key(KeyEvent {
                 code: KeyCode::Escape,
                 ..
-            }) => return EventResult::command(CM_CANCEL),
+            }) => return EventResult::command(CommandId::CANCEL),
             _ => {}
         }
 
@@ -1284,7 +1301,7 @@ impl ChDirDialog {
                 self.arrange_controls();
             }
             if close_activated {
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CommandId::CANCEL);
             }
             return result;
         }
@@ -1348,13 +1365,13 @@ impl ChDirDialog {
     pub(super) fn update_button_roles(&mut self, focused: Option<WidgetId>) {
         let list_focused = focused == Some(self.dir_list.id());
         for button in &mut self.buttons {
-            if button.command() == CM_OK {
+            if button.command() == CommandId::OK {
                 button.role = if list_focused {
                     ButtonRole::Normal
                 } else {
                     ButtonRole::Default
                 };
-            } else if button.command() == CM_CHANGE_DIR {
+            } else if button.command() == CommandId::CHANGE_DIR {
                 button.role = if list_focused {
                     ButtonRole::Default
                 } else {
@@ -1379,17 +1396,17 @@ impl ChDirDialog {
     }
 }
 
-/// FV-compatible editable change-directory dialog wrapper.
+/// FVision editable change-directory dialog wrapper.
 #[derive(Debug, Clone)]
-pub struct EditChDirDialog {
-    inner: ChDirDialog,
+pub struct EditableChangeDirectoryDialog {
+    inner: ChangeDirectoryDialog,
 }
 
-impl EditChDirDialog {
+impl EditableChangeDirectoryDialog {
     #[must_use]
     pub fn new(id: WidgetId, history_id: HistoryId) -> Self {
         Self {
-            inner: ChDirDialog::new(id, history_id),
+            inner: ChangeDirectoryDialog::new(id, history_id),
         }
     }
 
@@ -1411,7 +1428,7 @@ impl EditChDirDialog {
     }
 
     #[must_use]
-    pub fn with_captions(mut self, captions: ChDirDialogCaptions) -> Self {
+    pub fn with_captions(mut self, captions: ChangeDirectoryDialogCaptions) -> Self {
         self.inner = self.inner.with_captions(captions);
         self
     }
@@ -1429,8 +1446,8 @@ impl EditChDirDialog {
     }
 }
 
-impl From<EditChDirDialog> for WidgetNode {
-    fn from(value: EditChDirDialog) -> Self {
-        Self::ChDirDialog(value.inner)
+impl From<EditableChangeDirectoryDialog> for WidgetNode {
+    fn from(value: EditableChangeDirectoryDialog) -> Self {
+        Self::ChangeDirectoryDialog(value.inner)
     }
 }

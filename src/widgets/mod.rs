@@ -10,7 +10,7 @@
 mod actions;
 mod border_box;
 mod buttons;
-mod chdir_dialogs;
+mod change_directory_dialogs;
 mod clusters;
 mod color_dialogs;
 mod color_fields;
@@ -59,7 +59,10 @@ pub use border_box::{BorderBox, BorderBoxBorder};
 /// Semantic borderless retained layout container.
 pub type Layout = BorderBox;
 pub use buttons::{BrowseButton, Button};
-pub use chdir_dialogs::{ChDirDialog, ChDirDialogCaptions, DirListBox, EditChDirDialog};
+pub use change_directory_dialogs::{
+    ChangeDirectoryDialog, ChangeDirectoryDialogCaptions, DirectoryListBox,
+    EditableChangeDirectoryDialog,
+};
 pub use clusters::{CheckBoxes, MultiCheckBoxes, RadioButtons};
 pub use color_dialogs::{ColorDialog, ColorDialogCaptions, ColorGroupList};
 pub use command_controls::{CommandCheckBoxes, CommandIcon, CommandRadioButtons};
@@ -74,24 +77,15 @@ pub use file_dialogs::{FileDialog, FileDialogCaptions};
 pub use gauges::{ArrowGauge, BarGauge, Gauge, PercentGauge, SpinnerGauge};
 pub use history::{HistoryViewer, HistoryWindow};
 pub use history_trigger::History;
-pub use identity::{ButtonRole, HC_NO_CONTEXT, HelpContext, HistoryId, WidgetId};
+pub use identity::{ButtonRole, HelpContext, HistoryId, NO_HELP_CONTEXT, WidgetId};
 pub use indicator::Indicator;
-pub use input::{BrowseInputLine, FilterInput, InputLine, InputLong, ModalInputLine};
+pub use input::{BrowseInputLine, FilterInput, InputLine, IntegerInput, ModalInputLine};
 pub use label::Label;
-pub use list::{EditListBox, ListBox};
-pub use list_dialogs::{ListDialogCaptions, ListDlg};
-/// Readable alias for the classic FV-style [`ListDlg`] type name.
-pub type ListDialog = ListDlg;
+pub use list::{EditableListBox, ListBox};
+pub use list_dialogs::{ListDialog, ListDialogCaptions};
 pub use menu::{MenuBar, MenuItem};
 pub use message_dialogs::{InputBox, InputBoxCaptions, MessageBox, MessageBoxCaptions};
-pub use options::{
-    FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
-    FD_REPLACE_BUTTON, FileDialogOptions, LD_ALL_BUTTONS, LD_DELETE, LD_EDIT, LD_HELP, LD_NEW,
-    LD_NEW_EDIT_DELETE, LD_NO_SCROLLBAR, ListDialogOptions, MF_CANCEL_BUTTON, MF_CONFIRMATION,
-    MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL, MF_WARNING, MF_YES_BUTTON,
-    MF_YES_NO_CANCEL, MessageBoxOptions, SD_ALL_BUTTONS, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON,
-    SD_RESUME_BUTTON, StatusDialogFlags,
-};
+pub use options::{FileDialogOptions, ListDialogOptions, MessageBoxOptions, StatusDialogFlags};
 pub use progress::ProgressBar;
 pub use root::{Root, WindowListEntry};
 pub use scroll_area::{ScrollArea, Scroller};
@@ -129,11 +123,11 @@ const MIN_WINDOW_HEIGHT: u16 = 6;
 pub(crate) use widget_node::RetainedMutationProbe;
 pub use widget_node::WidgetNode;
 
-/// Rust-readable alias for builders that already support FV-style
+/// Rust-readable alias for builders that already support FVision
 /// [`with_help_ctx`](HelpContextBuilderExt::with_help_context).
 ///
-/// The retained-widget API keeps the short `ctx` spelling for Turbo Vision
-/// familiarity, while this trait gives application code the same
+/// The retained-widget API keeps the short `ctx` spelling, while this trait
+/// gives application code the same
 /// `with_help_context(...)` spelling used by the declarative builders.
 pub trait HelpContextBuilderExt: Sized {
     #[must_use]
@@ -160,7 +154,7 @@ impl_help_context_builder_ext!(
     BrowseButton,
     BrowseInputLine,
     Button,
-    ChDirDialog,
+    ChangeDirectoryDialog,
     CheckBoxes,
     ClockView,
     ColoredText,
@@ -171,10 +165,10 @@ impl_help_context_builder_ext!(
     CommandPalette,
     CommandRadioButtons,
     Dialog,
-    DirListBox,
+    DirectoryListBox,
     DropDown,
-    EditChDirDialog,
-    EditListBox,
+    EditableChangeDirectoryDialog,
+    EditableListBox,
     EditWindow,
     Editor,
     FileDialog,
@@ -185,10 +179,10 @@ impl_help_context_builder_ext!(
     History,
     InputBox,
     InputLine,
-    InputLong,
+    IntegerInput,
     Label,
     ListBox,
-    ListDlg,
+    ListDialog,
     MessageBox,
     ModalInputLine,
     MultiCheckBoxes,

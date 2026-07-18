@@ -12,9 +12,8 @@ pub enum ValidationResult {
 
 /// A validator that accepts only characters from a specific allow-list.
 ///
-/// This is the first Rust pass of FV's `TFilterValidator`: it can reject
-/// invalid intermediate input while the user types and also validate the
-/// whole field at commit time.
+/// It can reject invalid intermediate input while the user types and also
+/// validate the whole field at commit time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FilterValidator {
     valid_chars: String,
@@ -49,11 +48,10 @@ impl FilterValidator {
     }
 }
 
-/// A signed decimal range validator in the spirit of FV's `TRangeValidator`.
+/// A signed decimal range validator.
 ///
-/// The first Rust pass keeps the parsing rules intentionally narrow and
-/// predictable: decimal integers only, permissive intermediate typing, and a
-/// strict final range check.
+/// Parsing is intentionally narrow and predictable: decimal integers only,
+/// permissive intermediate typing, and a strict final range check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RangeValidator {
     min: i64,
@@ -101,7 +99,7 @@ impl RangeValidator {
     }
 }
 
-/// A lookup validator similar to FV's `TStringLookupValidator`.
+/// A validator that checks the committed value against a string lookup table.
 ///
 /// This variant does not constrain intermediate typing. It only checks that
 /// the final value matches one of the configured entries.
@@ -162,15 +160,13 @@ enum PictureStatus {
     IncompNoFill(String),
 }
 
-/// A first-pass picture validator inspired by FV's `TPXPictureValidator`.
-///
-/// The Rust port now follows FV's full picture-grammar surface, including:
+/// A validator for FVision's compact picture grammar, including:
 /// - simple masks (`#`, `?`, `&`, `!`, `@`)
 /// - literal characters and `;` escapes
 /// - alternatives separated by `,`
 /// - optional groups `[...]`
 /// - required groups `{...}`
-/// - FV-style `*` repetition over the following segment
+/// - `*` repetition over the following segment
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PictureValidator {
     picture: String,
@@ -619,11 +615,10 @@ impl<'a> PictureEngine<'a> {
     }
 }
 
-/// The first-pass validator family for `InputLine`.
+/// The validator family for [`InputLine`](super::InputLine).
 ///
-/// FV has a richer validator hierarchy. Rust now exposes the most useful
-/// built-in variants directly while still keeping a `Custom` escape hatch for
-/// simple function-based checks.
+/// Built-in variants cover common form checks, while `Custom` provides an
+/// escape hatch for function-based validation.
 #[derive(Debug, Clone)]
 pub enum InputValidator {
     Custom(fn(&str) -> ValidationResult),

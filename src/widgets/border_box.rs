@@ -7,7 +7,7 @@ use crate::core::{
 
 use super::widget_node::child_index_containing;
 use super::{
-    ButtonRole, EventResult, Feedback, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode,
+    ButtonRole, EventResult, Feedback, HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, WidgetNode,
 };
 
 /// Border shape used by [`BorderBox`].
@@ -47,7 +47,7 @@ impl BorderBox {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             border,
             frame_style: Themed::new(theme.window.active_frame_style),
             content_style: Themed::new(theme.dialog_controls.static_text_style),

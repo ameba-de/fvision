@@ -14,7 +14,7 @@ fn surface_to_text(surface: &fvision::Surface) -> String {
 }
 
 fn main() -> std::io::Result<()> {
-    const CM_DONE: CommandId = CommandId::new(100);
+    const DONE_COMMAND: CommandId = CommandId::new(100);
 
     let mut app = Application::new("memory driver demo", Rect::new(0, 0, 48, 12));
     app.set_theme(Theme::default());
@@ -28,7 +28,7 @@ fn main() -> std::io::Result<()> {
     ));
     let mut field_row = BorderBox::row(WidgetId::new(11)).with_spacing(1);
     field_row.push_child(InputLine::new(WidgetId::new(3), 20).with_text("memory"));
-    field_row.push_child(Button::new(WidgetId::new(4), "OK", CM_DONE).default());
+    field_row.push_child(Button::new(WidgetId::new(4), "OK", DONE_COMMAND).default());
     content.push_child(field_row);
     let dialog = Dialog::responsive(WidgetId::new(1), "Memory Driver")
         .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(36)).with_minimum(30))

@@ -1,12 +1,12 @@
 use std::borrow::Cow;
 
 use crate::core::{
-    CM_CANCEL, CM_FILTER_CHANGED, CM_OK, Cell, CommandId, ControlThemeSet, Event, KeyCode,
-    KeyEvent, Modifiers, MouseButton, MouseEvent, Point, Rect, Style, Surface, Theme,
+    Cell, CommandId, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
+    Point, Rect, Style, Surface, Theme,
 };
 
 use super::{
-    Feedback, HC_NO_CONTEXT, HelpContext, HistoryId, InputValidator, Themed, ValidationResult,
+    Feedback, HelpContext, HistoryId, InputValidator, NO_HELP_CONTEXT, Themed, ValidationResult,
     WidgetId,
     events::{EventResult, FeedbackUpdate},
     text::{char_index_for_display_column, display_width_up_to_char, grapheme_cells},
@@ -44,7 +44,7 @@ impl InputLine {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             max_len,
             password: false,
             text: String::new(),
@@ -182,7 +182,7 @@ impl InputLine {
             );
         }
 
-        // FV reserves the first cell as left padding / scroll-arrow space and
+        // FVision reserves the first cell as left padding / scroll-arrow space and
         // the last cell for the right-side indicator. Text therefore starts in
         // the second cell, not at the view origin.
         if self.password {
@@ -595,8 +595,8 @@ impl InputLine {
     }
 }
 
-/// FV-style inline modal field editor used by helper controls like
-/// `TEditListBox`.
+/// FVision inline modal field editor used by controls such as
+/// [`EditableListBox`](super::EditableListBox).
 #[derive(Debug, Clone)]
 pub struct ModalInputLine {
     pub(super) input_line: InputLine,
@@ -691,14 +691,14 @@ impl ModalInputLine {
                 code: KeyCode::Up | KeyCode::Down,
                 modifiers,
             }) if *modifiers == Modifiers::default() => {
-                return EventResult::command(CM_CANCEL).with_focus(self.id());
+                return EventResult::command(CommandId::CANCEL).with_focus(self.id());
             }
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
                 modifiers,
             }) if *modifiers == Modifiers::default() => {
                 if self.input_line.revalidate() {
-                    return EventResult::command(CM_OK).with_focus(self.id());
+                    return EventResult::command(CommandId::OK).with_focus(self.id());
                 }
                 let mut result = EventResult::handled().with_focus(self.id());
                 if let Some(feedback) = self.input_line.feedback_for(self.id()) {
@@ -742,7 +742,7 @@ impl ModalInputLine {
         };
 
         if !absolute_bounds.contains(position) && hit_region.contains(position) {
-            return EventResult::command(CM_CANCEL).with_focus(self.id());
+            return EventResult::command(CommandId::CANCEL).with_focus(self.id());
         }
 
         self.input_line
@@ -790,11 +790,10 @@ impl ModalInputLine {
     }
 }
 
-/// FV-style browse-aware input line helper.
+/// FVision browse-aware input line helper.
 ///
-/// In Pascal this is mostly an `InputLine` that carries a history id through
-/// data transfer. The Rust port keeps the same lightweight shape: ordinary
-/// input behavior plus a public `history_id()` seam for browse workflows.
+/// It combines ordinary input behavior with a public [`Self::history_id`] seam
+/// for browse workflows.
 #[derive(Debug, Clone)]
 pub struct BrowseInputLine {
     pub(super) input_line: InputLine,
@@ -963,7 +962,7 @@ impl FilterInput {
     pub(crate) fn with_bounds(id: WidgetId, bounds: Rect, max_len: usize) -> Self {
         Self {
             input_line: InputLine::with_bounds(id, bounds, max_len),
-            change_command: CM_FILTER_CHANGED,
+            change_command: CommandId::FILTER_CHANGED,
             clear_on_escape: true,
         }
     }
@@ -1129,14 +1128,13 @@ impl FilterInput {
     }
 }
 
-/// FV-style numeric input helper modeled after `TInputLong`.
+/// FVision numeric input helper for signed 32-bit values.
 ///
 /// This is a specialized `InputLine` for signed 32-bit numeric input with a
-/// configurable valid range. Like Pascal FV it can optionally accept hex
-/// input, treat a blank field as zero, and format values as hex on data
-/// transfer.
+/// configurable valid range. It can optionally accept hexadecimal input, treat
+/// a blank field as zero, and format values as hexadecimal during data transfer.
 #[derive(Debug, Clone)]
-pub struct InputLong {
+pub struct IntegerInput {
     pub(super) input_line: InputLine,
     lower_limit: i32,
     upper_limit: i32,
@@ -1145,7 +1143,7 @@ pub struct InputLong {
     display_hex: bool,
 }
 
-impl InputLong {
+impl IntegerInput {
     #[must_use]
     pub(crate) fn with_bounds(
         id: WidgetId,

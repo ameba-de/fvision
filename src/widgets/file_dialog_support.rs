@@ -2,7 +2,7 @@ use std::{path::Path, time::SystemTime};
 
 use crate::core::{Cell, ControlThemeSet, Point, Rect, Style, Surface, Theme};
 
-use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId};
+use super::{HelpContext, NO_HELP_CONTEXT, Themed, WidgetId};
 
 #[derive(Debug, Clone)]
 pub(super) struct FileDialogEntry {
@@ -39,7 +39,7 @@ impl FileInfoPane {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             path: String::new(),
             summary: String::new(),
             style: Themed::new(theme.dialog_controls.file_info_pane_style),
@@ -84,7 +84,7 @@ impl FileInfoPane {
     }
 
     pub(super) fn apply_theme(&mut self, controls: &ControlThemeSet) {
-        // FV gives the file-info pane its own palette slot (`CInfoPane`)
+        // FVision gives the file-info pane its own palette slot (`CInfoPane`)
         // instead of borrowing another dialog control family.
         self.style.apply_theme(controls.file_info_pane_style);
     }

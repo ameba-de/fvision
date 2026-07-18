@@ -1,6 +1,6 @@
 //! Theme roles and visual modes shared across the widget layer.
 //!
-//! Free Vision's palette handling is more than a bag of colors: some modes
+//! FVision's palette handling is more than a bag of colors: some modes
 //! also change shadows, glyph choices, and button chrome. This module keeps
 //! those concerns together so widgets can ask for intent-level roles instead
 //! of baking visual policy into each control.
@@ -11,7 +11,7 @@ use super::{Color, ColorTable16, Style, SyntaxAccent, SyntaxColorHint, SyntaxRol
 ///
 /// Built-in themes should not depend on whatever palette remapping a terminal
 /// emulator applies to its indexed colors. Resolving the classic 16-color
-/// slots to explicit RGB values keeps the FV look stable across hosts.
+/// slots to explicit RGB values keeps the FVision look stable across hosts.
 const fn palette_color(index: u8) -> Color {
     match index & 0x0F {
         0x0 => Color::Rgb(0x00, 0x00, 0x00),
@@ -36,9 +36,8 @@ const fn palette_color(index: u8) -> Color {
 /// Converts a classic DOS text-mode attribute byte into the equivalent
 /// fixed-color VGA style.
 ///
-/// Free Vision palettes are authored in these attribute bytes, so using the
-/// same encoding here lets the Rust theme stay aligned with the Pascal source
-/// while still producing stable RGB output on modern terminals.
+/// Classic FVision palettes use these compact attribute bytes. Resolving them
+/// here produces stable RGB output independently of a terminal's indexed palette.
 const fn dos_color_index(index: u8) -> u8 {
     match index & 0x0F {
         0x0 => 0,
@@ -243,10 +242,10 @@ fn dark_control_theme(background: Color, field_background: Color) -> ControlThem
 /// different button/shadow treatment, not just different palette entries.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ThemeMode {
-    /// Classic Turbo Vision color behavior.
+    /// FVision's high-contrast classic color behavior.
     #[default]
-    Color,
-    /// TP6-style monochrome behavior, including structural control changes.
+    Classic,
+    /// Structural monochrome behavior for one-bit-oriented displays.
     Monochrome,
     /// Modern dark color behavior.
     Dark,
@@ -477,7 +476,7 @@ pub struct GaugeTheme {
 
 /// Palette roles for editor-style scrolling text views.
 ///
-/// FV editors do not reuse input-line colors. Their selected text swaps to a
+/// FVision editors do not reuse input-line colors. Their selected text swaps to a
 /// dedicated high-contrast attribute, so the editor needs its own role group
 /// instead of borrowing single-line input styling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -536,7 +535,7 @@ pub struct SyntaxTheme {
 
 impl SyntaxTheme {
     #[must_use]
-    pub const fn color() -> Self {
+    pub const fn classic() -> Self {
         Self {
             text: syntax_style(palette_color(0)),
             keyword: syntax_bold_style(palette_color(11)),
@@ -668,7 +667,7 @@ impl SyntaxTheme {
 
 const fn degrade_syntax_color(color: Color, theme_mode: ThemeMode) -> Color {
     match theme_mode {
-        ThemeMode::Color | ThemeMode::Dark => color,
+        ThemeMode::Classic | ThemeMode::Dark => color,
         ThemeMode::Monochrome => {
             if color_brightness(color) >= 160 {
                 palette_color(15)
@@ -773,7 +772,7 @@ pub struct ScrollBarTheme {
 
 /// Contextual control palette family inherited from an owning container.
 ///
-/// FV resolves most control colors through the owner chain, so the same
+/// FVision resolves most control colors through the owner chain, so the same
 /// control type does not always have one global visual style. This groups the
 /// control themes that tend to travel together inside a window/dialog family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -877,9 +876,9 @@ pub struct Theme {
 
 impl Theme {
     #[must_use]
-    pub fn color() -> Self {
+    pub fn classic() -> Self {
         Self {
-            mode: ThemeMode::Color,
+            mode: ThemeMode::Classic,
             color_table_16: None,
             background_style: Style::new(palette_color(4), palette_color(7)),
             background_pattern: '░',
@@ -928,7 +927,7 @@ impl Theme {
                     selection_style: Style::new(palette_color(15), palette_color(4)),
                     indicator_style: Style::new(Color::Default, Color::Default),
                     indicator_drag_style: Style::new(Color::Default, Color::Default),
-                    syntax: SyntaxTheme::color(),
+                    syntax: SyntaxTheme::classic(),
                 },
                 list_viewer: ListViewerTheme {
                     normal_style: Style::new(Color::Default, Color::Default),
@@ -1018,7 +1017,7 @@ impl Theme {
                     filled_style: dos_style(0x2F),
                 },
                 editor: EditorTheme {
-                    // FV resolves TEditor via:
+                    // Editors resolve through the window/dialog control chain:
                     // CEditor -> CBlueWindow -> CAppColor
                     //   normal text   (entry 6) -> $1E
                     //   selected text (entry 7) -> $71
@@ -1027,7 +1026,7 @@ impl Theme {
                     selection_style: dos_style(0x71),
                     indicator_style: dos_style(0x1F),
                     indicator_drag_style: dos_style(0x1A),
-                    syntax: SyntaxTheme::color(),
+                    syntax: SyntaxTheme::classic(),
                 },
                 list_viewer: ListViewerTheme {
                     normal_style: dos_style(0x17),
@@ -1040,7 +1039,7 @@ impl Theme {
                     focused_style: dos_style(0x0F),
                 },
                 outline: OutlineTheme {
-                    // For consistency with the FV-style directory tree in the
+                    // For consistency with the FVision directory tree in the
                     // change-directory dialog, the concrete Rust `Outline`
                     // uses the same row palette contract as the owner list
                     // viewer family.
@@ -1063,7 +1062,7 @@ impl Theme {
                     disabled_style: dos_style(0x18),
                     pressed_style: dos_style(0x1F).with_bold(true),
                     shadow_style: dos_style(0x08),
-                    // FV button mnemonics stay yellow across normal and
+                    // FVision button mnemonics stay yellow across normal and
                     // default button bodies; the active button background is
                     // borrowed later when the widget resolves the final style.
                     hotkey_style: dos_style(0x0E),
@@ -1091,11 +1090,11 @@ impl Theme {
                     marker_char: '»',
                 },
                 input_line: InputLineTheme {
-                    // FV resolves dialog input lines via:
+                    // FVision resolves dialog input lines via:
                     // CInputLine -> CGrayDialog -> CAppColor
                     //   normal/focused text  (entry 19) -> $1F
                     //   selected text        (entry 20) -> $2F
-                    // The Rust port draws the text cursor through the surface
+                    // The renderer draws the text cursor through the surface
                     // rather than a hardware cursor, so we keep a reverse
                     // version of the resolved focused field color here.
                     normal_style: dos_style(0x1F),
@@ -1105,7 +1104,7 @@ impl Theme {
                     cursor_style: dos_style(0x1F).with_reverse(true),
                 },
                 history: HistoryTheme {
-                    // FV resolves the dedicated history control through
+                    // FVision resolves the dedicated history control through
                     // CHistory -> CGrayDialog -> CAppColor:
                     //   arrow cell (entry 22) -> black on green  ($20)
                     //   side cells (entry 23) -> gray on green   ($27)
@@ -1113,7 +1112,7 @@ impl Theme {
                     side_style: dos_style(0x27),
                 },
                 drop_down: DropDownTheme {
-                    // This is a Rust extension rather than a native FV
+                    // This is a Rust extension rather than a native FVision
                     // control, but it is intentionally styled like a compact,
                     // read-only blue field with a spacer and a scrollbar-tip
                     // drop-arrow segment.
@@ -1125,13 +1124,13 @@ impl Theme {
                 progress_bar: ProgressBarTheme {
                     // This is a Rust extension. Blue for the unfinished
                     // portion and green for completed work keeps it readable
-                    // while still feeling at home in the FV palette.
+                    // while still feeling at home in the FVision palette.
                     empty_style: dos_style(0x1F),
                     filled_style: dos_style(0x2F),
                     label_style: Style::new(palette_color(15), Color::Default).with_bold(true),
                 },
                 gauge: GaugeTheme {
-                    // FV's status family uses the owner's palette for normal
+                    // FVision's status family uses the owner's palette for normal
                     // text plus a dedicated filled/empty bar pair.
                     normal_style: dos_style(0x70),
                     other_style: dos_style(0x70),
@@ -1140,7 +1139,7 @@ impl Theme {
                     filled_style: dos_style(0x2F),
                 },
                 editor: EditorTheme {
-                    // FV resolves TMemo via:
+                    // Memo editors resolve through the window/dialog control chain:
                     // CMemo -> CGrayDialog -> CAppColor
                     //   normal text   (entry 26) -> $30
                     //   selected text (entry 27) -> $2F
@@ -1149,10 +1148,10 @@ impl Theme {
                     selection_style: dos_style(0x2F),
                     indicator_style: dos_style(0x1F),
                     indicator_drag_style: dos_style(0x1A),
-                    syntax: SyntaxTheme::color(),
+                    syntax: SyntaxTheme::classic(),
                 },
                 list_viewer: ListViewerTheme {
-                    // FV resolves dialog list viewers via:
+                    // FVision resolves dialog list viewers via:
                     // CListViewer -> CGrayDialog -> CAppColor
                     //   normal/inactive (entry 26) -> $30
                     //   focused         (entry 27) -> $2F
@@ -1177,7 +1176,7 @@ impl Theme {
                     normal_style: dos_style(0x30),
                 },
                 cluster: ClusterTheme {
-                    // FV resolves dialog clusters via:
+                    // FVision resolves dialog clusters via:
                     // CCluster -> CGrayDialog -> CAppColor
                     //   normal text       (entry 16) -> $30
                     //   selected text     (entry 17) -> $3F
@@ -1196,7 +1195,7 @@ impl Theme {
                     disabled_style: Style::new(palette_color(0), palette_color(8)),
                     pressed_style: Style::new(palette_color(0), palette_color(7)).with_bold(true),
                     shadow_style: Style::new(palette_color(0), palette_color(7)),
-                    // FV keeps the button hotkey itself yellow, even on the
+                    // FVision keeps the button hotkey itself yellow, even on the
                     // green default button. The widget preserves the current
                     // button background while taking only the mnemonic
                     // foreground from this slot.
@@ -1268,15 +1267,13 @@ impl Theme {
                 dragging_glyphs: FrameGlyphs::WINDOW_INACTIVE,
                 shadows_enabled: true,
             },
-            // Pascal `menus.pas` draws menu/status chrome from the shared
-            // six-entry menu palette:
+            // Menu and status chrome share this six-entry palette:
             //   normal           -> GetColor($0301)
             //   disabled         -> GetColor($0202)
             //   selected         -> GetColor($0604)
             //   selected disable -> GetColor($0505)
-            // Encoding those resolved DOS attributes directly keeps the Rust
-            // port aligned with FV's visual model instead of re-deriving the
-            // colors ad hoc at each call site.
+            // Encoding the resolved attributes here avoids re-deriving colors
+            // independently at each call site.
             menu_bar: MenuBarTheme {
                 normal_style: dos_style(0x70),
                 normal_hotkey_style: dos_style(0x74),
@@ -1314,7 +1311,7 @@ impl Theme {
 
     #[must_use]
     pub fn monochrome() -> Self {
-        let mut theme = Self::color();
+        let mut theme = Self::classic();
         theme.mode = ThemeMode::Monochrome;
         theme.background_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.file_info_pane_style =
@@ -1618,7 +1615,7 @@ impl Theme {
             theme.desktop_controls.button.hotkey_emphasis;
         theme.dialog_controls.button.hotkey_emphasis =
             theme.desktop_controls.button.hotkey_emphasis;
-        // FV monochrome keeps the same frame/menu box characters; it changes
+        // FVision monochrome keeps the same frame/menu box characters; it changes
         // attributes and shadows rather than swapping to ASCII borders.
         theme.menu_popup.shadows_enabled = false;
         theme.menu_popup.shadow_style = Style::new(Color::Default, Color::Default);
@@ -1706,7 +1703,7 @@ impl Theme {
 
     #[must_use]
     pub fn dark() -> Self {
-        let mut theme = Self::color();
+        let mut theme = Self::classic();
         theme.mode = ThemeMode::Dark;
         theme.color_table_16 = Some(DARK_COLOR_TABLE_16);
         theme.background_style = dark_style(DARK_MUTED, DARK_DESKTOP);
@@ -1814,7 +1811,7 @@ impl Theme {
     #[must_use]
     pub fn scrollbar_theme(&self, context: ControlThemeContext) -> ScrollBarTheme {
         match (self.mode, context) {
-            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Primary)) => {
+            (ThemeMode::Classic, ControlThemeContext::Window(PaletteFamily::Primary)) => {
                 ScrollBarTheme {
                     track_style: dos_style(0x31),
                     arrow_style: dos_style(0x31),
@@ -1823,7 +1820,7 @@ impl Theme {
                     ..self.scrollbar
                 }
             }
-            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Secondary)) => {
+            (ThemeMode::Classic, ControlThemeContext::Window(PaletteFamily::Secondary)) => {
                 ScrollBarTheme {
                     track_style: dos_style(0x13),
                     arrow_style: dos_style(0x13),
@@ -1832,7 +1829,7 @@ impl Theme {
                     ..self.scrollbar
                 }
             }
-            (ThemeMode::Color, ControlThemeContext::Window(PaletteFamily::Tertiary)) => {
+            (ThemeMode::Classic, ControlThemeContext::Window(PaletteFamily::Tertiary)) => {
                 ScrollBarTheme {
                     track_style: dos_style(0x13),
                     arrow_style: dos_style(0x13),
@@ -1841,7 +1838,7 @@ impl Theme {
                     ..self.scrollbar
                 }
             }
-            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Primary)) => {
+            (ThemeMode::Classic, ControlThemeContext::Dialog(PaletteFamily::Primary)) => {
                 ScrollBarTheme {
                     track_style: dos_style(0x13),
                     arrow_style: dos_style(0x13),
@@ -1850,7 +1847,7 @@ impl Theme {
                     ..self.scrollbar
                 }
             }
-            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Secondary)) => {
+            (ThemeMode::Classic, ControlThemeContext::Dialog(PaletteFamily::Secondary)) => {
                 ScrollBarTheme {
                     track_style: dos_style(0x43),
                     arrow_style: dos_style(0x43),
@@ -1859,7 +1856,7 @@ impl Theme {
                     ..self.scrollbar
                 }
             }
-            (ThemeMode::Color, ControlThemeContext::Dialog(PaletteFamily::Tertiary)) => {
+            (ThemeMode::Classic, ControlThemeContext::Dialog(PaletteFamily::Tertiary)) => {
                 ScrollBarTheme {
                     track_style: dos_style(0x13),
                     arrow_style: dos_style(0x13),
@@ -1903,8 +1900,10 @@ impl Theme {
     pub fn window_frame_theme(&self, family: PaletteFamily) -> FrameTheme {
         match (self.mode, family) {
             (_, PaletteFamily::Primary) => self.window,
-            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_window_frame(),
-            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_window_frame(),
+            (ThemeMode::Classic, PaletteFamily::Secondary) => {
+                Theme::classic_secondary_window_frame()
+            }
+            (ThemeMode::Classic, PaletteFamily::Tertiary) => Theme::classic_tertiary_window_frame(),
             (ThemeMode::Dark, PaletteFamily::Secondary) => Theme::dark_secondary_window_frame(),
             _ => self.window,
         }
@@ -1914,8 +1913,12 @@ impl Theme {
     pub fn window_control_themes(&self, family: PaletteFamily) -> ControlThemeSet {
         match (self.mode, family) {
             (_, PaletteFamily::Primary) => self.window_controls,
-            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_window_controls(),
-            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_window_controls(),
+            (ThemeMode::Classic, PaletteFamily::Secondary) => {
+                Theme::classic_secondary_window_controls()
+            }
+            (ThemeMode::Classic, PaletteFamily::Tertiary) => {
+                Theme::classic_tertiary_window_controls()
+            }
             (ThemeMode::Dark, PaletteFamily::Secondary) => {
                 let mut controls = dark_control_theme(DARK_SECONDARY_WINDOW, DARK_FIELD);
                 controls.editor.indicator_style =
@@ -1932,8 +1935,10 @@ impl Theme {
     pub fn dialog_frame_theme(&self, family: PaletteFamily) -> FrameTheme {
         match (self.mode, family) {
             (_, PaletteFamily::Primary) => self.dialog,
-            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_dialog_frame(),
-            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_dialog_frame(),
+            (ThemeMode::Classic, PaletteFamily::Secondary) => {
+                Theme::classic_secondary_dialog_frame()
+            }
+            (ThemeMode::Classic, PaletteFamily::Tertiary) => Theme::classic_tertiary_dialog_frame(),
             (ThemeMode::Dark, PaletteFamily::Secondary) => Theme::dark_secondary_dialog_frame(),
             _ => self.dialog,
         }
@@ -1943,8 +1948,12 @@ impl Theme {
     pub fn dialog_control_themes(&self, family: PaletteFamily) -> ControlThemeSet {
         match (self.mode, family) {
             (_, PaletteFamily::Primary) => self.dialog_controls,
-            (ThemeMode::Color, PaletteFamily::Secondary) => Theme::fv_secondary_dialog_controls(),
-            (ThemeMode::Color, PaletteFamily::Tertiary) => Theme::fv_tertiary_dialog_controls(),
+            (ThemeMode::Classic, PaletteFamily::Secondary) => {
+                Theme::classic_secondary_dialog_controls()
+            }
+            (ThemeMode::Classic, PaletteFamily::Tertiary) => {
+                Theme::classic_tertiary_dialog_controls()
+            }
             (ThemeMode::Dark, PaletteFamily::Secondary) => {
                 dark_control_theme(DARK_ALERT_DIALOG, DARK_FIELD)
             }
@@ -2005,7 +2014,7 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_secondary_window_frame() -> FrameTheme {
+    pub fn classic_secondary_window_frame() -> FrameTheme {
         FrameTheme {
             active_frame_style: dos_style(0x3F),
             inactive_frame_style: dos_style(0x37),
@@ -2029,8 +2038,8 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_secondary_window_controls() -> ControlThemeSet {
-        let mut controls = Self::color().window_controls;
+    pub fn classic_secondary_window_controls() -> ControlThemeSet {
+        let mut controls = Self::classic().window_controls;
         controls.static_text_style = dos_style(0x3E);
         controls.file_info_pane_style = dos_style(0x3E);
         controls.label.normal_style = dos_style(0x37);
@@ -2077,7 +2086,7 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_tertiary_window_frame() -> FrameTheme {
+    pub fn classic_tertiary_window_frame() -> FrameTheme {
         FrameTheme {
             active_frame_style: dos_style(0x7F),
             inactive_frame_style: dos_style(0x70),
@@ -2101,8 +2110,8 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_tertiary_window_controls() -> ControlThemeSet {
-        let mut controls = Self::color().window_controls;
+    pub fn classic_tertiary_window_controls() -> ControlThemeSet {
+        let mut controls = Self::classic().window_controls;
         controls.static_text_style = dos_style(0x70);
         controls.file_info_pane_style = dos_style(0x70);
         controls.label.normal_style = dos_style(0x70);
@@ -2149,7 +2158,7 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_secondary_dialog_frame() -> FrameTheme {
+    pub fn classic_secondary_dialog_frame() -> FrameTheme {
         FrameTheme {
             active_frame_style: dos_style(0x4F),
             inactive_frame_style: dos_style(0x40),
@@ -2173,8 +2182,8 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_secondary_dialog_controls() -> ControlThemeSet {
-        let mut controls = Self::color().dialog_controls;
+    pub fn classic_secondary_dialog_controls() -> ControlThemeSet {
+        let mut controls = Self::classic().dialog_controls;
         controls.static_text_style = dos_style(0x40);
         controls.file_info_pane_style = dos_style(0x43);
         controls.label.normal_style = dos_style(0x40);
@@ -2215,7 +2224,7 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_tertiary_dialog_frame() -> FrameTheme {
+    pub fn classic_tertiary_dialog_frame() -> FrameTheme {
         FrameTheme {
             active_frame_style: dos_style(0x1F),
             inactive_frame_style: dos_style(0x10),
@@ -2239,8 +2248,8 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn fv_tertiary_dialog_controls() -> ControlThemeSet {
-        let mut controls = Self::color().dialog_controls;
+    pub fn classic_tertiary_dialog_controls() -> ControlThemeSet {
+        let mut controls = Self::classic().dialog_controls;
         controls.static_text_style = dos_style(0x10);
         controls.file_info_pane_style = dos_style(0x13);
         controls.label.normal_style = dos_style(0x10);
@@ -2293,7 +2302,7 @@ pub enum ControlThemeContext {
 
 impl Default for Theme {
     fn default() -> Self {
-        Self::color()
+        Self::classic()
     }
 }
 
@@ -2625,8 +2634,8 @@ mod tests {
     }
 
     #[test]
-    fn color_dialog_input_line_and_cluster_match_fv_palette_chain() {
-        let theme = Theme::color();
+    fn color_dialog_input_line_and_cluster_match_theme_palette_chain() {
+        let theme = Theme::classic();
 
         assert_eq!(
             theme.dialog_controls.input_line.normal_style,
@@ -2701,7 +2710,7 @@ mod tests {
     }
 
     #[test]
-    fn monochrome_dialog_input_line_and_cluster_match_fv_palette_chain() {
+    fn monochrome_dialog_input_line_and_cluster_match_theme_palette_chain() {
         let theme = Theme::monochrome();
 
         assert_eq!(
@@ -2778,7 +2787,7 @@ mod tests {
     }
 
     #[test]
-    fn monochrome_dialog_controls_match_turbo_pascal_6_file_dialog_palette() {
+    fn monochrome_dialog_controls_match_structural_monochrome_file_dialog_palette() {
         let theme = Theme::monochrome();
         let controls = theme.dialog_controls;
 
@@ -2851,7 +2860,7 @@ mod tests {
     }
 
     #[test]
-    fn monochrome_menu_matches_turbo_pascal_6_hercules_menu_palette() {
+    fn monochrome_menu_matches_structural_monochrome_hercules_menu_palette() {
         let theme = Theme::monochrome();
 
         assert_eq!(
@@ -3013,7 +3022,7 @@ mod tests {
 
     #[test]
     fn color_scrollbars_follow_owner_palette_family() {
-        let theme = Theme::color();
+        let theme = Theme::classic();
 
         let window_scrollbar =
             theme.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Primary));
@@ -3055,14 +3064,14 @@ mod tests {
     fn built_in_themes_use_exactly_three_modes() {
         const fn mode_name(mode: ThemeMode) -> &'static str {
             match mode {
-                ThemeMode::Color => "color",
+                ThemeMode::Classic => "color",
                 ThemeMode::Monochrome => "monochrome",
                 ThemeMode::Dark => "dark",
             }
         }
 
         let built_ins = [
-            (Theme::color(), "color"),
+            (Theme::classic(), "color"),
             (Theme::monochrome(), "monochrome"),
             (Theme::dark(), "dark"),
         ];
@@ -3147,7 +3156,7 @@ mod tests {
 
     #[test]
     fn primary_dialog_buttons_use_dark_gray_disabled_face() {
-        let controls = Theme::color().dialog_control_themes(PaletteFamily::Primary);
+        let controls = Theme::classic().dialog_control_themes(PaletteFamily::Primary);
 
         assert_eq!(controls.button.disabled_style.foreground, palette_color(0));
         assert_eq!(controls.button.disabled_style.background, palette_color(8));
@@ -3155,7 +3164,7 @@ mod tests {
 
     #[test]
     fn secondary_dialog_buttons_use_gray_faces_and_red_shadow() {
-        let controls = Theme::fv_secondary_dialog_controls();
+        let controls = Theme::classic_secondary_dialog_controls();
 
         assert_eq!(controls.button.normal_style.background, palette_color(7));
         assert_eq!(controls.button.focused_style.foreground, palette_color(15));

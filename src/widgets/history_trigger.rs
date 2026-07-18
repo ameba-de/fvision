@@ -1,13 +1,13 @@
 use crate::core::{
-    CM_FILE_HISTORY, Cell, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
-    MouseEvent, Point, Rect, Style, Surface, Theme,
+    Cell, CommandId, ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
+    Point, Rect, Style, Surface, Theme,
 };
 
-use super::{EventResult, HC_NO_CONTEXT, HelpContext, HistoryId, Themed, WidgetId};
+use super::{EventResult, HelpContext, HistoryId, NO_HELP_CONTEXT, Themed, WidgetId};
 
 /// A small linked history trigger placed next to an input line.
 ///
-/// In FV this is a dedicated control rather than a generic button. It exists
+/// In FVision this is a dedicated control rather than a generic button. It exists
 /// to advertise that a field has stored values and to open the transient
 /// history chooser without making the input line itself visually heavier.
 #[derive(Debug, Clone)]
@@ -34,7 +34,7 @@ impl History {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             linked_to,
             history_id,
             pressed: false,
@@ -125,7 +125,7 @@ impl History {
                 code: KeyCode::Down,
                 modifiers,
             }) if *modifiers == Modifiers::default() => {
-                EventResult::command(CM_FILE_HISTORY).with_focus(self.linked_to)
+                EventResult::command(CommandId::FILE_HISTORY).with_focus(self.linked_to)
             }
             _ => EventResult::ignored(),
         }
@@ -162,7 +162,7 @@ impl History {
                 let was_pressed = self.pressed;
                 self.pressed = false;
                 if was_pressed && hit_bounds.contains(position) {
-                    EventResult::command(CM_FILE_HISTORY).with_focus(self.linked_to)
+                    EventResult::command(CommandId::FILE_HISTORY).with_focus(self.linked_to)
                 } else {
                     EventResult::ignored()
                 }

@@ -17,12 +17,12 @@ use std::{
 
 use crate::{
     core::{
-        AxisConstraints, AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, CommandId,
-        LayoutAlignment, LayoutChildOptions, LayoutInsets, MeasureContext, Rect, SizeConstraints,
+        AxisConstraints, AxisSizePolicy, AxisSizeTarget, CommandId, LayoutAlignment,
+        LayoutChildOptions, LayoutInsets, MeasureContext, Rect, SizeConstraints,
     },
     widgets::{
-        BorderBox, Button, ButtonRole, CheckBoxes, Dialog, DropDown, HC_NO_CONTEXT, HelpContext,
-        InputLine, InputValidator, Label, RadioButtons, Root, StaticText, Tab, TabPage,
+        BorderBox, Button, ButtonRole, CheckBoxes, Dialog, DropDown, HelpContext, InputLine,
+        InputValidator, Label, NO_HELP_CONTEXT, RadioButtons, Root, StaticText, Tab, TabPage,
         TabRenderMode, ValidationResult, WidgetId, WidgetNode, Window,
     },
 };
@@ -224,7 +224,7 @@ impl DialogBuilder {
             width_policy: None,
             height_policy: None,
             viewport_margin: LayoutInsets::all(1),
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
         }
     }
 

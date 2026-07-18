@@ -6,7 +6,6 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::{
     core::{
-        CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_NO, CM_OK, CM_YES,
         Cell, Color, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseEvent, Point, Rect, Size,
         Style, Theme, ThemeMode,
     },
@@ -16,12 +15,11 @@ use crate::{
     },
     driver::{AutoHostDriver, HostDriver, InputDriver, OutputDriver, TerminalSessionOptions},
     widgets::{
-        ActionRegistry, ChDirDialog, ChDirDialogCaptions, ColorDialog, CommandPalette,
-        CommandPaletteEntry, CommandPaletteOptions, EventDispatch, FD_HELP_BUTTON, FD_OK_BUTTON,
-        FileDialog, FileDialogCaptions, HC_NO_CONTEXT, HistoryId, InputBox, ListDialogOptions,
-        ListDlg, MF_CONFIRMATION, MF_ERROR, MF_OK_BUTTON, MF_OK_CANCEL, MenuBar, MessageBox,
-        MessageBoxCaptions, Root, SpecialCharDialog, StatusLine, TimedMessageBox, WidgetId,
-        WidgetNode, WindowListEntry,
+        ActionRegistry, ChangeDirectoryDialog, ChangeDirectoryDialogCaptions, ColorDialog,
+        CommandPalette, CommandPaletteEntry, CommandPaletteOptions, EventDispatch, FileDialog,
+        FileDialogCaptions, FileDialogOptions, HistoryId, InputBox, ListDialog, ListDialogOptions,
+        MenuBar, MessageBox, MessageBoxCaptions, MessageBoxOptions, NO_HELP_CONTEXT, Root,
+        SpecialCharDialog, StatusLine, TimedMessageBox, WidgetId, WidgetNode, WindowListEntry,
     },
 };
 
@@ -33,7 +31,7 @@ const CHANGE_DIR_DIALOG_ID: u64 = u64::MAX - 300;
 const CHANGE_DIR_MESSAGE_BOX_ID: u64 = u64::MAX - 400;
 const COLOR_DIALOG_ID: u64 = u64::MAX - 500;
 const WINDOW_LIST_DIALOG_ID: u64 = u64::MAX - 600;
-const CM_COLOR_APPLY: CommandId = CommandId::new(0x7F30);
+const COLOR_APPLY_COMMAND: CommandId = CommandId::new(0x7F30);
 const RESIZE_QUIET_PERIOD: Duration = Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +41,7 @@ enum ResizeBurstOutcome {
 }
 
 fn supports_color_dialog(mode: ThemeMode) -> bool {
-    matches!(mode, ThemeMode::Color | ThemeMode::Dark)
+    matches!(mode, ThemeMode::Classic | ThemeMode::Dark)
 }
 
 /// Declarative UI input accepted by [`Application::push_ui`].
@@ -333,7 +331,7 @@ impl SaveAsCaptions {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SelectDirCaptions {
-    pub dialog: ChDirDialogCaptions,
+    pub dialog: ChangeDirectoryDialogCaptions,
     pub invalid_directory_message: String,
     pub invalid_directory_message_box: MessageBoxCaptions,
 }
@@ -341,7 +339,7 @@ pub struct SelectDirCaptions {
 impl Default for SelectDirCaptions {
     fn default() -> Self {
         Self {
-            dialog: ChDirDialogCaptions::default(),
+            dialog: ChangeDirectoryDialogCaptions::default(),
             invalid_directory_message: "Invalid directory.".into(),
             invalid_directory_message_box: MessageBoxCaptions::default(),
         }
@@ -350,7 +348,7 @@ impl Default for SelectDirCaptions {
 
 impl SelectDirCaptions {
     #[must_use]
-    pub fn with_dialog(mut self, captions: ChDirDialogCaptions) -> Self {
+    pub fn with_dialog(mut self, captions: ChangeDirectoryDialogCaptions) -> Self {
         self.dialog = captions;
         self
     }
@@ -382,10 +380,10 @@ impl MessageBoxResult {
     #[must_use]
     pub const fn from_command(command: Option<CommandId>) -> Self {
         match command {
-            Some(CM_YES) => Self::Yes,
-            Some(CM_NO) => Self::No,
-            Some(CM_OK) => Self::Ok,
-            Some(CM_CANCEL) => Self::Cancel,
+            Some(CommandId::YES) => Self::Yes,
+            Some(CommandId::NO) => Self::No,
+            Some(CommandId::OK) => Self::Ok,
+            Some(CommandId::CANCEL) => Self::Cancel,
             Some(command) => Self::Command(command),
             None => Self::Dismissed,
         }
@@ -394,10 +392,10 @@ impl MessageBoxResult {
     #[must_use]
     pub const fn command(self) -> Option<CommandId> {
         match self {
-            Self::Yes => Some(CM_YES),
-            Self::No => Some(CM_NO),
-            Self::Ok => Some(CM_OK),
-            Self::Cancel => Some(CM_CANCEL),
+            Self::Yes => Some(CommandId::YES),
+            Self::No => Some(CommandId::NO),
+            Self::Ok => Some(CommandId::OK),
+            Self::Cancel => Some(CommandId::CANCEL),
             Self::Command(command) => Some(command),
             Self::Dismissed => None,
         }
@@ -421,8 +419,8 @@ impl InputBoxResult {
     #[must_use]
     pub fn from_command(command: Option<CommandId>, text: String) -> Self {
         match command {
-            Some(CM_OK) => Self::Ok(text),
-            Some(CM_CANCEL) => Self::Cancel(text),
+            Some(CommandId::OK) => Self::Ok(text),
+            Some(CommandId::CANCEL) => Self::Cancel(text),
             Some(command) => Self::Command { command, text },
             None => Self::Dismissed(text),
         }
@@ -439,8 +437,8 @@ impl InputBoxResult {
     #[must_use]
     pub const fn command(&self) -> Option<CommandId> {
         match self {
-            Self::Ok(_) => Some(CM_OK),
-            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Ok(_) => Some(CommandId::OK),
+            Self::Cancel(_) => Some(CommandId::CANCEL),
             Self::Command { command, .. } => Some(*command),
             Self::Dismissed(_) => None,
         }
@@ -462,11 +460,11 @@ impl FileDialogResult {
     #[must_use]
     pub fn from_command(command: Option<CommandId>, path: String) -> Self {
         match command {
-            Some(CM_FILE_OPEN) => Self::Open(path),
-            Some(CM_FILE_REPLACE) => Self::Replace(path),
-            Some(CM_FILE_CLEAR) => Self::Clear(path),
-            Some(CM_CANCEL) => Self::Cancel(path),
-            Some(CM_HELP) => Self::Help(path),
+            Some(CommandId::FILE_OPEN) => Self::Open(path),
+            Some(CommandId::FILE_REPLACE) => Self::Replace(path),
+            Some(CommandId::FILE_CLEAR) => Self::Clear(path),
+            Some(CommandId::CANCEL) => Self::Cancel(path),
+            Some(CommandId::HELP) => Self::Help(path),
             Some(command) => Self::Command { command, path },
             None => Self::Dismissed(path),
         }
@@ -488,11 +486,11 @@ impl FileDialogResult {
     #[must_use]
     pub const fn command(&self) -> Option<CommandId> {
         match self {
-            Self::Open(_) => Some(CM_FILE_OPEN),
-            Self::Replace(_) => Some(CM_FILE_REPLACE),
-            Self::Clear(_) => Some(CM_FILE_CLEAR),
-            Self::Cancel(_) => Some(CM_CANCEL),
-            Self::Help(_) => Some(CM_HELP),
+            Self::Open(_) => Some(CommandId::FILE_OPEN),
+            Self::Replace(_) => Some(CommandId::FILE_REPLACE),
+            Self::Clear(_) => Some(CommandId::FILE_CLEAR),
+            Self::Cancel(_) => Some(CommandId::CANCEL),
+            Self::Help(_) => Some(CommandId::HELP),
             Self::Command { command, .. } => Some(*command),
             Self::Dismissed(_) => None,
         }
@@ -526,9 +524,9 @@ impl ListDialogResult {
     ) -> Self {
         let state = ListDialogState { items, selected };
         match command {
-            Some(CM_OK) => Self::Ok(state),
-            Some(CM_CANCEL) => Self::Cancel(state),
-            Some(CM_HELP) => Self::Help(state),
+            Some(CommandId::OK) => Self::Ok(state),
+            Some(CommandId::CANCEL) => Self::Cancel(state),
+            Some(CommandId::HELP) => Self::Help(state),
             Some(command) => Self::Command { command, state },
             None => Self::Dismissed(state),
         }
@@ -547,9 +545,9 @@ impl ListDialogResult {
     #[must_use]
     pub const fn command(&self) -> Option<CommandId> {
         match self {
-            Self::Ok(_) => Some(CM_OK),
-            Self::Cancel(_) => Some(CM_CANCEL),
-            Self::Help(_) => Some(CM_HELP),
+            Self::Ok(_) => Some(CommandId::OK),
+            Self::Cancel(_) => Some(CommandId::CANCEL),
+            Self::Help(_) => Some(CommandId::HELP),
             Self::Command { command, .. } => Some(*command),
             Self::Dismissed(_) => None,
         }
@@ -649,8 +647,8 @@ impl ColorDialogResult {
     #[must_use]
     pub fn from_command(command: Option<CommandId>, theme: Theme) -> Self {
         match command {
-            Some(CM_OK) => Self::Ok(theme),
-            Some(CM_CANCEL) => Self::Cancel(theme),
+            Some(CommandId::OK) => Self::Ok(theme),
+            Some(CommandId::CANCEL) => Self::Cancel(theme),
             Some(command) => Self::Command { command, theme },
             None => Self::Dismissed(theme),
         }
@@ -680,8 +678,8 @@ impl SpecialCharDialogResult {
     #[must_use]
     pub fn from_command(command: Option<CommandId>, selected: Option<String>) -> Self {
         match command {
-            Some(CM_OK) => Self::Ok(selected),
-            Some(CM_CANCEL) => Self::Cancel(selected),
+            Some(CommandId::OK) => Self::Ok(selected),
+            Some(CommandId::CANCEL) => Self::Cancel(selected),
             Some(command) => Self::Command { command, selected },
             None => Self::Dismissed(selected),
         }
@@ -700,8 +698,8 @@ impl SpecialCharDialogResult {
     #[must_use]
     pub const fn command(&self) -> Option<CommandId> {
         match self {
-            Self::Ok(_) => Some(CM_OK),
-            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Ok(_) => Some(CommandId::OK),
+            Self::Cancel(_) => Some(CommandId::CANCEL),
             Self::Command { command, .. } => Some(*command),
             Self::Dismissed(_) => None,
         }
@@ -734,7 +732,7 @@ impl InsertSpecialCharacterResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ChDirDialogResult {
+pub enum ChangeDirectoryDialogResult {
     Ok(String),
     Cancel(String),
     Dismissed(String),
@@ -744,12 +742,12 @@ pub enum ChDirDialogResult {
     },
 }
 
-impl ChDirDialogResult {
+impl ChangeDirectoryDialogResult {
     #[must_use]
     pub fn from_command(command: Option<CommandId>, directory: String) -> Self {
         match command {
-            Some(CM_OK) => Self::Ok(directory),
-            Some(CM_CANCEL) => Self::Cancel(directory),
+            Some(CommandId::OK) => Self::Ok(directory),
+            Some(CommandId::CANCEL) => Self::Cancel(directory),
             Some(command) => Self::Command { command, directory },
             None => Self::Dismissed(directory),
         }
@@ -766,8 +764,8 @@ impl ChDirDialogResult {
     #[must_use]
     pub const fn command(&self) -> Option<CommandId> {
         match self {
-            Self::Ok(_) => Some(CM_OK),
-            Self::Cancel(_) => Some(CM_CANCEL),
+            Self::Ok(_) => Some(CommandId::OK),
+            Self::Cancel(_) => Some(CommandId::CANCEL),
             Self::Command { command, .. } => Some(*command),
             Self::Dismissed(_) => None,
         }
@@ -1316,7 +1314,7 @@ impl Application {
     /// Runs the application with caller-supplied input and output drivers.
     ///
     /// This is the public driver seam for alternative hosts such as emulated
-    /// FV windows or embedded character displays with custom input hardware.
+    /// FVision windows or embedded character displays with custom input hardware.
     pub fn run_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         input: &mut I,
@@ -1445,9 +1443,8 @@ impl Application {
     /// Executes one dialog-like child modally and returns the terminating
     /// command.
     ///
-    /// This is the main Pascal-style nested dialog helper for callers that
-    /// want a ready-made modal flow instead of managing retained-tree state
-    /// manually.
+    /// This is the main nested-dialog helper for callers that want a ready-made
+    /// modal flow instead of managing retained-tree state manually.
     pub fn execute_modal_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         child: impl Into<WidgetNode>,
@@ -1473,7 +1470,7 @@ impl Application {
         })
     }
 
-    /// Displays a standard FV-style message box and returns a typed result.
+    /// Displays a standard FVision message box and returns a typed result.
     pub fn message_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         message_box: MessageBox,
@@ -1484,14 +1481,14 @@ impl Application {
             .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style message box with the built-in platform
+    /// Displays a standard FVision message box with the built-in platform
     /// drivers.
     pub fn message_box(&mut self, message_box: MessageBox) -> io::Result<MessageBoxResult> {
         self.execute_modal(message_box)
             .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style timed message box and returns a typed result.
+    /// Displays a standard FVision timed message box and returns a typed result.
     pub fn timed_message_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         message_box: TimedMessageBox,
@@ -1502,7 +1499,7 @@ impl Application {
             .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style timed message box with the built-in platform
+    /// Displays a standard FVision timed message box with the built-in platform
     /// drivers.
     pub fn timed_message_box(
         &mut self,
@@ -1512,7 +1509,7 @@ impl Application {
             .map(MessageBoxResult::from_command)
     }
 
-    /// Displays a standard FV-style input box and returns a typed result with
+    /// Displays a standard FVision input box and returns a typed result with
     /// the final text.
     pub fn input_box_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
@@ -1536,7 +1533,7 @@ impl Application {
         Ok(InputBoxResult::from_command(result, value))
     }
 
-    /// Displays a standard FV-style input box with the built-in platform drivers.
+    /// Displays a standard FVision input box with the built-in platform drivers.
     pub fn input_box(&mut self, input_box: InputBox) -> io::Result<InputBoxResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.input_box_with_drivers(input_box, input, output)
@@ -1682,7 +1679,7 @@ impl Application {
         })
     }
 
-    /// Displays an FV-style file dialog and returns a typed result with the
+    /// Displays an FVision file dialog and returns a typed result with the
     /// resolved selected path.
     pub fn file_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
@@ -1706,18 +1703,18 @@ impl Application {
         Ok(FileDialogResult::from_command(result, value))
     }
 
-    /// Displays an FV-style file dialog with the built-in platform drivers.
+    /// Displays an FVision file dialog with the built-in platform drivers.
     pub fn file_dialog(&mut self, file_dialog: FileDialog) -> io::Result<FileDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.file_dialog_with_drivers(file_dialog, input, output)
         })
     }
 
-    /// Displays an FV-style list dialog and returns a typed result with the
+    /// Displays an FVision list dialog and returns a typed result with the
     /// final item set and currently selected row.
     pub fn list_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
-        list_dialog: ListDlg,
+        list_dialog: ListDialog,
         input: &mut I,
         output: &mut O,
     ) -> io::Result<ListDialogResult> {
@@ -1730,22 +1727,22 @@ impl Application {
         let result = self.run_with_loop(input, output, |_| true);
         let items = self
             .root
-            .list_dlg_items_value(dialog_id)
+            .list_dialog_items_value(dialog_id)
             .unwrap_or_default();
-        let selected = self.root.list_dlg_selected_value(dialog_id);
+        let selected = self.root.list_dialog_selected_value(dialog_id);
         let _ = self.root.end_modal(child_id);
         let result = result?;
         Ok(ListDialogResult::from_command(result, items, selected))
     }
 
-    /// Displays an FV-style list dialog with the built-in platform drivers.
-    pub fn list_dialog(&mut self, list_dialog: ListDlg) -> io::Result<ListDialogResult> {
+    /// Displays an FVision list dialog with the built-in platform drivers.
+    pub fn list_dialog(&mut self, list_dialog: ListDialog) -> io::Result<ListDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.list_dialog_with_drivers(list_dialog, input, output)
         })
     }
 
-    /// Displays an FV-style window list and raises the selected top-level
+    /// Displays an FVision window list and raises the selected top-level
     /// window/edit-window on `OK`.
     pub fn window_list_with_drivers_and_captions<
         I: InputDriver + ?Sized,
@@ -1772,7 +1769,7 @@ impl Application {
             })
             .collect::<Vec<_>>();
         let result = self.list_dialog_with_drivers(
-            ListDlg::new(
+            ListDialog::new(
                 WidgetId::new(WINDOW_LIST_DIALOG_ID),
                 captions.title,
                 captions.list_label,
@@ -1799,7 +1796,7 @@ impl Application {
         }
     }
 
-    /// Displays an FV-style window list using default English captions.
+    /// Displays an FVision window list using default English captions.
     pub fn window_list_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
         input: &mut I,
@@ -1808,14 +1805,14 @@ impl Application {
         self.window_list_with_drivers_and_captions(input, output, WindowListCaptions::default())
     }
 
-    /// Displays an FV-style window list with the built-in platform drivers.
+    /// Displays an FVision window list with the built-in platform drivers.
     pub fn window_list(&mut self) -> io::Result<WindowListResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.window_list_with_drivers(input, output)
         })
     }
 
-    /// Displays an FV-style window list with custom captions using the
+    /// Displays an FVision window list with custom captions using the
     /// built-in platform drivers.
     pub fn window_list_with_captions(
         &mut self,
@@ -2046,10 +2043,10 @@ impl Application {
         let _ = self.root.end_modal(child_id);
         let result = result?;
         Ok(match result {
-            Some(CM_OK) => selected
+            Some(CommandId::OK) => selected
                 .map(CommandPaletteResult::Selected)
                 .unwrap_or(CommandPaletteResult::Dismissed),
-            Some(CM_CANCEL) => CommandPaletteResult::Cancel,
+            Some(CommandId::CANCEL) => CommandPaletteResult::Cancel,
             Some(command) => CommandPaletteResult::Command(command),
             None => CommandPaletteResult::Dismissed,
         })
@@ -2334,7 +2331,7 @@ impl Application {
         })
     }
 
-    /// Displays an FV-style color dialog and returns a typed result with the
+    /// Displays an FVision color dialog and returns a typed result with the
     /// currently edited theme.
     pub fn color_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
@@ -2364,7 +2361,7 @@ impl Application {
         Ok(ColorDialogResult::from_command(result, theme))
     }
 
-    /// Displays an FV-style color dialog with the built-in platform drivers.
+    /// Displays an FVision color dialog with the built-in platform drivers.
     pub fn color_dialog(&mut self, color_dialog: ColorDialog) -> io::Result<ColorDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
             app.color_dialog_with_drivers(color_dialog, input, output)
@@ -2448,16 +2445,19 @@ impl Application {
         })
     }
 
-    /// Displays an FV-style change-directory dialog and returns a typed result
+    /// Displays an FVision change-directory dialog and returns a typed result
     /// with the selected directory string.
-    pub fn ch_dir_dialog_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
+    pub fn change_directory_dialog_with_drivers<
+        I: InputDriver + ?Sized,
+        O: OutputDriver + ?Sized,
+    >(
         &mut self,
-        ch_dir_dialog: ChDirDialog,
+        change_directory_dialog: ChangeDirectoryDialog,
         input: &mut I,
         output: &mut O,
-    ) -> io::Result<ChDirDialogResult> {
-        let dialog_id = ch_dir_dialog.id();
-        let child: WidgetNode = ch_dir_dialog.into();
+    ) -> io::Result<ChangeDirectoryDialogResult> {
+        let dialog_id = change_directory_dialog.id();
+        let child: WidgetNode = change_directory_dialog.into();
         let child_id = child.id();
         if !self.root.begin_modal(child) {
             return Err(io::Error::other("a modal dialog is already active"));
@@ -2465,22 +2465,25 @@ impl Application {
         let result = self.run_with_loop(input, output, |_| true);
         let value = self
             .root
-            .ch_dir_dialog_selected_directory_value(dialog_id)
+            .change_directory_dialog_selected_directory_value(dialog_id)
             .unwrap_or_default();
         let _ = self.root.end_modal(child_id);
         let result = result?;
-        Ok(ChDirDialogResult::from_command(result, value))
+        Ok(ChangeDirectoryDialogResult::from_command(result, value))
     }
 
-    /// Displays an FV-style change-directory dialog with the built-in platform
+    /// Displays an FVision change-directory dialog with the built-in platform
     /// drivers.
-    pub fn ch_dir_dialog(&mut self, ch_dir_dialog: ChDirDialog) -> io::Result<ChDirDialogResult> {
+    pub fn change_directory_dialog(
+        &mut self,
+        change_directory_dialog: ChangeDirectoryDialog,
+    ) -> io::Result<ChangeDirectoryDialogResult> {
         self.with_auto_host_drivers(|app, input, output| {
-            app.ch_dir_dialog_with_drivers(ch_dir_dialog, input, output)
+            app.change_directory_dialog_with_drivers(change_directory_dialog, input, output)
         })
     }
 
-    /// Displays the standard FV-style `SaveAs` helper and returns whether the
+    /// Displays the standard FVision `SaveAs` helper and returns whether the
     /// user completed it successfully plus the resulting file path.
     pub fn save_as_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
@@ -2498,7 +2501,7 @@ impl Application {
         )
     }
 
-    /// Displays the standard FV-style `SaveAs` helper with translatable
+    /// Displays the standard FVision `SaveAs` helper with translatable
     /// built-in dialog and message-box captions.
     pub fn save_as_with_drivers_and_captions<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
@@ -2514,7 +2517,7 @@ impl Application {
             "*",
             captions.dialog_title.clone(),
             captions.file_name_label.clone(),
-            FD_OK_BUTTON | FD_HELP_BUTTON,
+            FileDialogOptions::OK_BUTTON | FileDialogOptions::HELP_BUTTON,
             history_id,
         )
         .with_captions(captions.file_dialog.clone())
@@ -2540,10 +2543,10 @@ impl Application {
             MessageBox::new(
                 WidgetId::new(SAVE_AS_MESSAGE_BOX_ID),
                 replace_prompt,
-                MF_CONFIRMATION | MF_OK_CANCEL,
+                MessageBoxOptions::CONFIRMATION | MessageBoxOptions::OK_CANCEL,
             )
             .with_captions(captions.replace_message_box)
-            .with_help_ctx(HC_NO_CONTEXT),
+            .with_help_ctx(NO_HELP_CONTEXT),
             input,
             output,
         )?;
@@ -2554,7 +2557,7 @@ impl Application {
         }
     }
 
-    /// Displays the standard FV-style `SaveAs` helper with the built-in platform
+    /// Displays the standard FVision `SaveAs` helper with the built-in platform
     /// drivers.
     pub fn save_as(
         &mut self,
@@ -2566,7 +2569,7 @@ impl Application {
         })
     }
 
-    /// Displays the standard FV-style `SaveAs` helper with the built-in platform
+    /// Displays the standard FVision `SaveAs` helper with the built-in platform
     /// drivers and translatable built-in captions.
     pub fn save_as_with_captions(
         &mut self,
@@ -2579,7 +2582,7 @@ impl Application {
         })
     }
 
-    /// Displays the standard FV-style `SelectDir` helper and returns whether
+    /// Displays the standard FVision `SelectDir` helper and returns whether
     /// the user completed it successfully plus the resulting directory.
     pub fn select_dir_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
@@ -2597,7 +2600,7 @@ impl Application {
         )
     }
 
-    /// Displays the standard FV-style `SelectDir` helper with translatable
+    /// Displays the standard FVision `SelectDir` helper with translatable
     /// built-in dialog and message-box captions.
     pub fn select_dir_with_drivers_and_captions<
         I: InputDriver + ?Sized,
@@ -2618,21 +2621,23 @@ impl Application {
         }
 
         loop {
-            let dialog = ChDirDialog::new(WidgetId::new(CHANGE_DIR_DIALOG_ID), history_id)
-                .with_captions(captions.dialog.clone())
-                .with_help_ctx(HC_CHANGE_DIR)
-                .with_directory(&seed);
-            let directory = match self.ch_dir_dialog_with_drivers(dialog, input, output)? {
-                ChDirDialogResult::Ok(directory) => directory,
-                ChDirDialogResult::Command { command, directory } => {
-                    let _ = std::env::set_current_dir(&old_directory);
-                    return Ok(SelectDirResult::Command { command, directory });
-                }
-                result => {
-                    let _ = std::env::set_current_dir(&old_directory);
-                    return Ok(SelectDirResult::Cancel(result.directory().to_string()));
-                }
-            };
+            let dialog =
+                ChangeDirectoryDialog::new(WidgetId::new(CHANGE_DIR_DIALOG_ID), history_id)
+                    .with_captions(captions.dialog.clone())
+                    .with_help_ctx(HC_CHANGE_DIR)
+                    .with_directory(&seed);
+            let directory =
+                match self.change_directory_dialog_with_drivers(dialog, input, output)? {
+                    ChangeDirectoryDialogResult::Ok(directory) => directory,
+                    ChangeDirectoryDialogResult::Command { command, directory } => {
+                        let _ = std::env::set_current_dir(&old_directory);
+                        return Ok(SelectDirResult::Command { command, directory });
+                    }
+                    result => {
+                        let _ = std::env::set_current_dir(&old_directory);
+                        return Ok(SelectDirResult::Cancel(result.directory().to_string()));
+                    }
+                };
 
             if std::env::set_current_dir(Path::new(&directory)).is_ok() {
                 let selected = std::env::current_dir()
@@ -2653,10 +2658,10 @@ impl Application {
                 MessageBox::new(
                     WidgetId::new(CHANGE_DIR_MESSAGE_BOX_ID),
                     captions.invalid_directory_message.clone(),
-                    MF_ERROR | MF_OK_BUTTON,
+                    MessageBoxOptions::ERROR | MessageBoxOptions::OK_BUTTON,
                 )
                 .with_captions(captions.invalid_directory_message_box.clone())
-                .with_help_ctx(HC_NO_CONTEXT),
+                .with_help_ctx(NO_HELP_CONTEXT),
                 input,
                 output,
             )?;
@@ -2669,7 +2674,7 @@ impl Application {
         }
     }
 
-    /// Displays the standard FV-style `SelectDir` helper with the built-in
+    /// Displays the standard FVision `SelectDir` helper with the built-in
     /// platform drivers.
     pub fn select_dir(
         &mut self,
@@ -2681,7 +2686,7 @@ impl Application {
         })
     }
 
-    /// Displays the standard FV-style `SelectDir` helper with the built-in
+    /// Displays the standard FVision `SelectDir` helper with the built-in
     /// platform drivers and translatable built-in captions.
     pub fn select_dir_with_captions(
         &mut self,
@@ -2700,7 +2705,7 @@ impl Application {
         })
     }
 
-    /// Opens the standard FV-style color dialog seeded from the current app
+    /// Opens the standard FVision color dialog seeded from the current app
     /// theme and returns a typed result with the accepted or restored theme.
     pub fn edit_colors_with_drivers<I: InputDriver + ?Sized, O: OutputDriver + ?Sized>(
         &mut self,
@@ -2730,15 +2735,15 @@ impl Application {
                 .unwrap_or(original_theme);
 
             match result {
-                Some(CM_COLOR_APPLY) => {
+                Some(COLOR_APPLY_COMMAND) => {
                     self.set_theme(theme);
                 }
-                Some(CM_OK) => {
+                Some(CommandId::OK) => {
                     let _ = self.root.end_modal(child_id);
                     self.set_theme(theme);
                     return Ok(EditColorsResult::Accepted(theme));
                 }
-                Some(CM_CANCEL) | None => {
+                Some(CommandId::CANCEL) | None => {
                     let _ = self.root.end_modal(child_id);
                     self.set_theme(original_theme);
                     return Ok(EditColorsResult::Cancel(original_theme));
@@ -2755,7 +2760,7 @@ impl Application {
         }
     }
 
-    /// Opens the standard FV-style color dialog with the built-in platform
+    /// Opens the standard FVision color dialog with the built-in platform
     /// drivers.
     pub fn edit_colors(&mut self) -> io::Result<EditColorsResult> {
         self.with_auto_host_drivers(|app, input, output| {

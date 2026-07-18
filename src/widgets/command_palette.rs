@@ -1,13 +1,13 @@
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, CommandId, ControlThemeContext, Event,
-    KeyCode, KeyEvent, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, CommandId, ControlThemeContext, Event, KeyCode, KeyEvent,
+    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Surface, Theme,
 };
 
 use super::Window;
 use super::buttons::{Button, draw_button_group, set_button_label};
 use super::clusters::CheckBoxes;
 use super::events::{EventResult, Feedback};
-use super::identity::{ButtonRole, HC_NO_CONTEXT, HelpContext, WidgetId};
+use super::identity::{ButtonRole, HelpContext, NO_HELP_CONTEXT, WidgetId};
 use super::input::FilterInput;
 use super::list::ListBox;
 
@@ -237,7 +237,7 @@ impl CommandPalette {
 
         let mut palette = Self {
             window,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             palette_family: PaletteFamily::Primary,
             filter: FilterInput::with_bounds(
                 WidgetId::new(id.0 + Self::FILTER_OFFSET),
@@ -367,8 +367,8 @@ impl CommandPalette {
 
     #[must_use]
     pub fn with_captions(mut self, captions: CommandPaletteCaptions) -> Self {
-        set_button_label(&mut self.buttons, CM_OK, &captions.open);
-        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        set_button_label(&mut self.buttons, CommandId::OK, &captions.open);
+        set_button_label(&mut self.buttons, CommandId::CANCEL, &captions.cancel);
         self.display_options = CheckBoxes::with_bounds(
             self.display_options.id(),
             self.display_options.bounds(),
@@ -695,7 +695,7 @@ impl CommandPalette {
                     return result;
                 }
                 if self.selected_command().is_some() {
-                    return EventResult::command(CM_OK);
+                    return EventResult::command(CommandId::OK);
                 }
                 if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
                     && let Some(command) = self.command_for(default_button)
@@ -738,8 +738,10 @@ impl CommandPalette {
 
     fn handle_button_command(&mut self, command: CommandId) -> EventResult {
         match command {
-            CM_OK if self.selected_command().is_some() => EventResult::command(CM_OK),
-            CM_CANCEL => EventResult::command(CM_CANCEL),
+            CommandId::OK if self.selected_command().is_some() => {
+                EventResult::command(CommandId::OK)
+            }
+            CommandId::CANCEL => EventResult::command(CommandId::CANCEL),
             _ => EventResult::command(command),
         }
     }
@@ -770,7 +772,7 @@ impl CommandPalette {
         self.buttons
             .iter()
             .find(|button| button.command() == command)
-            .map(|_| command != CM_OK || self.selected_command().is_some())
+            .map(|_| command != CommandId::OK || self.selected_command().is_some())
     }
 
     pub(super) fn route_mouse_event_to(
@@ -809,7 +811,7 @@ impl CommandPalette {
                 self.arrange_controls();
             }
             if close_activated {
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CommandId::CANCEL);
             }
             return result;
         }
@@ -1059,14 +1061,14 @@ fn build_command_palette_buttons(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET),
             Rect::new(dialog_width - 13, 2, 10, 2),
             captions.open.as_str(),
-            CM_OK,
+            CommandId::OK,
         )
         .default(),
         Button::with_bounds(
             WidgetId::new(id.0 + CommandPalette::BUTTON_BASE_OFFSET + 1),
             Rect::new(dialog_width - 13, 5, 10, 2),
             captions.cancel.as_str(),
-            CM_CANCEL,
+            CommandId::CANCEL,
         )
         .cancel(),
     ]

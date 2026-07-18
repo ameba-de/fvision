@@ -1,14 +1,11 @@
-use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_STATUS_PAUSE, CM_STATUS_RESUME, LayoutInsets,
-    PaletteFamily, Rect,
-};
+use crate::core::{AxisSizePolicy, AxisSizeTarget, CommandId, LayoutInsets, PaletteFamily, Rect};
 
 use super::{
-    BorderBox, Button, ButtonRole, Dialog, HelpContext, SD_CANCEL_BUTTON, SD_PAUSE_BUTTON,
-    SD_RESUME_BUTTON, StaticText, StatusDialogFlags, WidgetId, WidgetNode,
+    BorderBox, Button, ButtonRole, Dialog, HelpContext, StaticText, StatusDialogFlags, WidgetId,
+    WidgetNode,
 };
 
-/// Translatable built-in button captions for FV status dialogs.
+/// Translatable built-in button captions for FVision status dialogs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusDialogCaptions {
     pub cancel: String,
@@ -46,12 +43,11 @@ impl StatusDialogCaptions {
     }
 }
 
-/// A builder-style wrapper for FV status dialogs.
+/// A builder-style wrapper for FVision status dialogs.
 ///
-/// The Rust port uses this as a convenience constructor around `Dialog`
-/// rather than as a separate retained-tree primitive. It still emits the
-/// standard FV status commands on its buttons, so applications can keep a
-/// command-oriented workflow.
+/// This is a convenience constructor around [`Dialog`] rather than a separate
+/// retained-tree primitive. Its buttons emit the standard FVision status
+/// commands for command-oriented application workflows.
 #[derive(Debug, Clone)]
 pub struct StatusDialog {
     pub(super) dialog: Dialog,
@@ -112,16 +108,24 @@ impl StatusDialog {
         captions: &StatusDialogCaptions,
     ) -> (Option<BorderBox>, Vec<(WidgetId, crate::core::CommandId)>) {
         let mut labels = Vec::new();
-        if (flags & SD_CANCEL_BUTTON) != 0 {
-            labels.push((captions.cancel.as_str(), CM_CANCEL, ButtonRole::Cancel));
+        if (flags & StatusDialogFlags::CANCEL_BUTTON) != 0 {
+            labels.push((
+                captions.cancel.as_str(),
+                CommandId::CANCEL,
+                ButtonRole::Cancel,
+            ));
         }
-        if (flags & SD_PAUSE_BUTTON) != 0 {
-            labels.push((captions.pause.as_str(), CM_STATUS_PAUSE, ButtonRole::Normal));
+        if (flags & StatusDialogFlags::PAUSE_BUTTON) != 0 {
+            labels.push((
+                captions.pause.as_str(),
+                CommandId::STATUS_PAUSE,
+                ButtonRole::Normal,
+            ));
         }
-        if (flags & SD_RESUME_BUTTON) != 0 {
+        if (flags & StatusDialogFlags::RESUME_BUTTON) != 0 {
             labels.push((
                 captions.resume.as_str(),
-                CM_STATUS_RESUME,
+                CommandId::STATUS_RESUME,
                 ButtonRole::Normal,
             ));
         }
@@ -172,9 +176,9 @@ impl StatusDialog {
     pub fn with_captions(mut self, captions: StatusDialogCaptions) -> Self {
         for (id, command) in &self.button_ids {
             let label = match *command {
-                CM_CANCEL => &captions.cancel,
-                CM_STATUS_PAUSE => &captions.pause,
-                CM_STATUS_RESUME => &captions.resume,
+                CommandId::CANCEL => &captions.cancel,
+                CommandId::STATUS_PAUSE => &captions.pause,
+                CommandId::STATUS_RESUME => &captions.resume,
                 _ => continue,
             };
             for child in &mut self.dialog.window.children {
@@ -206,9 +210,8 @@ impl From<StatusDialog> for WidgetNode {
 
 /// A convenience status dialog with an explanatory static text block.
 ///
-/// This mirrors the Pascal split between `TStatusDlg` and
-/// `TStatusMessageDlg`, while still building on the regular Rust `Dialog`
-/// primitive underneath.
+/// It extends [`StatusDialog`] with a message while retaining the ordinary
+/// [`Dialog`] primitive underneath.
 #[derive(Debug, Clone)]
 pub struct StatusMessageDialog {
     pub(super) dialog: StatusDialog,

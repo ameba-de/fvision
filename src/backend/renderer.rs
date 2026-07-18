@@ -28,7 +28,7 @@ impl AnsiBackend {
     ///
     /// This backend keeps the previous frame and only repaints changed cells.
     /// That avoids the visible flicker of clear-and-redraw rendering and is a
-    /// much closer fit to FV's buffered screen model.
+    /// much closer fit to FVision's buffered screen model.
     pub(crate) fn render_to<W: Write>(
         &mut self,
         writer: &mut W,

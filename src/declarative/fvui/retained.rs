@@ -14,8 +14,8 @@ use crate::{
     widgets::{
         AppStatusText, ArrowGauge, BarGauge, BorderBox, BorderBoxBorder, BrowseButton,
         BrowseInputLine, Button, CheckBoxes, ClockView, ColoredText, CommandCheckBoxes,
-        CommandIcon, CommandRadioButtons, Dialog, DropDown, EditListBox, EditWindow, Editor,
-        FileEditor, FilterInput, Gauge, History, InputLine, InputLong, Label, ListBox, MenuBar,
+        CommandIcon, CommandRadioButtons, Dialog, DropDown, EditWindow, EditableListBox, Editor,
+        FileEditor, FilterInput, Gauge, History, InputLine, IntegerInput, Label, ListBox, MenuBar,
         MenuItem, MultiCheckBoxes, ParamText, PercentGauge, ProgressBar, RadioButtons,
         RetainedMutationProbe, Root, ScrollArea, Scroller, SpinnerGauge, StaticText, StatusDef,
         StatusItem, StatusLine, StatusText, Tab, TabPage, TabRenderMode, TreeView, TreeViewNode,
@@ -2887,7 +2887,7 @@ impl<'a> Lowerer<'a> {
             )
             .with_text(value_string(&values, "value").unwrap_or_default())
             .into(),
-            "IntegerInput" => InputLong::new(
+            "IntegerInput" => IntegerInput::new(
                 id,
                 32,
                 value_int(&values, "minimum")
@@ -2930,7 +2930,9 @@ impl<'a> Lowerer<'a> {
                 EditWindow::new(id, value_string(&values, "title").unwrap_or_default(), "").into()
             }
             "List" => ListBox::new(id, items).with_selected(selected).into(),
-            "EditList" => EditListBox::new(id, items).with_selected(selected).into(),
+            "EditList" => EditableListBox::new(id, items)
+                .with_selected(selected)
+                .into(),
             "Tree" => {
                 let root = if let Some(model_id) = model_id {
                     model_tree(

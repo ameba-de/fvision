@@ -75,7 +75,7 @@ impl OutputDriver for SnapshotOutputDriver {
 }
 
 fn main() -> io::Result<()> {
-    const CM_DONE: CommandId = CommandId::new(100);
+    const DONE_COMMAND: CommandId = CommandId::new(100);
 
     let mut app = Application::new("custom driver demo", Rect::new(0, 0, 40, 10));
     let mut content = BorderBox::column(WidgetId::new(10))
@@ -87,7 +87,7 @@ fn main() -> io::Result<()> {
     ));
     let mut buttons = BorderBox::row(WidgetId::new(11));
     buttons.push_weighted_spacer(WidgetId::new(12), 0, 1);
-    buttons.push_child(Button::new(WidgetId::new(3), "OK", CM_DONE).default());
+    buttons.push_child(Button::new(WidgetId::new(3), "OK", DONE_COMMAND).default());
     buttons.push_weighted_spacer(WidgetId::new(13), 0, 1);
     content.push_child(buttons);
     let dialog = Dialog::responsive(WidgetId::new(1), "Custom Host")

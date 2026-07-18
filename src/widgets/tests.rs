@@ -1,11 +1,7 @@
 use super::*;
 use crate::Size;
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_CASCADE, CM_CHANGE_DIR, CM_CLOSE, CM_CLOSE_ALL,
-    CM_CUT, CM_DELETE, CM_EDIT, CM_FILE_CLEAR, CM_FILE_HISTORY, CM_FILE_OPEN, CM_FILE_REPLACE,
-    CM_FILTER_CHANGED, CM_HELP, CM_HIDE, CM_NEW, CM_NEXT, CM_NO, CM_OK, CM_PASTE, CM_PREV,
-    CM_RECORD_HISTORY, CM_RESIZE, CM_REVERT, CM_SAVE, CM_STATUS_PAUSE, CM_STATUS_RESUME, CM_TILE,
-    CM_WINDOW_LIST, CM_YES, CM_ZOOM, Color, CommandId, ControlThemeContext, Event, KeyCode,
+    AxisSizePolicy, AxisSizeTarget, Color, CommandId, ControlThemeContext, Event, KeyCode,
     KeyEvent, LayoutInsets, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style,
     Surface, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole,
     SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan, Theme, ThemeMode,
@@ -17,11 +13,11 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use super::chdir_dialogs::{
+use super::change_directory_dialogs::{
     directory_string_with_trailing_separator, directory_string_without_trailing_separator,
     normalize_directory_path,
 };
-use super::color_dialogs::CM_COLOR_APPLY;
+use super::color_dialogs::COLOR_APPLY_COMMAND;
 use super::file_dialog_support::FileDialogEntry;
 use super::file_dialogs::{all_files_pattern, normalize_file_dialog_path};
 use super::history::{DropDownPopupData, HistorySpec, PopupTarget};
@@ -203,7 +199,7 @@ fn renders_window_frame_and_child_label() {
 
 #[test]
 fn help_context_builder_alias_matches_retained_help_ctx_builder() {
-    let button = Button::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), "OK", CM_OK)
+    let button = Button::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), "OK", CommandId::OK)
         .with_help_context(42);
     let action = CommandAction::new("Open", CommandId::new(70)).with_help_context(43);
 
@@ -319,7 +315,7 @@ fn root_surfaces_carry_the_active_theme_console_color_table() {
         assert_eq!(surface.color_table_16(), dark.color_table_16);
     });
 
-    root.set_theme(Theme::color());
+    root.set_theme(Theme::classic());
     root.render_cached_with(|surface| {
         assert_eq!(surface.color_table_16(), None);
     });
@@ -380,7 +376,7 @@ fn cached_root_surface_damage_matches_full_render_after_window_close() {
     ));
     root.render_cached_with(|_| {});
 
-    let command = root.handle_event(&Event::Command(CM_CLOSE));
+    let command = root.handle_event(&Event::Command(CommandId::CLOSE));
 
     assert_eq!(command, None);
     assert!(root.children.is_empty());
@@ -714,7 +710,7 @@ fn scroll_area_empty_and_clipped_paths_ignore_outside_targets() {
     assert_eq!(focusable, vec![WidgetId::new(1)]);
     assert_eq!(
         scroll_area.help_ctx_for(WidgetId::new(1)),
-        Some(HC_NO_CONTEXT)
+        Some(NO_HELP_CONTEXT)
     );
     assert_eq!(scroll_area.help_ctx_for(WidgetId::new(99)), None);
 }
@@ -725,12 +721,18 @@ fn scroll_area_delegates_button_metadata_and_keeps_self_commands_ignored() {
     let cancel_id = WidgetId::new(3);
     let mut scroll_area = ScrollArea::with_bounds(WidgetId::new(1), Rect::new(0, 0, 16, 4))
         .with_child(
-            Button::with_bounds(ok_id, Rect::new(0, 0, 6, 1), "~O~k", CM_OK)
+            Button::with_bounds(ok_id, Rect::new(0, 0, 6, 1), "~O~k", CommandId::OK)
                 .default()
                 .with_help_ctx(22),
         )
         .with_child(
-            Button::with_bounds(cancel_id, Rect::new(0, 1, 8, 1), "~C~ancel", CM_CANCEL).cancel(),
+            Button::with_bounds(
+                cancel_id,
+                Rect::new(0, 1, 8, 1),
+                "~C~ancel",
+                CommandId::CANCEL,
+            )
+            .cancel(),
         );
 
     assert!(scroll_area.contains_id(ok_id));
@@ -740,7 +742,7 @@ fn scroll_area_delegates_button_metadata_and_keeps_self_commands_ignored() {
         Some(ok_id)
     );
     assert_eq!(scroll_area.role_for(cancel_id), Some(ButtonRole::Cancel));
-    assert_eq!(scroll_area.command_for(ok_id), Some(CM_OK));
+    assert_eq!(scroll_area.command_for(ok_id), Some(CommandId::OK));
     assert_eq!(scroll_area.help_ctx_for(ok_id), Some(22));
     let node: WidgetNode = scroll_area.clone().into();
     assert_eq!(
@@ -771,14 +773,17 @@ fn scroll_area_delegates_button_metadata_and_keeps_self_commands_ignored() {
 
     let mut clipboard = Some("clip".to_string());
     assert_eq!(
-        scroll_area.route_command_to(WidgetId::new(1), CM_OK, &mut clipboard),
+        scroll_area.route_command_to(WidgetId::new(1), CommandId::OK, &mut clipboard),
         EventResult::ignored()
     );
     assert_eq!(
-        scroll_area.route_command_to(WidgetId::new(99), CM_OK, &mut clipboard),
+        scroll_area.route_command_to(WidgetId::new(99), CommandId::OK, &mut clipboard),
         EventResult::ignored()
     );
-    assert_eq!(scroll_area.command_enabled_for(ok_id, CM_OK, true), None);
+    assert_eq!(
+        scroll_area.command_enabled_for(ok_id, CommandId::OK, true),
+        None
+    );
     assert_eq!(clipboard.as_deref(), Some("clip"));
 }
 
@@ -1415,7 +1420,7 @@ fn action_registry_merges_duplicate_action_metadata() {
     assert_eq!(action.status_label(), Some("~O~pen"));
     assert_eq!(action.menu_path().len(), 2);
     assert_eq!(action.menu_path()[0].text(), "~F~ile");
-    assert_eq!(action.menu_path()[0].help_ctx(), HC_NO_CONTEXT);
+    assert_eq!(action.menu_path()[0].help_ctx(), NO_HELP_CONTEXT);
     assert_eq!(action.hotkey(), Some(key));
     assert_eq!(action.hotkey_label(), Some("F4"));
     assert_eq!(
@@ -1884,7 +1889,7 @@ fn filter_input_emits_change_command_when_text_changes() {
     );
 
     assert_eq!(input.text(), "a");
-    assert_eq!(result.command_id(), Some(CM_FILTER_CHANGED));
+    assert_eq!(result.command_id(), Some(CommandId::FILTER_CHANGED));
     assert_eq!(result.focus(), Some(WidgetId::new(1)));
 }
 
@@ -1902,7 +1907,7 @@ fn filter_input_clears_on_escape_and_emits_change_command() {
     );
 
     assert_eq!(input.text(), "");
-    assert_eq!(result.command_id(), Some(CM_FILTER_CHANGED));
+    assert_eq!(result.command_id(), Some(CommandId::FILTER_CHANGED));
     assert_eq!(result.focus(), Some(WidgetId::new(1)));
 }
 
@@ -2162,7 +2167,7 @@ fn command_palette_mouse_toggles_display_options_and_close_frame_cancels() {
             Point::new(0, 0),
             clip,
         ),
-        EventResult::command(CM_CANCEL)
+        EventResult::command(CommandId::CANCEL)
     );
 }
 
@@ -2182,7 +2187,7 @@ fn command_palette_escape_enter_hotkeys_and_button_commands_are_modal() {
                 modifiers: Modifiers::default(),
             }),
         ),
-        EventResult::command(CM_CANCEL)
+        EventResult::command(CommandId::CANCEL)
     );
     assert_eq!(
         palette.route_event_to(
@@ -2192,7 +2197,7 @@ fn command_palette_escape_enter_hotkeys_and_button_commands_are_modal() {
                 modifiers: Modifiers::default(),
             }),
         ),
-        EventResult::command(CM_OK)
+        EventResult::command(CommandId::OK)
     );
     assert_eq!(
         palette.route_event_to(
@@ -2205,16 +2210,16 @@ fn command_palette_escape_enter_hotkeys_and_button_commands_are_modal() {
                 },
             }),
         ),
-        EventResult::command(CM_OK)
+        EventResult::command(CommandId::OK)
     );
 
     let ok_button = palette.find_button_by_role(ButtonRole::Default).unwrap();
     assert_eq!(
-        palette.route_command_to(ok_button, CM_OK, &mut None),
-        EventResult::command(CM_OK)
+        palette.route_command_to(ok_button, CommandId::OK, &mut None),
+        EventResult::command(CommandId::OK)
     );
     assert_eq!(
-        palette.command_enabled_for(ok_button, CM_OK, false),
+        palette.command_enabled_for(ok_button, CommandId::OK, false),
         Some(true)
     );
 
@@ -2223,7 +2228,7 @@ fn command_palette_escape_enter_hotkeys_and_button_commands_are_modal() {
         .find_button_by_role(ButtonRole::Default)
         .unwrap();
     assert_eq!(
-        empty_palette.command_enabled_for(empty_ok, CM_OK, false),
+        empty_palette.command_enabled_for(empty_ok, CommandId::OK, false),
         Some(false)
     );
 }
@@ -2385,7 +2390,7 @@ fn command_palette_captions_preserve_display_option_state() {
         palette
             .buttons
             .iter()
-            .find(|button| button.command() == CM_OK)
+            .find(|button| button.command() == CommandId::OK)
             .map(Button::label),
         Some("Run")
     );
@@ -2393,7 +2398,7 @@ fn command_palette_captions_preserve_display_option_state() {
         palette
             .buttons
             .iter()
-            .find(|button| button.command() == CM_CANCEL)
+            .find(|button| button.command() == CommandId::CANCEL)
             .map(Button::label),
         Some("Dismiss")
     );
@@ -2537,20 +2542,20 @@ fn command_palette_prefers_label_matches_before_keywords() {
 #[test]
 fn root_command_state_uses_focused_list_dialog_state() {
     let mut root = Root::new(Rect::new(0, 0, 60, 16));
-    root.push_child(ListDlg::new(
+    root.push_child(ListDialog::new(
         WidgetId::new(1),
         "Items",
         "Items",
         Vec::<String>::new(),
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     ));
 
-    let _ = root.handle_event(&Event::Command(CM_RECORD_HISTORY));
+    let _ = root.handle_event(&Event::Command(CommandId::RECORD_HISTORY));
 
-    assert!(root.is_command_enabled(CM_NEW));
-    assert!(!root.is_command_enabled(CM_EDIT));
-    assert!(!root.is_command_enabled(CM_DELETE));
-    assert!(!root.is_command_enabled(CM_OK));
+    assert!(root.is_command_enabled(CommandId::NEW));
+    assert!(!root.is_command_enabled(CommandId::EDIT));
+    assert!(!root.is_command_enabled(CommandId::DELETE));
+    assert!(!root.is_command_enabled(CommandId::OK));
 }
 
 #[test]
@@ -2558,10 +2563,10 @@ fn root_command_state_uses_focused_command_palette_state() {
     let mut root = Root::new(Rect::new(0, 0, 60, 16));
     root.push_child(CommandPalette::new(WidgetId::new(1), "Palette", Vec::new()));
 
-    let _ = root.handle_event(&Event::Command(CM_RECORD_HISTORY));
+    let _ = root.handle_event(&Event::Command(CommandId::RECORD_HISTORY));
 
-    assert!(!root.is_command_enabled(CM_OK));
-    assert!(root.is_command_enabled(CM_CANCEL));
+    assert!(!root.is_command_enabled(CommandId::OK));
+    assert!(root.is_command_enabled(CommandId::CANCEL));
 }
 
 #[test]
@@ -2575,7 +2580,7 @@ fn focused_editor_does_not_disable_unrelated_global_commands() {
 
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
     assert!(root.is_command_enabled(CommandId::new(900)));
-    assert!(!root.is_command_enabled(CM_CUT));
+    assert!(!root.is_command_enabled(CommandId::CUT));
 }
 
 #[test]
@@ -2588,7 +2593,7 @@ fn save_command_is_only_enabled_for_focused_file_editor() {
     ));
 
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
-    assert!(!root.is_command_enabled(CM_SAVE));
+    assert!(!root.is_command_enabled(CommandId::SAVE));
 
     let unique = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
@@ -2604,7 +2609,7 @@ fn save_command_is_only_enabled_for_focused_file_editor() {
     root.set_focus(WidgetId::new(2));
 
     assert_eq!(root.focused(), Some(WidgetId::new(2)));
-    assert!(root.is_command_enabled(CM_SAVE));
+    assert!(root.is_command_enabled(CommandId::SAVE));
 
     let _ = fs::remove_file(source_path);
 }
@@ -2632,7 +2637,7 @@ fn focused_file_edit_window_keeps_unrelated_global_commands_enabled() {
     root.set_focus(body_id);
 
     assert_eq!(root.focused(), Some(body_id));
-    assert!(root.is_command_enabled(CM_SAVE));
+    assert!(root.is_command_enabled(CommandId::SAVE));
     assert!(root.is_command_enabled(CommandId::new(900)));
 
     let _ = fs::remove_file(source_path);
@@ -2643,12 +2648,12 @@ fn focused_standard_dialogs_keep_unrelated_global_commands_enabled() {
     let mut cases: Vec<(&str, WidgetNode)> = vec![
         (
             "list dialog",
-            ListDlg::new(
+            ListDialog::new(
                 WidgetId::new(10),
                 "List",
                 "Items",
                 ["One", "Two"],
-                LD_NEW_EDIT_DELETE,
+                ListDialogOptions::NEW_EDIT_DELETE,
             )
             .into(),
         ),
@@ -2662,11 +2667,19 @@ fn focused_standard_dialogs_keep_unrelated_global_commands_enabled() {
         ),
         (
             "file dialog",
-            FileDialog::new(WidgetId::new(300), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 9).into(),
+            FileDialog::new(
+                WidgetId::new(300),
+                "*",
+                "Open",
+                "~N~ame",
+                FileDialogOptions::OPEN_BUTTON,
+                9,
+            )
+            .into(),
         ),
         (
             "change directory dialog",
-            ChDirDialog::new(WidgetId::new(400), 1).into(),
+            ChangeDirectoryDialog::new(WidgetId::new(400), 1).into(),
         ),
         (
             "command palette",
@@ -3017,7 +3030,7 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
         Some(DropDownPopupData {
             widget_id: WidgetId::new(32),
             bounds: Rect::new(7, 10, 10, 1),
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             items: vec!["small".to_string(), "large".to_string()],
             selected: 0,
         })
@@ -3042,7 +3055,7 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
         root.join("*").display().to_string(),
         "Open",
         "~N~ame",
-        FD_OPEN_BUTTON,
+        FileDialogOptions::OPEN_BUTTON,
         9,
     )
     .with_file_name_text("notes.txt")
@@ -3057,7 +3070,7 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
             widget_id: WidgetId::new(43),
             linked_input: WidgetId::new(41),
             history_id: 9,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
         })
     );
     assert_eq!(
@@ -3068,28 +3081,32 @@ fn widget_node_recursive_lookup_helpers_cross_container_boundaries() {
     let current = root.join("current");
     fs::create_dir_all(&current).expect("create selected directory");
     let canonical_current = current.canonicalize().unwrap_or_else(|_| current.clone());
-    let chdir_node: WidgetNode = ChDirDialog::new(WidgetId::new(50), 19)
+    let change_directory_node: WidgetNode = ChangeDirectoryDialog::new(WidgetId::new(50), 19)
         .with_directory(&current)
         .into();
     assert_eq!(
-        chdir_node.input_line_text_owned(WidgetId::new(51)),
+        change_directory_node.input_line_text_owned(WidgetId::new(51)),
         Some(directory_string_without_trailing_separator(&current))
     );
     assert_eq!(
-        chdir_node.history_spec_for_linked_input(WidgetId::new(51), Point::new(0, 0), clip),
+        change_directory_node.history_spec_for_linked_input(
+            WidgetId::new(51),
+            Point::new(0, 0),
+            clip
+        ),
         Some(HistorySpec {
             widget_id: WidgetId::new(53),
             linked_input: WidgetId::new(51),
             history_id: 19,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
         })
     );
     assert_eq!(
-        chdir_node.file_dialog_selected_path_owned(WidgetId::new(50)),
+        change_directory_node.file_dialog_selected_path_owned(WidgetId::new(50)),
         Some(directory_string_with_trailing_separator(&canonical_current))
     );
     assert_eq!(
-        chdir_node.ch_dir_dialog_selected_directory_owned(WidgetId::new(50)),
+        change_directory_node.change_directory_dialog_selected_directory_owned(WidgetId::new(50)),
         Some(directory_string_with_trailing_separator(&canonical_current))
     );
 }
@@ -3424,7 +3441,7 @@ fn modal_input_line_enter_returns_ok_when_valid() {
 
     assert_eq!(
         result,
-        EventResult::command(CM_OK).with_focus(WidgetId::new(1))
+        EventResult::command(CommandId::OK).with_focus(WidgetId::new(1))
     );
 }
 
@@ -3460,7 +3477,7 @@ fn modal_input_line_up_and_down_cancel() {
     );
     assert_eq!(
         up,
-        EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1))
+        EventResult::command(CommandId::CANCEL).with_focus(WidgetId::new(1))
     );
 
     let down = input.route_event_to(
@@ -3472,7 +3489,7 @@ fn modal_input_line_up_and_down_cancel() {
     );
     assert_eq!(
         down,
-        EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1))
+        EventResult::command(CommandId::CANCEL).with_focus(WidgetId::new(1))
     );
 }
 
@@ -3492,7 +3509,7 @@ fn modal_input_line_clicking_outside_cancels() {
 
     assert_eq!(
         result,
-        EventResult::command(CM_CANCEL).with_focus(WidgetId::new(1))
+        EventResult::command(CommandId::CANCEL).with_focus(WidgetId::new(1))
     );
 }
 
@@ -3528,7 +3545,7 @@ fn expired_timed_dialog_reports_cancel_without_live_timer() {
     assert_eq!(dialog.remaining_secs(), 0);
     assert!(dialog.is_expired());
     assert!(!dialog.has_live_timer());
-    assert_eq!(dialog.periodic_command(), Some(CM_CANCEL));
+    assert_eq!(dialog.periodic_command(), Some(CommandId::CANCEL));
 }
 
 #[test]
@@ -3539,7 +3556,13 @@ fn live_timed_dialog_forwards_dialog_queries_to_children() {
         SystemTime::now() + Duration::from_secs(30),
     )
     .with_child(
-        Button::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK).default(),
+        Button::with_bounds(
+            WidgetId::new(2),
+            Rect::new(2, 2, 8, 2),
+            "~O~K",
+            CommandId::OK,
+        )
+        .default(),
     );
     let mut focusable = Vec::new();
 
@@ -3553,7 +3576,7 @@ fn live_timed_dialog_forwards_dialog_queries_to_children() {
         dialog.find_button_by_role(ButtonRole::Default),
         Some(WidgetId::new(2))
     );
-    assert_eq!(dialog.command_for(WidgetId::new(2)), Some(CM_OK));
+    assert_eq!(dialog.command_for(WidgetId::new(2)), Some(CommandId::OK));
     assert_eq!(dialog.role_for(WidgetId::new(2)), Some(ButtonRole::Default));
     assert!(dialog.contains_id(WidgetId::new(2)));
     assert!(!dialog.contains_id(WidgetId::new(99)));
@@ -3565,7 +3588,7 @@ fn timed_dialog_draws_countdown_in_close_gadget_slot() {
     root.push_child(TimedMessageBox::new(
         WidgetId::new(10),
         "Hello",
-        MF_INFORMATION | MF_OK_BUTTON,
+        MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_BUTTON,
         3,
     ));
 
@@ -3592,7 +3615,7 @@ fn timed_dialog_expands_close_gadget_for_two_digits() {
     root.push_child(TimedMessageBox::new(
         WidgetId::new(10),
         "Hello",
-        MF_INFORMATION | MF_OK_BUTTON,
+        MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_BUTTON,
         12,
     ));
 
@@ -3612,7 +3635,7 @@ fn timed_dialog_close_gadget_still_closes() {
     root.push_child(TimedMessageBox::new(
         WidgetId::new(10),
         "Hello",
-        MF_INFORMATION | MF_OK_BUTTON,
+        MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_BUTTON,
         3,
     ));
 
@@ -3637,7 +3660,7 @@ fn timed_dialog_wide_close_gadget_click_still_closes() {
     root.push_child(TimedMessageBox::new(
         WidgetId::new(10),
         "Hello",
-        MF_INFORMATION | MF_OK_BUTTON,
+        MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_BUTTON,
         12,
     ));
 
@@ -3998,7 +4021,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "input long",
-            node: InputLong::with_bounds(WidgetId::new(20), rect, 8, -10, 10)
+            node: IntegerInput::with_bounds(WidgetId::new(20), rect, 8, -10, 10)
                 .with_help_ctx(120)
                 .into(),
             id: WidgetId::new(20),
@@ -4038,7 +4061,7 @@ fn widget_node_leaf_controls_delegate_shared_contracts_consistently() {
         },
         Case {
             name: "edit list box",
-            node: EditListBox::with_bounds(WidgetId::new(24), rect, ["one", "two"])
+            node: EditableListBox::with_bounds(WidgetId::new(24), rect, ["one", "two"])
                 .with_help_ctx(124)
                 .into(),
             id: WidgetId::new(24),
@@ -4302,7 +4325,7 @@ fn root_updates_param_text_args_by_id() {
 #[test]
 fn edit_list_box_alt_e_opens_and_enter_commits() {
     let mut list =
-        EditListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
+        EditableListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
             .with_selected(0);
 
     let open = list.route_event_to(
@@ -4343,7 +4366,7 @@ fn edit_list_box_alt_e_opens_and_enter_commits() {
 
 #[test]
 fn edit_list_box_invalid_enter_keeps_editor_open() {
-    let mut list = EditListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), [""])
+    let mut list = EditableListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), [""])
         .with_validator(require_non_empty);
 
     let _ = list.route_event_to(
@@ -4376,7 +4399,7 @@ fn edit_list_box_invalid_enter_keeps_editor_open() {
 #[test]
 fn edit_list_box_down_cancels_modal_edit_without_applying() {
     let mut list =
-        EditListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
+        EditableListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 3), ["Alpha", "Beta"])
             .with_selected(0);
 
     let _ = list.route_event_to(
@@ -4414,7 +4437,7 @@ fn edit_list_box_down_cancels_modal_edit_without_applying() {
 
 #[test]
 fn edit_list_box_editor_uses_list_box_origin() {
-    let mut list = EditListBox::with_bounds(
+    let mut list = EditableListBox::with_bounds(
         WidgetId::new(1),
         Rect::new(4, 7, 12, 3),
         ["Alpha", "Beta", "Gamma"],
@@ -4427,16 +4450,16 @@ fn edit_list_box_editor_uses_list_box_origin() {
 }
 
 #[test]
-fn list_dlg_new_command_adds_item_and_opens_editor() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_new_command_adds_item_and_opens_editor() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
 
-    let result = dialog.handle_button_command(CM_NEW);
+    let result = dialog.handle_button_command(CommandId::NEW);
 
     assert!(result.is_handled());
     assert_eq!(dialog.items().len(), 3);
@@ -4445,13 +4468,13 @@ fn list_dlg_new_command_adds_item_and_opens_editor() {
 }
 
 #[test]
-fn list_dlg_enter_on_list_returns_ok() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_enter_on_list_returns_ok() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
 
     let result = dialog.route_event_to(
@@ -4462,21 +4485,21 @@ fn list_dlg_enter_on_list_returns_ok() {
         }),
     );
 
-    assert_eq!(result.command_id(), Some(CM_OK));
+    assert_eq!(result.command_id(), Some(CommandId::OK));
 }
 
 #[test]
-fn list_dlg_delete_command_removes_selected_item() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_delete_command_removes_selected_item() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta", "Gamma"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
     let _ = dialog.list_box.list_box.focus_item(1);
 
-    let result = dialog.handle_button_command(CM_DELETE);
+    let result = dialog.handle_button_command(CommandId::DELETE);
 
     assert!(result.is_handled());
     assert_eq!(dialog.items(), ["Alpha", "Gamma"]);
@@ -4484,16 +4507,16 @@ fn list_dlg_delete_command_removes_selected_item() {
 }
 
 #[test]
-fn list_dlg_inline_editor_consumes_enter_before_default_button() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_inline_editor_consumes_enter_before_default_button() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
 
-    let _ = dialog.handle_button_command(CM_EDIT);
+    let _ = dialog.handle_button_command(CommandId::EDIT);
     let _ = dialog.route_event_to(
         dialog.list_box.id(),
         &Event::Key(KeyEvent {
@@ -4517,13 +4540,13 @@ fn list_dlg_inline_editor_consumes_enter_before_default_button() {
 }
 
 #[test]
-fn list_dlg_alt_new_hotkey_reaches_button_while_list_has_focus() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_alt_new_hotkey_reaches_button_while_list_has_focus() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
 
     let result = dialog.route_event_to(
@@ -4546,13 +4569,13 @@ fn list_dlg_alt_new_hotkey_reaches_button_while_list_has_focus() {
 }
 
 #[test]
-fn list_dlg_label_hit_testing_and_mnemonic_focus_the_list() {
-    let dialog = ListDlg::new(
+fn list_dialog_label_hit_testing_and_mnemonic_focus_the_list() {
+    let dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
     let clip = Rect::new(0, 0, 80, 30);
 
@@ -4581,13 +4604,13 @@ fn list_dlg_label_hit_testing_and_mnemonic_focus_the_list() {
 }
 
 #[test]
-fn list_dlg_double_clicking_item_accepts_selection() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_double_clicking_item_accepts_selection() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
     let clip = Rect::new(0, 0, 80, 30);
     let item_point = Point::new(2, 3);
@@ -4611,7 +4634,7 @@ fn list_dlg_double_clicking_item_accepts_selection() {
             Point::new(0, 0),
             clip,
         );
-        if result.command_id() == Some(CM_OK) {
+        if result.command_id() == Some(CommandId::OK) {
             assert_eq!(dialog.selected_text(), Some("Alpha"));
             return;
         }
@@ -4621,25 +4644,25 @@ fn list_dlg_double_clicking_item_accepts_selection() {
 }
 
 #[test]
-fn empty_list_dlg_disables_item_commands_and_focuses_first_button() {
-    let dialog = ListDlg::new(
+fn empty_list_dialog_disables_item_commands_and_focuses_first_button() {
+    let dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         Vec::<String>::new(),
-        LD_ALL_BUTTONS,
+        ListDialogOptions::ALL_BUTTONS,
     );
     let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
     let edit_button = dialog
         .buttons
         .iter()
-        .find(|button| button.command() == CM_EDIT)
+        .find(|button| button.command() == CommandId::EDIT)
         .map(Button::id)
         .unwrap();
     let delete_button = dialog
         .buttons
         .iter()
-        .find(|button| button.command() == CM_DELETE)
+        .find(|button| button.command() == CommandId::DELETE)
         .map(Button::id)
         .unwrap();
 
@@ -4648,28 +4671,28 @@ fn empty_list_dlg_disables_item_commands_and_focuses_first_button() {
         dialog.buttons.first().map(Button::id)
     );
     assert_eq!(
-        dialog.command_enabled_for(ok_button, CM_OK, false),
+        dialog.command_enabled_for(ok_button, CommandId::OK, false),
         Some(false)
     );
     assert_eq!(
-        dialog.command_enabled_for(edit_button, CM_EDIT, false),
+        dialog.command_enabled_for(edit_button, CommandId::EDIT, false),
         Some(false)
     );
     assert_eq!(
-        dialog.command_enabled_for(delete_button, CM_DELETE, false),
+        dialog.command_enabled_for(delete_button, CommandId::DELETE, false),
         Some(false)
     );
 }
 
 #[test]
-fn list_dlg_options_captions_and_command_routing_stay_consistent() {
+fn list_dialog_options_captions_and_command_routing_stay_consistent() {
     let list_box =
-        EditListBox::with_bounds(WidgetId::new(80), Rect::new(0, 0, 16, 3), ["Alpha", "Beta"]);
-    let mut dialog = ListDlg::with_list_box(
+        EditableListBox::with_bounds(WidgetId::new(80), Rect::new(0, 0, 16, 3), ["Alpha", "Beta"]);
+    let mut dialog = ListDialog::with_list_box(
         WidgetId::new(10),
         "Choose",
         "",
-        LD_ALL_BUTTONS | LD_NO_SCROLLBAR,
+        ListDialogOptions::ALL_BUTTONS | ListDialogOptions::NO_SCROLLBAR,
         list_box,
     )
     .with_title("Pick")
@@ -4704,17 +4727,17 @@ fn list_dlg_options_captions_and_command_routing_stay_consistent() {
     let add = dialog
         .buttons
         .iter()
-        .find(|button| button.command() == CM_NEW)
+        .find(|button| button.command() == CommandId::NEW)
         .unwrap();
     let edit = dialog
         .buttons
         .iter()
-        .find(|button| button.command() == CM_EDIT)
+        .find(|button| button.command() == CommandId::EDIT)
         .unwrap();
     let delete = dialog
         .buttons
         .iter()
-        .find(|button| button.command() == CM_DELETE)
+        .find(|button| button.command() == CommandId::DELETE)
         .unwrap();
     let ok = dialog.find_button_by_role(ButtonRole::Default).unwrap();
     let cancel = dialog.find_button_by_role(ButtonRole::Cancel).unwrap();
@@ -4722,7 +4745,7 @@ fn list_dlg_options_captions_and_command_routing_stay_consistent() {
     assert_eq!(add.label(), "~A~dd");
     assert_eq!(edit.label(), "~C~hange");
     assert_eq!(delete.label(), "~R~emove");
-    assert_eq!(dialog.command_for(ok), Some(CM_OK));
+    assert_eq!(dialog.command_for(ok), Some(CommandId::OK));
     assert_eq!(dialog.role_for(cancel), Some(ButtonRole::Cancel));
     assert_eq!(dialog.help_ctx_for(dialog.id()), Some(444));
     assert_eq!(
@@ -4746,36 +4769,39 @@ fn list_dlg_options_captions_and_command_routing_stay_consistent() {
         }),
         Some(ok)
     );
-    assert_eq!(dialog.command_enabled_for(ok, CM_OK, true), Some(true));
     assert_eq!(
-        dialog.command_enabled_for(dialog.list_box.id(), CM_OK, true),
+        dialog.command_enabled_for(ok, CommandId::OK, true),
         Some(true)
     );
     assert_eq!(
-        dialog.command_enabled_for(WidgetId::new(999), CM_OK, true),
+        dialog.command_enabled_for(dialog.list_box.id(), CommandId::OK, true),
+        Some(true)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(WidgetId::new(999), CommandId::OK, true),
         None
     );
 
     let mut clipboard = Some("clip".to_string());
     assert_eq!(
-        dialog.route_command_to(ok, CM_CANCEL, &mut clipboard),
-        EventResult::command(CM_CANCEL)
+        dialog.route_command_to(ok, CommandId::CANCEL, &mut clipboard),
+        EventResult::command(CommandId::CANCEL)
     );
     assert_eq!(
-        dialog.route_command_to(WidgetId::new(999), CM_CANCEL, &mut clipboard),
+        dialog.route_command_to(WidgetId::new(999), CommandId::CANCEL, &mut clipboard),
         EventResult::ignored()
     );
     assert_eq!(clipboard.as_deref(), Some("clip"));
 }
 
 #[test]
-fn list_dlg_frame_mouse_close_and_pointer_cancellation_are_stable() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_frame_mouse_close_and_pointer_cancellation_are_stable() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
     let clip = Rect::new(0, 0, 80, 30);
     let close_point = Point::new(3, 0);
@@ -4800,7 +4826,7 @@ fn list_dlg_frame_mouse_close_and_pointer_cancellation_are_stable() {
         Point::new(0, 0),
         clip,
     );
-    assert_eq!(up.command_id(), Some(CM_CANCEL));
+    assert_eq!(up.command_id(), Some(CommandId::CANCEL));
 
     let item_point = Point::new(2, 3);
     let _ = dialog.route_mouse_event_to(
@@ -4831,7 +4857,7 @@ fn list_dlg_frame_mouse_close_and_pointer_cancellation_are_stable() {
         Point::new(0, 0),
         clip,
     );
-    assert_ne!(canceled_second_up.command_id(), Some(CM_OK));
+    assert_ne!(canceled_second_up.command_id(), Some(CommandId::OK));
 
     dialog.window.close_pressed = true;
     dialog.window.zoom_pressed = true;
@@ -4842,13 +4868,13 @@ fn list_dlg_frame_mouse_close_and_pointer_cancellation_are_stable() {
 }
 
 #[test]
-fn list_dlg_draw_cursor_hit_and_focus_use_window_content_coordinates() {
-    let mut dialog = ListDlg::new(
+fn list_dialog_draw_cursor_hit_and_focus_use_window_content_coordinates() {
+    let mut dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "~I~tems",
         ["Alpha", "Beta"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     );
     let clip = Rect::new(0, 0, 80, 30);
     let mut surface = Surface::new(Size::new(80, 30));
@@ -4876,7 +4902,7 @@ fn list_dlg_draw_cursor_hit_and_focus_use_window_content_coordinates() {
         Some(dialog.list_box.id())
     );
 
-    let _ = dialog.handle_button_command(CM_EDIT);
+    let _ = dialog.handle_button_command(CommandId::EDIT);
     assert_eq!(
         dialog.text_cursor_position(Point::new(0, 0), clip, Some(dialog.list_box.id())),
         Some(Point::new(8, 3))
@@ -4889,7 +4915,7 @@ fn dialog_button_mnemonic_reaches_button_while_edit_list_box_has_focus() {
     let list_id = WidgetId::new(2);
     let ok_command = CommandId::new(77);
     let mut dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(0, 0, 24, 8))
-        .with_child(EditListBox::with_bounds(
+        .with_child(EditableListBox::with_bounds(
             list_id,
             Rect::new(1, 1, 12, 4),
             ["Alpha", "Beta"],
@@ -5022,8 +5048,8 @@ fn range_validator_blocks_non_numeric_input() {
 }
 
 #[test]
-fn input_long_with_value_clamps_and_formats_hex() {
-    let input = InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
+fn integer_input_with_value_clamps_and_formats_hex() {
+    let input = IntegerInput::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
         .with_display_hex(true)
         .with_value(-31);
 
@@ -5032,9 +5058,10 @@ fn input_long_with_value_clamps_and_formats_hex() {
 }
 
 #[test]
-fn input_long_accepts_hex_only_after_dollar_prefix() {
-    let mut input = InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
-        .with_hex_input(true);
+fn integer_input_accepts_hex_only_after_dollar_prefix() {
+    let mut input =
+        IntegerInput::with_bounds(WidgetId::new(1), Rect::new(0, 0, 12, 1), 12, -255, 255)
+            .with_hex_input(true);
 
     let _ = input.route_event_to(
         WidgetId::new(1),
@@ -5070,11 +5097,12 @@ fn input_long_accepts_hex_only_after_dollar_prefix() {
 }
 
 #[test]
-fn input_long_hex_values_and_range_feedback_cover_negative_forms() {
-    let mut input = InputLong::with_bounds(WidgetId::new(1), Rect::new(1, 2, 12, 1), 12, -255, 255)
-        .with_help_ctx(77)
-        .with_hex_input(true)
-        .with_text("-$1F");
+fn integer_input_hex_values_and_range_feedback_cover_negative_forms() {
+    let mut input =
+        IntegerInput::with_bounds(WidgetId::new(1), Rect::new(1, 2, 12, 1), 12, -255, 255)
+            .with_help_ctx(77)
+            .with_hex_input(true)
+            .with_text("-$1F");
 
     assert_eq!(input.id(), WidgetId::new(1));
     assert_eq!(input.bounds(), Rect::new(1, 2, 12, 1));
@@ -5113,9 +5141,9 @@ fn input_long_hex_values_and_range_feedback_cover_negative_forms() {
 }
 
 #[test]
-fn input_long_blocks_tab_when_value_is_out_of_range() {
-    let mut input =
-        InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99).with_text("123");
+fn integer_input_blocks_tab_when_value_is_out_of_range() {
+    let mut input = IntegerInput::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99)
+        .with_text("123");
 
     let result = input.route_event_to(
         WidgetId::new(1),
@@ -5142,8 +5170,8 @@ fn input_long_blocks_tab_when_value_is_out_of_range() {
 }
 
 #[test]
-fn input_long_blank_eq_zero_normalizes_empty_field_on_tab() {
-    let mut input = InputLong::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99)
+fn integer_input_blank_eq_zero_normalizes_empty_field_on_tab() {
+    let mut input = IntegerInput::with_bounds(WidgetId::new(1), Rect::new(0, 0, 8, 1), 8, 0, 99)
         .with_blank_eq_zero(true);
 
     let result = input.route_event_to(
@@ -5543,7 +5571,7 @@ fn focused_input_line_renders_cursor() {
 }
 
 #[test]
-fn focused_input_line_selects_all_text_like_fv() {
+fn focused_input_line_selects_all_text_focus_behavior() {
     let mut root = Root::new(Rect::new(0, 0, 28, 8));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 5)).with_child(
@@ -5774,7 +5802,7 @@ fn mouse_clicking_color_dialog_cancel_does_not_recurse_into_focused_button() {
         position: click_position,
     }));
 
-    assert_eq!(command, Some(CM_CANCEL));
+    assert_eq!(command, Some(CommandId::CANCEL));
 }
 
 #[test]
@@ -7032,7 +7060,7 @@ fn menu_bar_renders_mnemonic_with_hotkey_style() {
 }
 
 #[test]
-fn active_menu_uses_fv_selected_palette_colors() {
+fn active_menu_uses_classic_selected_palette_colors() {
     let mut root = Root::new(Rect::new(0, 0, 20, 6));
     root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
         "~File~",
@@ -7194,7 +7222,7 @@ fn popup_command_closes_menu_even_when_consumed_by_focused_widget() {
     root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
         "~Edit~",
         200,
-        vec![MenuItem::new("Cu~t~", CM_CUT, 210)],
+        vec![MenuItem::new("Cu~t~", CommandId::CUT, 210)],
     )]));
     root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
@@ -7250,7 +7278,7 @@ fn unavailable_popup_command_stays_open_and_does_not_mutate_editor() {
     root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
         "~Edit~",
         200,
-        vec![MenuItem::new("Cu~t~", CM_CUT, 210)],
+        vec![MenuItem::new("Cu~t~", CommandId::CUT, 210)],
     )]));
     root.push_child(EditWindow::with_bounds(
         WidgetId::new(1),
@@ -7928,19 +7956,19 @@ fn next_and_prev_commands_cycle_between_top_level_views() {
     );
 
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
-    assert!(root.is_command_enabled(CM_NEXT));
-    assert!(root.is_command_enabled(CM_PREV));
+    assert!(root.is_command_enabled(CommandId::NEXT));
+    assert!(root.is_command_enabled(CommandId::PREV));
 
-    assert_eq!(root.handle_event(&Event::Command(CM_NEXT)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::NEXT)), None);
     assert_eq!(root.focused(), Some(WidgetId::new(2)));
 
-    assert_eq!(root.handle_event(&Event::Command(CM_NEXT)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::NEXT)), None);
     assert_eq!(root.focused(), Some(WidgetId::new(4)));
 
-    assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::PREV)), None);
     assert_eq!(root.focused(), Some(WidgetId::new(2)));
 
-    assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::PREV)), None);
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
 }
 
@@ -7954,8 +7982,8 @@ fn next_and_prev_commands_require_window_like_focus() {
     ));
 
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
-    assert!(!root.is_command_enabled(CM_NEXT));
-    assert!(!root.is_command_enabled(CM_PREV));
+    assert!(!root.is_command_enabled(CommandId::NEXT));
+    assert!(!root.is_command_enabled(CommandId::PREV));
 
     root.push_child(Window::new(
         WidgetId::new(2),
@@ -7965,8 +7993,8 @@ fn next_and_prev_commands_require_window_like_focus() {
     root.set_focus(WidgetId::new(2));
 
     assert_eq!(root.focused(), Some(WidgetId::new(2)));
-    assert!(root.is_command_enabled(CM_NEXT));
-    assert!(root.is_command_enabled(CM_PREV));
+    assert!(root.is_command_enabled(CommandId::NEXT));
+    assert!(root.is_command_enabled(CommandId::PREV));
 }
 
 #[test]
@@ -7986,9 +8014,9 @@ fn next_and_prev_commands_do_not_escape_modal_view() {
     );
 
     assert_eq!(root.focused(), Some(WidgetId::new(3)));
-    assert_eq!(root.handle_event(&Event::Command(CM_NEXT)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::NEXT)), None);
     assert_eq!(root.focused(), Some(WidgetId::new(3)));
-    assert_eq!(root.handle_event(&Event::Command(CM_PREV)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::PREV)), None);
     assert_eq!(root.focused(), Some(WidgetId::new(3)));
 }
 
@@ -8599,7 +8627,7 @@ fn modal_dialog_frame_close_click_emits_cancel_result() {
         position: close_point,
     }));
 
-    assert_eq!(command, Some(CM_CANCEL));
+    assert_eq!(command, Some(CommandId::CANCEL));
     assert_eq!(root.modal_child(), Some(WidgetId::new(1)));
 }
 
@@ -8618,7 +8646,7 @@ fn status_line_close_command_removes_modeless_dialog_shell() {
                     ..Modifiers::default()
                 },
             },
-            CM_CLOSE,
+            CommandId::CLOSE,
         )],
     )));
     let dialog = Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 5)).with_child(
@@ -8837,7 +8865,7 @@ fn keyboard_drag_ctrl_arrows_move_window_in_both_axes() {
     let active_frame = root.render().get(20, 10).unwrap().clone();
     assert_eq!(active_frame.symbol, "╔");
 
-    let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let _ = root.handle_event(&Event::Command(CommandId::RESIZE));
     let dragging_frame = root.render().get(20, 10).unwrap().clone();
     assert_eq!(dragging_frame.symbol, "┌");
     assert_eq!(
@@ -8884,7 +8912,7 @@ fn keyboard_resize_ctrl_shift_arrows_resize_window_in_both_axes() {
         Rect::new(20, 10, 20, 6),
     ));
 
-    let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let _ = root.handle_event(&Event::Command(CommandId::RESIZE));
     let _ = root.handle_event(&Event::Key(KeyEvent {
         code: KeyCode::Right,
         modifiers: Modifiers {
@@ -8914,10 +8942,10 @@ fn keyboard_resize_escape_restores_zoom_state() {
         Rect::new(4, 2, 20, 6),
     ));
 
-    let _ = root.handle_event(&Event::Command(CM_ZOOM));
+    let _ = root.handle_event(&Event::Command(CommandId::ZOOM));
     assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 50, 16));
 
-    let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let _ = root.handle_event(&Event::Command(CommandId::RESIZE));
     let _ = root.handle_event(&Event::Key(KeyEvent {
         code: KeyCode::Right,
         modifiers: Modifiers::default(),
@@ -8930,7 +8958,7 @@ fn keyboard_resize_escape_restores_zoom_state() {
     }));
     assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 50, 16));
 
-    let _ = root.handle_event(&Event::Command(CM_ZOOM));
+    let _ = root.handle_event(&Event::Command(CommandId::ZOOM));
     assert_eq!(root.children[0].bounds(), Rect::new(4, 2, 20, 6));
 }
 
@@ -9118,7 +9146,7 @@ fn active_window_renders_builtin_frame_number() {
 }
 
 #[test]
-fn active_window_uses_fv_two_cell_green_grow_marker() {
+fn active_window_uses_classic_two_cell_green_grow_marker() {
     let mut root = Root::new(Rect::new(0, 0, 30, 10));
     let window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6)).with_child(
         StaticText::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 1), "Window"),
@@ -9140,7 +9168,7 @@ fn active_window_uses_fv_two_cell_green_grow_marker() {
 }
 
 #[test]
-fn standard_scrollbars_draw_in_fv_window_frame_positions() {
+fn standard_scrollbars_draw_in_classic_window_frame_positions() {
     let mut root = Root::new(Rect::new(0, 0, 40, 14));
     let mut window = Window::new(WidgetId::new(1), "Demo", Rect::new(1, 1, 20, 6))
         .with_standard_scrollbar(StandardScrollBarOptions::horizontal())
@@ -9480,7 +9508,7 @@ fn dark_edit_window_dragging_indicator_matches_green_frame() {
         Color::Rgb(0xFF, 0xFF, 0xFF)
     );
 
-    let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let _ = root.handle_event(&Event::Command(CommandId::RESIZE));
     let dragging = root.render();
     for x in 3..17 {
         let cell = dragging.get(x, 8).unwrap();
@@ -9512,7 +9540,7 @@ fn monochrome_edit_window_dragging_indicator_uses_bright_foreground() {
         "alpha\nbeta\ngamma",
     ));
 
-    let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let _ = root.handle_event(&Event::Command(CommandId::RESIZE));
     let dragging = root.render();
     for x in 3..17 {
         let cell = dragging.get(x, 8).unwrap();
@@ -10441,14 +10469,14 @@ fn special_char_dialog_syncs_lists_hit_testing_and_commands() {
     );
 
     let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
-    assert_eq!(dialog.command_for(ok_button), Some(CM_OK));
+    assert_eq!(dialog.command_for(ok_button), Some(CommandId::OK));
     assert_eq!(
-        dialog.command_enabled_for(ok_button, CM_OK, false),
+        dialog.command_enabled_for(ok_button, CommandId::OK, false),
         Some(true)
     );
     assert_eq!(
-        dialog.route_command_to(ok_button, CM_OK, &mut None),
-        EventResult::command(CM_OK)
+        dialog.route_command_to(ok_button, CommandId::OK, &mut None),
+        EventResult::command(CommandId::OK)
     );
 }
 
@@ -10515,7 +10543,7 @@ fn command_event_shares_clipboard_across_edit_windows() {
         },
     }));
 
-    assert_eq!(root.handle_event(&Event::Command(CM_CUT)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::CUT)), None);
     assert_eq!(editor_text(&root, 0), "pha");
     assert_eq!(root.clipboard, Some("al".to_owned()));
 
@@ -10528,7 +10556,7 @@ fn command_event_shares_clipboard_across_edit_windows() {
         position: Point::new(29, 2),
     }));
 
-    assert_eq!(root.handle_event(&Event::Command(CM_PASTE)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::PASTE)), None);
     assert_eq!(editor_text(&root, 1), "albeta");
 }
 
@@ -10547,7 +10575,7 @@ fn status_line_commands_route_to_focused_editor() {
                     ..Modifiers::default()
                 },
             },
-            CM_CUT,
+            CommandId::CUT,
         )],
     )));
     root.push_child(EditWindow::with_bounds(
@@ -10603,7 +10631,7 @@ fn status_line_command_availability_tracks_editor_state() {
                 code: KeyCode::Function(2),
                 modifiers: Modifiers::default(),
             },
-            CM_CUT,
+            CommandId::CUT,
         )],
     )));
     root.push_child(EditWindow::with_bounds(
@@ -10653,7 +10681,7 @@ fn status_line_command_availability_tracks_editor_state() {
 }
 
 #[test]
-fn runtime_disabled_status_line_item_uses_fv_disabled_palette() {
+fn runtime_disabled_status_line_item_uses_classic_disabled_palette() {
     let mut root = Root::new(Rect::new(0, 0, 40, 10));
     root.set_status_line(StatusLine::new().with_def(StatusDef::new(
         0,
@@ -10667,7 +10695,7 @@ fn runtime_disabled_status_line_item_uses_fv_disabled_palette() {
                     ..Modifiers::default()
                 },
             },
-            CM_CUT,
+            CommandId::CUT,
         )],
     )));
     root.push_child(EditWindow::with_bounds(
@@ -10692,14 +10720,14 @@ fn runtime_disabled_status_line_item_uses_fv_disabled_palette() {
 }
 
 #[test]
-fn runtime_disabled_popup_item_uses_fv_disabled_palette() {
+fn runtime_disabled_popup_item_uses_classic_disabled_palette() {
     let mut root = Root::new(Rect::new(0, 0, 50, 12));
     root.set_menu_bar(MenuBar::new(vec![MenuItem::submenu(
         "~Edit~",
         200,
         vec![
             MenuItem::new("~O~pen", CommandId::new(1), 210),
-            MenuItem::new("Cu~t~", CM_CUT, 220).with_hotkey(
+            MenuItem::new("Cu~t~", CommandId::CUT, 220).with_hotkey(
                 "Ctrl+X",
                 KeyEvent {
                     code: KeyCode::Char('x'),
@@ -10864,7 +10892,7 @@ fn status_line_f5_zooms_focused_window() {
                 code: KeyCode::Function(5),
                 modifiers: Modifiers::default(),
             },
-            CM_ZOOM,
+            CommandId::ZOOM,
         )],
     )));
     root.push_child(Window::new(
@@ -10897,7 +10925,7 @@ fn status_line_ctrl_f5_enters_focused_window_keyboard_resize() {
                     ..Modifiers::default()
                 },
             },
-            CM_RESIZE,
+            CommandId::RESIZE,
         )],
     )));
     root.push_child(Window::new(
@@ -10929,17 +10957,17 @@ fn status_line_ctrl_f5_enters_focused_window_keyboard_resize() {
 fn desktop_window_commands_require_applicable_windows() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
 
-    assert!(!root.is_command_enabled(CM_TILE));
-    assert!(!root.is_command_enabled(CM_CASCADE));
-    assert!(!root.is_command_enabled(CM_CLOSE_ALL));
-    assert!(!root.is_command_enabled(CM_WINDOW_LIST));
+    assert!(!root.is_command_enabled(CommandId::TILE));
+    assert!(!root.is_command_enabled(CommandId::CASCADE));
+    assert!(!root.is_command_enabled(CommandId::CLOSE_ALL));
+    assert!(!root.is_command_enabled(CommandId::WINDOW_LIST));
 
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
 
-    assert!(root.is_command_enabled(CM_TILE));
-    assert!(root.is_command_enabled(CM_CASCADE));
-    assert!(root.is_command_enabled(CM_CLOSE_ALL));
-    assert!(root.is_command_enabled(CM_WINDOW_LIST));
+    assert!(root.is_command_enabled(CommandId::TILE));
+    assert!(root.is_command_enabled(CommandId::CASCADE));
+    assert!(root.is_command_enabled(CommandId::CLOSE_ALL));
+    assert!(root.is_command_enabled(CommandId::WINDOW_LIST));
 }
 
 #[test]
@@ -10947,13 +10975,13 @@ fn hidden_windows_count_for_window_list_and_close_all_only() {
     let mut root = Root::new(Rect::new(0, 0, 60, 20));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
 
-    let _ = root.handle_event(&Event::Command(CM_HIDE));
+    let _ = root.handle_event(&Event::Command(CommandId::HIDE));
 
-    assert!(!root.is_command_enabled(CM_TILE));
-    assert!(!root.is_command_enabled(CM_CASCADE));
-    assert!(!root.is_command_enabled(CM_HIDE));
-    assert!(root.is_command_enabled(CM_CLOSE_ALL));
-    assert!(root.is_command_enabled(CM_WINDOW_LIST));
+    assert!(!root.is_command_enabled(CommandId::TILE));
+    assert!(!root.is_command_enabled(CommandId::CASCADE));
+    assert!(!root.is_command_enabled(CommandId::HIDE));
+    assert!(root.is_command_enabled(CommandId::CLOSE_ALL));
+    assert!(root.is_command_enabled(CommandId::WINDOW_LIST));
 }
 
 #[test]
@@ -10972,13 +11000,13 @@ fn focused_dialog_disables_window_specific_commands_but_keeps_move() {
     );
     root.set_focus(WidgetId::new(11));
 
-    assert!(!root.is_command_enabled(CM_HIDE));
-    assert!(!root.is_command_enabled(CM_ZOOM));
-    assert!(root.is_command_enabled(CM_RESIZE));
-    assert!(root.is_command_enabled(CM_CLOSE));
-    assert!(root.is_command_enabled(CM_TILE));
-    assert!(root.is_command_enabled(CM_CASCADE));
-    assert!(root.is_command_enabled(CM_WINDOW_LIST));
+    assert!(!root.is_command_enabled(CommandId::HIDE));
+    assert!(!root.is_command_enabled(CommandId::ZOOM));
+    assert!(root.is_command_enabled(CommandId::RESIZE));
+    assert!(root.is_command_enabled(CommandId::CLOSE));
+    assert!(root.is_command_enabled(CommandId::TILE));
+    assert!(root.is_command_enabled(CommandId::CASCADE));
+    assert!(root.is_command_enabled(CommandId::WINDOW_LIST));
 }
 
 #[test]
@@ -10996,7 +11024,7 @@ fn size_move_command_moves_focused_dialog_without_resizing() {
     );
     root.set_focus(WidgetId::new(11));
 
-    let command = root.handle_event(&Event::Command(CM_RESIZE));
+    let command = root.handle_event(&Event::Command(CommandId::RESIZE));
     let _ = root.handle_event(&Event::Key(KeyEvent {
         code: KeyCode::Right,
         modifiers: Modifiers {
@@ -11024,16 +11052,16 @@ fn modal_dialog_disables_desktop_window_commands() {
     assert!(root.begin_modal(dialog.into()));
 
     for command in [
-        CM_TILE,
-        CM_CASCADE,
-        CM_CLOSE_ALL,
-        CM_WINDOW_LIST,
-        CM_HIDE,
-        CM_CLOSE,
-        CM_ZOOM,
-        CM_RESIZE,
-        CM_NEXT,
-        CM_PREV,
+        CommandId::TILE,
+        CommandId::CASCADE,
+        CommandId::CLOSE_ALL,
+        CommandId::WINDOW_LIST,
+        CommandId::HIDE,
+        CommandId::CLOSE,
+        CommandId::ZOOM,
+        CommandId::RESIZE,
+        CommandId::NEXT,
+        CommandId::PREV,
     ] {
         assert!(!root.is_command_enabled(command), "{command:?}");
     }
@@ -11046,10 +11074,10 @@ fn window_menu_draws_desktop_commands_disabled_without_windows() {
         "~W~indow",
         240,
         vec![
-            MenuItem::new("~T~ile", CM_TILE, 244),
-            MenuItem::new("C~a~scade", CM_CASCADE, 245),
-            MenuItem::new("Cl~o~se all", CM_CLOSE_ALL, 246),
-            MenuItem::new("Window ~L~ist", CM_WINDOW_LIST, 247),
+            MenuItem::new("~T~ile", CommandId::TILE, 244),
+            MenuItem::new("C~a~scade", CommandId::CASCADE, 245),
+            MenuItem::new("Cl~o~se all", CommandId::CLOSE_ALL, 246),
+            MenuItem::new("Window ~L~ist", CommandId::WINDOW_LIST, 247),
         ],
     )]));
 
@@ -11083,10 +11111,10 @@ fn window_menu_draws_hide_disabled_but_tile_enabled_for_dialog_focus() {
         "~W~indow",
         240,
         vec![
-            MenuItem::new("~T~ile", CM_TILE, 244),
-            MenuItem::new("C~a~scade", CM_CASCADE, 245),
+            MenuItem::new("~T~ile", CommandId::TILE, 244),
+            MenuItem::new("C~a~scade", CommandId::CASCADE, 245),
             MenuItem::separator(),
-            MenuItem::new("~H~ide", CM_HIDE, 248),
+            MenuItem::new("~H~ide", CommandId::HIDE, 248),
         ],
     )]));
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)));
@@ -11141,7 +11169,7 @@ fn status_line_window_commands_use_runtime_enabled_styles() {
                         ..Modifiers::default()
                     },
                 },
-                CM_HIDE,
+                CommandId::HIDE,
             ),
             StatusItem::new(
                 "~T~ile",
@@ -11152,7 +11180,7 @@ fn status_line_window_commands_use_runtime_enabled_styles() {
                         ..Modifiers::default()
                     },
                 },
-                CM_TILE,
+                CommandId::TILE,
             ),
         ],
     )));
@@ -11196,7 +11224,7 @@ fn tile_command_tiles_top_level_windows_only() {
         Rect::new(5, 5, 18, 5),
     ));
 
-    let command = root.handle_event(&Event::Command(CM_TILE));
+    let command = root.handle_event(&Event::Command(CommandId::TILE));
 
     assert_eq!(command, None);
     assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 30, 20));
@@ -11219,7 +11247,7 @@ fn cascade_command_cascades_top_level_windows_only() {
         Rect::new(5, 5, 18, 5),
     ));
 
-    let command = root.handle_event(&Event::Command(CM_CASCADE));
+    let command = root.handle_event(&Event::Command(CommandId::CASCADE));
 
     assert_eq!(command, None);
     assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 60, 20));
@@ -11238,7 +11266,7 @@ fn tile_command_resizes_edit_window_body() {
     );
     root.push_child(edit_window);
 
-    let command = root.handle_event(&Event::Command(CM_TILE));
+    let command = root.handle_event(&Event::Command(CommandId::TILE));
 
     assert_eq!(command, None);
     assert_eq!(root.children[0].bounds(), Rect::new(0, 0, 60, 20));
@@ -11272,7 +11300,7 @@ fn close_all_command_closes_top_level_windows_only() {
     );
     root.set_focus(WidgetId::new(2));
 
-    let command = root.handle_event(&Event::Command(CM_CLOSE_ALL));
+    let command = root.handle_event(&Event::Command(CommandId::CLOSE_ALL));
 
     assert_eq!(command, None);
     assert_eq!(root.children.len(), 1);
@@ -11294,7 +11322,7 @@ fn close_all_command_is_modal_noop() {
     );
     assert!(root.begin_modal(dialog.into()));
 
-    let command = root.handle_event(&Event::Command(CM_CLOSE_ALL));
+    let command = root.handle_event(&Event::Command(CommandId::CLOSE_ALL));
 
     assert_eq!(command, None);
     assert_eq!(root.children.len(), 2);
@@ -11333,7 +11361,7 @@ fn hide_command_hides_active_window_and_moves_focus() {
     ));
     root.set_focus(WidgetId::new(1));
 
-    let command = root.handle_event(&Event::Command(CM_HIDE));
+    let command = root.handle_event(&Event::Command(CommandId::HIDE));
 
     assert_eq!(command, None);
     assert!(
@@ -11355,9 +11383,9 @@ fn tile_command_skips_hidden_windows() {
         Rect::new(20, 2, 16, 6),
     ));
     root.set_focus(WidgetId::new(1));
-    let _ = root.handle_event(&Event::Command(CM_HIDE));
+    let _ = root.handle_event(&Event::Command(CommandId::HIDE));
 
-    let command = root.handle_event(&Event::Command(CM_TILE));
+    let command = root.handle_event(&Event::Command(CommandId::TILE));
 
     assert_eq!(command, None);
     assert_eq!(
@@ -11391,10 +11419,10 @@ fn top_level_focus_skips_hidden_windows() {
         Rect::new(30, 3, 16, 6),
     ));
     root.set_focus(WidgetId::new(2));
-    let _ = root.handle_event(&Event::Command(CM_HIDE));
+    let _ = root.handle_event(&Event::Command(CommandId::HIDE));
     assert_eq!(root.focused(), Some(WidgetId::new(3)));
 
-    let _ = root.handle_event(&Event::Command(CM_PREV));
+    let _ = root.handle_event(&Event::Command(CommandId::PREV));
 
     assert_eq!(root.focused(), Some(WidgetId::new(1)));
 }
@@ -11445,7 +11473,7 @@ fn window_list_activation_restores_hidden_window() {
         Rect::new(20, 2, 16, 6),
     ));
     root.set_focus(WidgetId::new(1));
-    let _ = root.handle_event(&Event::Command(CM_HIDE));
+    let _ = root.handle_event(&Event::Command(CommandId::HIDE));
 
     let entries = root.top_level_window_entries();
     assert_eq!(entries[0].id, WidgetId::new(1));
@@ -11501,7 +11529,7 @@ fn alt_digit_does_not_restore_hidden_numbered_window() {
     root.push_child(Window::new(WidgetId::new(1), "One", Rect::new(1, 1, 16, 6)).with_number(1));
     root.push_child(Window::new(WidgetId::new(2), "Two", Rect::new(20, 2, 16, 6)).with_number(2));
     root.set_focus(WidgetId::new(1));
-    let _ = root.handle_event(&Event::Command(CM_HIDE));
+    let _ = root.handle_event(&Event::Command(CommandId::HIDE));
     assert_eq!(root.focused(), Some(WidgetId::new(2)));
 
     let command = root.handle_event(&Event::Key(KeyEvent {
@@ -11637,9 +11665,9 @@ fn monochrome_theme_changes_default_button_chrome_and_disables_shadows() {
 }
 
 #[test]
-fn monochrome_chdir_dialog_uses_black_directory_tree_well() {
+fn monochrome_change_directory_dialog_uses_black_directory_tree_well() {
     let theme = Theme::monochrome();
-    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9);
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(1), 9);
 
     dialog.apply_theme(&theme);
 
@@ -11698,7 +11726,7 @@ fn monochrome_theme_keeps_popup_box_glyphs() {
 }
 
 #[test]
-fn desktop_background_uses_fv_pattern_and_theme_style() {
+fn desktop_background_uses_classic_pattern_and_theme_style() {
     let root = Root::new(Rect::new(0, 0, 8, 4));
 
     let surface = root.render();
@@ -11723,8 +11751,8 @@ fn dark_theme_updates_existing_status_line_and_menu_bar_styles() {
         100,
     )]));
     root.set_status_line(StatusLine::new().with_def(StatusDef::new(
-        HC_NO_CONTEXT,
-        HC_NO_CONTEXT,
+        NO_HELP_CONTEXT,
+        NO_HELP_CONTEXT,
         vec![StatusItem::new(
             "F3 Quit",
             KeyEvent {
@@ -11843,7 +11871,7 @@ fn message_box_uses_selected_dialog_palette_family() {
         WidgetId::new(2),
         WidgetId::new(10),
         "Alert",
-        MF_OK_BUTTON,
+        MessageBoxOptions::OK_BUTTON,
     )
     .with_palette_family(PaletteFamily::Secondary);
 
@@ -11869,7 +11897,7 @@ fn timed_message_box_uses_selected_dialog_palette_family() {
         WidgetId::new(3),
         WidgetId::new(10),
         "Alert",
-        MF_OK_BUTTON,
+        MessageBoxOptions::OK_BUTTON,
         15,
     )
     .with_palette_family(PaletteFamily::Secondary);
@@ -11888,12 +11916,13 @@ fn timed_message_box_uses_selected_dialog_palette_family() {
 
 #[test]
 fn hard_coded_standard_dialogs_allow_title_override() {
-    let message_box =
-        MessageBox::new(WidgetId::new(1), "Alert", MF_OK_BUTTON).with_title("Translated Alert");
+    let message_box = MessageBox::new(WidgetId::new(1), "Alert", MessageBoxOptions::OK_BUTTON)
+        .with_title("Translated Alert");
     assert_eq!(message_box.title(), "Translated Alert");
 
-    let timed_message_box = TimedMessageBox::new(WidgetId::new(20), "Alert", MF_OK_BUTTON, 15)
-        .with_title("Translated Timed Alert");
+    let timed_message_box =
+        TimedMessageBox::new(WidgetId::new(20), "Alert", MessageBoxOptions::OK_BUTTON, 15)
+            .with_title("Translated Timed Alert");
     assert_eq!(timed_message_box.title(), "Translated Timed Alert");
 
     let color_dialog =
@@ -11903,8 +11932,9 @@ fn hard_coded_standard_dialogs_allow_title_override() {
     let special_char_dialog = SpecialCharDialog::new(WidgetId::new(50)).with_title("Characters");
     assert_eq!(special_char_dialog.title(), "Characters");
 
-    let chdir_dialog = ChDirDialog::new(WidgetId::new(60), 1).with_title("Select Directory");
-    assert_eq!(chdir_dialog.title(), "Select Directory");
+    let change_directory_dialog =
+        ChangeDirectoryDialog::new(WidgetId::new(60), 1).with_title("Select Directory");
+    assert_eq!(change_directory_dialog.title(), "Select Directory");
 }
 
 #[test]
@@ -11934,7 +11964,7 @@ fn special_char_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_OK)
+            .find(|button| button.command() == CommandId::OK)
             .map(Button::label),
         Some("~E~infuegen")
     );
@@ -11942,22 +11972,22 @@ fn special_char_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_CANCEL)
+            .find(|button| button.command() == CommandId::CANCEL)
             .map(Button::label),
         Some("~A~bbruch")
     );
 }
 
 #[test]
-fn chdir_caption_builder_updates_all_visible_labels() {
-    let captions = ChDirDialogCaptions::default()
+fn change_directory_caption_builder_updates_all_visible_labels() {
+    let captions = ChangeDirectoryDialogCaptions::default()
         .with_title("Ordner wechseln")
         .with_directory_name("Ordner~n~ame")
         .with_directory_tree("Ordner~b~aum")
         .with_ok("~J~a")
-        .with_chdir("~W~echseln")
+        .with_change_directory("~W~echseln")
         .with_revert("~R~uecksetzen");
-    let dialog = ChDirDialog::new(WidgetId::new(62), 1).with_captions(captions);
+    let dialog = ChangeDirectoryDialog::new(WidgetId::new(62), 1).with_captions(captions);
 
     assert_eq!(dialog.title(), "Ordner wechseln");
     assert_eq!(dialog.input_label.text(), "Ordner~n~ame");
@@ -11966,7 +11996,7 @@ fn chdir_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_OK)
+            .find(|button| button.command() == CommandId::OK)
             .map(Button::label),
         Some("~J~a")
     );
@@ -11974,7 +12004,7 @@ fn chdir_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_CHANGE_DIR)
+            .find(|button| button.command() == CommandId::CHANGE_DIR)
             .map(Button::label),
         Some("~W~echseln")
     );
@@ -11982,7 +12012,7 @@ fn chdir_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_REVERT)
+            .find(|button| button.command() == CommandId::REVERT)
             .map(Button::label),
         Some("~R~uecksetzen")
     );
@@ -12003,7 +12033,10 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         "*",
         "Open",
         "~N~ame",
-        FD_OPEN_BUTTON | FD_REPLACE_BUTTON | FD_CLEAR_BUTTON | FD_HELP_BUTTON,
+        FileDialogOptions::OPEN_BUTTON
+            | FileDialogOptions::REPLACE_BUTTON
+            | FileDialogOptions::CLEAR_BUTTON
+            | FileDialogOptions::HELP_BUTTON,
         1,
     )
     .with_captions(captions.clone());
@@ -12012,7 +12045,7 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         "*",
         "Open",
         "~N~ame",
-        FD_OK_BUTTON | FD_NO_LOAD_DIR,
+        FileDialogOptions::OK_BUTTON | FileDialogOptions::NO_LOAD_DIR,
         1,
     )
     .with_captions(captions);
@@ -12022,7 +12055,7 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_FILE_OPEN)
+            .find(|button| button.command() == CommandId::FILE_OPEN)
             .map(Button::label),
         Some("~O~effnen")
     );
@@ -12030,7 +12063,7 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         ok_dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_FILE_OPEN)
+            .find(|button| button.command() == CommandId::FILE_OPEN)
             .map(Button::label),
         Some("~J~a")
     );
@@ -12038,7 +12071,7 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_FILE_REPLACE)
+            .find(|button| button.command() == CommandId::FILE_REPLACE)
             .map(Button::label),
         Some("~E~rsetzen")
     );
@@ -12046,7 +12079,7 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_FILE_CLEAR)
+            .find(|button| button.command() == CommandId::FILE_CLEAR)
             .map(Button::label),
         Some("~L~oeschen")
     );
@@ -12054,7 +12087,7 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_CANCEL)
+            .find(|button| button.command() == CommandId::CANCEL)
             .map(Button::label),
         Some("~A~bbruch")
     );
@@ -12062,7 +12095,7 @@ fn file_dialog_caption_builder_updates_all_visible_labels() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_HELP)
+            .find(|button| button.command() == CommandId::HELP)
             .map(Button::label),
         Some("~H~ilfe")
     );
@@ -12078,7 +12111,7 @@ fn existing_title_dialogs_allow_title_override_with_same_builder() {
         "*.*",
         "Open",
         "File name",
-        FD_OPEN_BUTTON,
+        FileDialogOptions::OPEN_BUTTON,
         1,
     )
     .with_title("Translated Open");
@@ -12094,8 +12127,12 @@ fn standard_dialog_captions_translate_built_in_text() {
         ..MessageBoxCaptions::default()
     };
     let WidgetNode::Dialog(message_box) = WidgetNode::from(
-        MessageBox::new(WidgetId::new(1), "Info", MF_INFORMATION | MF_OK_CANCEL)
-            .with_captions(message_captions),
+        MessageBox::new(
+            WidgetId::new(1),
+            "Info",
+            MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_CANCEL,
+        )
+        .with_captions(message_captions),
     ) else {
         panic!("expected message box dialog");
     };
@@ -12115,23 +12152,28 @@ fn standard_dialog_captions_translate_built_in_text() {
     assert_eq!(cancel_button.label(), "~A~bbruch");
 
     let WidgetNode::TimedDialog(timed_message_box) = WidgetNode::from(
-        TimedMessageBox::new(WidgetId::new(20), "Info", MF_INFORMATION | MF_OK_CANCEL, 15)
-            .with_captions(MessageBoxCaptions {
-                information_title: "Zeitmeldung".into(),
-                ok: "~W~eiter".into(),
-                cancel: "~S~topp".into(),
-                ..MessageBoxCaptions::default()
-            }),
+        TimedMessageBox::new(
+            WidgetId::new(20),
+            "Info",
+            MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_CANCEL,
+            15,
+        )
+        .with_captions(MessageBoxCaptions {
+            information_title: "Zeitmeldung".into(),
+            ok: "~W~eiter".into(),
+            cancel: "~S~topp".into(),
+            ..MessageBoxCaptions::default()
+        }),
     ) else {
         panic!("expected timed message box dialog");
     };
     assert_eq!(timed_message_box.title(), "Zeitmeldung");
     assert_eq!(
-        button_label(&timed_message_box.dialog.window.children, CM_OK),
+        button_label(&timed_message_box.dialog.window.children, CommandId::OK),
         "~W~eiter"
     );
     assert_eq!(
-        button_label(&timed_message_box.dialog.window.children, CM_CANCEL),
+        button_label(&timed_message_box.dialog.window.children, CommandId::CANCEL),
         "~S~topp"
     );
 
@@ -12143,18 +12185,21 @@ fn standard_dialog_captions_translate_built_in_text() {
     ) else {
         panic!("expected input box dialog");
     };
-    assert_eq!(button_label(&input_box.window.children, CM_OK), "~O~KAY");
     assert_eq!(
-        button_label(&input_box.window.children, CM_CANCEL),
+        button_label(&input_box.window.children, CommandId::OK),
+        "~O~KAY"
+    );
+    assert_eq!(
+        button_label(&input_box.window.children, CommandId::CANCEL),
         "~Z~urueck"
     );
 
-    let list_dialog = ListDlg::new(
+    let list_dialog = ListDialog::new(
         WidgetId::new(55),
         "Items",
         "Eintraege",
         ["A", "B"],
-        LD_ALL_BUTTONS,
+        ListDialogOptions::ALL_BUTTONS,
     )
     .with_captions(ListDialogCaptions {
         new: "~N~eu".into(),
@@ -12168,7 +12213,7 @@ fn standard_dialog_captions_translate_built_in_text() {
         list_dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_DELETE)
+            .find(|button| button.command() == CommandId::DELETE)
             .map(Button::label),
         Some("~L~oeschen")
     );
@@ -12178,7 +12223,7 @@ fn standard_dialog_captions_translate_built_in_text() {
         "*",
         "Open",
         "~N~ame",
-        FD_OPEN_BUTTON | FD_HELP_BUTTON,
+        FileDialogOptions::OPEN_BUTTON | FileDialogOptions::HELP_BUTTON,
         1,
     )
     .with_captions(FileDialogCaptions {
@@ -12193,7 +12238,7 @@ fn standard_dialog_captions_translate_built_in_text() {
         file_dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_FILE_OPEN)
+            .find(|button| button.command() == CommandId::FILE_OPEN)
             .map(Button::label),
         Some("~O~effnen")
     );
@@ -12201,27 +12246,32 @@ fn standard_dialog_captions_translate_built_in_text() {
         file_dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_HELP)
+            .find(|button| button.command() == CommandId::HELP)
             .map(Button::label),
         Some("~H~ilfe")
     );
 
-    let chdir_dialog = ChDirDialog::new(WidgetId::new(80), 1).with_captions(ChDirDialogCaptions {
-        title: "Ordner wechseln".into(),
-        directory_name: "Ordner~n~ame".into(),
-        directory_tree: "Ordner~b~aum".into(),
-        ok: "~J~a".into(),
-        chdir: "~W~echseln".into(),
-        revert: "~R~uecksetzen".into(),
-    });
-    assert_eq!(chdir_dialog.title(), "Ordner wechseln");
-    assert_eq!(chdir_dialog.input_label.text(), "Ordner~n~ame");
-    assert_eq!(chdir_dialog.dir_list_label.text(), "Ordner~b~aum");
+    let change_directory_dialog = ChangeDirectoryDialog::new(WidgetId::new(80), 1).with_captions(
+        ChangeDirectoryDialogCaptions {
+            title: "Ordner wechseln".into(),
+            directory_name: "Ordner~n~ame".into(),
+            directory_tree: "Ordner~b~aum".into(),
+            ok: "~J~a".into(),
+            change_directory: "~W~echseln".into(),
+            revert: "~R~uecksetzen".into(),
+        },
+    );
+    assert_eq!(change_directory_dialog.title(), "Ordner wechseln");
+    assert_eq!(change_directory_dialog.input_label.text(), "Ordner~n~ame");
     assert_eq!(
-        chdir_dialog
+        change_directory_dialog.dir_list_label.text(),
+        "Ordner~b~aum"
+    );
+    assert_eq!(
+        change_directory_dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_CHANGE_DIR)
+            .find(|button| button.command() == CommandId::CHANGE_DIR)
             .map(Button::label),
         Some("~W~echseln")
     );
@@ -12247,7 +12297,7 @@ fn standard_dialog_captions_translate_built_in_text() {
         color_dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_COLOR_APPLY)
+            .find(|button| button.command() == COLOR_APPLY_COMMAND)
             .map(Button::label),
         Some("~A~nwenden")
     );
@@ -12271,7 +12321,7 @@ fn standard_dialog_captions_translate_built_in_text() {
         special_char_dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_OK)
+            .find(|button| button.command() == CommandId::OK)
             .map(Button::label),
         Some("~E~infuegen")
     );
@@ -12305,19 +12355,23 @@ fn standard_dialog_captions_translate_built_in_text() {
         command_palette
             .buttons
             .iter()
-            .find(|button| button.command() == CM_OK)
+            .find(|button| button.command() == CommandId::OK)
             .map(Button::label),
         Some("~O~effnen")
     );
 
-    let status_dialog = StatusDialog::new(WidgetId::new(120), "Status", SD_ALL_BUTTONS)
-        .with_captions(StatusDialogCaptions {
-            cancel: "~A~bbruch".into(),
-            pause: "~P~ause".into(),
-            resume: "~F~ortsetzen".into(),
-        });
+    let status_dialog =
+        StatusDialog::new(WidgetId::new(120), "Status", StatusDialogFlags::ALL_BUTTONS)
+            .with_captions(StatusDialogCaptions {
+                cancel: "~A~bbruch".into(),
+                pause: "~P~ause".into(),
+                resume: "~F~ortsetzen".into(),
+            });
     assert_eq!(
-        button_label(&status_dialog.dialog.window.children, CM_STATUS_RESUME),
+        button_label(
+            &status_dialog.dialog.window.children,
+            CommandId::STATUS_RESUME
+        ),
         "~F~ortsetzen"
     );
 }
@@ -12330,7 +12384,7 @@ fn color_dialog_applies_rgb_inputs_to_selected_theme_field() {
     let apply_button = dialog
         .buttons
         .iter()
-        .find(|button| button.command() == CM_COLOR_APPLY)
+        .find(|button| button.command() == COLOR_APPLY_COMMAND)
         .map(Button::id)
         .expect("apply button");
     let ok_button = dialog
@@ -12339,16 +12393,16 @@ fn color_dialog_applies_rgb_inputs_to_selected_theme_field() {
 
     assert_eq!(dialog.help_ctx(), 77);
     assert_eq!(dialog.first_focusable(), Some(groups_id));
-    assert_eq!(dialog.command_for(apply_button), Some(CM_COLOR_APPLY));
+    assert_eq!(dialog.command_for(apply_button), Some(COLOR_APPLY_COMMAND));
     assert_eq!(dialog.role_for(ok_button), Some(ButtonRole::Default));
     assert_eq!(dialog.help_ctx_for(dialog.fg_r.id()), Some(77));
     assert_eq!(dialog.feedback_for(dialog.fg_r.id()), None);
     assert_eq!(
-        dialog.command_enabled_for(apply_button, CM_COLOR_APPLY, false),
+        dialog.command_enabled_for(apply_button, COLOR_APPLY_COMMAND, false),
         Some(true)
     );
     assert_eq!(
-        dialog.command_enabled_for(WidgetId::new(999), CM_COLOR_APPLY, false),
+        dialog.command_enabled_for(WidgetId::new(999), COLOR_APPLY_COMMAND, false),
         None
     );
 
@@ -12360,8 +12414,8 @@ fn color_dialog_applies_rgb_inputs_to_selected_theme_field() {
     dialog.bg_b.set_numeric_value(123);
 
     let mut clipboard = Some("kept".to_string());
-    let result = dialog.route_command_to(apply_button, CM_COLOR_APPLY, &mut clipboard);
-    assert_eq!(result.command_id(), Some(CM_COLOR_APPLY));
+    let result = dialog.route_command_to(apply_button, COLOR_APPLY_COMMAND, &mut clipboard);
+    assert_eq!(result.command_id(), Some(COLOR_APPLY_COMMAND));
     assert_eq!(result.focus(), Some(items_id));
     assert_eq!(clipboard.as_deref(), Some("kept"));
 
@@ -12369,12 +12423,12 @@ fn color_dialog_applies_rgb_inputs_to_selected_theme_field() {
     assert_eq!(edited.background_style.foreground, Color::Rgb(12, 34, 56));
     assert_eq!(edited.background_style.background, Color::Rgb(78, 90, 123));
 
-    let ignored = dialog.route_command_to(items_id, CM_OK, &mut clipboard);
+    let ignored = dialog.route_command_to(items_id, CommandId::OK, &mut clipboard);
     assert_eq!(ignored, EventResult::ignored());
 
     let _ = dialog.fg_r.set_text_content("abc");
     assert_eq!(dialog.fg_r.value(), None);
-    let invalid = dialog.route_command_to(ok_button, CM_OK, &mut clipboard);
+    let invalid = dialog.route_command_to(ok_button, CommandId::OK, &mut clipboard);
     assert!(invalid.is_handled());
     assert_eq!(invalid.command_id(), None);
     assert!(matches!(invalid.feedback(), Some(FeedbackUpdate::Set(_))));
@@ -12406,7 +12460,7 @@ fn color_dialog_navigation_hit_cursor_and_cancel_paths_are_stable() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_COLOR_APPLY)
+            .find(|button| button.command() == COLOR_APPLY_COMMAND)
             .map(Button::id)
     );
     assert_eq!(
@@ -12498,7 +12552,7 @@ fn color_dialog_navigation_hit_cursor_and_cancel_paths_are_stable() {
         Point::new(0, 0),
         clip,
     );
-    assert_eq!(up.command_id(), Some(CM_CANCEL));
+    assert_eq!(up.command_id(), Some(CommandId::CANCEL));
 
     dialog.window.close_pressed = true;
     dialog.window.zoom_pressed = true;
@@ -12548,7 +12602,7 @@ fn status_dialog_builders_keep_ids_roles_and_empty_flag_contracts() {
         WidgetId::new(10),
         "Status",
         WidgetId::new(200),
-        SD_CANCEL_BUTTON | SD_PAUSE_BUTTON,
+        StatusDialogFlags::CANCEL_BUTTON | StatusDialogFlags::PAUSE_BUTTON,
     )
     .with_title("Renamed")
     .with_help_ctx(123)
@@ -12556,8 +12610,8 @@ fn status_dialog_builders_keep_ids_roles_and_empty_flag_contracts() {
 
     assert_eq!(dialog.title(), "Renamed");
     assert_eq!(dialog.dialog.help_ctx(), 123);
-    let cancel = button_by_command(&dialog.dialog.window.children, CM_CANCEL);
-    let pause = button_by_command(&dialog.dialog.window.children, CM_STATUS_PAUSE);
+    let cancel = button_by_command(&dialog.dialog.window.children, CommandId::CANCEL);
+    let pause = button_by_command(&dialog.dialog.window.children, CommandId::STATUS_PAUSE);
     assert_eq!(cancel.id(), WidgetId::new(200));
     assert_eq!(cancel.label(), "Stop");
     assert_eq!(cancel.role(), ButtonRole::Cancel);
@@ -12572,7 +12626,7 @@ fn status_message_dialog_converts_to_dialog_with_message_and_custom_button_ids()
         WidgetId::new(20),
         "Progress",
         WidgetId::new(300),
-        SD_CANCEL_BUTTON | SD_RESUME_BUTTON,
+        StatusDialogFlags::CANCEL_BUTTON | StatusDialogFlags::RESUME_BUTTON,
         WidgetId::new(250),
         "Working",
     )
@@ -12595,14 +12649,14 @@ fn status_message_dialog_converts_to_dialog_with_message_and_custom_button_ids()
         descendant(&dialog.window.children, WidgetId::new(300)),
         Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(300)
-                && button.command() == CM_CANCEL
+                && button.command() == CommandId::CANCEL
                 && button.label() == "~S~top"
     ));
     assert!(matches!(
         descendant(&dialog.window.children, WidgetId::new(301)),
         Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(301)
-                && button.command() == CM_STATUS_RESUME
+                && button.command() == CommandId::STATUS_RESUME
                 && button.label() == "~G~o"
     ));
     assert!(matches!(
@@ -12616,17 +12670,17 @@ fn custom_standard_dialogs_use_selected_dialog_palette_family() {
     let theme = Theme::default();
     let controls = theme.dialog_control_themes(PaletteFamily::Secondary);
 
-    let mut list_dlg = ListDlg::new(
+    let mut list_dialog = ListDialog::new(
         WidgetId::new(1),
         "List",
         "Items",
         ["One", "Two"],
-        LD_NEW_EDIT_DELETE,
+        ListDialogOptions::NEW_EDIT_DELETE,
     )
     .with_palette_family(PaletteFamily::Secondary);
-    list_dlg.apply_theme(&theme);
+    list_dialog.apply_theme(&theme);
     assert_eq!(
-        list_dlg.list_box.list_box.normal_style.resolve(),
+        list_dialog.list_box.list_box.normal_style.resolve(),
         controls.list_viewer.normal_style
     );
 
@@ -12647,7 +12701,7 @@ fn custom_standard_dialogs_use_selected_dialog_palette_family() {
         "*.*",
         "Open",
         "File name",
-        FD_OPEN_BUTTON,
+        FileDialogOptions::OPEN_BUTTON,
         1,
     )
     .with_palette_family(PaletteFamily::Secondary);
@@ -12657,11 +12711,11 @@ fn custom_standard_dialogs_use_selected_dialog_palette_family() {
         controls.input_line.normal_style
     );
 
-    let mut chdir_dialog =
-        ChDirDialog::new(WidgetId::new(30), 1).with_palette_family(PaletteFamily::Secondary);
-    chdir_dialog.apply_theme(&theme);
+    let mut change_directory_dialog = ChangeDirectoryDialog::new(WidgetId::new(30), 1)
+        .with_palette_family(PaletteFamily::Secondary);
+    change_directory_dialog.apply_theme(&theme);
     assert_eq!(
-        chdir_dialog.dir_input.style.resolve(),
+        change_directory_dialog.dir_input.style.resolve(),
         controls.input_line.normal_style
     );
 
@@ -12689,10 +12743,14 @@ fn custom_standard_dialogs_use_selected_dialog_palette_family() {
         ControlThemeContext::Dialog(PaletteFamily::Secondary)
     );
 
-    let status_message =
-        StatusMessageDialog::new(WidgetId::new(60), "Status", SD_CANCEL_BUTTON, "Working")
-            .with_help_ctx(1234)
-            .with_palette_family(PaletteFamily::Secondary);
+    let status_message = StatusMessageDialog::new(
+        WidgetId::new(60),
+        "Status",
+        StatusDialogFlags::CANCEL_BUTTON,
+        "Working",
+    )
+    .with_help_ctx(1234)
+    .with_palette_family(PaletteFamily::Secondary);
     assert_eq!(status_message.dialog.dialog.help_ctx(), 1234);
 }
 
@@ -12703,7 +12761,7 @@ fn standard_dialog_preload_builders_set_initial_state() {
         "*.*",
         "Open",
         "File name",
-        FD_OPEN_BUTTON,
+        FileDialogOptions::OPEN_BUTTON,
         1,
     )
     .with_text("notes.txt");
@@ -14034,33 +14092,38 @@ fn color_field_helpers_preserve_flags_and_round_trip_theme_slots() {
 fn option_flag_types_support_common_bit_operations() {
     let mut status = StatusDialogFlags::empty();
     assert_eq!(status.bits(), 0);
-    assert!(!status.contains(SD_CANCEL_BUTTON));
-    status |= SD_CANCEL_BUTTON;
-    status |= SD_PAUSE_BUTTON;
-    assert!(status.contains(SD_CANCEL_BUTTON));
-    assert!(status.contains(SD_PAUSE_BUTTON));
-    assert!(status.intersects(SD_ALL_BUTTONS));
+    assert!(!status.contains(StatusDialogFlags::CANCEL_BUTTON));
+    status |= StatusDialogFlags::CANCEL_BUTTON;
+    status |= StatusDialogFlags::PAUSE_BUTTON;
+    assert!(status.contains(StatusDialogFlags::CANCEL_BUTTON));
+    assert!(status.contains(StatusDialogFlags::PAUSE_BUTTON));
+    assert!(status.intersects(StatusDialogFlags::ALL_BUTTONS));
     assert_eq!(
-        status & SD_ALL_BUTTONS,
-        SD_CANCEL_BUTTON.bits() | SD_PAUSE_BUTTON.bits()
+        status & StatusDialogFlags::ALL_BUTTONS,
+        StatusDialogFlags::CANCEL_BUTTON.bits() | StatusDialogFlags::PAUSE_BUTTON.bits()
     );
-    assert_eq!(status & SD_RESUME_BUTTON.bits(), 0);
+    assert_eq!(status & StatusDialogFlags::RESUME_BUTTON.bits(), 0);
 
-    let message = MF_ERROR | MF_OK_CANCEL;
-    assert!(message.contains(MF_ERROR));
-    assert!(message.contains(MF_OK_BUTTON));
-    assert!(message.contains(MF_CANCEL_BUTTON));
-    assert!(MF_WARNING.contains(MessageBoxOptions::empty()));
-    assert!(MF_CONFIRMATION.intersects(MF_ERROR | MF_INFORMATION));
+    let message = MessageBoxOptions::ERROR | MessageBoxOptions::OK_CANCEL;
+    assert!(message.contains(MessageBoxOptions::ERROR));
+    assert!(message.contains(MessageBoxOptions::OK_BUTTON));
+    assert!(message.contains(MessageBoxOptions::CANCEL_BUTTON));
+    assert!(MessageBoxOptions::WARNING.contains(MessageBoxOptions::empty()));
+    assert!(
+        MessageBoxOptions::CONFIRMATION
+            .intersects(MessageBoxOptions::ERROR | MessageBoxOptions::INFORMATION)
+    );
 
-    let list = LD_NEW_EDIT_DELETE | LD_HELP;
-    assert!(list.contains(LD_ALL_BUTTONS));
-    assert!(!list.intersects(LD_NO_SCROLLBAR));
+    let list = ListDialogOptions::NEW_EDIT_DELETE | ListDialogOptions::HELP;
+    assert!(list.contains(ListDialogOptions::ALL_BUTTONS));
+    assert!(!list.intersects(ListDialogOptions::NO_SCROLLBAR));
 
-    let file = FD_OPEN_BUTTON | FD_HELP_BUTTON | FD_NO_LOAD_DIR;
-    assert!(file.contains(FD_OPEN_BUTTON));
-    assert!(file.intersects(FD_OK_BUTTON | FD_OPEN_BUTTON));
-    assert_eq!(file & FD_REPLACE_BUTTON, 0);
+    let file = FileDialogOptions::OPEN_BUTTON
+        | FileDialogOptions::HELP_BUTTON
+        | FileDialogOptions::NO_LOAD_DIR;
+    assert!(file.contains(FileDialogOptions::OPEN_BUTTON));
+    assert!(file.intersects(FileDialogOptions::OK_BUTTON | FileDialogOptions::OPEN_BUTTON));
+    assert_eq!(file & FileDialogOptions::REPLACE_BUTTON, 0);
     assert_eq!(FileDialogOptions::from_bits_retain(0xFFFF).bits(), 0xFFFF);
 }
 
@@ -14377,7 +14440,7 @@ fn history_trigger_handles_keyboard_pointer_cancel_and_clipping() {
         origin,
         clip,
     );
-    assert_eq!(command.command_id(), Some(CM_FILE_HISTORY));
+    assert_eq!(command.command_id(), Some(CommandId::FILE_HISTORY));
     assert_eq!(command.focus(), Some(WidgetId::new(2)));
 
     assert_eq!(
@@ -14390,7 +14453,7 @@ fn history_trigger_handles_keyboard_pointer_cancel_and_clipping() {
                 }),
             )
             .command_id(),
-        Some(CM_FILE_HISTORY)
+        Some(CommandId::FILE_HISTORY)
     );
     assert_eq!(
         history.route_event_to(
@@ -14818,11 +14881,11 @@ fn history_popup_command_ok_applies_selection_and_command_cancel_closes() {
     root.history_add(1, "older");
 
     assert!(root.open_history_for_input(WidgetId::new(2)));
-    assert_eq!(root.handle_event(&Event::Command(CM_CANCEL)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::CANCEL)), None);
     assert!(root.history_popup.is_none());
 
     assert!(root.open_history_for_input(WidgetId::new(2)));
-    assert_eq!(root.handle_event(&Event::Command(CM_OK)), None);
+    assert_eq!(root.handle_event(&Event::Command(CommandId::OK)), None);
     assert!(root.history_popup.is_none());
     assert_eq!(
         root.input_line_text(WidgetId::new(2)).as_deref(),
@@ -14858,7 +14921,10 @@ fn record_history_command_records_all_linked_inputs() {
             )),
     );
 
-    assert_eq!(root.handle_event(&Event::Command(CM_RECORD_HISTORY)), None);
+    assert_eq!(
+        root.handle_event(&Event::Command(CommandId::RECORD_HISTORY)),
+        None
+    );
     assert_eq!(root.history_store.get(&1), Some(&vec!["alpha".to_string()]));
     assert_eq!(root.history_store.get(&2), Some(&vec!["beta".to_string()]));
 }
@@ -15007,7 +15073,11 @@ fn history_popup_second_click_on_same_row_accepts_selection() {
 
 #[test]
 fn message_box_uses_standard_title_and_emits_ok_command() {
-    let message_box = MessageBox::new(WidgetId::new(10), "Hello", MF_INFORMATION | MF_OK_BUTTON);
+    let message_box = MessageBox::new(
+        WidgetId::new(10),
+        "Hello",
+        MessageBoxOptions::INFORMATION | MessageBoxOptions::OK_BUTTON,
+    );
     assert_eq!(message_box.title(), "Information");
     assert_eq!(message_box.bounds().size, Size::new(40, 9));
 
@@ -15019,7 +15089,7 @@ fn message_box_uses_standard_title_and_emits_ok_command() {
             code: KeyCode::Enter,
             modifiers: Modifiers::default(),
         })),
-        Some(CM_OK)
+        Some(CommandId::OK)
     );
 }
 
@@ -15034,18 +15104,23 @@ fn message_box_builders_keep_captions_order_roles_and_custom_ids() {
         .with_no("~N~ein")
         .with_ok("~O~kay")
         .with_cancel("~A~bbruch");
-    assert_eq!(captions.title_for(MF_WARNING), "Warnung");
-    assert_eq!(captions.title_for(MF_ERROR), "Fehler");
-    assert_eq!(captions.title_for(MF_INFORMATION), "Info");
-    assert_eq!(captions.title_for(MF_CONFIRMATION), "Frage");
+    assert_eq!(captions.title_for(MessageBoxOptions::WARNING), "Warnung");
+    assert_eq!(captions.title_for(MessageBoxOptions::ERROR), "Fehler");
+    assert_eq!(captions.title_for(MessageBoxOptions::INFORMATION), "Info");
+    assert_eq!(captions.title_for(MessageBoxOptions::CONFIRMATION), "Frage");
 
-    let buttons = super::message_dialogs::message_box_buttons(MF_YES_NO_CANCEL, &captions);
+    let buttons =
+        super::message_dialogs::message_box_buttons(MessageBoxOptions::YES_NO_CANCEL, &captions);
     assert_eq!(
         buttons,
         vec![
-            ("~J~a".to_string(), CM_YES, ButtonRole::Normal),
-            ("~N~ein".to_string(), CM_NO, ButtonRole::Normal),
-            ("~A~bbruch".to_string(), CM_CANCEL, ButtonRole::Cancel),
+            ("~J~a".to_string(), CommandId::YES, ButtonRole::Normal),
+            ("~N~ein".to_string(), CommandId::NO, ButtonRole::Normal),
+            (
+                "~A~bbruch".to_string(),
+                CommandId::CANCEL,
+                ButtonRole::Cancel
+            ),
         ]
     );
     let message_box = MessageBox::new_with_widget_ids(
@@ -15053,7 +15128,7 @@ fn message_box_builders_keep_captions_order_roles_and_custom_ids() {
         WidgetId::new(80),
         WidgetId::new(90),
         "Question",
-        MF_CONFIRMATION | MF_YES_NO_CANCEL,
+        MessageBoxOptions::CONFIRMATION | MessageBoxOptions::YES_NO_CANCEL,
     )
     .with_help_ctx(77)
     .with_captions(captions);
@@ -15064,9 +15139,12 @@ fn message_box_builders_keep_captions_order_roles_and_custom_ids() {
         panic!("expected message box dialog");
     };
     assert_eq!(dialog.help_ctx(), 77);
-    assert_eq!(dialog.command_for(WidgetId::new(90)), Some(CM_YES));
-    assert_eq!(dialog.command_for(WidgetId::new(91)), Some(CM_NO));
-    assert_eq!(dialog.command_for(WidgetId::new(92)), Some(CM_CANCEL));
+    assert_eq!(dialog.command_for(WidgetId::new(90)), Some(CommandId::YES));
+    assert_eq!(dialog.command_for(WidgetId::new(91)), Some(CommandId::NO));
+    assert_eq!(
+        dialog.command_for(WidgetId::new(92)),
+        Some(CommandId::CANCEL)
+    );
     assert!(dialog.window.contains_id(WidgetId::new(80)));
 }
 
@@ -15096,7 +15174,7 @@ fn input_box_keeps_typed_text_and_activates_default_ok_button() {
             code: KeyCode::Enter,
             modifiers: Modifiers::default(),
         })),
-        Some(CM_OK)
+        Some(CommandId::OK)
     );
 }
 
@@ -15156,7 +15234,7 @@ fn input_box_builders_keep_custom_ids_captions_and_initial_text() {
         descendant(&dialog.window.children, WidgetId::new(80)),
         Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(80)
-                && button.command() == CM_OK
+                && button.command() == CommandId::OK
                 && button.label() == "~S~peichern"
                 && button.role() == ButtonRole::Default
     ));
@@ -15164,7 +15242,7 @@ fn input_box_builders_keep_custom_ids_captions_and_initial_text() {
         descendant(&dialog.window.children, WidgetId::new(81)),
         Some(WidgetNode::Button(button))
             if button.id() == WidgetId::new(81)
-                && button.command() == CM_CANCEL
+                && button.command() == CommandId::CANCEL
                 && button.label() == "~A~bbruch"
                 && button.role() == ButtonRole::Cancel
     ));
@@ -15182,7 +15260,7 @@ fn dialog_escape_clears_focused_filter_input_before_canceling() {
                 WidgetId::new(62),
                 Rect::new(24, 6, 10, 2),
                 "Cancel",
-                CM_CANCEL,
+                CommandId::CANCEL,
             )
             .cancel(),
         );
@@ -15201,7 +15279,7 @@ fn dialog_escape_clears_focused_filter_input_before_canceling() {
             code: KeyCode::Escape,
             modifiers: Modifiers::default(),
         })),
-        Some(CM_FILTER_CHANGED)
+        Some(CommandId::FILTER_CHANGED)
     );
     assert_eq!(
         root.input_line_text_value(WidgetId::new(61)).as_deref(),
@@ -15214,13 +15292,13 @@ fn dialog_escape_clears_focused_filter_input_before_canceling() {
             code: KeyCode::Escape,
             modifiers: Modifiers::default(),
         })),
-        Some(CM_CANCEL)
+        Some(CommandId::CANCEL)
     );
 }
 
 #[test]
-fn message_box_uses_normal_button_style_and_pascal_row_position() {
-    let message_box = MessageBox::new(WidgetId::new(10), "Hello", MF_OK_CANCEL);
+fn message_box_uses_normal_button_style_and_preserves_button_row_geometry() {
+    let message_box = MessageBox::new(WidgetId::new(10), "Hello", MessageBoxOptions::OK_CANCEL);
 
     let WidgetNode::Dialog(dialog) = WidgetNode::from(message_box) else {
         panic!("expected dialog");
@@ -15228,8 +15306,8 @@ fn message_box_uses_normal_button_style_and_pascal_row_position() {
 
     let ok_id = WidgetId::new(10).child(10);
     let cancel_id = WidgetId::new(ok_id.0 + 1);
-    assert_eq!(dialog.command_for(ok_id), Some(CM_OK));
-    assert_eq!(dialog.command_for(cancel_id), Some(CM_CANCEL));
+    assert_eq!(dialog.command_for(ok_id), Some(CommandId::OK));
+    assert_eq!(dialog.command_for(cancel_id), Some(CommandId::CANCEL));
     let ok = dialog
         .window
         .children
@@ -15256,7 +15334,7 @@ fn message_box_uses_normal_button_style_and_pascal_row_position() {
 }
 
 #[test]
-fn input_box_matches_pascal_label_and_button_layout() {
+fn input_box_preserves_label_and_button_layout() {
     let input_box = InputBox::new(WidgetId::new(30), "Prompt", "~N~ame", 16);
 
     let WidgetNode::Dialog(dialog) = WidgetNode::from(input_box) else {
@@ -15282,7 +15360,13 @@ fn dialog_default_button_hotkey_stays_yellow() {
     let mut root = Root::new(Rect::new(0, 0, 24, 10));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 18, 6)).with_child(
-            Button::with_bounds(WidgetId::new(2), Rect::new(2, 2, 8, 2), "~O~K", CM_OK).default(),
+            Button::with_bounds(
+                WidgetId::new(2),
+                Rect::new(2, 2, 8, 2),
+                "~O~K",
+                CommandId::OK,
+            )
+            .default(),
         ),
     );
 
@@ -15295,8 +15379,15 @@ fn dialog_default_button_hotkey_stays_yellow() {
 }
 
 #[test]
-fn file_dialog_matches_current_fv_geometry_and_enter_from_input_hands_focus_to_list() {
-    let file_dialog = FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+fn file_dialog_matches_current_fvision_geometry_and_enter_from_input_hands_focus_to_list() {
+    let file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OPEN_BUTTON,
+        1,
+    );
 
     assert_eq!(file_dialog.bounds(), Rect::new(0, 0, 51, 19));
     assert_eq!(file_dialog.file_name.bounds(), Rect::new(1, 2, 29, 1));
@@ -15321,14 +15412,14 @@ fn file_dialog_matches_current_fv_geometry_and_enter_from_input_hands_focus_to_l
 }
 
 #[test]
-fn file_info_pane_uses_fv_cyan_on_blue_palette_and_inset_path() {
+fn file_info_pane_uses_classic_cyan_on_blue_palette_and_inset_path() {
     let mut root = Root::new(Rect::new(0, 0, 80, 24));
     root.push_child(FileDialog::new(
         WidgetId::new(100),
         "*",
         "Open",
         "~N~ame",
-        FD_OPEN_BUTTON,
+        FileDialogOptions::OPEN_BUTTON,
         1,
     ));
 
@@ -15421,7 +15512,14 @@ fn file_info_pane_updates_path_mask_summary_and_empty_selection() {
 
 #[test]
 fn file_dialog_exposes_helper_widget_ids() {
-    let file_dialog = FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 7);
+    let file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OPEN_BUTTON,
+        7,
+    );
 
     assert_eq!(file_dialog.file_name_id(), WidgetId::new(101));
     assert_eq!(file_dialog.file_history_id(), WidgetId::new(103));
@@ -15441,7 +15539,7 @@ fn file_dialog_metadata_focus_help_and_command_state_stay_consistent() {
         "*.rs",
         "Open",
         "~N~ame",
-        FD_OPEN_BUTTON,
+        FileDialogOptions::OPEN_BUTTON,
         7,
     )
     .with_help_ctx(321)
@@ -15503,22 +15601,25 @@ fn file_dialog_metadata_focus_help_and_command_state_stay_consistent() {
         .find_button_by_role(ButtonRole::Default)
         .unwrap();
     let cancel_button = file_dialog.find_button_by_role(ButtonRole::Cancel).unwrap();
-    assert_eq!(file_dialog.command_for(open_button), Some(CM_FILE_OPEN));
+    assert_eq!(
+        file_dialog.command_for(open_button),
+        Some(CommandId::FILE_OPEN)
+    );
     assert_eq!(
         file_dialog.role_for(cancel_button),
         Some(ButtonRole::Cancel)
     );
     assert_eq!(file_dialog.feedback_for(open_button), None);
     assert_eq!(
-        file_dialog.command_enabled_for(open_button, CM_FILE_OPEN, false),
+        file_dialog.command_enabled_for(open_button, CommandId::FILE_OPEN, false),
         Some(true)
     );
     assert_eq!(
-        file_dialog.command_enabled_for(open_button, CM_FILE_CLEAR, false),
+        file_dialog.command_enabled_for(open_button, CommandId::FILE_CLEAR, false),
         None
     );
     assert_eq!(
-        file_dialog.command_enabled_for(WidgetId::new(999), CM_FILE_OPEN, false),
+        file_dialog.command_enabled_for(WidgetId::new(999), CommandId::FILE_OPEN, false),
         None
     );
     assert_eq!(
@@ -15528,11 +15629,11 @@ fn file_dialog_metadata_focus_help_and_command_state_stay_consistent() {
 
     let _ = file_dialog.file_name.set_text_content("");
     assert_eq!(
-        file_dialog.command_enabled_for(open_button, CM_FILE_OPEN, false),
+        file_dialog.command_enabled_for(open_button, CommandId::FILE_OPEN, false),
         Some(false)
     );
     assert_eq!(
-        file_dialog.command_enabled_for(open_button, CM_FILE_CLEAR, false),
+        file_dialog.command_enabled_for(open_button, CommandId::FILE_CLEAR, false),
         None
     );
 }
@@ -15545,13 +15646,19 @@ fn file_dialog_submit_paths_validate_clear_filter_and_enter_directories() {
     fs::create_dir_all(&child).expect("create child");
     fs::write(current.join("main.rs"), b"fn main() {}\n").expect("create file");
 
-    let mut file_dialog =
-        FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+    let mut file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OPEN_BUTTON,
+        1,
+    );
     file_dialog.directory = current.clone();
     file_dialog.read_directory();
 
     let _ = file_dialog.file_name.set_text_content("   ");
-    let empty = file_dialog.handle_submit(CM_FILE_OPEN);
+    let empty = file_dialog.handle_submit(CommandId::FILE_OPEN);
     match empty {
         EventResult::Handled {
             focus, feedback, ..
@@ -15568,14 +15675,14 @@ fn file_dialog_submit_paths_validate_clear_filter_and_enter_directories() {
 
     let _ = file_dialog.file_name.set_text_content("main.rs");
     assert_eq!(
-        file_dialog.handle_submit(CM_FILE_CLEAR),
-        EventResult::command(CM_FILE_CLEAR).with_focus(file_dialog.file_name.id())
+        file_dialog.handle_submit(CommandId::FILE_CLEAR),
+        EventResult::command(CommandId::FILE_CLEAR).with_focus(file_dialog.file_name.id())
     );
     assert_eq!(file_dialog.file_name.text(), "");
 
     let _ = file_dialog.file_name.set_text_content("*.rs");
     assert_eq!(
-        file_dialog.handle_submit(CM_FILE_OPEN),
+        file_dialog.handle_submit(CommandId::FILE_OPEN),
         EventResult::handled().with_focus(file_dialog.file_list.id())
     );
     assert_eq!(file_dialog.directory, current);
@@ -15584,7 +15691,7 @@ fn file_dialog_submit_paths_validate_clear_filter_and_enter_directories() {
 
     let _ = file_dialog.file_name.set_text_content("child");
     assert_eq!(
-        file_dialog.handle_submit(CM_FILE_OPEN),
+        file_dialog.handle_submit(CommandId::FILE_OPEN),
         EventResult::handled().with_focus(file_dialog.file_list.id())
     );
     assert_eq!(file_dialog.directory, child);
@@ -15597,12 +15704,18 @@ fn file_dialog_list_activation_handles_empty_parent_and_file_entries() {
     let current = root.join("current");
     fs::create_dir_all(&current).expect("create current");
 
-    let mut file_dialog =
-        FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+    let mut file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OPEN_BUTTON,
+        1,
+    );
     file_dialog.file_entries.clear();
     file_dialog.file_list.items.clear();
     assert_eq!(
-        file_dialog.activate_focused_entry(CM_FILE_OPEN),
+        file_dialog.activate_focused_entry(CommandId::FILE_OPEN),
         EventResult::ignored()
     );
 
@@ -15615,7 +15728,7 @@ fn file_dialog_list_activation_handles_empty_parent_and_file_entries() {
     }];
     file_dialog.file_list.items = vec!["../".to_string()];
     assert_eq!(
-        file_dialog.activate_focused_entry(CM_FILE_OPEN),
+        file_dialog.activate_focused_entry(CommandId::FILE_OPEN),
         EventResult::handled().with_focus(file_dialog.file_list.id())
     );
     assert_eq!(file_dialog.directory, root);
@@ -15629,8 +15742,8 @@ fn file_dialog_list_activation_handles_empty_parent_and_file_entries() {
     }];
     file_dialog.file_list.items = vec!["notes.txt".to_string()];
     assert_eq!(
-        file_dialog.activate_focused_entry(CM_FILE_OPEN),
-        EventResult::command(CM_FILE_OPEN)
+        file_dialog.activate_focused_entry(CommandId::FILE_OPEN),
+        EventResult::command(CommandId::FILE_OPEN)
             .with_focus(file_dialog.file_name.id())
             .with_record_history()
     );
@@ -15639,8 +15752,14 @@ fn file_dialog_list_activation_handles_empty_parent_and_file_entries() {
 
 #[test]
 fn file_dialog_keeps_list_focus_after_opening_directory_from_list() {
-    let mut file_dialog =
-        FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+    let mut file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OPEN_BUTTON,
+        1,
+    );
     file_dialog.directory = PathBuf::from("/tmp");
     file_dialog.file_entries = vec![
         FileDialogEntry {
@@ -15663,7 +15782,7 @@ fn file_dialog_keeps_list_focus_after_opening_directory_from_list() {
         .collect();
     file_dialog.file_list.focused_item = 1;
 
-    let result = file_dialog.activate_focused_entry(CM_FILE_OPEN);
+    let result = file_dialog.activate_focused_entry(CommandId::FILE_OPEN);
 
     assert_eq!(
         result,
@@ -15673,8 +15792,14 @@ fn file_dialog_keeps_list_focus_after_opening_directory_from_list() {
 
 #[test]
 fn file_dialog_double_click_on_directory_activates_it_like_enter() {
-    let mut file_dialog =
-        FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+    let mut file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OPEN_BUTTON,
+        1,
+    );
     file_dialog.directory = PathBuf::from("/tmp");
     file_dialog.file_entries = vec![
         FileDialogEntry {
@@ -15757,7 +15882,14 @@ fn file_dialog_list_selection_updates_filename_but_selected_path_stays_absolute(
     let file_path = current.join("report.txt");
     fs::write(&file_path, b"demo").expect("create file");
 
-    let mut file_dialog = FileDialog::new(WidgetId::new(1), "*", "Open", "~N~ame", FD_OK_BUTTON, 9);
+    let mut file_dialog = FileDialog::new(
+        WidgetId::new(1),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OK_BUTTON,
+        9,
+    );
     file_dialog.directory = current.clone();
     file_dialog.read_directory();
 
@@ -15788,12 +15920,18 @@ fn file_dialog_list_selection_updates_filename_but_selected_path_stays_absolute(
 
 #[test]
 fn file_dialog_cancel_button_returns_cancel_command() {
-    let mut file_dialog =
-        FileDialog::new(WidgetId::new(100), "*", "Open", "~N~ame", FD_OPEN_BUTTON, 1);
+    let mut file_dialog = FileDialog::new(
+        WidgetId::new(100),
+        "*",
+        "Open",
+        "~N~ame",
+        FileDialogOptions::OPEN_BUTTON,
+        1,
+    );
     let cancel_button = file_dialog
         .buttons
         .iter()
-        .find(|button| button.command() == CM_CANCEL)
+        .find(|button| button.command() == CommandId::CANCEL)
         .expect("cancel button")
         .id();
 
@@ -15805,7 +15943,7 @@ fn file_dialog_cancel_button_returns_cancel_command() {
         }),
     );
 
-    assert_eq!(result.command_id(), Some(CM_CANCEL));
+    assert_eq!(result.command_id(), Some(CommandId::CANCEL));
 }
 
 fn test_temp_directory(name: &str) -> PathBuf {
@@ -15829,7 +15967,7 @@ fn dir_list_box_loads_current_directory_and_visible_children() {
     fs::create_dir_all(current.join("alpha")).expect("create alpha");
     fs::create_dir_all(current.join("beta")).expect("create beta");
 
-    let mut dir_list = DirListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 29, 10));
+    let mut dir_list = DirectoryListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 29, 10));
     dir_list.set_directory(&current);
 
     assert_eq!(dir_list.selected_directory(), Some(current.clone()));
@@ -15871,7 +16009,7 @@ fn dir_list_box_navigation_subdirectory_hints_and_mouse_activation_are_stable() 
     fs::create_dir_all(&grandchild).expect("create grandchild");
 
     let mut dir_list =
-        DirListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 29, 10)).with_help_ctx(404);
+        DirectoryListBox::with_bounds(WidgetId::new(1), Rect::new(0, 0, 29, 10)).with_help_ctx(404);
     dir_list.set_directory(&current);
 
     assert_eq!(dir_list.bounds(), Rect::new(0, 0, 29, 10));
@@ -15953,19 +16091,19 @@ fn dir_list_box_navigation_subdirectory_hints_and_mouse_activation_are_stable() 
             Point::new(0, 0),
             clip,
         ),
-        EventResult::command(CM_CHANGE_DIR).with_focus(dir_list.id())
+        EventResult::command(CommandId::CHANGE_DIR).with_focus(dir_list.id())
     );
     assert!(dir_list.cancel_pointer_interaction(dir_list.id()));
 }
 
 #[test]
-fn ch_dir_dialog_internal_commands_and_input_resolution_are_stable() {
-    let root = test_temp_directory("chdir-dialog-command-contracts");
+fn change_directory_dialog_internal_commands_and_input_resolution_are_stable() {
+    let root = test_temp_directory("change_directory-dialog-command-contracts");
     let current = root.join("current");
     let child = current.join("child");
     fs::create_dir_all(&child).expect("create child");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(1), 9).with_directory(&current);
     let _ = dialog.dir_input.set_text_content("");
     assert_eq!(dialog.resolve_input_directory(), current);
 
@@ -15979,25 +16117,25 @@ fn ch_dir_dialog_internal_commands_and_input_resolution_are_stable() {
 
     dialog.dir_list.entries.clear();
     assert_eq!(
-        dialog.handle_internal_command(CM_CHANGE_DIR),
+        dialog.handle_internal_command(CommandId::CHANGE_DIR),
         EventResult::ignored()
     );
 
     dialog.set_directory(&current);
     assert!(dialog.dir_list.focus_directory(&child));
     assert_eq!(
-        dialog.handle_internal_command(CM_CHANGE_DIR),
+        dialog.handle_internal_command(CommandId::CHANGE_DIR),
         EventResult::handled().with_focus(dialog.dir_list.id())
     );
     assert_eq!(dialog.dir_list.current_directory, child);
 
     assert_eq!(
-        dialog.handle_internal_command(CM_OK),
-        EventResult::command(CM_OK).with_focus(dialog.dir_input.id())
+        dialog.handle_internal_command(CommandId::OK),
+        EventResult::command(CommandId::OK).with_focus(dialog.dir_input.id())
     );
     assert_eq!(
-        dialog.handle_internal_command(CM_CANCEL),
-        EventResult::command(CM_CANCEL).with_focus(dialog.dir_list.id())
+        dialog.handle_internal_command(CommandId::CANCEL),
+        EventResult::command(CommandId::CANCEL).with_focus(dialog.dir_list.id())
     );
     assert_eq!(
         dialog.handle_internal_command(CommandId::new(0xDEAD)),
@@ -16006,20 +16144,20 @@ fn ch_dir_dialog_internal_commands_and_input_resolution_are_stable() {
 
     let cwd = std::env::current_dir().expect("current dir");
     assert_eq!(
-        dialog.handle_internal_command(CM_REVERT),
+        dialog.handle_internal_command(CommandId::REVERT),
         EventResult::handled().with_focus(dialog.dir_list.id())
     );
     assert_eq!(dialog.dir_list.current_directory, cwd);
 }
 
 #[test]
-fn ch_dir_dialog_enter_on_tree_moves_into_selected_directory_and_keeps_list_focus() {
-    let root = test_temp_directory("chdir-dialog");
+fn change_directory_dialog_enter_on_tree_moves_into_selected_directory_and_keeps_list_focus() {
+    let root = test_temp_directory("change_directory-dialog");
     let current = root.join("current");
     let child = current.join("child");
     fs::create_dir_all(&child).expect("create child");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(1), 9).with_directory(&current);
     assert!(dialog.dir_list.focus_directory(&child));
 
     let result = dialog.route_event_to(
@@ -16042,13 +16180,13 @@ fn ch_dir_dialog_enter_on_tree_moves_into_selected_directory_and_keeps_list_focu
 }
 
 #[test]
-fn ch_dir_dialog_tree_right_enters_child_and_left_returns_to_parent() {
-    let root = test_temp_directory("chdir-dialog-arrows");
+fn change_directory_dialog_tree_right_enters_child_and_left_returns_to_parent() {
+    let root = test_temp_directory("change_directory-dialog-arrows");
     let current = root.join("current");
     let child = current.join("child");
     fs::create_dir_all(&child).expect("create child");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(1), 9).with_directory(&current);
     assert!(dialog.dir_list.focus_directory(&child));
 
     let enter_child = dialog.route_event_to(
@@ -16081,13 +16219,13 @@ fn ch_dir_dialog_tree_right_enters_child_and_left_returns_to_parent() {
 }
 
 #[test]
-fn ch_dir_dialog_enter_on_input_moves_focus_to_tree_and_updates_directory() {
-    let root = test_temp_directory("chdir-dialog-input");
+fn change_directory_dialog_enter_on_input_moves_focus_to_tree_and_updates_directory() {
+    let root = test_temp_directory("change_directory-dialog-input");
     let current = root.join("current");
     let child = current.join("child");
     fs::create_dir_all(&child).expect("create child");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(1), 9).with_directory(&current);
     let _ = dialog
         .dir_input
         .set_text_content(child.to_string_lossy().to_string());
@@ -16108,15 +16246,15 @@ fn ch_dir_dialog_enter_on_input_moves_focus_to_tree_and_updates_directory() {
 }
 
 #[test]
-fn ch_dir_dialog_tree_selection_updates_input_text() {
-    let root = test_temp_directory("chdir-dialog-selection");
+fn change_directory_dialog_tree_selection_updates_input_text() {
+    let root = test_temp_directory("change_directory-dialog-selection");
     let current = root.join("current");
     let alpha = current.join("alpha");
     let beta = current.join("beta");
     fs::create_dir_all(&alpha).expect("create alpha");
     fs::create_dir_all(&beta).expect("create beta");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(1), 9).with_directory(&current);
     let beta_index = dialog
         .dir_list
         .entries
@@ -16144,12 +16282,12 @@ fn ch_dir_dialog_tree_selection_updates_input_text() {
 }
 
 #[test]
-fn ch_dir_dialog_invalid_input_vetoes_ok_and_reports_feedback() {
-    let root = test_temp_directory("chdir-dialog-invalid-input");
+fn change_directory_dialog_invalid_input_vetoes_ok_and_reports_feedback() {
+    let root = test_temp_directory("change_directory-dialog-invalid-input");
     let current = root.join("current");
     fs::create_dir_all(&current).expect("create current");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(1), 9).with_directory(&current);
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(1), 9).with_directory(&current);
     let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
     let missing = current.join("missing");
     let _ = dialog
@@ -16157,7 +16295,7 @@ fn ch_dir_dialog_invalid_input_vetoes_ok_and_reports_feedback() {
         .set_text_content(missing.to_string_lossy().to_string());
 
     assert_eq!(
-        dialog.command_enabled_for(ok_button, CM_OK, false),
+        dialog.command_enabled_for(ok_button, CommandId::OK, false),
         Some(false)
     );
     let result = dialog.route_event_to(
@@ -16184,12 +16322,12 @@ fn ch_dir_dialog_invalid_input_vetoes_ok_and_reports_feedback() {
 }
 
 #[test]
-fn ch_dir_dialog_mnemonics_hit_testing_and_roles_track_focus() {
-    let root = test_temp_directory("chdir-dialog-focus-contracts");
+fn change_directory_dialog_mnemonics_hit_testing_and_roles_track_focus() {
+    let root = test_temp_directory("change_directory-dialog-focus-contracts");
     let current = root.join("current");
     fs::create_dir_all(&current).expect("create current");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(10), 9)
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(10), 9)
         .with_directory(&current)
         .with_help_ctx(404);
     let clip = Rect::new(0, 0, 80, 30);
@@ -16239,22 +16377,25 @@ fn ch_dir_dialog_mnemonics_hit_testing_and_roles_track_focus() {
     assert!(focusable.contains(&dialog.dir_list.id()));
 
     let ok_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
-    assert_eq!(dialog.command_for(ok_button), Some(CM_OK));
+    assert_eq!(dialog.command_for(ok_button), Some(CommandId::OK));
     assert_eq!(dialog.role_for(ok_button), Some(ButtonRole::Default));
     assert_eq!(
-        dialog.command_enabled_for(ok_button, CM_OK, false),
+        dialog.command_enabled_for(ok_button, CommandId::OK, false),
         Some(true)
     );
 
     dialog.apply_focus_change(Some(dialog.dir_input.id()), Some(dialog.dir_list.id()));
-    let chdir_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
-    assert_eq!(dialog.command_for(chdir_button), Some(CM_CHANGE_DIR));
+    let change_directory_button = dialog.find_button_by_role(ButtonRole::Default).unwrap();
     assert_eq!(
-        dialog.command_enabled_for(chdir_button, CM_CHANGE_DIR, false),
+        dialog.command_for(change_directory_button),
+        Some(CommandId::CHANGE_DIR)
+    );
+    assert_eq!(
+        dialog.command_enabled_for(change_directory_button, CommandId::CHANGE_DIR, false),
         Some(true)
     );
     assert_eq!(
-        dialog.command_enabled_for(chdir_button, CM_REVERT, false),
+        dialog.command_enabled_for(change_directory_button, CommandId::REVERT, false),
         Some(true)
     );
     assert!(dialog.contains_focus(Some(dialog.dir_list.id())));
@@ -16262,12 +16403,12 @@ fn ch_dir_dialog_mnemonics_hit_testing_and_roles_track_focus() {
 }
 
 #[test]
-fn ch_dir_dialog_command_cursor_and_pointer_contracts_are_stable() {
-    let root = test_temp_directory("chdir-dialog-routing-contracts");
+fn change_directory_dialog_command_cursor_and_pointer_contracts_are_stable() {
+    let root = test_temp_directory("change_directory-dialog-routing-contracts");
     let current = root.join("current");
     fs::create_dir_all(&current).expect("create current");
 
-    let mut dialog = ChDirDialog::new(WidgetId::new(10), 9)
+    let mut dialog = ChangeDirectoryDialog::new(WidgetId::new(10), 9)
         .with_directory(&current)
         .with_palette_family(PaletteFamily::Secondary);
     let clip = Rect::new(0, 0, 80, 30);
@@ -16284,7 +16425,7 @@ fn ch_dir_dialog_command_cursor_and_pointer_contracts_are_stable() {
         None
     );
     assert_eq!(
-        dialog.command_enabled_for(WidgetId::new(999), CM_OK, false),
+        dialog.command_enabled_for(WidgetId::new(999), CommandId::OK, false),
         None
     );
 
@@ -16293,7 +16434,7 @@ fn ch_dir_dialog_command_cursor_and_pointer_contracts_are_stable() {
         .dir_input
         .set_text_content(missing.to_string_lossy().to_string());
     assert_eq!(
-        dialog.command_enabled_for(ok_button, CM_OK, false),
+        dialog.command_enabled_for(ok_button, CommandId::OK, false),
         Some(false)
     );
 
@@ -16302,12 +16443,12 @@ fn ch_dir_dialog_command_cursor_and_pointer_contracts_are_stable() {
         .set_text_content(current.to_string_lossy().to_string());
     let mut clipboard = Some("ignored".to_string());
     assert_eq!(
-        dialog.route_command_to(ok_button, CM_FILE_OPEN, &mut clipboard),
+        dialog.route_command_to(ok_button, CommandId::FILE_OPEN, &mut clipboard),
         EventResult::ignored()
     );
     assert_eq!(
-        dialog.route_command_to(ok_button, CM_OK, &mut clipboard),
-        EventResult::command(CM_OK).with_focus(dialog.dir_input.id())
+        dialog.route_command_to(ok_button, CommandId::OK, &mut clipboard),
+        EventResult::command(CommandId::OK).with_focus(dialog.dir_input.id())
     );
     assert_eq!(clipboard, Some("ignored".to_string()));
 
@@ -16329,7 +16470,7 @@ fn ch_dir_dialog_command_cursor_and_pointer_contracts_are_stable() {
                 modifiers: Modifiers::default(),
             }),
         ),
-        EventResult::command(CM_CANCEL)
+        EventResult::command(CommandId::CANCEL)
     );
 
     dialog.dir_list.last_clicked_item = Some(0);
@@ -16356,27 +16497,27 @@ fn ch_dir_dialog_command_cursor_and_pointer_contracts_are_stable() {
 }
 
 #[test]
-fn edit_ch_dir_dialog_builder_lowers_to_configured_chdir_dialog() {
-    let root = test_temp_directory("edit-chdir-dialog-builder");
+fn edit_change_directory_dialog_builder_lowers_to_configured_change_directory_dialog() {
+    let root = test_temp_directory("edit-change_directory-dialog-builder");
     let current = root.join("current");
     fs::create_dir_all(&current).expect("create current");
 
-    let node: WidgetNode = EditChDirDialog::new(WidgetId::new(30), 12)
+    let node: WidgetNode = EditableChangeDirectoryDialog::new(WidgetId::new(30), 12)
         .with_directory(&current)
         .with_help_ctx(505)
         .with_captions(
-            ChDirDialogCaptions::default()
+            ChangeDirectoryDialogCaptions::default()
                 .with_directory_name("~P~ath")
                 .with_directory_tree("~T~ree")
                 .with_ok("~U~se")
-                .with_chdir("~O~pen")
+                .with_change_directory("~O~pen")
                 .with_revert("~R~eset"),
         )
         .with_title("Edit Directory")
         .into();
 
-    let WidgetNode::ChDirDialog(dialog) = node else {
-        panic!("expected chdir dialog");
+    let WidgetNode::ChangeDirectoryDialog(dialog) = node else {
+        panic!("expected change_directory dialog");
     };
 
     assert_eq!(dialog.title(), "Edit Directory");
@@ -16387,7 +16528,7 @@ fn edit_ch_dir_dialog_builder_lowers_to_configured_chdir_dialog() {
         dialog
             .buttons
             .iter()
-            .find(|button| button.command() == CM_OK)
+            .find(|button| button.command() == CommandId::OK)
             .map(Button::label),
         Some("~U~se")
     );
@@ -16793,7 +16934,12 @@ fn root_updates_button_label_by_widget_id() {
     let mut root = Root::new(Rect::new(0, 0, 20, 6));
     root.push_child(
         Dialog::new(WidgetId::new(1), "Dialog", Rect::new(1, 1, 16, 4)).with_child(
-            Button::with_bounds(WidgetId::new(2), Rect::new(3, 1, 10, 2), "~N~ext >", CM_OK),
+            Button::with_bounds(
+                WidgetId::new(2),
+                Rect::new(3, 1, 10, 2),
+                "~N~ext >",
+                CommandId::OK,
+            ),
         ),
     );
 
@@ -16826,21 +16972,26 @@ fn tab_active_page_forwards_commands_hotkeys_feedback_and_cursor() {
                         .with_text("abc"),
                 )
                 .with_child(
-                    Button::with_bounds(WidgetId::new(12), Rect::new(1, 4, 8, 1), "~O~K", CM_OK)
-                        .with_role(ButtonRole::Default),
+                    Button::with_bounds(
+                        WidgetId::new(12),
+                        Rect::new(1, 4, 8, 1),
+                        "~O~K",
+                        CommandId::OK,
+                    )
+                    .with_role(ButtonRole::Default),
                 ),
             TabPage::new("~O~ptions").with_child(Button::with_bounds(
                 WidgetId::new(22),
                 Rect::new(1, 1, 8, 1),
                 "~A~pply",
-                CM_EDIT,
+                CommandId::EDIT,
             )),
         ],
     )
     .with_help_ctx(77);
     let clip = Rect::new(0, 0, 60, 12);
 
-    assert_eq!(tab.command_for(WidgetId::new(12)), Some(CM_OK));
+    assert_eq!(tab.command_for(WidgetId::new(12)), Some(CommandId::OK));
     assert_eq!(tab.command_for(WidgetId::new(22)), None);
     assert_eq!(
         tab.button_hotkey_target(KeyEvent {
@@ -16897,7 +17048,7 @@ fn tab_active_page_forwards_commands_hotkeys_feedback_and_cursor() {
             .with_focus(WidgetId::new(22))
             .with_damage(WidgetId::new(1))
     );
-    assert_eq!(tab.command_for(WidgetId::new(22)), Some(CM_EDIT));
+    assert_eq!(tab.command_for(WidgetId::new(22)), Some(CommandId::EDIT));
     assert_eq!(tab.command_for(WidgetId::new(12)), None);
 }
 
@@ -17014,8 +17165,13 @@ fn switching_to_passive_tab_keeps_focus_in_same_dialog() {
                 ],
             ))
             .with_child(
-                Button::with_bounds(WidgetId::new(11), Rect::new(27, 10, 10, 2), "~O~K", CM_OK)
-                    .with_role(ButtonRole::Default),
+                Button::with_bounds(
+                    WidgetId::new(11),
+                    Rect::new(27, 10, 10, 2),
+                    "~O~K",
+                    CommandId::OK,
+                )
+                .with_role(ButtonRole::Default),
             ),
     );
 

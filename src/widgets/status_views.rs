@@ -1,13 +1,11 @@
 use crate::core::{Cell, CommandId, ControlThemeSet, Point, Rect, Style, Surface, Theme};
 
-use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId, WidgetNode};
+use super::{HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, WidgetNode};
 
 /// An updateable status text view.
 ///
-/// FV's `TStatus` descends from `TParamText` and is meant to be updated by an
-/// external activity. The Rust port keeps that same "passive status view"
-/// spirit, but uses direct setter APIs instead of pointer-based parameter
-/// blocks.
+/// External activity updates it through direct setters; it remains passive and
+/// non-focusable during event routing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusText {
     id: WidgetId,
@@ -30,7 +28,7 @@ impl StatusText {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             update_command,
             text: text.into(),
             style: Themed::new(theme.desktop_controls.gauge.normal_style),
@@ -81,9 +79,9 @@ impl StatusText {
     }
 
     pub(super) fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
-        // FV status views do not use ordinary static-text colors. They map
+        // FVision status views do not use ordinary static-text colors. They map
         // through the owner's status palette, which in our theme model lives
-        // next to the gauge family because both descend from `TStatus`.
+        // next to the gauge family because both are status-oriented controls.
         self.style.apply_theme(controls.gauge.normal_style);
     }
 
@@ -118,9 +116,9 @@ impl StatusText {
 
 /// A desktop/application flavored status text view.
 ///
-/// In FV, `TAppStatus` exists mainly to pick up the application palette
-/// instead of dialog/window colors. In the Rust port the desktop owner already
-/// provides that palette, so this wrapper is intentionally thin and semantic.
+/// It picks up the application palette instead of dialog/window colors. The
+/// desktop owner already provides that palette, so this wrapper is deliberately
+/// thin and semantic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppStatusText {
     inner: StatusText,
@@ -174,9 +172,8 @@ impl From<AppStatusText> for WidgetNode {
 
 /// A simple digital clock view.
 ///
-/// FV's `TClockView` is a lightweight gadget that redraws a local time string.
-/// The Rust port keeps it passive and non-focusable for now. It computes the
-/// current time during drawing, so it updates whenever the application redraws.
+/// It is passive and non-focusable, and computes the current local time during
+/// drawing so it updates whenever the application redraws.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClockView {
     id: WidgetId,
@@ -192,7 +189,7 @@ impl ClockView {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             style: Themed::new(theme.desktop_controls.gauge.other_style),
         }
     }
@@ -223,7 +220,7 @@ impl ClockView {
     }
 
     pub(super) fn apply_control_theme(&mut self, controls: &ControlThemeSet) {
-        // `TClockView` uses the owner's secondary color slot in Pascal.
+        // Clock text uses the owner's secondary gauge role.
         self.style.apply_theme(controls.gauge.other_style);
     }
 

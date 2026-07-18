@@ -1,4 +1,4 @@
-//! `fvision` is a portable text UI toolkit inspired by Free Vision.
+//! `fvision` is an independently implemented portable text UI toolkit.
 //!
 //! The crate is intentionally starting as a single library crate with internal
 //! module boundaries. This keeps the public integration story simple for
@@ -30,8 +30,8 @@
 //!
 //! # Themes
 //!
-//! FVision provides exactly three built-in visual modes: classic Turbo Vision
-//! color with [`Theme::color`], TP6-style structural monochrome with
+//! FVision provides exactly three built-in visual modes: high-contrast classic
+//! color with [`Theme::classic`], structural monochrome with
 //! [`Theme::monochrome`], and modern dark mode with [`Theme::dark`]. Applications
 //! can copy any preset and override its public role fields to create a custom
 //! theme. One-bit-oriented outputs should start from the monochrome preset so
@@ -47,7 +47,7 @@
 //!
 //! This means a client can:
 //! - use the built-in ANSI/VT terminal drivers for ordinary console programs
-//! - plug in an emulator that draws an FV screen into a GUI window
+//! - plug in an emulator that draws an FVision screen into a GUI window
 //! - map the same UI onto an embedded character display and a few buttons
 //! - bypass terminal detection entirely with custom [`InputDriver`] /
 //!   [`OutputDriver`] implementations
@@ -82,8 +82,8 @@
 //! Convenience helper flows like [`Application::message_box`],
 //! [`Application::input_box`], [`Application::timed_message_box`],
 //! [`Application::file_dialog`], [`Application::list_dialog`],
-//! [`Application::save_as`], and [`Application::select_dir`] mirror the
-//! classic FV modal helpers on top of the retained tree.
+//! [`Application::save_as`], and [`Application::select_dir`] provide standard
+//! modal helpers on top of the retained tree.
 //!
 //! # Example
 //!
@@ -475,7 +475,7 @@ pub mod prelude {
     }
 
     pub use crate::app::{
-        Application, ChDirDialogResult, ColorDialogResult, CommandPaletteDispatchResult,
+        Application, ChangeDirectoryDialogResult, ColorDialogResult, CommandPaletteDispatchResult,
         CommandPaletteRequest, CommandPaletteResult, CommandPaletteSource, EditColorsResult,
         FileDialogResult, InputBoxResult, InsertSpecialCharacterResult, ListDialogResult,
         ListDialogState, MessageBoxResult, PushUiRequest, SaveAsCaptions, SaveAsResult,
@@ -512,32 +512,27 @@ pub mod prelude {
     };
     pub use crate::widgets::{
         ActionRegistry, AppStatusText, ArrowGauge, BarGauge, BorderBox, BorderBoxBorder,
-        BrowseButton, BrowseInputLine, Button, ButtonRole, ChDirDialog, ChDirDialogCaptions,
-        CheckBoxes, ClockView, ColorDialog, ColorDialogCaptions, ColorGroupList, ColoredText,
-        CommandAction, CommandCheckBoxes, CommandIcon, CommandPalette, CommandPaletteCaptions,
-        CommandPaletteEntry, CommandPaletteOptions, CommandRadioButtons, Dialog, DirListBox,
-        DropDown, EditChDirDialog, EditListBox, EditWindow, Editor, EditorTabInput,
-        FD_CLEAR_BUTTON, FD_HELP_BUTTON, FD_NO_LOAD_DIR, FD_OK_BUTTON, FD_OPEN_BUTTON,
-        FD_REPLACE_BUTTON, Feedback, FeedbackLevel, FileDialog, FileDialogCaptions,
-        FileDialogOptions, FileEditor, FileInfoPane, FilterInput, FilterValidator, Gauge,
-        HC_NO_CONTEXT, HelpContext, History, HistoryId, HistoryViewer, HistoryWindow, Indicator,
-        InputBox, InputBoxCaptions, InputLine, InputLong, InputValidator, LD_ALL_BUTTONS,
-        LD_DELETE, LD_EDIT, LD_HELP, LD_NEW, LD_NEW_EDIT_DELETE, LD_NO_SCROLLBAR, Label, ListBox,
-        ListDialog, ListDialogCaptions, ListDialogOptions, ListDlg, MF_CANCEL_BUTTON,
-        MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_OK_CANCEL,
-        MF_WARNING, MF_YES_BUTTON, MF_YES_NO_CANCEL, MenuBar, MenuItem, MenuPathItem, MessageBox,
-        MessageBoxCaptions, MessageBoxOptions, ModalInputLine, ModalShortcutPolicy,
-        MultiCheckBoxes, ParamText, ParamTextArg, PercentGauge, PictureValidator, ProgressBar,
-        RadioButtons, RangeValidator, Root, RustLikeSyntaxHighlighter, SD_ALL_BUTTONS,
-        SD_CANCEL_BUTTON, SD_PAUSE_BUTTON, SD_RESUME_BUTTON, ScrollArea, ScrollBarOrientation,
-        Scroller, SpecialCharDialog, SpecialCharDialogCaptions, SpinnerGauge,
-        StandardScrollBarOptions, StaticText, StatusDef, StatusDialog, StatusDialogCaptions,
-        StatusDialogFlags, StatusItem, StatusLine, StatusMessageDialog, StatusText,
-        StringLookupValidator, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens,
-        SyntaxRole, SyntaxScope, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxStyle,
-        SyntaxTheme, SyntaxTokenSpan, Tab, TabPage, TabRenderMode, TimedDialog, TimedDialogText,
-        TimedMessageBox, TreeView, TreeViewNode, ValidationResult, WidgetId, WidgetNode, Window,
-        WindowListEntry,
+        BrowseButton, BrowseInputLine, Button, ButtonRole, ChangeDirectoryDialog,
+        ChangeDirectoryDialogCaptions, CheckBoxes, ClockView, ColorDialog, ColorDialogCaptions,
+        ColorGroupList, ColoredText, CommandAction, CommandCheckBoxes, CommandIcon, CommandPalette,
+        CommandPaletteCaptions, CommandPaletteEntry, CommandPaletteOptions, CommandRadioButtons,
+        Dialog, DirectoryListBox, DropDown, EditWindow, EditableChangeDirectoryDialog,
+        EditableListBox, Editor, EditorTabInput, Feedback, FeedbackLevel, FileDialog,
+        FileDialogCaptions, FileDialogOptions, FileEditor, FileInfoPane, FilterInput,
+        FilterValidator, Gauge, HelpContext, History, HistoryId, HistoryViewer, HistoryWindow,
+        Indicator, InputBox, InputBoxCaptions, InputLine, InputValidator, IntegerInput, Label,
+        ListBox, ListDialog, ListDialogCaptions, ListDialogOptions, MenuBar, MenuItem,
+        MenuPathItem, MessageBox, MessageBoxCaptions, MessageBoxOptions, ModalInputLine,
+        ModalShortcutPolicy, MultiCheckBoxes, NO_HELP_CONTEXT, ParamText, ParamTextArg,
+        PercentGauge, PictureValidator, ProgressBar, RadioButtons, RangeValidator, Root,
+        RustLikeSyntaxHighlighter, ScrollArea, ScrollBarOrientation, Scroller, SpecialCharDialog,
+        SpecialCharDialogCaptions, SpinnerGauge, StandardScrollBarOptions, StaticText, StatusDef,
+        StatusDialog, StatusDialogCaptions, StatusDialogFlags, StatusItem, StatusLine,
+        StatusMessageDialog, StatusText, StringLookupValidator, SyntaxAccent, SyntaxColorHint,
+        SyntaxHighlighter, SyntaxLineTokens, SyntaxRole, SyntaxScope, SyntaxScopeStyle,
+        SyntaxScopeStyleRule, SyntaxState, SyntaxStyle, SyntaxTheme, SyntaxTokenSpan, Tab, TabPage,
+        TabRenderMode, TimedDialog, TimedDialogText, TimedMessageBox, TreeView, TreeViewNode,
+        ValidationResult, WidgetId, WidgetNode, Window, WindowListEntry,
     };
 
     /// Broad convenience prelude for examples, prototypes, and small apps.
@@ -555,10 +550,9 @@ pub mod prelude {
 
 pub use app::Application;
 pub use core::{
-    CM_CANCEL, CM_FILTER_CHANGED, CM_HELP, CM_OK, CM_OPEN, CM_QUIT, CM_SAVE, CM_SAVE_AS, Cell,
-    Color, ColorTable16, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent,
-    PaletteFamily, Point, Rect, RustLikeSyntaxHighlighter, Size, Style, Surface, SyntaxAccent,
-    SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole, SyntaxScope,
+    Cell, Color, ColorTable16, CommandId, Event, KeyCode, KeyEvent, Modifiers, MouseButton,
+    MouseEvent, PaletteFamily, Point, Rect, RustLikeSyntaxHighlighter, Size, Style, Surface,
+    SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole, SyntaxScope,
     SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxStyle, SyntaxTheme, SyntaxTokenSpan,
     Theme, ThemeMode,
 };
@@ -591,5 +585,41 @@ mod release_metadata_tests {
         assert!(commercial_notice.contains("AMEBA Technologies GmbH & Co. KG"));
         assert!(commercial_notice.contains("GPL-3.0-only"));
         assert!(commercial_notice.contains("separate written agreement"));
+    }
+}
+
+#[cfg(test)]
+mod canonical_public_api_tests {
+    use crate::prelude::{
+        ChangeDirectoryDialog, ChangeDirectoryDialogCaptions, ChangeDirectoryDialogResult,
+        DirectoryListBox, EditableChangeDirectoryDialog, EditableListBox, IntegerInput, ListDialog,
+        ListDialogOptions, Theme, ThemeMode, WidgetId, WidgetNode,
+    };
+
+    fn accepts_widget<T: Into<WidgetNode>>() {}
+
+    #[test]
+    fn canonical_controls_and_theme_are_available_from_the_prelude() {
+        accepts_widget::<ListDialog>();
+        accepts_widget::<IntegerInput>();
+        accepts_widget::<EditableListBox>();
+        accepts_widget::<ChangeDirectoryDialog>();
+        accepts_widget::<EditableChangeDirectoryDialog>();
+
+        let _ = ListDialog::new(
+            WidgetId::new(1),
+            "List",
+            "Items",
+            ["one"],
+            ListDialogOptions::empty(),
+        );
+        let _ = IntegerInput::new(WidgetId::new(2), 8, -10, 10);
+        let _ = EditableListBox::new(WidgetId::new(3), ["one"]);
+        let _ = ChangeDirectoryDialog::new(WidgetId::new(4), 1)
+            .with_captions(ChangeDirectoryDialogCaptions::default());
+        let _ = DirectoryListBox::new(WidgetId::new(5));
+        let _ = std::mem::size_of::<ChangeDirectoryDialogResult>();
+
+        assert_eq!(Theme::classic().mode, ThemeMode::Classic);
     }
 }

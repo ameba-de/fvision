@@ -4,7 +4,7 @@ use crate::core::{
 };
 
 use super::{
-    EventResult, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, draw_menu_text, marked_text_width,
+    EventResult, HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, draw_menu_text, marked_text_width,
     text_mnemonic,
 };
 
@@ -14,9 +14,9 @@ struct ClusterItem {
     enabled: bool,
 }
 
-/// Shared layout and state for the `TCluster` family.
+/// Shared layout and state for grouped choice controls.
 ///
-/// FV's radio and checkbox controls all use the same multi-column item grid,
+/// FVision's radio and checkbox controls all use the same multi-column item grid,
 /// keyboard navigation, and hotkey lookup rules. Keeping that behavior in one
 /// place now avoids re-implementing the same edge cases for each concrete
 /// control later.
@@ -52,7 +52,7 @@ impl ClusterState {
         let mut state = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             items,
             selected: 0,
             pressed_item: None,
@@ -384,7 +384,7 @@ impl ClusterState {
     }
 }
 
-/// A one-of-many option group modeled after FV's `TRadioButtons`.
+/// A one-of-many option group.
 ///
 /// Radio buttons are the first concrete member of the cluster family. They
 /// intentionally reuse the shared cluster grid so later checkboxes and
@@ -600,9 +600,9 @@ impl RadioButtons {
     }
 }
 
-/// A many-of-many option group modeled after FV's `TCheckBoxes`.
+/// A many-of-many option group.
 ///
-/// Free Vision stores checkbox state as a bit mask. Keeping that shape here
+/// FVision stores checkbox state as a bit mask. Keeping that shape here
 /// makes later data exchange and command-surface work much more predictable
 /// than hiding the selection inside an unrelated collection type.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -889,9 +889,9 @@ impl CheckBoxes {
     }
 }
 
-/// A multi-state checkbox group modeled after FV's `TMultiCheckBoxes`.
+/// A multi-state checkbox group.
 ///
-/// Each item owns a small state field inside one packed `u32` value. FV
+/// Each item owns a small state field inside one packed `u32` value. FVision
 /// cycles these states downward through a marker table, so this widget keeps
 /// the same packed representation instead of flattening it into separate
 /// booleans.

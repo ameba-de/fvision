@@ -1,14 +1,13 @@
 //! Standard message and input dialog builders.
 
 use crate::core::{
-    AxisConstraints, AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_NO, CM_OK, CM_YES, CommandId,
-    LayoutChildOptions, LayoutInsets, PaletteFamily, Rect, SizeConstraints,
+    AxisConstraints, AxisSizePolicy, AxisSizeTarget, CommandId, LayoutChildOptions, LayoutInsets,
+    PaletteFamily, Rect, SizeConstraints,
 };
 
 use super::{
-    BorderBox, Button, ButtonRole, Dialog, HelpContext, InputLine, Label, MF_CANCEL_BUTTON,
-    MF_CONFIRMATION, MF_ERROR, MF_INFORMATION, MF_NO_BUTTON, MF_OK_BUTTON, MF_YES_BUTTON,
-    MessageBoxOptions, StaticText, WidgetId, WidgetNode,
+    BorderBox, Button, ButtonRole, Dialog, HelpContext, InputLine, Label, MessageBoxOptions,
+    StaticText, WidgetId, WidgetNode,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,9 +88,9 @@ impl MessageBoxCaptions {
 
     pub(super) fn title_for(&self, options: MessageBoxOptions) -> &str {
         match options.bits() & 0x0003 {
-            bits if bits == MF_ERROR.bits() => &self.error_title,
-            bits if bits == MF_INFORMATION.bits() => &self.information_title,
-            bits if bits == MF_CONFIRMATION.bits() => &self.confirmation_title,
+            bits if bits == MessageBoxOptions::ERROR.bits() => &self.error_title,
+            bits if bits == MessageBoxOptions::INFORMATION.bits() => &self.information_title,
+            bits if bits == MessageBoxOptions::CONFIRMATION.bits() => &self.confirmation_title,
             _ => &self.warning_title,
         }
     }
@@ -102,22 +101,26 @@ pub(super) fn message_box_buttons(
     captions: &MessageBoxCaptions,
 ) -> Vec<(String, CommandId, ButtonRole)> {
     let mut buttons = Vec::new();
-    if (options & MF_YES_BUTTON) != 0 {
-        buttons.push((captions.yes.clone(), CM_YES, ButtonRole::Normal));
+    if (options & MessageBoxOptions::YES_BUTTON) != 0 {
+        buttons.push((captions.yes.clone(), CommandId::YES, ButtonRole::Normal));
     }
-    if (options & MF_NO_BUTTON) != 0 {
-        buttons.push((captions.no.clone(), CM_NO, ButtonRole::Normal));
+    if (options & MessageBoxOptions::NO_BUTTON) != 0 {
+        buttons.push((captions.no.clone(), CommandId::NO, ButtonRole::Normal));
     }
-    if (options & MF_OK_BUTTON) != 0 {
-        buttons.push((captions.ok.clone(), CM_OK, ButtonRole::Normal));
+    if (options & MessageBoxOptions::OK_BUTTON) != 0 {
+        buttons.push((captions.ok.clone(), CommandId::OK, ButtonRole::Normal));
     }
-    if (options & MF_CANCEL_BUTTON) != 0 {
-        buttons.push((captions.cancel.clone(), CM_CANCEL, ButtonRole::Cancel));
+    if (options & MessageBoxOptions::CANCEL_BUTTON) != 0 {
+        buttons.push((
+            captions.cancel.clone(),
+            CommandId::CANCEL,
+            ButtonRole::Cancel,
+        ));
     }
     buttons
 }
 
-/// A builder-style wrapper for FV's standard `MessageBox` dialogs.
+/// A builder-style wrapper for FVision's standard `MessageBox` dialogs.
 ///
 /// Rust keeps this as a dialog wrapper rather than a global function so
 /// applications can insert it into the retained tree using the same modal
@@ -174,9 +177,8 @@ impl MessageBox {
         ));
 
         let buttons = message_box_buttons(options, &captions);
-        // Child coordinates are relative to the inner dialog content area, so
-        // the FV helper row must sit one line higher than the raw Pascal
-        // `Size.Y - 3` formula to keep the full button body and shadow visible.
+        // Child coordinates are relative to the inner dialog content area. The
+        // row leaves enough room for the complete button body and shadow.
         let mut row = BorderBox::row(id.child(101)).with_spacing(2);
         row.push_weighted_spacer(id.child(102), 0, 1);
         let mut button_ids = Vec::with_capacity(buttons.len());
@@ -237,10 +239,10 @@ impl MessageBox {
         self.dialog = self.dialog.with_title(captions.title_for(self.options));
         for (id, command) in &self.button_ids {
             let label = match *command {
-                CM_YES => &captions.yes,
-                CM_NO => &captions.no,
-                CM_OK => &captions.ok,
-                CM_CANCEL => &captions.cancel,
+                CommandId::YES => &captions.yes,
+                CommandId::NO => &captions.no,
+                CommandId::OK => &captions.ok,
+                CommandId::CANCEL => &captions.cancel,
                 _ => continue,
             };
             for child in &mut self.dialog.window.children {
@@ -277,10 +279,10 @@ impl From<MessageBox> for WidgetNode {
     }
 }
 
-/// A builder-style wrapper for FV's standard `InputBox` helper.
+/// A builder-style wrapper for FVision's standard `InputBox` helper.
 ///
-/// This keeps the Pascal "quick prompt dialog" convenience while still using
-/// the ordinary `Dialog`, `InputLine`, and `Button` widgets underneath.
+/// It provides a concise prompt flow using ordinary [`Dialog`], [`InputLine`],
+/// and [`Button`] widgets underneath.
 #[derive(Debug, Clone)]
 pub struct InputBox {
     dialog: Dialog,
@@ -384,15 +386,20 @@ impl InputBox {
         let mut button_row = BorderBox::row(id.child(102)).with_spacing(2);
         button_row.push_weighted_spacer(id.child(103), 0, 1);
         button_row.push_child(
-            Button::with_bounds(ok_id, Rect::new(0, 0, 10, 2), captions.ok.clone(), CM_OK)
-                .default(),
+            Button::with_bounds(
+                ok_id,
+                Rect::new(0, 0, 10, 2),
+                captions.ok.clone(),
+                CommandId::OK,
+            )
+            .default(),
         );
         button_row.push_child(
             Button::with_bounds(
                 cancel_id,
                 Rect::new(0, 0, 10, 2),
                 captions.cancel.clone(),
-                CM_CANCEL,
+                CommandId::CANCEL,
             )
             .cancel(),
         );

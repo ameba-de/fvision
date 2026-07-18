@@ -3,14 +3,14 @@
 use std::sync::OnceLock;
 
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_OK, Cell, CommandId, ControlThemeContext,
-    ControlThemeSet, Event, KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily,
-    Point, Rect, Size, Style, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    KeyCode, KeyEvent, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style,
+    Surface, Theme,
 };
 
 use super::{
-    Button, ButtonRole, Feedback, HC_NO_CONTEXT, HelpContext, ListBox, Tab, TabPage, TabRenderMode,
-    WidgetId, Window,
+    Button, ButtonRole, Feedback, HelpContext, ListBox, NO_HELP_CONTEXT, Tab, TabPage,
+    TabRenderMode, WidgetId, Window,
     buttons::{draw_button_group, set_button_label},
     events::EventResult,
     scrollbar::{StandardScrollBar, StandardScrollBarOptions},
@@ -434,7 +434,7 @@ impl EmojiGrid {
         let mut grid = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             entries: Vec::new(),
             selected: 0,
             top_row: 0,
@@ -884,7 +884,7 @@ impl SpecialCharDialog {
 
         let mut dialog = Self {
             window,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             palette_family: PaletteFamily::Primary,
             tab: Tab::new(
                 WidgetId::new(id.0 + Self::TAB_OFFSET),
@@ -979,8 +979,8 @@ impl SpecialCharDialog {
             page.title = captions.emoji_tab.clone();
             page.shortcut = text_mnemonic(&page.title);
         }
-        set_button_label(&mut self.buttons, CM_OK, &captions.insert);
-        set_button_label(&mut self.buttons, CM_CANCEL, &captions.cancel);
+        set_button_label(&mut self.buttons, CommandId::OK, &captions.insert);
+        set_button_label(&mut self.buttons, CommandId::CANCEL, &captions.cancel);
         self.captions = captions;
         self
     }
@@ -1524,7 +1524,7 @@ impl SpecialCharDialog {
                 let result = self.route_event_to_target(target, event);
                 self.sync_selection_side_effects(target);
                 if result.is_handled() {
-                    return EventResult::command(CM_OK);
+                    return EventResult::command(CommandId::OK);
                 }
                 if let Some(default_button) = self.find_button_by_role(ButtonRole::Default)
                     && let Some(command) = self.command_for(default_button)
@@ -1583,7 +1583,7 @@ impl SpecialCharDialog {
             .iter()
             .find(|button| button.command() == command)
             .map(|_| match command {
-                CM_OK => self.current_selection().is_some(),
+                CommandId::OK => self.current_selection().is_some(),
                 _ => true,
             })
     }
@@ -1638,7 +1638,7 @@ impl SpecialCharDialog {
                 self.arrange_controls();
             }
             if close_activated {
-                return EventResult::command(CM_CANCEL);
+                return EventResult::command(CommandId::CANCEL);
             }
             return result;
         }
@@ -1807,8 +1807,18 @@ fn build_special_char_dialog_buttons(
     captions: &SpecialCharDialogCaptions,
 ) -> Vec<Button> {
     [
-        (captions.insert.as_str(), CM_OK, ButtonRole::Default, 4),
-        (captions.cancel.as_str(), CM_CANCEL, ButtonRole::Cancel, 7),
+        (
+            captions.insert.as_str(),
+            CommandId::OK,
+            ButtonRole::Default,
+            4,
+        ),
+        (
+            captions.cancel.as_str(),
+            CommandId::CANCEL,
+            ButtonRole::Cancel,
+            7,
+        ),
     ]
     .into_iter()
     .enumerate()

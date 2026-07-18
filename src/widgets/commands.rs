@@ -1,7 +1,4 @@
-use crate::core::{
-    CM_CLOSE, CM_COPY, CM_CUT, CM_HIDE, CM_NEXT, CM_PASTE, CM_PREV, CM_REDO, CM_RESIZE, CM_SAVE,
-    CM_SAVE_AS, CM_UNDO, CM_ZOOM, CommandId,
-};
+use crate::core::CommandId;
 
 fn command_set_slot(command: CommandId) -> (usize, u32) {
     let index = command.0 as usize;
@@ -94,14 +91,22 @@ pub(super) fn default_command_set() -> Vec<u32> {
 pub(super) const fn is_window_shell_command(command: CommandId) -> bool {
     matches!(
         command,
-        CM_CLOSE | CM_HIDE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV
+        CommandId::CLOSE
+            | CommandId::HIDE
+            | CommandId::ZOOM
+            | CommandId::RESIZE
+            | CommandId::NEXT
+            | CommandId::PREV
     )
 }
 
 pub(super) const fn is_editor_command(command: CommandId) -> bool {
-    matches!(command, CM_CUT | CM_COPY | CM_PASTE | CM_UNDO | CM_REDO)
+    matches!(
+        command,
+        CommandId::CUT | CommandId::COPY | CommandId::PASTE | CommandId::UNDO | CommandId::REDO
+    )
 }
 
 pub(super) const fn is_file_editor_command(command: CommandId) -> bool {
-    matches!(command, CM_SAVE | CM_SAVE_AS)
+    matches!(command, CommandId::SAVE | CommandId::SAVE_AS)
 }

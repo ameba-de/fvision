@@ -12,7 +12,7 @@ use super::{
 
 /// A status-line item that advertises and triggers a command.
 ///
-/// The display text is developer-defined so we can support a more faithful FV
+/// The display text is developer-defined so we can support a more faithful FVision
 /// text/mnemonic format later without first locking in a parser.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusItem {
@@ -139,7 +139,7 @@ pub type StatusHintProvider = fn(HelpContext) -> Option<Cow<'static, str>>;
 
 /// A context-sensitive command bar shown on the bottom row.
 ///
-/// This mirrors Free Vision's model more closely than the temporary feedback
+/// This mirrors FVision's model more closely than the temporary feedback
 /// strip did: developer-defined status items stay visible, while hints and
 /// generic feedback share the remainder of the bar.
 #[derive(Debug, Clone)]

@@ -1,9 +1,6 @@
 use crate::core::{
-    CM_CANCEL, CM_CASCADE, CM_CLOSE, CM_CLOSE_ALL, CM_COPY, CM_CUT, CM_FILE_HISTORY, CM_HIDE,
-    CM_NEXT, CM_OK, CM_OPEN_DROP_DOWN, CM_PASTE, CM_PREV, CM_RECORD_HISTORY, CM_REDO, CM_RESIZE,
-    CM_SAVE, CM_SAVE_AS, CM_TILE, CM_UNDO, CM_WINDOW_LIST, CM_ZOOM, Cell, CommandId, Event,
-    KeyCode, KeyEvent, LayoutChildOptions, LayoutInvalidation, Modifiers, MouseButton, MouseEvent,
-    Point, Rect, Surface, Theme,
+    Cell, CommandId, Event, KeyCode, KeyEvent, LayoutChildOptions, LayoutInvalidation, Modifiers,
+    MouseButton, MouseEvent, Point, Rect, Surface, Theme,
 };
 use std::{
     cell::{Cell as FlagCell, RefCell},
@@ -21,8 +18,8 @@ use super::menu::{
 };
 use super::widget_node::{RetainedMutationProbe, child_contains_target};
 use super::{
-    ActionRegistry, CommandPaletteEntry, CommandPaletteOptions, EditorTabInput, HC_NO_CONTEXT,
-    HelpContext, MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, MenuBar, ParamTextArg, SHADOW_OFFSET_X,
+    ActionRegistry, CommandPaletteEntry, CommandPaletteOptions, EditorTabInput, HelpContext,
+    MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, MenuBar, NO_HELP_CONTEXT, ParamTextArg, SHADOW_OFFSET_X,
     SHADOW_OFFSET_Y, StatusLine, WidgetNode,
 };
 
@@ -487,7 +484,7 @@ impl Root {
         }
     }
 
-    /// Replaces the FV-style shared command set.
+    /// Replaces the FVision shared command set.
     pub fn set_commands<I>(&mut self, commands: I)
     where
         I: IntoIterator<Item = CommandId>,
@@ -505,7 +502,7 @@ impl Root {
         }
     }
 
-    /// Enables one or more commands in the shared FV-style command set.
+    /// Enables one or more commands in the shared FVision command set.
     pub fn enable_commands<I>(&mut self, commands: I)
     where
         I: IntoIterator<Item = CommandId>,
@@ -524,7 +521,7 @@ impl Root {
         }
     }
 
-    /// Disables one or more commands in the shared FV-style command set.
+    /// Disables one or more commands in the shared FVision command set.
     pub fn disable_commands<I>(&mut self, commands: I)
     where
         I: IntoIterator<Item = CommandId>,
@@ -543,7 +540,7 @@ impl Root {
         }
     }
 
-    /// Convenience wrapper matching FV's `SetCmdState`.
+    /// Convenience wrapper matching FVision's `SetCmdState`.
     pub fn set_cmd_state<I>(&mut self, commands: I, enable: bool)
     where
         I: IntoIterator<Item = CommandId>,
@@ -555,7 +552,7 @@ impl Root {
         }
     }
 
-    /// Adds one entry to an FV-style history list.
+    /// Adds one entry to an FVision history list.
     ///
     /// This is useful for examples, tests, and applications that want to seed
     /// known history values before the user opens a linked history chooser.
@@ -833,28 +830,31 @@ impl Root {
     }
 
     /// Reads the selected directory from a change-directory dialog by widget
-    /// id, including the trailing separator FV returns from `SelectDir`.
+    /// id, including the trailing separator FVision returns from `SelectDir`.
     #[must_use]
-    pub fn ch_dir_dialog_selected_directory_value(&self, target: WidgetId) -> Option<String> {
+    pub fn change_directory_dialog_selected_directory_value(
+        &self,
+        target: WidgetId,
+    ) -> Option<String> {
         self.children
             .iter()
-            .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target))
+            .find_map(|child| child.change_directory_dialog_selected_directory_owned(target))
     }
 
     /// Reads the current edited item set from a list dialog by widget id.
     #[must_use]
-    pub fn list_dlg_items_value(&self, target: WidgetId) -> Option<Vec<String>> {
+    pub fn list_dialog_items_value(&self, target: WidgetId) -> Option<Vec<String>> {
         self.children
             .iter()
-            .find_map(|child| child.list_dlg_items_owned(target))
+            .find_map(|child| child.list_dialog_items_owned(target))
     }
 
     /// Reads the currently selected row index from a list dialog by widget id.
     #[must_use]
-    pub fn list_dlg_selected_value(&self, target: WidgetId) -> Option<usize> {
+    pub fn list_dialog_selected_value(&self, target: WidgetId) -> Option<usize> {
         self.children
             .iter()
-            .find_map(|child| child.list_dlg_selected_owned(target))
+            .find_map(|child| child.list_dialog_selected_owned(target))
     }
 
     /// Reads the currently edited theme from a color dialog by widget id.
@@ -875,7 +875,7 @@ impl Root {
     }
 
     /// Returns ordinary top-level windows/edit-windows in stable traversal
-    /// order for FV-style Window List helpers.
+    /// order for FVision Window List helpers.
     #[must_use]
     pub fn top_level_window_entries(&self) -> Vec<WindowListEntry> {
         let mut entries = Vec::new();
@@ -930,7 +930,7 @@ impl Root {
     }
 
     /// Focuses and raises the visible ordinary top-level window/edit-window
-    /// carrying an FV-style window number.
+    /// carrying an FVision window number.
     pub fn activate_top_level_window_number(&mut self, number: u16) -> bool {
         if !(1..10).contains(&number) {
             return false;
@@ -1052,7 +1052,7 @@ impl Root {
         }
     }
 
-    /// Updates an FV-style status text view by id.
+    /// Updates an FVision status text view by id.
     pub fn set_status_text(&mut self, target: WidgetId, text: impl Into<String>) -> bool {
         let text = text.into();
         for child in &mut self.children {
@@ -1190,7 +1190,7 @@ impl Root {
         false
     }
 
-    /// Updates one of the FV gauge-family widgets by id.
+    /// Updates one of the FVision gauge-family widgets by id.
     ///
     /// Gauges are passive status views, so applications normally drive them
     /// from external state changes rather than direct input.
@@ -1271,8 +1271,8 @@ impl Root {
     /// Routes an event through the retained tree.
     ///
     /// Keyboard events still default to the focused widget, but pointer events
-    /// now use hit-testing so the tree can evolve toward real Turbo Vision
-    /// style dispatch instead of a focus-only shortcut.
+    /// use hit-testing so pointer routing follows the retained tree instead of
+    /// a focus-only shortcut.
     pub(crate) fn dispatch_event(&mut self, event: &Event) -> EventDispatch {
         self.ensure_focus();
 
@@ -1428,7 +1428,7 @@ impl Root {
                         shift: false,
                         control: false,
                     },
-            } => Some(CM_CLOSE),
+            } => Some(CommandId::CLOSE),
             KeyEvent {
                 code: KeyCode::Function(5),
                 modifiers:
@@ -1437,7 +1437,7 @@ impl Root {
                         control: false,
                         alt: false,
                     },
-            } => Some(CM_ZOOM),
+            } => Some(CommandId::ZOOM),
             KeyEvent {
                 code: KeyCode::Function(5),
                 modifiers:
@@ -1446,7 +1446,7 @@ impl Root {
                         shift: false,
                         alt: false,
                     },
-            } => Some(CM_RESIZE),
+            } => Some(CommandId::RESIZE),
             _ => None,
         }
     }
@@ -1483,7 +1483,7 @@ impl Root {
         };
 
         matches!(top_level, WidgetNode::Window(_) | WidgetNode::EditWindow(_))
-            || (command == CM_CLOSE && top_level.is_dialog_shell())
+            || (command == CommandId::CLOSE && top_level.is_dialog_shell())
     }
 
     pub(super) fn handle_menu_control_key(&mut self, event: &Event) -> Option<EventDispatch> {
@@ -1801,7 +1801,7 @@ impl Root {
                 self.move_focus(-1);
                 true
             }
-            // Free Vision uses F6 / Shift+F6 to switch between top-level
+            // FVision uses F6 / Shift+F6 to switch between top-level
             // views. Arrow keys belong to the focused widget and should not
             // leak into global focus traversal.
             KeyCode::Function(6) if self.modal_child.is_some() => true,
@@ -2108,28 +2108,28 @@ impl Root {
 
     pub(super) fn handle_internal_window_command(&mut self, command: CommandId) -> bool {
         match command {
-            CM_TILE if self.modal_child.is_none() => {
+            CommandId::TILE if self.modal_child.is_none() => {
                 self.tile_top_level_windows();
                 return true;
             }
-            CM_CASCADE if self.modal_child.is_none() => {
+            CommandId::CASCADE if self.modal_child.is_none() => {
                 self.cascade_top_level_windows();
                 return true;
             }
-            CM_CLOSE_ALL if self.modal_child.is_none() => {
+            CommandId::CLOSE_ALL if self.modal_child.is_none() => {
                 self.close_all_top_level_windows();
                 return true;
             }
-            CM_TILE | CM_CASCADE | CM_CLOSE_ALL => return true,
-            CM_NEXT if self.modal_child.is_none() => {
+            CommandId::TILE | CommandId::CASCADE | CommandId::CLOSE_ALL => return true,
+            CommandId::NEXT if self.modal_child.is_none() => {
                 self.move_top_level_focus(1);
                 return true;
             }
-            CM_PREV if self.modal_child.is_none() => {
+            CommandId::PREV if self.modal_child.is_none() => {
                 self.move_top_level_focus(-1);
                 return true;
             }
-            CM_NEXT | CM_PREV => return true,
+            CommandId::NEXT | CommandId::PREV => return true,
             _ => {}
         }
 
@@ -2147,7 +2147,7 @@ impl Root {
         };
 
         match command {
-            CM_HIDE => {
+            CommandId::HIDE => {
                 if !self.children[target_index].is_visible_window_shell() {
                     return false;
                 }
@@ -2176,7 +2176,7 @@ impl Root {
                 self.mark_render_dirty();
                 true
             }
-            CM_CLOSE => {
+            CommandId::CLOSE => {
                 if self.children[target_index].is_dialog_shell()
                     || matches!(
                         self.children.get(target_index),
@@ -2206,7 +2206,7 @@ impl Root {
                 }
                 false
             }
-            CM_ZOOM => match self.children.get_mut(target_index) {
+            CommandId::ZOOM => match self.children.get_mut(target_index) {
                 Some(WidgetNode::Window(window)) => {
                     window.toggle_zoom();
                     true
@@ -2218,7 +2218,7 @@ impl Root {
                 }
                 _ => false,
             },
-            CM_RESIZE => match self.children.get_mut(target_index) {
+            CommandId::RESIZE => match self.children.get_mut(target_index) {
                 Some(WidgetNode::Window(window)) => {
                     window.begin_keyboard_drag();
                     true
@@ -2483,9 +2483,13 @@ impl Root {
         }
 
         match command {
-            CM_TILE | CM_CASCADE => return Self::visible_window_shell_count(children) > 0,
-            CM_CLOSE_ALL | CM_WINDOW_LIST => return Self::window_shell_count(children) > 0,
-            CM_HIDE => return Self::focused_visible_window_shell(children, focused),
+            CommandId::TILE | CommandId::CASCADE => {
+                return Self::visible_window_shell_count(children) > 0;
+            }
+            CommandId::CLOSE_ALL | CommandId::WINDOW_LIST => {
+                return Self::window_shell_count(children) > 0;
+            }
+            CommandId::HIDE => return Self::focused_visible_window_shell(children, focused),
             _ => {}
         }
 
@@ -2499,10 +2503,19 @@ impl Root {
         });
 
         match command {
-            CM_CLOSE | CM_HIDE | CM_ZOOM | CM_RESIZE | CM_NEXT | CM_PREV | CM_CUT | CM_COPY
-            | CM_PASTE | CM_UNDO | CM_REDO | CM_SAVE | CM_SAVE_AS => {
-                focused_enabled.unwrap_or(false)
-            }
+            CommandId::CLOSE
+            | CommandId::HIDE
+            | CommandId::ZOOM
+            | CommandId::RESIZE
+            | CommandId::NEXT
+            | CommandId::PREV
+            | CommandId::CUT
+            | CommandId::COPY
+            | CommandId::PASTE
+            | CommandId::UNDO
+            | CommandId::REDO
+            | CommandId::SAVE
+            | CommandId::SAVE_AS => focused_enabled.unwrap_or(false),
             _ => focused_enabled.unwrap_or(true),
         }
     }
@@ -2514,16 +2527,16 @@ impl Root {
         modal_child.is_some()
             && matches!(
                 command,
-                CM_TILE
-                    | CM_CASCADE
-                    | CM_CLOSE_ALL
-                    | CM_WINDOW_LIST
-                    | CM_CLOSE
-                    | CM_HIDE
-                    | CM_NEXT
-                    | CM_PREV
-                    | CM_ZOOM
-                    | CM_RESIZE
+                CommandId::TILE
+                    | CommandId::CASCADE
+                    | CommandId::CLOSE_ALL
+                    | CommandId::WINDOW_LIST
+                    | CommandId::CLOSE
+                    | CommandId::HIDE
+                    | CommandId::NEXT
+                    | CommandId::PREV
+                    | CommandId::ZOOM
+                    | CommandId::RESIZE
             )
     }
 
@@ -2553,12 +2566,12 @@ impl Root {
     }
 
     pub(super) fn handle_command_output(&mut self, command: CommandId) -> Option<CommandId> {
-        // FV popups are transient command surfaces: once a command is chosen,
+        // FVision popups are transient command surfaces: once a command is chosen,
         // the menu chrome should disappear whether the command is consumed
         // internally or bubbles out to the application.
         self.reset_menu_state();
 
-        if command == CM_CLOSE
+        if command == CommandId::CLOSE
             && let Some(modal_child) = self.modal_child
             && let Some(focused) = self.focused
             && self
@@ -2570,7 +2583,7 @@ impl Root {
                 })
                 .is_some_and(WidgetNode::is_dialog_shell)
         {
-            return Some(CM_CANCEL);
+            return Some(CommandId::CANCEL);
         }
 
         if !Self::is_command_enabled_for_children(
@@ -2587,19 +2600,19 @@ impl Root {
             return None;
         }
 
-        if command == CM_RECORD_HISTORY {
+        if command == CommandId::RECORD_HISTORY {
             self.record_all_history_inputs();
             return None;
         }
 
-        if command == CM_FILE_HISTORY
+        if command == CommandId::FILE_HISTORY
             && let Some(focused) = self.focused
             && self.open_history_for_input(focused)
         {
             return None;
         }
 
-        if command == CM_OPEN_DROP_DOWN
+        if command == CommandId::OPEN_DROP_DOWN
             && let Some(focused) = self.focused
             && self.open_drop_down(focused)
         {
@@ -2717,12 +2730,12 @@ impl Root {
                 code: KeyCode::Escape,
                 ..
             })
-            | Event::Command(CM_CANCEL) => self.cancel_history_popup(),
+            | Event::Command(CommandId::CANCEL) => self.cancel_history_popup(),
             Event::Key(KeyEvent {
                 code: KeyCode::Enter,
                 ..
             })
-            | Event::Command(CM_OK) => self.accept_history_popup_selection(),
+            | Event::Command(CommandId::OK) => self.accept_history_popup_selection(),
             Event::Key(key) => {
                 window.last_clicked_item = None;
                 let result = window.viewer.route_event(&Event::Key(*key));
@@ -3062,7 +3075,7 @@ impl Root {
         }
 
         let Some(focused) = self.focused else {
-            return HC_NO_CONTEXT;
+            return NO_HELP_CONTEXT;
         };
 
         self.children
@@ -3070,7 +3083,7 @@ impl Root {
             .rev()
             .filter(|child| !child.is_hidden_window_shell())
             .find_map(|child| child.help_ctx_for(focused))
-            .unwrap_or(HC_NO_CONTEXT)
+            .unwrap_or(NO_HELP_CONTEXT)
     }
 
     pub(super) fn handle_status_line_event(&mut self, event: &Event) -> Option<Option<CommandId>> {

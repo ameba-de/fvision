@@ -2,7 +2,7 @@ use crate::core::{Cell, Point, Rect, Style, Surface};
 
 /// Visual state for framed top-level views.
 ///
-/// Free Vision distinguishes active, inactive, and dragging frames. The drag
+/// FVision distinguishes active, inactive, and dragging frames. The drag
 /// state is not interactive yet in Rust, but the draw path should already
 /// model it explicitly so later window movement does not require another
 /// theming refactor.

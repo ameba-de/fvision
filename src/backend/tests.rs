@@ -295,7 +295,7 @@ fn terminal_profile_names_accept_common_override_spellings() {
 }
 
 #[test]
-fn terminal_detection_covers_pascal_unix_terminal_table_aliases() {
+fn terminal_detection_covers_established_unix_terminal_aliases() {
     for term in [
         "eterm",
         "Eterm",
@@ -331,7 +331,7 @@ fn terminal_detection_covers_pascal_unix_terminal_table_aliases() {
 }
 
 #[test]
-fn terminal_detection_keeps_pascal_beos_alias_conservative_for_now() {
+fn terminal_detection_keeps_beterm_alias_conservative_for_now() {
     let detection = TerminalDetection::from_values("beterm", "", "en_US.UTF-8");
 
     assert_eq!(detection.kind, TerminalDetectionKind::BasicAnsi);
@@ -1760,7 +1760,7 @@ fn auto_host_unsupported_try_split_returns_unsupported_error() {
 }
 
 #[test]
-fn terminal_session_options_use_fv_style_terminal_ownership_by_default() {
+fn terminal_session_options_use_fvision_terminal_ownership_by_default() {
     let options = TerminalSessionOptions::default();
     assert!(options.raw_mode);
     assert!(options.mouse_reporting);
@@ -2877,7 +2877,7 @@ fn linux_console_preserves_button_hotkey_colors_instead_of_underlining() {
     .unwrap();
     assert_eq!(linux, b"\x1b[0;33;5;40m");
 
-    let classic = Theme::color();
+    let classic = Theme::classic();
     let classic_style = Style {
         foreground: classic.dialog_controls.button.hotkey_style.foreground,
         background: classic.dialog_controls.button.normal_style.background,
@@ -3286,7 +3286,7 @@ fn freebsd_console_theme_transitions_invalidate_adapted_output_without_palette_r
         .unwrap();
     assert_eq!(backend.last_render_metrics().bytes_written, 0);
 
-    let classic = Theme::color();
+    let classic = Theme::classic();
     let mut classic_surface = Surface::new(Size::new(1, 1));
     let _ = classic_surface.set(0, 0, Cell::new("C", classic.dialog.active_content_style));
     let mut classic_output = Vec::new();
@@ -4155,7 +4155,7 @@ fn decodes_common_escape_sequences() {
 }
 
 #[test]
-fn decodes_fv_terminal_escape_table_variants() {
+fn decodes_fvision_terminal_escape_table_variants() {
     assert_eq!(
         decode_escape_sequence(b"[[A"),
         TerminalEvent::Key(KeyEvent {

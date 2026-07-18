@@ -4,7 +4,7 @@ use crate::core::{
 
 use super::{CheckBoxes, EventResult, HelpContext, RadioButtons, StaticText, WidgetId};
 
-/// FV-style radio-button cluster that emits a command when its value changes.
+/// FVision radio-button cluster that emits a command when its value changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandRadioButtons {
     pub(super) radio_buttons: RadioButtons,
@@ -188,7 +188,7 @@ impl CommandRadioButtons {
     }
 }
 
-/// FV-style checkbox cluster that emits a command when an item's value changes.
+/// FVision checkbox cluster that emits a command when an item's value changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandCheckBoxes {
     pub(super) check_boxes: CheckBoxes,
@@ -385,7 +385,7 @@ impl CommandCheckBoxes {
     }
 }
 
-/// FV-style static text that emits a command when clicked.
+/// FVision static text that emits a command when clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandIcon {
     pub(super) text: StaticText,

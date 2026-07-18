@@ -3,7 +3,7 @@ use crate::core::{
     Style, Surface, Theme, ThemeMode, terminal_cell_width,
 };
 
-use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId, colored_text_dos_style};
+use super::{HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, colored_text_dos_style};
 
 fn wrapped_static_text_lines(text: &str, width: usize) -> Vec<(String, bool)> {
     if width == 0 {
@@ -83,8 +83,7 @@ fn clear_bounds(
 
 /// A simple passive text widget.
 ///
-/// Free Vision uses `TStaticText` for non-interactive text inside windows and
-/// dialogs. Keeping it separate from `Label` avoids accidentally attaching
+/// Keeping passive text separate from [`crate::widgets::Label`] avoids accidentally attaching
 /// dialog-style focus/mnemonic behavior to ordinary window content.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StaticText {
@@ -102,7 +101,7 @@ impl StaticText {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             text: text.into(),
             style: Themed::new(theme.desktop_controls.label.normal_style),
         }
@@ -223,7 +222,7 @@ impl StaticText {
     }
 }
 
-/// A dynamic formatted text view modeled after FV's `TParamText`.
+/// A dynamic formatted text view with typed formatting arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParamTextArg {
     Int(i64),
@@ -335,7 +334,7 @@ impl ParamText {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             format: format.into(),
             params: Vec::new(),
             style: Themed::new(theme.desktop_controls.label.normal_style),
@@ -468,11 +467,11 @@ impl ParamText {
     }
 }
 
-/// FV-style `TStaticText` variant with an explicit DOS color attribute.
+/// Passive text with an explicit DOS color attribute or complete style.
 ///
 /// In color mode this ignores the normal palette slot and renders with the
-/// caller-provided attribute. In monochrome and black/white modes it behaves
-/// like ordinary `StaticText`.
+/// caller-provided attribute. In monochrome mode it behaves like ordinary
+/// [`StaticText`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ColoredTextColorSpec {
     DosAttribute(u8),
@@ -502,7 +501,7 @@ impl ColoredText {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             text: text.into(),
             color_spec: ColoredTextColorSpec::DosAttribute(attribute),
             fallback_style: Themed::new(theme.desktop_controls.static_text_style),
@@ -525,7 +524,7 @@ impl ColoredText {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             text: text.into(),
             color_spec: ColoredTextColorSpec::Style(style),
             fallback_style: Themed::new(theme.desktop_controls.static_text_style),
@@ -606,7 +605,7 @@ impl ColoredText {
     fn style(&self) -> Style {
         match self.color_spec {
             ColoredTextColorSpec::DosAttribute(attribute) => {
-                if self.theme_mode == ThemeMode::Color {
+                if self.theme_mode == ThemeMode::Classic {
                     colored_text_dos_style(attribute)
                 } else {
                     self.fallback_style.resolve()

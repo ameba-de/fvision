@@ -1,6 +1,6 @@
 use fvision::prelude::*;
 
-const CM_HELLO: CommandId = CommandId::new(100);
+const HELLO_COMMAND: CommandId = CommandId::new(100);
 
 fn main() -> std::io::Result<()> {
     let mut app = Application::new("minimal fvision app", Rect::new(0, 0, 80, 24));
@@ -9,9 +9,9 @@ fn main() -> std::io::Result<()> {
         "~F~ile",
         0,
         vec![
-            MenuItem::new("~H~ello", CM_HELLO, 0).with_hotkey("Alt+H", KeyEvent::alt('h')),
+            MenuItem::new("~H~ello", HELLO_COMMAND, 0).with_hotkey("Alt+H", KeyEvent::alt('h')),
             MenuItem::separator(),
-            MenuItem::new("~Q~uit", CM_QUIT, 0).with_hotkey("Alt+Q", KeyEvent::alt('q')),
+            MenuItem::new("~Q~uit", CommandId::QUIT, 0).with_hotkey("Alt+Q", KeyEvent::alt('q')),
         ],
     )]));
 
@@ -19,8 +19,8 @@ fn main() -> std::io::Result<()> {
         0,
         u16::MAX,
         vec![
-            StatusItem::new("~H~ello", KeyEvent::alt('h'), CM_HELLO),
-            StatusItem::new("~Q~uit", KeyEvent::alt('q'), CM_QUIT),
+            StatusItem::new("~H~ello", KeyEvent::alt('h'), HELLO_COMMAND),
+            StatusItem::new("~Q~uit", KeyEvent::alt('q'), CommandId::QUIT),
         ],
     )));
 
@@ -34,7 +34,7 @@ fn main() -> std::io::Result<()> {
     content.push_weighted_spacer(WidgetId::new(11), 0, 1);
     let mut buttons = BorderBox::row(WidgetId::new(12));
     buttons.push_weighted_spacer(WidgetId::new(13), 0, 1);
-    buttons.push_child(Button::new(WidgetId::new(3), "~H~ello", CM_HELLO));
+    buttons.push_child(Button::new(WidgetId::new(3), "~H~ello", HELLO_COMMAND));
     buttons.push_weighted_spacer(WidgetId::new(14), 0, 1);
     content.push_child(buttons);
     app.root_mut().push_child(
@@ -54,19 +54,19 @@ fn main() -> std::io::Result<()> {
     );
 
     app.run_command_loop(|app, command, input, output| match command {
-        CM_HELLO => {
+        HELLO_COMMAND => {
             app.message_box_with_drivers(
                 MessageBox::new(
                     WidgetId::new(10),
                     "Hello from fvision.",
-                    MF_OK_BUTTON | MF_INFORMATION,
+                    MessageBoxOptions::OK_BUTTON | MessageBoxOptions::INFORMATION,
                 ),
                 input,
                 output,
             )?;
             Ok(true)
         }
-        CM_QUIT | CM_CANCEL => Ok(false),
+        CommandId::QUIT | CommandId::CANCEL => Ok(false),
         _ => Ok(true),
     })
 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::core::CM_HELP;
+use crate::core::CommandId;
 use crate::{
     core::{Event, KeyCode, KeyEvent, LayoutVisibility, Modifiers},
     widgets::Root,
@@ -168,7 +168,7 @@ fn form_model_builds_through_semantic_form_builder() {
     );
     assert_eq!(
         form.action("cancel").map(FormAction::command),
-        Some(CM_CANCEL)
+        Some(CommandId::CANCEL)
     );
 }
 
@@ -244,7 +244,7 @@ fn form_spec_builds_validated_form_model() {
     );
     assert_eq!(
         form.action("cancel").map(FormAction::command),
-        Some(CM_CANCEL)
+        Some(CommandId::CANCEL)
     );
 }
 
@@ -1660,7 +1660,7 @@ fn form_spec_exposes_layout_and_runtime_hints() {
     assert_eq!(defaults.id_hint(), None);
     assert_eq!(defaults.width_policy_value(), None);
     assert_eq!(defaults.height_policy_value(), None);
-    assert_eq!(defaults.help_context(), HC_NO_CONTEXT);
+    assert_eq!(defaults.help_context(), NO_HELP_CONTEXT);
     assert_eq!(defaults.label_width_value(), None);
     assert_eq!(defaults.label_width_hint(), None);
     assert_eq!(defaults.input_width_value(), None);
@@ -1676,7 +1676,7 @@ fn form_spec_action_bindings_describe_semantic_actions() {
         },
         actions: {
             default save: "~S~ave";
-            action preview: "~P~review", command(CM_HELP), width(12);
+            action preview: "~P~review", command(CommandId::HELP), width(12);
             cancel cancel: "~C~ancel";
             button "~H~elp";
         },
@@ -1698,15 +1698,15 @@ fn form_spec_action_bindings_describe_semantic_actions() {
                 "preview",
                 "~P~review",
                 ButtonRole::Normal,
-                Some(CM_HELP),
+                Some(CommandId::HELP),
                 Some(12),
             ),
             FormActionBinding::new("cancel", "~C~ancel", ButtonRole::Cancel, None, None),
         ]
     );
     let preview = spec.action_spec("preview").expect("preview action exists");
-    assert_eq!(preview.command_value(), Some(CM_HELP));
-    assert_eq!(preview.command_hint(), Some(CM_HELP));
+    assert_eq!(preview.command_value(), Some(CommandId::HELP));
+    assert_eq!(preview.command_hint(), Some(CommandId::HELP));
     assert_eq!(preview.width_value(), Some(12));
     assert_eq!(preview.width_hint(), Some(12));
     let preview_binding = preview
@@ -1715,7 +1715,7 @@ fn form_spec_action_bindings_describe_semantic_actions() {
     assert_eq!(preview_binding.key(), "preview");
     assert_eq!(preview_binding.label(), "~P~review");
     assert_eq!(preview_binding.role(), ButtonRole::Normal);
-    assert_eq!(preview_binding.command_hint(), Some(CM_HELP));
+    assert_eq!(preview_binding.command_hint(), Some(CommandId::HELP));
     assert_eq!(preview_binding.width_hint(), Some(12));
     assert!(spec.action_specs()[3].action_binding().is_none());
 }
@@ -1985,7 +1985,7 @@ fn form_spec_macro_builds_validated_form_specs() {
     assert!(form.action("preview").is_some());
     assert_eq!(
         form.action("cancel").map(FormAction::command),
-        Some(CM_CANCEL)
+        Some(CommandId::CANCEL)
     );
 }
 
@@ -3482,7 +3482,7 @@ fn default_buttons_emit_modal_commands() {
         modifiers: Modifiers::default(),
     }));
 
-    assert_eq!(command, Some(CM_OK));
+    assert_eq!(command, Some(CommandId::OK));
 }
 
 #[test]
@@ -3523,8 +3523,8 @@ fn action_buttons_expose_semantic_handles() {
     let preview = form.action("preview").expect("preview action");
     assert_eq!(preview.key(), "preview");
     assert_eq!(preview.label(), "~P~review");
-    assert_ne!(preview.command(), CM_OK);
-    assert_ne!(preview.command(), CM_CANCEL);
+    assert_ne!(preview.command(), CommandId::OK);
+    assert_ne!(preview.command(), CommandId::CANCEL);
     assert_eq!(preview.role(), ButtonRole::Normal);
     assert_eq!(
         form.action_for_command(preview.command())
@@ -3536,7 +3536,7 @@ fn action_buttons_expose_semantic_handles() {
     assert_eq!(preview.command(), reordered_preview.command());
 
     let cancel = form.action("cancel").expect("cancel action");
-    assert_eq!(cancel.command(), CM_CANCEL);
+    assert_eq!(cancel.command(), CommandId::CANCEL);
     assert_eq!(cancel.role(), ButtonRole::Cancel);
 }
 
@@ -3558,8 +3558,8 @@ fn tracked_ui_build_returns_semantic_runtime_bindings() {
 
     assert_eq!(name.label(), "~N~ame");
     assert_eq!(name.state_type(), FormStateType::String);
-    assert_ne!(save.command(), CM_OK);
-    assert_ne!(cancel.command(), CM_CANCEL);
+    assert_ne!(save.command(), CommandId::OK);
+    assert_ne!(cancel.command(), CommandId::CANCEL);
     assert_eq!(save.role(), ButtonRole::Default);
     assert_eq!(cancel.role(), ButtonRole::Cancel);
     assert_eq!(
@@ -3579,10 +3579,13 @@ fn modal_form_command_policy_remains_classic() {
         .build()
         .expect("modal form builds");
 
-    assert_eq!(form.action("save").map(FormAction::command), Some(CM_OK));
+    assert_eq!(
+        form.action("save").map(FormAction::command),
+        Some(CommandId::OK)
+    );
     assert_eq!(
         form.action("cancel").map(FormAction::command),
-        Some(CM_CANCEL)
+        Some(CommandId::CANCEL)
     );
 }
 
@@ -3592,12 +3595,12 @@ fn tracked_ui_rejects_conflicting_action_commands() {
         .form(
             form_spec("One")
                 .id(WidgetId::new(8_130))
-                .action(FormActionSpec::action("first", "~F~irst").command(CM_HELP)),
+                .action(FormActionSpec::action("first", "~F~irst").command(CommandId::HELP)),
         )
         .form(
             form_spec("Two")
                 .id(WidgetId::new(8_140))
-                .action(FormActionSpec::action("second", "~S~econd").command(CM_HELP)),
+                .action(FormActionSpec::action("second", "~S~econd").command(CommandId::HELP)),
         );
 
     let error = spec
@@ -4199,8 +4202,8 @@ fn form_result_can_apply_only_when_accepted() {
         }],
         |_| Some("Ada".to_string()),
     );
-    let cancel = FormDialogResult::new(Some(CM_CANCEL), values.clone());
-    let ok = FormDialogResult::new(Some(CM_OK), values);
+    let cancel = FormDialogResult::new(Some(CommandId::CANCEL), values.clone());
+    let ok = FormDialogResult::new(Some(CommandId::OK), values);
     let mut state = FormState::from_pairs([("name", "Old")]);
 
     assert!(!cancel.apply_accepted_to_state(&mut state));
@@ -4233,11 +4236,11 @@ fn form_result_exposes_semantic_action_metadata() {
     assert!(result.is_action("preview"));
 
     let spec = form_spec("Actions").actions([
-        FormActionSpec::action("preview", "~P~review").command(CM_HELP),
+        FormActionSpec::action("preview", "~P~review").command(CommandId::HELP),
         FormActionSpec::action("cancel", "~C~ancel").cancel(),
     ]);
     let key_only = FormDialogResult::new_with_action(
-        Some(CM_HELP),
+        Some(CommandId::HELP),
         Some("preview".to_string()),
         FormValues::default(),
     );
@@ -4247,7 +4250,7 @@ fn form_result_exposes_semantic_action_metadata() {
     assert_eq!(binding.key(), "preview");
     assert_eq!(binding.label(), "~P~review");
     assert_eq!(binding.role(), ButtonRole::Normal);
-    assert_eq!(binding.command_hint(), Some(CM_HELP));
+    assert_eq!(binding.command_hint(), Some(CommandId::HELP));
 }
 
 #[test]
@@ -4288,7 +4291,7 @@ fn form_values_required_accessors_report_typed_errors() {
         "invalid form value for `bad_bool`: expected true or false"
     );
 
-    let result = FormDialogResult::new(Some(CM_OK), values);
+    let result = FormDialogResult::new(Some(CommandId::OK), values);
     assert_eq!(result.require_value("name").expect("name exists"), "Ada");
     assert_eq!(
         result.require_value_string("name").expect("name exists"),

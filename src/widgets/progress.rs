@@ -1,10 +1,10 @@
 use crate::core::{Cell, ControlThemeSet, Point, Rect, Style, Surface, Theme};
 
-use super::{HC_NO_CONTEXT, HelpContext, Themed, WidgetId};
+use super::{HelpContext, NO_HELP_CONTEXT, Themed, WidgetId};
 
 /// A non-interactive single-line progress indicator.
 ///
-/// Free Vision does not include a stock progress bar, so this is a deliberate
+/// FVision does not include a stock progress bar, so this is a deliberate
 /// Rust extension for long-running tasks. It keeps the API small on purpose:
 /// a numeric range, a current position, and an optional centered percentage
 /// label.
@@ -29,7 +29,7 @@ impl ProgressBar {
         let mut progress_bar = Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             min,
             max,
             position: min,

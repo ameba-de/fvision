@@ -9,14 +9,14 @@ use super::events::{EventResult, Feedback, FeedbackUpdate};
 use super::history::{DropDownPopupData, HistorySpec};
 use super::identity::{ButtonRole, HelpContext, WidgetId};
 use super::{
-    ArrowGauge, BarGauge, BorderBox, BrowseButton, BrowseInputLine, Button, ChDirDialog,
+    ArrowGauge, BarGauge, BorderBox, BrowseButton, BrowseInputLine, Button, ChangeDirectoryDialog,
     CheckBoxes, ClockView, ColorDialog, ColoredText, CommandCheckBoxes, CommandIcon,
-    CommandPalette, CommandRadioButtons, Dialog, DropDown, EditListBox, EditWindow, Editor,
+    CommandPalette, CommandRadioButtons, Dialog, DropDown, EditWindow, EditableListBox, Editor,
     EditorTabInput, FileDialog, FileEditor, FileInfoPane, FilterInput, Gauge, History, InputLine,
-    InputLong, Label, ListBox, ListDlg, ModalInputLine, MultiCheckBoxes, ParamText, ParamTextArg,
-    PercentGauge, ProgressBar, RadioButtons, ScrollArea, Scroller, SpecialCharDialog, SpinnerGauge,
-    StaticText, StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox, TreeView,
-    TreeViewNode, Window, marked_text_width,
+    IntegerInput, Label, ListBox, ListDialog, ModalInputLine, MultiCheckBoxes, ParamText,
+    ParamTextArg, PercentGauge, ProgressBar, RadioButtons, ScrollArea, Scroller, SpecialCharDialog,
+    SpinnerGauge, StaticText, StatusText, Tab, TimedDialog, TimedDialogText, TimedMessageBox,
+    TreeView, TreeViewNode, Window, marked_text_width,
 };
 
 /// The current retained widget tree.
@@ -35,12 +35,12 @@ pub enum WidgetNode {
     Editor(Editor),
     FileEditor(FileEditor),
     EditWindow(EditWindow),
-    ListDlg(ListDlg),
+    ListDialog(ListDialog),
     CommandPalette(CommandPalette),
     ColorDialog(ColorDialog),
     SpecialCharDialog(SpecialCharDialog),
     FileDialog(FileDialog),
-    ChDirDialog(ChDirDialog),
+    ChangeDirectoryDialog(ChangeDirectoryDialog),
     Scroller(Scroller),
     StaticText(StaticText),
     ParamText(ParamText),
@@ -61,11 +61,11 @@ pub enum WidgetNode {
     BarGauge(BarGauge),
     ArrowGauge(ArrowGauge),
     SpinnerGauge(SpinnerGauge),
-    InputLong(InputLong),
+    IntegerInput(IntegerInput),
     InputLine(InputLine),
     ModalInputLine(ModalInputLine),
     ListBox(ListBox),
-    EditListBox(EditListBox),
+    EditableListBox(EditableListBox),
     TreeView(TreeView),
     CommandRadioButtons(CommandRadioButtons),
     CommandCheckBoxes(CommandCheckBoxes),
@@ -153,7 +153,7 @@ impl WidgetNode {
                     RetainedMutationProbe::ButtonLabel,
                 ) => true,
                 (
-                    Self::InputLong(_)
+                    Self::IntegerInput(_)
                     | Self::InputLine(_)
                     | Self::BrowseInputLine(_)
                     | Self::FilterInput(_)
@@ -175,7 +175,7 @@ impl WidgetNode {
                 (Self::ListBox(list), RetainedMutationProbe::ListSelection(index)) => {
                     index < list.items().len()
                 }
-                (Self::EditListBox(list), RetainedMutationProbe::ListSelection(index)) => {
+                (Self::EditableListBox(list), RetainedMutationProbe::ListSelection(index)) => {
                     index < list.items().len()
                 }
                 (Self::ListBox(_), RetainedMutationProbe::ListItems) => true,
@@ -297,12 +297,12 @@ impl WidgetNode {
             Self::Editor(editor) => editor.id(),
             Self::FileEditor(file_editor) => file_editor.id(),
             Self::EditWindow(edit_window) => edit_window.id(),
-            Self::ListDlg(list_dlg) => list_dlg.id(),
+            Self::ListDialog(list_dialog) => list_dialog.id(),
             Self::CommandPalette(command_palette) => command_palette.id(),
             Self::ColorDialog(color_dialog) => color_dialog.id(),
             Self::SpecialCharDialog(dialog) => dialog.id(),
             Self::FileDialog(file_dialog) => file_dialog.id(),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.id(),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => change_directory_dialog.id(),
             Self::Scroller(scroller) => scroller.id(),
             Self::StaticText(text) => text.id(),
             Self::ParamText(text) => text.id(),
@@ -323,11 +323,11 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.id(),
             Self::ArrowGauge(gauge) => gauge.id(),
             Self::SpinnerGauge(gauge) => gauge.id(),
-            Self::InputLong(input_long) => input_long.id(),
+            Self::IntegerInput(integer_input) => integer_input.id(),
             Self::InputLine(input_line) => input_line.id(),
             Self::ModalInputLine(input_line) => input_line.id(),
             Self::ListBox(list_box) => list_box.id(),
-            Self::EditListBox(edit_list_box) => edit_list_box.id(),
+            Self::EditableListBox(editable_list_box) => editable_list_box.id(),
             Self::TreeView(outline) => outline.id(),
             Self::CommandRadioButtons(radio_buttons) => radio_buttons.id(),
             Self::CommandCheckBoxes(check_boxes) => check_boxes.id(),
@@ -344,12 +344,12 @@ impl WidgetNode {
             self,
             Self::Dialog(_)
                 | Self::TimedDialog(_)
-                | Self::ListDlg(_)
+                | Self::ListDialog(_)
                 | Self::CommandPalette(_)
                 | Self::ColorDialog(_)
                 | Self::SpecialCharDialog(_)
                 | Self::FileDialog(_)
-                | Self::ChDirDialog(_)
+                | Self::ChangeDirectoryDialog(_)
         )
     }
 
@@ -421,12 +421,14 @@ impl WidgetNode {
             Self::Editor(editor) => editor.bounds(),
             Self::FileEditor(file_editor) => file_editor.bounds(),
             Self::EditWindow(edit_window) => edit_window.bounds(),
-            Self::ListDlg(list_dlg) => list_dlg.bounds(),
+            Self::ListDialog(list_dialog) => list_dialog.bounds(),
             Self::CommandPalette(command_palette) => command_palette.bounds(),
             Self::ColorDialog(color_dialog) => color_dialog.bounds(),
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.bounds(),
             Self::FileDialog(file_dialog) => file_dialog.bounds(),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.bounds(),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.bounds()
+            }
             Self::Scroller(scroller) => scroller.bounds(),
             Self::StaticText(text) => text.bounds(),
             Self::ParamText(text) => text.bounds(),
@@ -447,11 +449,11 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.bounds(),
             Self::ArrowGauge(gauge) => gauge.bounds(),
             Self::SpinnerGauge(gauge) => gauge.bounds(),
-            Self::InputLong(input_long) => input_long.bounds(),
+            Self::IntegerInput(integer_input) => integer_input.bounds(),
             Self::InputLine(input_line) => input_line.bounds(),
             Self::ModalInputLine(input_line) => input_line.bounds(),
             Self::ListBox(list_box) => list_box.bounds(),
-            Self::EditListBox(edit_list_box) => edit_list_box.bounds(),
+            Self::EditableListBox(editable_list_box) => editable_list_box.bounds(),
             Self::TreeView(outline) => outline.bounds(),
             Self::CommandRadioButtons(radio_buttons) => radio_buttons.bounds(),
             Self::CommandCheckBoxes(check_boxes) => check_boxes.bounds(),
@@ -502,7 +504,7 @@ impl WidgetNode {
                     AxisConstraints::fixed(size.height.max(1)),
                 )
             }
-            Self::InputLong(_)
+            Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::BrowseInputLine(_)
@@ -512,7 +514,7 @@ impl WidgetNode {
             | Self::Editor(_)
             | Self::FileEditor(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_) => SizeConstraints::new(horizontal, vertical),
             Self::Tab(tab) => tab.layout_constraints(context),
             Self::BorderBox(border_box) => border_box.measure(context),
@@ -520,12 +522,12 @@ impl WidgetNode {
             | Self::Dialog(_)
             | Self::TimedDialog(_)
             | Self::EditWindow(_)
-            | Self::ListDlg(_)
+            | Self::ListDialog(_)
             | Self::CommandPalette(_)
             | Self::ColorDialog(_)
             | Self::SpecialCharDialog(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_) => SizeConstraints::new(horizontal, vertical),
+            | Self::ChangeDirectoryDialog(_) => SizeConstraints::new(horizontal, vertical),
             _ => SizeConstraints::new(fixed_width, fixed_height),
         }
     }
@@ -542,14 +544,16 @@ impl WidgetNode {
             Self::Editor(editor) => editor.bounds = bounds,
             Self::FileEditor(file_editor) => file_editor.editor.bounds = bounds,
             Self::EditWindow(edit_window) => edit_window.window.locate(bounds),
-            Self::ListDlg(list_dlg) => list_dlg.window.locate(bounds),
+            Self::ListDialog(list_dialog) => list_dialog.window.locate(bounds),
             Self::CommandPalette(command_palette) => command_palette.window.locate(bounds),
             Self::ColorDialog(color_dialog) => color_dialog.window.locate(bounds),
             Self::SpecialCharDialog(special_char_dialog) => {
                 special_char_dialog.window.locate(bounds);
             }
             Self::FileDialog(file_dialog) => file_dialog.window.locate(bounds),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.window.locate(bounds),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.window.locate(bounds)
+            }
             Self::Scroller(scroller) => scroller.bounds = bounds,
             Self::StaticText(text) => text.bounds = bounds,
             Self::ParamText(text) => text.bounds = bounds,
@@ -570,11 +574,11 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.state.bounds = bounds,
             Self::ArrowGauge(gauge) => gauge.state.bounds = bounds,
             Self::SpinnerGauge(gauge) => gauge.state.bounds = bounds,
-            Self::InputLong(input_long) => input_long.input_line.bounds = bounds,
+            Self::IntegerInput(integer_input) => integer_input.input_line.bounds = bounds,
             Self::InputLine(input_line) => input_line.bounds = bounds,
             Self::ModalInputLine(input_line) => input_line.input_line.bounds = bounds,
             Self::ListBox(list_box) => list_box.bounds = bounds,
-            Self::EditListBox(edit_list_box) => edit_list_box.list_box.bounds = bounds,
+            Self::EditableListBox(editable_list_box) => editable_list_box.list_box.bounds = bounds,
             Self::TreeView(outline) => outline.bounds = bounds,
             Self::CommandRadioButtons(radio_buttons) => {
                 radio_buttons.radio_buttons.cluster.bounds = bounds;
@@ -627,7 +631,7 @@ impl WidgetNode {
                     edit_window.keep_grabbable_within(desktop_bounds);
                 }
             }
-            Self::ListDlg(list_dlg) => list_dlg.recenter_within(desktop_bounds),
+            Self::ListDialog(list_dialog) => list_dialog.recenter_within(desktop_bounds),
             Self::CommandPalette(command_palette) => {
                 command_palette.recenter_within(desktop_bounds)
             }
@@ -636,7 +640,9 @@ impl WidgetNode {
                 special_char_dialog.recenter_within(desktop_bounds)
             }
             Self::FileDialog(file_dialog) => file_dialog.recenter_within(desktop_bounds),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.recenter_within(desktop_bounds),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.recenter_within(desktop_bounds)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -657,11 +663,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -722,7 +728,7 @@ impl WidgetNode {
             | Self::Editor(_)
             | Self::FileEditor(_) => {}
             Self::EditWindow(edit_window) => edit_window.set_desktop_bounds(desktop_bounds),
-            Self::ListDlg(list_dlg) => list_dlg.window.set_desktop_bounds(desktop_bounds),
+            Self::ListDialog(list_dialog) => list_dialog.window.set_desktop_bounds(desktop_bounds),
             Self::CommandPalette(command_palette) => {
                 command_palette.window.set_desktop_bounds(desktop_bounds)
             }
@@ -733,9 +739,9 @@ impl WidgetNode {
                 .window
                 .set_desktop_bounds(desktop_bounds),
             Self::FileDialog(file_dialog) => file_dialog.window.set_desktop_bounds(desktop_bounds),
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.window.set_desktop_bounds(desktop_bounds)
-            }
+            Self::ChangeDirectoryDialog(change_directory_dialog) => change_directory_dialog
+                .window
+                .set_desktop_bounds(desktop_bounds),
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -756,11 +762,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -798,12 +804,14 @@ impl WidgetNode {
                 file_editor.apply_theme_in_context(theme, context, controls)
             }
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
-            Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
+            Self::ListDialog(list_dialog) => list_dialog.apply_theme(theme),
             Self::CommandPalette(command_palette) => command_palette.apply_theme(theme),
             Self::ColorDialog(color_dialog) => color_dialog.apply_theme(theme),
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.apply_theme(theme)
+            }
             Self::Scroller(scroller) => scroller.apply_control_theme(controls),
             Self::StaticText(text) => text.apply_control_theme(controls),
             Self::ParamText(text) => text.apply_control_theme(controls),
@@ -824,12 +832,12 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.apply_control_theme(controls),
             Self::ArrowGauge(gauge) => gauge.apply_control_theme(controls),
             Self::SpinnerGauge(gauge) => gauge.apply_control_theme(controls),
-            Self::InputLong(input_long) => input_long.apply_control_theme(controls),
+            Self::IntegerInput(integer_input) => integer_input.apply_control_theme(controls),
             Self::InputLine(input_line) => input_line.apply_control_theme(controls),
             Self::ModalInputLine(input_line) => input_line.apply_control_theme(controls),
             Self::ListBox(list_box) => list_box.apply_theme_in_context(theme, context, controls),
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.apply_theme_in_context(theme, context, controls)
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.apply_theme_in_context(theme, context, controls)
             }
             Self::TreeView(outline) => outline.apply_theme_in_context(theme, context, controls),
             Self::CommandRadioButtons(radio_buttons) => radio_buttons.apply_control_theme(controls),
@@ -858,12 +866,14 @@ impl WidgetNode {
                 file_editor.apply_theme_in_context(theme, context, &controls)
             }
             Self::EditWindow(edit_window) => edit_window.apply_theme(theme),
-            Self::ListDlg(list_dlg) => list_dlg.apply_theme(theme),
+            Self::ListDialog(list_dialog) => list_dialog.apply_theme(theme),
             Self::CommandPalette(command_palette) => command_palette.apply_theme(theme),
             Self::ColorDialog(color_dialog) => color_dialog.apply_theme(theme),
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.apply_theme(theme),
             Self::FileDialog(file_dialog) => file_dialog.apply_theme(theme),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.apply_theme(theme),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.apply_theme(theme)
+            }
             Self::Scroller(scroller) => scroller.apply_control_theme(&controls),
             Self::StaticText(text) => text.apply_control_theme(&controls),
             Self::ParamText(text) => text.apply_control_theme(&controls),
@@ -884,12 +894,12 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.apply_control_theme(&controls),
             Self::ArrowGauge(gauge) => gauge.apply_control_theme(&controls),
             Self::SpinnerGauge(gauge) => gauge.apply_control_theme(&controls),
-            Self::InputLong(input_long) => input_long.apply_control_theme(&controls),
+            Self::IntegerInput(integer_input) => integer_input.apply_control_theme(&controls),
             Self::InputLine(input_line) => input_line.apply_control_theme(&controls),
             Self::ModalInputLine(input_line) => input_line.apply_control_theme(&controls),
             Self::ListBox(list_box) => list_box.apply_theme_in_context(theme, context, &controls),
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.apply_theme_in_context(theme, context, &controls)
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.apply_theme_in_context(theme, context, &controls)
             }
             Self::TreeView(outline) => outline.apply_theme_in_context(theme, context, &controls),
             Self::CommandRadioButtons(radio_buttons) => {
@@ -961,8 +971,8 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.draw(surface, parent_origin, clip, surface_origin, focused);
             }
-            Self::ListDlg(list_dlg) => {
-                list_dlg.draw(surface, parent_origin, clip, surface_origin, focused);
+            Self::ListDialog(list_dialog) => {
+                list_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::CommandPalette(command_palette) => {
                 command_palette.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -976,8 +986,8 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::Scroller(scroller) => {
                 scroller.draw(surface, parent_origin, clip, surface_origin);
@@ -1027,8 +1037,8 @@ impl WidgetNode {
             Self::BarGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
             Self::ArrowGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
             Self::SpinnerGauge(gauge) => gauge.draw(surface, parent_origin, clip, surface_origin),
-            Self::InputLong(input_long) => {
-                input_long.draw(surface, parent_origin, clip, surface_origin, focused);
+            Self::IntegerInput(integer_input) => {
+                integer_input.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::InputLine(input_line) => {
                 input_line.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -1039,8 +1049,8 @@ impl WidgetNode {
             Self::ListBox(list_box) => {
                 list_box.draw(surface, parent_origin, clip, surface_origin, focused);
             }
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.draw(surface, parent_origin, clip, surface_origin, focused);
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.draw(surface, parent_origin, clip, surface_origin, focused);
             }
             Self::TreeView(outline) => {
                 outline.draw(surface, parent_origin, clip, surface_origin, focused);
@@ -1087,14 +1097,16 @@ impl WidgetNode {
             Self::Editor(editor) => ids.push(editor.id()),
             Self::FileEditor(file_editor) => ids.push(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.collect_focusable_ids(ids),
-            Self::ListDlg(list_dlg) => list_dlg.collect_focusable_ids(ids),
+            Self::ListDialog(list_dialog) => list_dialog.collect_focusable_ids(ids),
             Self::CommandPalette(command_palette) => command_palette.collect_focusable_ids(ids),
             Self::ColorDialog(color_dialog) => color_dialog.collect_focusable_ids(ids),
             Self::SpecialCharDialog(special_char_dialog) => {
                 special_char_dialog.collect_focusable_ids(ids)
             }
             Self::FileDialog(file_dialog) => file_dialog.collect_focusable_ids(ids),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.collect_focusable_ids(ids),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.collect_focusable_ids(ids)
+            }
             Self::StaticText(_)
             | Self::ParamText(_)
             | Self::TimedDialogText(_)
@@ -1112,7 +1124,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => {}
             Self::DropDown(drop_down) => ids.push(drop_down.id()),
             Self::Scroller(scroller) => ids.push(scroller.id()),
-            Self::InputLong(input_long) => ids.push(input_long.id()),
+            Self::IntegerInput(integer_input) => ids.push(integer_input.id()),
             Self::InputLine(input_line) => ids.push(input_line.id()),
             Self::BrowseInputLine(input_line) => ids.push(input_line.id()),
             Self::ModalInputLine(input_line) => ids.push(input_line.id()),
@@ -1121,9 +1133,9 @@ impl WidgetNode {
                     ids.push(list_box.id());
                 }
             }
-            Self::EditListBox(edit_list_box) => {
-                if edit_list_box.is_focusable() {
-                    ids.push(edit_list_box.id());
+            Self::EditableListBox(editable_list_box) => {
+                if editable_list_box.is_focusable() {
+                    ids.push(editable_list_box.id());
                 }
             }
             Self::TreeView(outline) => {
@@ -1174,14 +1186,16 @@ impl WidgetNode {
             Self::Editor(editor) => editor.route_event_to(target, event),
             Self::FileEditor(file_editor) => file_editor.route_event_to(target, event),
             Self::EditWindow(edit_window) => edit_window.route_event_to(target, event),
-            Self::ListDlg(list_dlg) => list_dlg.route_event_to(target, event),
+            Self::ListDialog(list_dialog) => list_dialog.route_event_to(target, event),
             Self::CommandPalette(command_palette) => command_palette.route_event_to(target, event),
             Self::ColorDialog(color_dialog) => color_dialog.route_event_to(target, event),
             Self::SpecialCharDialog(special_char_dialog) => {
                 special_char_dialog.route_event_to(target, event)
             }
             Self::FileDialog(file_dialog) => file_dialog.route_event_to(target, event),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.route_event_to(target, event),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.route_event_to(target, event)
+            }
             Self::Scroller(scroller) => scroller.route_event_to(target, event),
             Self::StaticText(_)
             | Self::ParamText(_)
@@ -1202,11 +1216,13 @@ impl WidgetNode {
             Self::FilterInput(input_line) => input_line.route_event_to(target, event),
             Self::BrowseButton(button) => button.route_event_to(target, event),
             Self::DropDown(drop_down) => drop_down.route_event_to(target, event),
-            Self::InputLong(input_long) => input_long.route_event_to(target, event),
+            Self::IntegerInput(integer_input) => integer_input.route_event_to(target, event),
             Self::InputLine(input_line) => input_line.route_event_to(target, event),
             Self::ModalInputLine(input_line) => input_line.route_event_to(target, event),
             Self::ListBox(list_box) => list_box.route_event_to(target, event),
-            Self::EditListBox(edit_list_box) => edit_list_box.route_event_to(target, event),
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.route_event_to(target, event)
+            }
             Self::TreeView(outline) => outline.route_event_to(target, event),
             Self::CommandRadioButtons(radio_buttons) => radio_buttons.route_event_to(target, event),
             Self::CommandCheckBoxes(check_boxes) => check_boxes.route_event_to(target, event),
@@ -1247,8 +1263,8 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::ListDlg(list_dlg) => {
-                list_dlg.route_mouse_event_to(target, mouse, parent_origin, clip)
+            Self::ListDialog(list_dialog) => {
+                list_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::CommandPalette(command_palette) => {
                 command_palette.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -1262,8 +1278,8 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::Scroller(scroller) => {
                 scroller.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -1297,8 +1313,8 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_) => EventResult::ignored(),
-            Self::InputLong(input_long) => {
-                input_long.route_mouse_event_to(target, mouse, parent_origin, clip)
+            Self::IntegerInput(integer_input) => {
+                integer_input.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::InputLine(input_line) => {
                 input_line.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -1309,8 +1325,8 @@ impl WidgetNode {
             Self::ListBox(list_box) => {
                 list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.route_mouse_event_to(target, mouse, parent_origin, clip)
             }
             Self::TreeView(outline) => {
                 outline.route_mouse_event_to(target, mouse, parent_origin, clip)
@@ -1353,7 +1369,7 @@ impl WidgetNode {
             Self::Editor(editor) => editor.hit_test(point, parent_origin, clip),
             Self::FileEditor(file_editor) => file_editor.hit_test(point, parent_origin, clip),
             Self::EditWindow(edit_window) => edit_window.hit_test(point, parent_origin, clip),
-            Self::ListDlg(list_dlg) => list_dlg.hit_test(point, parent_origin, clip),
+            Self::ListDialog(list_dialog) => list_dialog.hit_test(point, parent_origin, clip),
             Self::CommandPalette(command_palette) => {
                 command_palette.hit_test(point, parent_origin, clip)
             }
@@ -1362,7 +1378,9 @@ impl WidgetNode {
                 special_char_dialog.hit_test(point, parent_origin, clip)
             }
             Self::FileDialog(file_dialog) => file_dialog.hit_test(point, parent_origin, clip),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.hit_test(point, parent_origin, clip),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.hit_test(point, parent_origin, clip)
+            }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
             | Self::ParamText(_)
@@ -1383,11 +1401,13 @@ impl WidgetNode {
             Self::BarGauge(_) => None,
             Self::ArrowGauge(_) => None,
             Self::SpinnerGauge(_) => None,
-            Self::InputLong(input_long) => input_long.hit_test(point, parent_origin, clip),
+            Self::IntegerInput(integer_input) => integer_input.hit_test(point, parent_origin, clip),
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ModalInputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
-            Self::EditListBox(edit_list_box) => edit_list_box.hit_test(point, parent_origin, clip),
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.hit_test(point, parent_origin, clip)
+            }
             Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
             Self::CommandRadioButtons(radio_buttons) => {
                 radio_buttons.hit_test(point, parent_origin, clip)
@@ -1425,7 +1445,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.focus_target_at(point, parent_origin, clip)
             }
-            Self::ListDlg(list_dlg) => list_dlg.focus_target_at(point, parent_origin, clip),
+            Self::ListDialog(list_dialog) => {
+                list_dialog.focus_target_at(point, parent_origin, clip)
+            }
             Self::CommandPalette(command_palette) => {
                 command_palette.focus_target_at(point, parent_origin, clip)
             }
@@ -1438,8 +1460,8 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.focus_target_at(point, parent_origin, clip)
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.focus_target_at(point, parent_origin, clip)
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.focus_target_at(point, parent_origin, clip)
             }
             Self::Scroller(scroller) => scroller.hit_test(point, parent_origin, clip),
             Self::StaticText(_)
@@ -1458,7 +1480,9 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => None,
             Self::History(history) => history.focus_target_at(point, parent_origin, clip),
             Self::DropDown(drop_down) => drop_down.focus_target_at(point, parent_origin, clip),
-            Self::InputLong(input_long) => input_long.focus_target_at(point, parent_origin, clip),
+            Self::IntegerInput(integer_input) => {
+                integer_input.focus_target_at(point, parent_origin, clip)
+            }
             Self::InputLine(input_line) => input_line.hit_test(point, parent_origin, clip),
             Self::BrowseInputLine(input_line) => {
                 input_line.focus_target_at(point, parent_origin, clip)
@@ -1468,8 +1492,8 @@ impl WidgetNode {
                 input_line.focus_target_at(point, parent_origin, clip)
             }
             Self::ListBox(list_box) => list_box.hit_test(point, parent_origin, clip),
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.focus_target_at(point, parent_origin, clip)
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.focus_target_at(point, parent_origin, clip)
             }
             Self::TreeView(outline) => outline.hit_test(point, parent_origin, clip),
             Self::CommandRadioButtons(radio_buttons) => {
@@ -1498,7 +1522,7 @@ impl WidgetNode {
             Self::BorderBox(border_box) => border_box.cancel_pointer_interaction(target),
             Self::ScrollArea(_) => false,
             Self::EditWindow(edit_window) => edit_window.cancel_pointer_interaction(target),
-            Self::ListDlg(list_dlg) => list_dlg.cancel_pointer_interaction(target),
+            Self::ListDialog(list_dialog) => list_dialog.cancel_pointer_interaction(target),
             Self::CommandPalette(command_palette) => {
                 command_palette.cancel_pointer_interaction(target)
             }
@@ -1507,7 +1531,9 @@ impl WidgetNode {
                 special_char_dialog.cancel_pointer_interaction(target)
             }
             Self::FileDialog(file_dialog) => file_dialog.cancel_pointer_interaction(target),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.cancel_pointer_interaction(target),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.cancel_pointer_interaction(target)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -1525,13 +1551,15 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_) => false,
             Self::DropDown(drop_down) => drop_down.cancel_pointer_interaction(target),
-            Self::InputLong(_) => false,
+            Self::IntegerInput(_) => false,
             Self::InputLine(_) => false,
             Self::BrowseInputLine(_) => false,
             Self::FilterInput(_) => false,
             Self::ModalInputLine(_) => false,
             Self::ListBox(list_box) => list_box.cancel_pointer_interaction(target),
-            Self::EditListBox(edit_list_box) => edit_list_box.cancel_pointer_interaction(target),
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.cancel_pointer_interaction(target)
+            }
             Self::TreeView(outline) => outline.cancel_pointer_interaction(target),
             Self::CommandRadioButtons(radio_buttons) => {
                 radio_buttons.cancel_pointer_interaction(target)
@@ -1559,12 +1587,14 @@ impl WidgetNode {
             Self::Editor(editor) => Some(editor.id()),
             Self::FileEditor(file_editor) => Some(file_editor.id()),
             Self::EditWindow(edit_window) => edit_window.first_focusable(),
-            Self::ListDlg(list_dlg) => list_dlg.first_focusable(),
+            Self::ListDialog(list_dialog) => list_dialog.first_focusable(),
             Self::CommandPalette(command_palette) => command_palette.first_focusable(),
             Self::ColorDialog(color_dialog) => color_dialog.first_focusable(),
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.first_focusable(),
             Self::FileDialog(file_dialog) => file_dialog.first_focusable(),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_focusable(),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.first_focusable()
+            }
             Self::StaticText(_)
             | Self::ParamText(_)
             | Self::TimedDialogText(_)
@@ -1582,15 +1612,15 @@ impl WidgetNode {
             | Self::SpinnerGauge(_) => None,
             Self::DropDown(drop_down) => Some(drop_down.id()),
             Self::Scroller(scroller) => Some(scroller.id()),
-            Self::InputLong(input_long) => Some(input_long.id()),
+            Self::IntegerInput(integer_input) => Some(integer_input.id()),
             Self::InputLine(input_line) => Some(input_line.id()),
             Self::BrowseInputLine(input_line) => Some(input_line.id()),
             Self::FilterInput(input_line) => Some(input_line.id()),
             Self::ModalInputLine(input_line) => Some(input_line.id()),
             Self::ListBox(list_box) => list_box.is_focusable().then_some(list_box.id()),
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.is_focusable().then_some(edit_list_box.id())
-            }
+            Self::EditableListBox(editable_list_box) => editable_list_box
+                .is_focusable()
+                .then_some(editable_list_box.id()),
             Self::TreeView(outline) => outline.is_focusable().then_some(outline.id()),
             Self::CommandRadioButtons(radio_buttons) => {
                 radio_buttons.is_focusable().then_some(radio_buttons.id())
@@ -1620,14 +1650,16 @@ impl WidgetNode {
             Self::BorderBox(border_box) => border_box.find_button_by_role(role),
             Self::ScrollArea(scroll_area) => scroll_area.find_button_by_role(role),
             Self::EditWindow(edit_window) => edit_window.find_button_by_role(role),
-            Self::ListDlg(list_dlg) => list_dlg.find_button_by_role(role),
+            Self::ListDialog(list_dialog) => list_dialog.find_button_by_role(role),
             Self::CommandPalette(command_palette) => command_palette.find_button_by_role(role),
             Self::ColorDialog(color_dialog) => color_dialog.find_button_by_role(role),
             Self::SpecialCharDialog(special_char_dialog) => {
                 special_char_dialog.find_button_by_role(role)
             }
             Self::FileDialog(file_dialog) => file_dialog.find_button_by_role(role),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.find_button_by_role(role),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.find_button_by_role(role)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -1648,11 +1680,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -1675,7 +1707,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.button_hotkey_target(key)),
-            Self::ListDlg(list_dlg) => list_dlg.button_hotkey_target(key),
+            Self::ListDialog(list_dialog) => list_dialog.button_hotkey_target(key),
             Self::CommandPalette(command_palette) => command_palette.button_hotkey_target(key),
             Self::ColorDialog(color_dialog) => color_dialog.button_hotkey_target(key),
             Self::SpecialCharDialog(special_char_dialog) => {
@@ -1687,7 +1719,7 @@ impl WidgetNode {
             | Self::FileEditor(_)
             | Self::EditWindow(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_)
+            | Self::ChangeDirectoryDialog(_)
             | Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -1707,11 +1739,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -1733,12 +1765,14 @@ impl WidgetNode {
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.command_for(target),
-            Self::ListDlg(list_dlg) => list_dlg.command_for(target),
+            Self::ListDialog(list_dialog) => list_dialog.command_for(target),
             Self::CommandPalette(command_palette) => command_palette.command_for(target),
             Self::ColorDialog(color_dialog) => color_dialog.command_for(target),
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.command_for(target),
             Self::FileDialog(file_dialog) => file_dialog.command_for(target),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.command_for(target),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.command_for(target)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -1758,11 +1792,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -1784,12 +1818,14 @@ impl WidgetNode {
             Self::BorderBox(border_box) => border_box.role_for(target),
             Self::ScrollArea(scroll_area) => scroll_area.role_for(target),
             Self::EditWindow(edit_window) => edit_window.role_for(target),
-            Self::ListDlg(list_dlg) => list_dlg.role_for(target),
+            Self::ListDialog(list_dialog) => list_dialog.role_for(target),
             Self::CommandPalette(command_palette) => command_palette.role_for(target),
             Self::ColorDialog(color_dialog) => color_dialog.role_for(target),
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.role_for(target),
             Self::FileDialog(file_dialog) => file_dialog.role_for(target),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.role_for(target),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.role_for(target)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -1810,11 +1846,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -1837,12 +1873,14 @@ impl WidgetNode {
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.first_invalid(),
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog) => file_dialog.first_invalid(),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.first_invalid(),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.first_invalid()
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -1862,7 +1900,7 @@ impl WidgetNode {
             | Self::SpinnerGauge(_)
             | Self::RadioButtons(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -1871,7 +1909,7 @@ impl WidgetNode {
             | Self::CommandIcon(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => None,
-            Self::InputLong(input_long) => input_long.first_invalid(),
+            Self::IntegerInput(integer_input) => integer_input.first_invalid(),
             Self::InputLine(input_line) => input_line.first_invalid(),
             Self::BrowseInputLine(input_line) => input_line.first_invalid(),
             Self::FilterInput(input_line) => input_line.first_invalid(),
@@ -1890,14 +1928,16 @@ impl WidgetNode {
             Self::Editor(_) => None,
             Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.feedback_for(target),
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(command_palette) => command_palette.feedback_for(target),
             Self::ColorDialog(color_dialog) => color_dialog.feedback_for(target),
             Self::SpecialCharDialog(special_char_dialog) => {
                 special_char_dialog.feedback_for(target)
             }
             Self::FileDialog(file_dialog) => file_dialog.feedback_for(target),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.feedback_for(target),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.feedback_for(target)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -1923,13 +1963,13 @@ impl WidgetNode {
             | Self::CommandCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => None,
-            Self::InputLong(input_long) => input_long.feedback_for(target),
+            Self::IntegerInput(integer_input) => integer_input.feedback_for(target),
             Self::InputLine(input_line) => input_line.feedback_for(target),
             Self::BrowseInputLine(input_line) => input_line.feedback_for(target),
             Self::FilterInput(input_line) => input_line.feedback_for(target),
             Self::ModalInputLine(input_line) => input_line.feedback_for(target),
             Self::ListBox(_) => None,
-            Self::EditListBox(edit_list_box) => edit_list_box.feedback_for(target),
+            Self::EditableListBox(editable_list_box) => editable_list_box.feedback_for(target),
             Self::TreeView(_) => None,
         }
     }
@@ -1947,14 +1987,16 @@ impl WidgetNode {
                 (file_editor.id() == target).then_some(file_editor.help_ctx())
             }
             Self::EditWindow(edit_window) => edit_window.help_ctx_for(target),
-            Self::ListDlg(list_dlg) => list_dlg.help_ctx_for(target),
+            Self::ListDialog(list_dialog) => list_dialog.help_ctx_for(target),
             Self::CommandPalette(command_palette) => command_palette.help_ctx_for(target),
             Self::ColorDialog(color_dialog) => color_dialog.help_ctx_for(target),
             Self::SpecialCharDialog(special_char_dialog) => {
                 special_char_dialog.help_ctx_for(target)
             }
             Self::FileDialog(file_dialog) => file_dialog.help_ctx_for(target),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.help_ctx_for(target),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.help_ctx_for(target)
+            }
             Self::Scroller(scroller) => (scroller.id() == target).then_some(scroller.help_ctx()),
             Self::StaticText(text) => (text.id() == target).then_some(text.help_ctx()),
             Self::ParamText(text) => (text.id() == target).then_some(text.help_ctx()),
@@ -1981,8 +2023,8 @@ impl WidgetNode {
             Self::BarGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
             Self::ArrowGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
             Self::SpinnerGauge(gauge) => (gauge.id() == target).then_some(gauge.help_ctx()),
-            Self::InputLong(input_long) => {
-                (input_long.id() == target).then_some(input_long.help_ctx())
+            Self::IntegerInput(integer_input) => {
+                (integer_input.id() == target).then_some(integer_input.help_ctx())
             }
             Self::InputLine(input_line) => {
                 (input_line.id() == target).then_some(input_line.help_ctx())
@@ -1991,8 +2033,8 @@ impl WidgetNode {
                 (input_line.id() == target).then_some(input_line.help_ctx())
             }
             Self::ListBox(list_box) => (list_box.id() == target).then_some(list_box.help_ctx()),
-            Self::EditListBox(edit_list_box) => {
-                (edit_list_box.id() == target).then_some(edit_list_box.help_ctx())
+            Self::EditableListBox(editable_list_box) => {
+                (editable_list_box.id() == target).then_some(editable_list_box.help_ctx())
             }
             Self::TreeView(outline) => (outline.id() == target).then_some(outline.help_ctx()),
             Self::CommandRadioButtons(radio_buttons) => {
@@ -2039,7 +2081,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.text_cursor_position(parent_origin, clip, focused)
             }
-            Self::ListDlg(list_dlg) => list_dlg.text_cursor_position(parent_origin, clip, focused),
+            Self::ListDialog(list_dialog) => {
+                list_dialog.text_cursor_position(parent_origin, clip, focused)
+            }
             Self::CommandPalette(command_palette) => {
                 command_palette.text_cursor_position(parent_origin, clip, focused)
             }
@@ -2052,8 +2096,8 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.text_cursor_position(parent_origin, clip, focused)
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.text_cursor_position(parent_origin, clip, focused)
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.text_cursor_position(parent_origin, clip, focused)
             }
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -2082,11 +2126,11 @@ impl WidgetNode {
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
             | Self::Button(_) => None,
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.text_cursor_position(parent_origin, clip, focused)
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.text_cursor_position(parent_origin, clip, focused)
             }
-            Self::InputLong(input_long) => {
-                input_long.text_cursor_position(parent_origin, clip, focused)
+            Self::IntegerInput(integer_input) => {
+                integer_input.text_cursor_position(parent_origin, clip, focused)
             }
             Self::InputLine(input_line) => {
                 input_line.text_cursor_position(parent_origin, clip, focused)
@@ -2116,11 +2160,13 @@ impl WidgetNode {
                 .find_map(|child| child.label_hotkey_target(key)),
             Self::Editor(_) | Self::FileEditor(_) => None,
             Self::EditWindow(edit_window) => edit_window.label_hotkey_target(key),
-            Self::ListDlg(list_dlg) => list_dlg.label_hotkey_target(key),
+            Self::ListDialog(list_dialog) => list_dialog.label_hotkey_target(key),
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::FileDialog(file_dialog) => file_dialog.label_hotkey_target(key),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.label_hotkey_target(key),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.label_hotkey_target(key)
+            }
             Self::Scroller(_)
             | Self::StaticText(_)
             | Self::ParamText(_)
@@ -2142,11 +2188,11 @@ impl WidgetNode {
             Self::FilterInput(_) => None,
             Self::BrowseButton(_) => None,
             Self::DropDown(_) => None,
-            Self::InputLong(_) => None,
+            Self::IntegerInput(_) => None,
             Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -2190,7 +2236,9 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.route_command_to(target, command, clipboard)
             }
-            Self::ListDlg(list_dlg) => list_dlg.route_command_to(target, command, clipboard),
+            Self::ListDialog(list_dialog) => {
+                list_dialog.route_command_to(target, command, clipboard)
+            }
             Self::CommandPalette(command_palette) => {
                 command_palette.route_command_to(target, command, clipboard)
             }
@@ -2203,8 +2251,8 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.route_command_to(target, command, clipboard)
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.route_command_to(target, command, clipboard)
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.route_command_to(target, command, clipboard)
             }
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -2226,7 +2274,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -2237,8 +2285,8 @@ impl WidgetNode {
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => EventResult::ignored(),
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.route_command_to(target, command, clipboard)
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.route_command_to(target, command, clipboard)
             }
             Self::Button(_) => EventResult::ignored(),
         }
@@ -2275,8 +2323,8 @@ impl WidgetNode {
             Self::EditWindow(edit_window) => {
                 edit_window.command_enabled_for(target, command, clipboard_available)
             }
-            Self::ListDlg(list_dlg) => {
-                list_dlg.command_enabled_for(target, command, clipboard_available)
+            Self::ListDialog(list_dialog) => {
+                list_dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::CommandPalette(command_palette) => {
                 command_palette.command_enabled_for(target, command, clipboard_available)
@@ -2290,8 +2338,8 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.command_enabled_for(target, command, clipboard_available)
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.command_enabled_for(target, command, clipboard_available)
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.command_enabled_for(target, command, clipboard_available)
             }
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -2313,7 +2361,7 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
@@ -2324,8 +2372,8 @@ impl WidgetNode {
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_) => None,
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.command_enabled_for(target, command, clipboard_available)
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.command_enabled_for(target, command, clipboard_available)
             }
             Self::Button(_) => None,
         }
@@ -2415,7 +2463,7 @@ impl WidgetNode {
                     child.history_spec_for_linked_input(linked_input, origin, child_clip)
                 })
             }
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
@@ -2439,28 +2487,28 @@ impl WidgetNode {
                     help_ctx: file_dialog.file_history.help_ctx(),
                 })
             }
-            Self::ChDirDialog(ch_dir_dialog)
-                if ch_dir_dialog.dir_history.linked_to() == linked_input =>
+            Self::ChangeDirectoryDialog(change_directory_dialog)
+                if change_directory_dialog.dir_history.linked_to() == linked_input =>
             {
-                let content_origin = ch_dir_dialog
+                let content_origin = change_directory_dialog
                     .window
                     .bounds
                     .translate(parent_origin.x, parent_origin.y)
                     .origin
                     .offset(1, 1);
-                let absolute_bounds = ch_dir_dialog
+                let absolute_bounds = change_directory_dialog
                     .dir_history
                     .bounds()
                     .translate(content_origin.x, content_origin.y);
                 absolute_bounds.intersect(clip).map(|_| HistorySpec {
-                    widget_id: ch_dir_dialog.dir_history.id(),
+                    widget_id: change_directory_dialog.dir_history.id(),
                     linked_input,
-                    history_id: ch_dir_dialog.dir_history.history_id(),
-                    help_ctx: ch_dir_dialog.dir_history.help_ctx(),
+                    history_id: change_directory_dialog.dir_history.history_id(),
+                    help_ctx: change_directory_dialog.dir_history.help_ctx(),
                 })
             }
             Self::FileDialog(_) => None,
-            Self::ChDirDialog(_) => None,
+            Self::ChangeDirectoryDialog(_) => None,
             Self::History(history) if history.linked_to() == linked_input => {
                 let absolute_bounds = history.bounds().translate(parent_origin.x, parent_origin.y);
                 absolute_bounds.intersect(clip).map(|_| HistorySpec {
@@ -2494,7 +2542,7 @@ impl WidgetNode {
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -2504,7 +2552,7 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::History(_) => None,
         }
     }
@@ -2604,7 +2652,7 @@ impl WidgetNode {
                     child.collect_history_specs(specs, origin, child_clip);
                 }
             }
-            Self::ListDlg(_) => {}
+            Self::ListDialog(_) => {}
             Self::CommandPalette(_) => {}
             Self::ColorDialog(_) => {}
             Self::SpecialCharDialog(_) => {}
@@ -2628,23 +2676,23 @@ impl WidgetNode {
                     });
                 }
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                let content_origin = ch_dir_dialog
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                let content_origin = change_directory_dialog
                     .window
                     .bounds
                     .translate(parent_origin.x, parent_origin.y)
                     .origin
                     .offset(1, 1);
-                let absolute_bounds = ch_dir_dialog
+                let absolute_bounds = change_directory_dialog
                     .dir_history
                     .bounds()
                     .translate(content_origin.x, content_origin.y);
                 if absolute_bounds.intersect(clip).is_some() {
                     specs.push(HistorySpec {
-                        widget_id: ch_dir_dialog.dir_history.id(),
-                        linked_input: ch_dir_dialog.dir_history.linked_to(),
-                        history_id: ch_dir_dialog.dir_history.history_id(),
-                        help_ctx: ch_dir_dialog.dir_history.help_ctx(),
+                        widget_id: change_directory_dialog.dir_history.id(),
+                        linked_input: change_directory_dialog.dir_history.linked_to(),
+                        history_id: change_directory_dialog.dir_history.history_id(),
+                        help_ctx: change_directory_dialog.dir_history.help_ctx(),
                     });
                 }
             }
@@ -2692,11 +2740,11 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -2795,12 +2843,12 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.drop_down_popup_data(target, origin, child_clip))
             }
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
             Self::FileDialog(_) => None,
-            Self::ChDirDialog(_) => None,
+            Self::ChangeDirectoryDialog(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -2834,11 +2882,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -2937,7 +2985,7 @@ impl WidgetNode {
                     .iter()
                     .find_map(|child| child.input_line_bounds_for(target, origin, child_clip))
             }
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(command_palette) if command_palette.filter.id() == target => {
                 let content_origin = command_palette
                     .window
@@ -3046,21 +3094,23 @@ impl WidgetNode {
                     .intersect(clip)
             }
             Self::FileDialog(_) => None,
-            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
-                let content_origin = ch_dir_dialog
+            Self::ChangeDirectoryDialog(change_directory_dialog)
+                if change_directory_dialog.dir_input.id() == target =>
+            {
+                let content_origin = change_directory_dialog
                     .window
                     .bounds
                     .translate(parent_origin.x, parent_origin.y)
                     .origin
                     .offset(1, 1);
-                ch_dir_dialog
+                change_directory_dialog
                     .dir_input
                     .bounds()
                     .translate(content_origin.x, content_origin.y)
                     .intersect(clip)
             }
-            Self::ChDirDialog(_) => None,
-            Self::InputLong(input_long) if input_long.id() == target => input_long
+            Self::ChangeDirectoryDialog(_) => None,
+            Self::IntegerInput(integer_input) if integer_input.id() == target => integer_input
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
                 .intersect(clip),
@@ -3080,10 +3130,12 @@ impl WidgetNode {
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
                 .intersect(clip),
-            Self::EditListBox(edit_list_box) if edit_list_box.id() == target => edit_list_box
-                .bounds()
-                .translate(parent_origin.x, parent_origin.y)
-                .intersect(clip),
+            Self::EditableListBox(editable_list_box) if editable_list_box.id() == target => {
+                editable_list_box
+                    .bounds()
+                    .translate(parent_origin.x, parent_origin.y)
+                    .intersect(clip)
+            }
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down
                 .bounds()
                 .translate(parent_origin.x, parent_origin.y)
@@ -3107,13 +3159,13 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -3157,10 +3209,10 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.input_line_text_owned(target)),
-            Self::ListDlg(list_dlg) if list_dlg.id() == target => {
-                list_dlg.selected_text().map(str::to_string)
+            Self::ListDialog(list_dialog) if list_dialog.id() == target => {
+                list_dialog.selected_text().map(str::to_string)
             }
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(command_palette) if command_palette.filter.id() == target => {
                 Some(command_palette.filter.text().to_string())
             }
@@ -3189,12 +3241,14 @@ impl WidgetNode {
                 Some(file_dialog.file_name.text().to_string())
             }
             Self::FileDialog(_) => None,
-            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
-                Some(ch_dir_dialog.dir_input.text().to_string())
+            Self::ChangeDirectoryDialog(change_directory_dialog)
+                if change_directory_dialog.dir_input.id() == target =>
+            {
+                Some(change_directory_dialog.dir_input.text().to_string())
             }
-            Self::ChDirDialog(_) => None,
-            Self::InputLong(input_long) if input_long.id() == target => {
-                Some(input_long.text().to_string())
+            Self::ChangeDirectoryDialog(_) => None,
+            Self::IntegerInput(integer_input) if integer_input.id() == target => {
+                Some(integer_input.text().to_string())
             }
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
@@ -3208,8 +3262,8 @@ impl WidgetNode {
             Self::ModalInputLine(input_line) if input_line.id() == target => {
                 Some(input_line.text().to_string())
             }
-            Self::EditListBox(edit_list_box) if edit_list_box.id() == target => {
-                edit_list_box.selected_text().map(str::to_string)
+            Self::EditableListBox(editable_list_box) if editable_list_box.id() == target => {
+                editable_list_box.selected_text().map(str::to_string)
             }
             Self::DropDown(drop_down) if drop_down.id() == target => {
                 Some(drop_down.selected_text().unwrap_or_default().to_string())
@@ -3245,9 +3299,9 @@ impl WidgetNode {
             | Self::MultiCheckBoxes(_)
             | Self::BrowseButton(_)
             | Self::Button(_) => None,
-            Self::EditListBox(_) => None,
+            Self::EditableListBox(_) => None,
             Self::DropDown(_) => None,
-            Self::InputLong(_) => None,
+            Self::IntegerInput(_) => None,
             Self::InputLine(_) => None,
             Self::BrowseInputLine(_) => None,
             Self::FilterInput(_) => None,
@@ -3285,7 +3339,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.radio_buttons_selected_owned(target)),
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
@@ -3318,11 +3372,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3330,7 +3384,7 @@ impl WidgetNode {
             | Self::CommandCheckBoxes(_)
             | Self::CommandIcon(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_) => None,
+            | Self::ChangeDirectoryDialog(_) => None,
             Self::CommandRadioButtons(_) | Self::RadioButtons(_) => None,
         }
     }
@@ -3368,7 +3422,7 @@ impl WidgetNode {
             Self::DropDown(drop_down) if drop_down.id() == target => {
                 Some(drop_down.selected_index())
             }
-            Self::ListDlg(_)
+            Self::ListDialog(_)
             | Self::CommandPalette(_)
             | Self::ColorDialog(_)
             | Self::SpecialCharDialog(_)
@@ -3396,11 +3450,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CheckBoxes(_)
             | Self::MultiCheckBoxes(_)
@@ -3408,7 +3462,7 @@ impl WidgetNode {
             | Self::CommandCheckBoxes(_)
             | Self::CommandIcon(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_)
+            | Self::ChangeDirectoryDialog(_)
             | Self::DropDown(_) => None,
         }
     }
@@ -3443,7 +3497,7 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.check_boxes_checked_mask_owned(target)),
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
@@ -3476,11 +3530,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CommandRadioButtons(_)
@@ -3488,7 +3542,7 @@ impl WidgetNode {
             | Self::Button(_)
             | Self::CommandIcon(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_) => None,
+            | Self::ChangeDirectoryDialog(_) => None,
             Self::CommandCheckBoxes(_) | Self::CheckBoxes(_) => None,
         }
     }
@@ -3562,15 +3616,17 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(|child| child.file_dialog_selected_path_owned(target)),
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
             Self::FileDialog(file_dialog) if file_dialog.id() == target => {
                 Some(file_dialog.selected_path())
             }
-            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
-                Some(ch_dir_dialog.selected_directory())
+            Self::ChangeDirectoryDialog(change_directory_dialog)
+                if change_directory_dialog.id() == target =>
+            {
+                Some(change_directory_dialog.selected_directory())
             }
             Self::Editor(_)
             | Self::FileEditor(_)
@@ -3592,13 +3648,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -3609,11 +3665,11 @@ impl WidgetNode {
             | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_) => None,
+            | Self::ChangeDirectoryDialog(_) => None,
         }
     }
 
-    pub(super) fn ch_dir_dialog_selected_directory_owned(
+    pub(super) fn change_directory_dialog_selected_directory_owned(
         &self,
         target: WidgetId,
     ) -> Option<String> {
@@ -3621,37 +3677,38 @@ impl WidgetNode {
             Self::Window(window) => window
                 .children
                 .iter()
-                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
-            Self::Dialog(dialog) => dialog
-                .window
-                .children
-                .iter()
-                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
-            Self::TimedDialog(dialog) => dialog
-                .dialog
-                .window
-                .children
-                .iter()
-                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
-            Self::Tab(tab) => tab
-                .active_page_ref()?
-                .children
-                .iter()
-                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+                .find_map(|child| child.change_directory_dialog_selected_directory_owned(target)),
+            Self::Dialog(dialog) => {
+                dialog.window.children.iter().find_map(|child| {
+                    child.change_directory_dialog_selected_directory_owned(target)
+                })
+            }
+            Self::TimedDialog(dialog) => {
+                dialog.dialog.window.children.iter().find_map(|child| {
+                    child.change_directory_dialog_selected_directory_owned(target)
+                })
+            }
+            Self::Tab(tab) => {
+                tab.active_page_ref()?.children.iter().find_map(|child| {
+                    child.change_directory_dialog_selected_directory_owned(target)
+                })
+            }
             Self::BorderBox(border_box) => border_box
                 .children
                 .iter()
-                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
+                .find_map(|child| child.change_directory_dialog_selected_directory_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
-                .find_map(|child| child.ch_dir_dialog_selected_directory_owned(target)),
-            Self::ListDlg(_) => None,
+                .find_map(|child| child.change_directory_dialog_selected_directory_owned(target)),
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
-            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.id() == target => {
-                Some(ch_dir_dialog.selected_directory())
+            Self::ChangeDirectoryDialog(change_directory_dialog)
+                if change_directory_dialog.id() == target =>
+            {
+                Some(change_directory_dialog.selected_directory())
             }
             Self::Editor(_)
             | Self::FileEditor(_)
@@ -3673,13 +3730,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -3690,76 +3747,78 @@ impl WidgetNode {
             | Self::BrowseButton(_)
             | Self::Button(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_) => None,
+            | Self::ChangeDirectoryDialog(_) => None,
         }
     }
 
-    pub(super) fn list_dlg_items_owned(&self, target: WidgetId) -> Option<Vec<String>> {
+    pub(super) fn list_dialog_items_owned(&self, target: WidgetId) -> Option<Vec<String>> {
         match self {
             Self::Window(window) => window
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_items_owned(target)),
+                .find_map(|child| child.list_dialog_items_owned(target)),
             Self::Dialog(dialog) => dialog
                 .window
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_items_owned(target)),
+                .find_map(|child| child.list_dialog_items_owned(target)),
             Self::TimedDialog(dialog) => dialog
                 .dialog
                 .window
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_items_owned(target)),
+                .find_map(|child| child.list_dialog_items_owned(target)),
             Self::Tab(tab) => tab
                 .active_page_ref()?
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_items_owned(target)),
+                .find_map(|child| child.list_dialog_items_owned(target)),
             Self::BorderBox(border_box) => border_box
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_items_owned(target)),
+                .find_map(|child| child.list_dialog_items_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_items_owned(target)),
-            Self::ListDlg(list_dlg) if list_dlg.id() == target => Some(list_dlg.items().to_vec()),
+                .find_map(|child| child.list_dialog_items_owned(target)),
+            Self::ListDialog(list_dialog) if list_dialog.id() == target => {
+                Some(list_dialog.items().to_vec())
+            }
             _ => None,
         }
     }
 
-    pub(super) fn list_dlg_selected_owned(&self, target: WidgetId) -> Option<usize> {
+    pub(super) fn list_dialog_selected_owned(&self, target: WidgetId) -> Option<usize> {
         match self {
             Self::Window(window) => window
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_selected_owned(target)),
+                .find_map(|child| child.list_dialog_selected_owned(target)),
             Self::Dialog(dialog) => dialog
                 .window
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_selected_owned(target)),
+                .find_map(|child| child.list_dialog_selected_owned(target)),
             Self::TimedDialog(dialog) => dialog
                 .dialog
                 .window
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_selected_owned(target)),
+                .find_map(|child| child.list_dialog_selected_owned(target)),
             Self::Tab(tab) => tab
                 .active_page_ref()?
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_selected_owned(target)),
+                .find_map(|child| child.list_dialog_selected_owned(target)),
             Self::BorderBox(border_box) => border_box
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_selected_owned(target)),
+                .find_map(|child| child.list_dialog_selected_owned(target)),
             Self::ScrollArea(scroll_area) => scroll_area
                 .children
                 .iter()
-                .find_map(|child| child.list_dlg_selected_owned(target)),
-            Self::ListDlg(list_dlg) if list_dlg.id() == target => list_dlg.selected(),
+                .find_map(|child| child.list_dialog_selected_owned(target)),
+            Self::ListDialog(list_dialog) if list_dialog.id() == target => list_dialog.selected(),
             _ => None,
         }
     }
@@ -3910,7 +3969,7 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .find_map(|child| child.set_input_line_text(target, text)),
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(command_palette) if command_palette.filter.id() == target => {
                 Some(command_palette.filter.set_text_content(text))
             }
@@ -3939,12 +3998,14 @@ impl WidgetNode {
                 Some(file_dialog.file_name.set_text_content(text))
             }
             Self::FileDialog(_) => None,
-            Self::ChDirDialog(ch_dir_dialog) if ch_dir_dialog.dir_input.id() == target => {
-                Some(ch_dir_dialog.dir_input.set_text_content(text))
+            Self::ChangeDirectoryDialog(change_directory_dialog)
+                if change_directory_dialog.dir_input.id() == target =>
+            {
+                Some(change_directory_dialog.dir_input.set_text_content(text))
             }
-            Self::ChDirDialog(_) => None,
-            Self::InputLong(input_long) if input_long.id() == target => {
-                Some(input_long.set_text_content(text))
+            Self::ChangeDirectoryDialog(_) => None,
+            Self::IntegerInput(integer_input) if integer_input.id() == target => {
+                Some(integer_input.set_text_content(text))
             }
             Self::InputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
@@ -3958,7 +4019,7 @@ impl WidgetNode {
             Self::ModalInputLine(input_line) if input_line.id() == target => {
                 Some(input_line.set_text_content(text))
             }
-            Self::EditListBox(_) => None,
+            Self::EditableListBox(_) => None,
             Self::DropDown(drop_down) if drop_down.id() == target => {
                 Some(Some(drop_down.set_text_selection(text)))
             }
@@ -4000,7 +4061,7 @@ impl WidgetNode {
             | Self::BrowseButton(_)
             | Self::Button(_) => None,
             Self::DropDown(_) => None,
-            Self::InputLong(_) => None,
+            Self::IntegerInput(_) => None,
             Self::InputLine(_) => None,
             Self::BrowseInputLine(_) => None,
             Self::FilterInput(_) => None,
@@ -4056,12 +4117,12 @@ impl WidgetNode {
                 edit_window.set_tab_input(tab_input);
                 true
             }
-            Self::ListDlg(_)
+            Self::ListDialog(_)
             | Self::CommandPalette(_)
             | Self::ColorDialog(_)
             | Self::SpecialCharDialog(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_)
+            | Self::ChangeDirectoryDialog(_)
             | Self::Editor(_)
             | Self::FileEditor(_)
             | Self::EditWindow(_)
@@ -4085,11 +4146,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -4131,12 +4192,12 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_drop_down_selected(target, index)),
-            Self::ListDlg(_) => false,
+            Self::ListDialog(_) => false,
             Self::CommandPalette(_) => false,
             Self::ColorDialog(_) => false,
             Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
-            Self::ChDirDialog(_) => false,
+            Self::ChangeDirectoryDialog(_) => false,
             Self::DropDown(drop_down) if drop_down.id() == target => drop_down.set_selected(index),
             Self::Editor(_)
             | Self::FileEditor(_)
@@ -4157,13 +4218,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -4252,7 +4313,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.set_list_selected(target, index)),
             Self::ListBox(list) if list.id() == target => list.set_selected(index),
-            Self::EditListBox(list) if list.id() == target => list.list_box.set_selected(index),
+            Self::EditableListBox(list) if list.id() == target => list.list_box.set_selected(index),
             _ => false,
         }
     }
@@ -4330,7 +4391,7 @@ impl WidgetNode {
                 .iter_mut()
                 .any(|child| child.apply_list_mutation(target, mutation)),
             Self::ListBox(list) if list.id() == target => apply_list_mutation(list, mutation),
-            Self::EditListBox(list) if list.id() == target => {
+            Self::EditableListBox(list) if list.id() == target => {
                 apply_list_mutation(&mut list.list_box, mutation)
             }
             _ => false,
@@ -4403,7 +4464,7 @@ impl WidgetNode {
                 .iter()
                 .find_map(|child| child.list_selected_owned(target)),
             Self::ListBox(list) if list.id() == target => list.selected(),
-            Self::EditListBox(list) if list.id() == target => list.selected(),
+            Self::EditableListBox(list) if list.id() == target => list.selected(),
             _ => None,
         }
     }
@@ -4669,12 +4730,12 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_status_text(target, text)),
-            Self::ListDlg(_) => false,
+            Self::ListDialog(_) => false,
             Self::CommandPalette(_) => false,
             Self::ColorDialog(_) => false,
             Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
-            Self::ChDirDialog(_) => false,
+            Self::ChangeDirectoryDialog(_) => false,
             Self::StatusText(status) if status.id() == target => status.set_text_content(text),
             Self::Editor(_)
             | Self::FileEditor(_)
@@ -4696,13 +4757,13 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -5064,12 +5125,12 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_param_text_args(target, params)),
-            Self::ListDlg(_) => false,
+            Self::ListDialog(_) => false,
             Self::CommandPalette(_) => false,
             Self::ColorDialog(_) => false,
             Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
-            Self::ChDirDialog(_) => false,
+            Self::ChangeDirectoryDialog(_) => false,
             Self::ParamText(text) if text.id() == target => text.set_params(params.iter().cloned()),
             Self::Editor(_)
             | Self::FileEditor(_)
@@ -5091,13 +5152,13 @@ impl WidgetNode {
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
             | Self::DropDown(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -5140,12 +5201,12 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_progress_bar_position(target, position)),
-            Self::ListDlg(_) => false,
+            Self::ListDialog(_) => false,
             Self::CommandPalette(_) => false,
             Self::ColorDialog(_) => false,
             Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
-            Self::ChDirDialog(_) => false,
+            Self::ChangeDirectoryDialog(_) => false,
             Self::ProgressBar(progress_bar) if progress_bar.id() == target => {
                 progress_bar.set_position(position)
             }
@@ -5163,13 +5224,13 @@ impl WidgetNode {
             | Self::Label(_)
             | Self::History(_)
             | Self::DropDown(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5216,12 +5277,12 @@ impl WidgetNode {
                 .children
                 .iter_mut()
                 .any(|child| child.set_gauge_current(target, current)),
-            Self::ListDlg(_) => false,
+            Self::ListDialog(_) => false,
             Self::CommandPalette(_) => false,
             Self::ColorDialog(_) => false,
             Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
-            Self::ChDirDialog(_) => false,
+            Self::ChangeDirectoryDialog(_) => false,
             Self::Gauge(gauge) if gauge.id() == target => gauge.set_current(current),
             Self::PercentGauge(gauge) if gauge.id() == target => gauge.set_current(current),
             Self::BarGauge(gauge) if gauge.id() == target => gauge.set_current(current),
@@ -5247,13 +5308,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -5294,8 +5355,8 @@ impl WidgetNode {
             Self::ScrollArea(scroll_area) => {
                 scroll_area.apply_focus_change(previous, current);
             }
-            Self::ListDlg(list_dlg) => {
-                list_dlg.apply_focus_change(previous, current);
+            Self::ListDialog(list_dialog) => {
+                list_dialog.apply_focus_change(previous, current);
             }
             Self::CommandPalette(command_palette) => {
                 command_palette.apply_focus_change(previous, current);
@@ -5309,8 +5370,8 @@ impl WidgetNode {
             Self::FileDialog(file_dialog) => {
                 file_dialog.apply_focus_change(previous, current);
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
-                ch_dir_dialog.apply_focus_change(previous, current);
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.apply_focus_change(previous, current);
             }
             Self::Editor(_)
             | Self::FileEditor(_)
@@ -5334,12 +5395,12 @@ impl WidgetNode {
             Self::ParamText(_) => {}
             Self::TreeView(_) => {}
             Self::CommandRadioButtons(_) | Self::CommandCheckBoxes(_) | Self::CommandIcon(_) => {}
-            Self::InputLong(input_long) => {
-                if previous == Some(input_long.id()) {
-                    input_long.set_focus_state(false);
+            Self::IntegerInput(integer_input) => {
+                if previous == Some(integer_input.id()) {
+                    integer_input.set_focus_state(false);
                 }
-                if current == Some(input_long.id()) {
-                    input_long.set_focus_state(true);
+                if current == Some(integer_input.id()) {
+                    integer_input.set_focus_state(true);
                 }
             }
             Self::InputLine(input_line) => {
@@ -5375,8 +5436,8 @@ impl WidgetNode {
                 }
             }
             Self::ListBox(_) => {}
-            Self::EditListBox(edit_list_box) => {
-                edit_list_box.apply_focus_change(previous, current);
+            Self::EditableListBox(editable_list_box) => {
+                editable_list_box.apply_focus_change(previous, current);
             }
             Self::RadioButtons(_)
             | Self::CheckBoxes(_)
@@ -5474,9 +5535,9 @@ impl From<FileEditor> for WidgetNode {
     }
 }
 
-impl From<ListDlg> for WidgetNode {
-    fn from(value: ListDlg) -> Self {
-        Self::ListDlg(value)
+impl From<ListDialog> for WidgetNode {
+    fn from(value: ListDialog) -> Self {
+        Self::ListDialog(value)
     }
 }
 
@@ -5486,9 +5547,9 @@ impl From<FileDialog> for WidgetNode {
     }
 }
 
-impl From<ChDirDialog> for WidgetNode {
-    fn from(value: ChDirDialog) -> Self {
-        Self::ChDirDialog(value)
+impl From<ChangeDirectoryDialog> for WidgetNode {
+    fn from(value: ChangeDirectoryDialog) -> Self {
+        Self::ChangeDirectoryDialog(value)
     }
 }
 
@@ -5612,9 +5673,9 @@ impl From<SpinnerGauge> for WidgetNode {
     }
 }
 
-impl From<InputLong> for WidgetNode {
-    fn from(value: InputLong) -> Self {
-        Self::InputLong(value)
+impl From<IntegerInput> for WidgetNode {
+    fn from(value: IntegerInput) -> Self {
+        Self::IntegerInput(value)
     }
 }
 
@@ -5636,9 +5697,9 @@ impl From<ListBox> for WidgetNode {
     }
 }
 
-impl From<EditListBox> for WidgetNode {
-    fn from(value: EditListBox) -> Self {
-        Self::EditListBox(value)
+impl From<EditableListBox> for WidgetNode {
+    fn from(value: EditableListBox) -> Self {
+        Self::EditableListBox(value)
     }
 }
 
@@ -5750,13 +5811,13 @@ impl WidgetNode {
                     child.sync_button_disabled_states(commands);
                 }
             }
-            Self::ListDlg(list_dlg) => {
+            Self::ListDialog(list_dialog) => {
                 let enabled_states = dialog_button_enabled_states(
-                    &list_dlg.buttons,
+                    &list_dialog.buttons,
                     commands,
-                    |id, command, clip| list_dlg.command_enabled_for(id, command, clip),
+                    |id, command, clip| list_dialog.command_enabled_for(id, command, clip),
                 );
-                sync_dialog_buttons(&mut list_dlg.buttons, enabled_states);
+                sync_dialog_buttons(&mut list_dialog.buttons, enabled_states);
             }
             Self::CommandPalette(command_palette) => {
                 let enabled_states = dialog_button_enabled_states(
@@ -5790,13 +5851,15 @@ impl WidgetNode {
                 );
                 sync_dialog_buttons(&mut file_dialog.buttons, enabled_states);
             }
-            Self::ChDirDialog(ch_dir_dialog) => {
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
                 let enabled_states = dialog_button_enabled_states(
-                    &ch_dir_dialog.buttons,
+                    &change_directory_dialog.buttons,
                     commands,
-                    |id, command, clip| ch_dir_dialog.command_enabled_for(id, command, clip),
+                    |id, command, clip| {
+                        change_directory_dialog.command_enabled_for(id, command, clip)
+                    },
                 );
-                sync_dialog_buttons(&mut ch_dir_dialog.buttons, enabled_states);
+                sync_dialog_buttons(&mut change_directory_dialog.buttons, enabled_states);
             }
             Self::BrowseButton(button) => button.set_disabled(!commands.contains(button.command())),
             Self::Button(button) => button.set_disabled(!commands.contains(button.command())),
@@ -5822,11 +5885,11 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -5863,12 +5926,12 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(WidgetNode::contains_clock_view),
-            Self::ListDlg(_) => false,
+            Self::ListDialog(_) => false,
             Self::CommandPalette(_) => false,
             Self::ColorDialog(_) => false,
             Self::SpecialCharDialog(_) => false,
             Self::FileDialog(_) => false,
-            Self::ChDirDialog(_) => false,
+            Self::ChangeDirectoryDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -5886,13 +5949,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -5921,12 +5984,14 @@ impl WidgetNode {
             Self::Tab(tab) => tab.contains_id(id),
             Self::BorderBox(border_box) => border_box.contains_id(id),
             Self::ScrollArea(scroll_area) => scroll_area.contains_id(id),
-            Self::ListDlg(list_dlg) => list_dlg.contains_id(id),
+            Self::ListDialog(list_dialog) => list_dialog.contains_id(id),
             Self::CommandPalette(command_palette) => command_palette.contains_id(id),
             Self::ColorDialog(color_dialog) => color_dialog.contains_id(id),
             Self::SpecialCharDialog(special_char_dialog) => special_char_dialog.contains_id(id),
             Self::FileDialog(file_dialog) => file_dialog.contains_id(id),
-            Self::ChDirDialog(ch_dir_dialog) => ch_dir_dialog.contains_id(id),
+            Self::ChangeDirectoryDialog(change_directory_dialog) => {
+                change_directory_dialog.contains_id(id)
+            }
             Self::Editor(_) | Self::FileEditor(_) => false,
             Self::EditWindow(edit_window) => edit_window.contains_id(id),
             Self::Scroller(_)
@@ -5946,13 +6011,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -6026,11 +6091,11 @@ impl WidgetNode {
                 .children
                 .iter()
                 .any(WidgetNode::contains_live_timer),
-            Self::ListDlg(_) => false,
+            Self::ListDialog(_) => false,
             Self::CommandPalette(_) => false,
             Self::ColorDialog(_) => false,
             Self::SpecialCharDialog(_) => false,
-            Self::FileDialog(_) | Self::ChDirDialog(_) => false,
+            Self::FileDialog(_) | Self::ChangeDirectoryDialog(_) => false,
             Self::Editor(_) | Self::FileEditor(_) | Self::EditWindow(_) => false,
             Self::Scroller(_)
             | Self::StaticText(_)
@@ -6048,13 +6113,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)
@@ -6090,13 +6155,13 @@ impl WidgetNode {
                 .children
                 .iter()
                 .find_map(WidgetNode::periodic_command),
-            Self::ListDlg(_) => None,
+            Self::ListDialog(_) => None,
             Self::CommandPalette(_) => None,
             Self::ColorDialog(_) => None,
             Self::SpecialCharDialog(_) => None,
             Self::TimedDialogText(_)
             | Self::FileDialog(_)
-            | Self::ChDirDialog(_)
+            | Self::ChangeDirectoryDialog(_)
             | Self::Editor(_)
             | Self::FileEditor(_)
             | Self::EditWindow(_)
@@ -6116,13 +6181,13 @@ impl WidgetNode {
             | Self::BarGauge(_)
             | Self::ArrowGauge(_)
             | Self::SpinnerGauge(_)
-            | Self::InputLong(_)
+            | Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::BrowseInputLine(_)
             | Self::FilterInput(_)
             | Self::ModalInputLine(_)
             | Self::ListBox(_)
-            | Self::EditListBox(_)
+            | Self::EditableListBox(_)
             | Self::TreeView(_)
             | Self::CommandRadioButtons(_)
             | Self::CommandCheckBoxes(_)

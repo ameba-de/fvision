@@ -4,13 +4,13 @@ use crate::core::{
 };
 
 use super::{
-    ButtonRole, EventResult, HC_NO_CONTEXT, HelpContext, Themed, WidgetId, draw_menu_text,
+    ButtonRole, EventResult, HelpContext, NO_HELP_CONTEXT, Themed, WidgetId, draw_menu_text,
     marked_text_width, text_mnemonic,
 };
 
 /// A command-emitting button widget.
 ///
-/// Buttons are modeled in terms of commands because that mirrors Free Vision's
+/// Buttons are modeled in terms of commands because that mirrors FVision's
 /// architecture and keeps widgets decoupled from application-specific logic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Button {
@@ -47,7 +47,7 @@ impl Button {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             label: label.into(),
             command,
             role: ButtonRole::Normal,
@@ -264,15 +264,15 @@ impl Button {
         };
         let (left_chrome, right_chrome) = (chrome.normal_left, chrome.normal_right);
 
-        let use_fv_shadow_body = self.shadows_enabled.resolve()
+        let use_shadow_body = self.shadows_enabled.resolve()
             && left_chrome == ' '
             && right_chrome == ' '
             && absolute_bounds.size.width >= 2;
-        if use_fv_shadow_body {
+        if use_shadow_body {
             let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
                 return;
             };
-            self.draw_fv_shadow_button(
+            self.draw_shadow_button(
                 surface,
                 absolute_bounds,
                 clipped_bounds,
@@ -372,7 +372,7 @@ impl Button {
         );
     }
 
-    pub(super) fn draw_fv_shadow_button(
+    pub(super) fn draw_shadow_button(
         &self,
         surface: &mut Surface,
         absolute_bounds: Rect,
@@ -386,7 +386,7 @@ impl Button {
         let top_y = absolute_bounds.top();
         let bottom_y = absolute_bounds.top() + 1;
 
-        // FV color buttons are not bracketed. They are a filled title row with
+        // FVision color buttons are not bracketed. They are a filled title row with
         // a right/bottom half-block shadow that disappears into a lower-right
         // pressed offset while the button is down.
         if self.pressed && !self.disabled {
@@ -632,12 +632,10 @@ pub(super) fn draw_button_group(
     }
 }
 
-/// FV-style browse button linked to a browse input line.
+/// FVision browse button linked to a browse input line.
 ///
-/// The Pascal version sends its command together with a pointer to the linked
-/// input line. Rust currently keeps command ids payload-free, so this helper
-/// preserves the visible/button-side behavior and exposes the link explicitly
-/// through `linked_to()`.
+/// Command ids are payload-free, so the relationship to the input line is
+/// exposed explicitly through [`BrowseButton::linked_to`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrowseButton {
     pub(super) button: Button,

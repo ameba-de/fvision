@@ -6,14 +6,14 @@ use crate::core::{
 };
 
 use super::{
-    CommandPaletteEntry, CommandPaletteOptions, HC_NO_CONTEXT, HelpContext, SHADOW_OFFSET_X,
+    CommandPaletteEntry, CommandPaletteOptions, HelpContext, NO_HELP_CONTEXT, SHADOW_OFFSET_X,
     SHADOW_OFFSET_Y, Themed, command_palette_label, current_local_time_string, draw_menu_text,
     push_command_palette_entry, write_shadow_overlay,
 };
 
 /// A keyboard shortcut advertised and handled by a menu item.
 ///
-/// Free Vision stores both the raw keycode and the right-aligned label shown
+/// FVision stores both the raw keycode and the right-aligned label shown
 /// inside popup menus, so the Rust model keeps those two concerns together.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct MenuShortcut {
@@ -23,9 +23,8 @@ struct MenuShortcut {
 
 /// A top-level or popup menu item.
 ///
-/// This deliberately mirrors the Pascal menu record more closely than the
-/// earlier command-only version: items can be separators, can advertise a
-/// keyboard shortcut, and can be disabled without disappearing from the menu.
+/// Items can be separators, can advertise a keyboard shortcut, and can be
+/// disabled without disappearing from the menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuItem {
     text: String,
@@ -62,7 +61,7 @@ impl MenuItem {
     pub fn separator() -> Self {
         Self {
             text: String::new(),
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             enabled: false,
             shortcut: None,
             kind: MenuItemKind::Separator,
@@ -1328,7 +1327,7 @@ fn popup_width(items: &[MenuItem]) -> u16 {
             if item.is_separator() {
                 0
             } else {
-                // Free Vision sizes popup menus from the textual item payload
+                // FVision sizes popup menus from the textual item payload
                 // first, then adds a fixed chrome margin around it. For
                 // command items with a visible shortcut parameter that payload
                 // is `" " + Name + " - " + Param`, not just the left label.

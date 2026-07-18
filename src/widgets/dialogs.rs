@@ -1,21 +1,21 @@
 use crate::core::{
-    AxisSizePolicy, AxisSizeTarget, CM_CANCEL, CM_CLOSE, CM_NO, CM_OK, CM_YES, Cell, CommandId,
-    ControlThemeContext, ControlThemeSet, Event, KeyCode, KeyEvent, LayoutInsets, Modifiers,
-    MouseButton, MouseEvent, PaletteFamily, Point, Rect, Size, Style, Surface, Theme,
+    AxisSizePolicy, AxisSizeTarget, Cell, CommandId, ControlThemeContext, ControlThemeSet, Event,
+    KeyCode, KeyEvent, LayoutInsets, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point,
+    Rect, Size, Style, Surface, Theme,
 };
 use std::time::{Duration, SystemTime};
 
 use super::message_dialogs::message_box_buttons;
 use super::visuals::FrameVisualState;
 use super::{
-    BorderBox, Button, ButtonRole, EventResult, Feedback, FeedbackUpdate, HC_NO_CONTEXT,
-    HelpContext, MessageBoxCaptions, MessageBoxOptions, StaticText, Themed, WidgetId, WidgetNode,
-    Window,
+    BorderBox, Button, ButtonRole, EventResult, Feedback, FeedbackUpdate, HelpContext,
+    MessageBoxCaptions, MessageBoxOptions, NO_HELP_CONTEXT, StaticText, Themed, WidgetId,
+    WidgetNode, Window,
 };
 
 /// A modal-oriented framed container with dialog semantics.
 ///
-/// Free Vision dialogs inherit a lot of rendering machinery from windows, but
+/// FVision dialogs inherit a lot of rendering machinery from windows, but
 /// they change the meaning of `Enter`, `Esc`, and the available frame
 /// controls. Keeping `Dialog` distinct in Rust preserves that behavioral seam
 /// instead of burying it inside a generic window type.
@@ -325,7 +325,7 @@ impl Dialog {
         }
 
         match event {
-            // In Free Vision, Enter in a dialog activates the dialog's
+            // In FVision, Enter in a dialog activates the dialog's
             // default action only when focus is not already on a button.
             // Focused buttons still own Enter themselves.
             Event::Key(KeyEvent {
@@ -434,7 +434,7 @@ impl Dialog {
                 .handle_frame_mouse_event(mouse, absolute_bounds, window_clip);
             self.record_manual_resize(previous_size);
             if close_activated {
-                return EventResult::command(CM_CLOSE);
+                return EventResult::command(CommandId::CLOSE);
             }
             return result;
         }
@@ -577,7 +577,7 @@ fn remaining_secs_until(deadline: SystemTime) -> u16 {
         .min(u64::from(u16::MAX)) as u16
 }
 
-/// FV-style countdown text used inside timed dialogs.
+/// FVision countdown text used inside timed dialogs.
 #[derive(Debug, Clone)]
 pub struct TimedDialogText {
     id: WidgetId,
@@ -607,7 +607,7 @@ impl TimedDialogText {
         Self {
             id,
             bounds,
-            help_ctx: HC_NO_CONTEXT,
+            help_ctx: NO_HELP_CONTEXT,
             deadline,
             style: Themed::new(theme.desktop_controls.static_text_style),
         }
@@ -688,7 +688,7 @@ impl TimedDialogText {
     }
 }
 
-/// FV-style dialog wrapper with a countdown that auto-cancels on timeout.
+/// FVision dialog wrapper with a countdown that auto-cancels on timeout.
 #[derive(Debug, Clone)]
 pub struct TimedDialog {
     pub(super) dialog: Dialog,
@@ -1079,7 +1079,7 @@ impl TimedDialog {
     }
 
     pub(super) fn periodic_command(&self) -> Option<CommandId> {
-        self.is_expired().then_some(CM_CANCEL)
+        self.is_expired().then_some(CommandId::CANCEL)
     }
 }
 
@@ -1206,10 +1206,10 @@ impl TimedMessageBox {
         self.dialog = self.dialog.with_title(captions.title_for(self.options));
         for (id, command) in &self.button_ids {
             let label = match *command {
-                CM_YES => &captions.yes,
-                CM_NO => &captions.no,
-                CM_OK => &captions.ok,
-                CM_CANCEL => &captions.cancel,
+                CommandId::YES => &captions.yes,
+                CommandId::NO => &captions.no,
+                CommandId::OK => &captions.ok,
+                CommandId::CANCEL => &captions.cancel,
                 _ => continue,
             };
             for child in &mut self.dialog.dialog.window.children {

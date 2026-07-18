@@ -5,9 +5,9 @@ const TERMINFO_MAGIC_16: u16 = 0o432;
 #[cfg(any(unix, test))]
 const TERMINFO_MAGIC_32: u16 = 0o1036;
 
-// Capability indexes match the Free Pascal terminfo table used by the Pascal
-// Free Vision console path. Keep them explicit so this reader stays independent
-// of ncurses while still tracking the source model.
+// These indexes follow the standardized compiled terminfo boolean, numeric,
+// and string capability order. Keeping them explicit lets this reader remain
+// independent of the ncurses runtime API.
 #[cfg(any(unix, test))]
 const MAX_COLORS: usize = 13;
 #[cfg(any(unix, test))]

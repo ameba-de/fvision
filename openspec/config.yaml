@@ -4,14 +4,14 @@ schema: spec-driven
 # This is shown to AI when creating artifacts.
 # Add your tech stack, conventions, style guides, domain knowledge, etc.
 context: |
-  Project: FVision, a Rust port and modernization of Free Vision/Turbo Vision style text UI.
+  Project: FVision, an independently implemented portable text UI toolkit.
   Rust crate: fvision.
   Source memory: PORT_CONTEXT.md is the chronological decision log and discovery notebook.
   OpenSpec role: openspec/project.md and openspec/specs/* are the curated, stable contract.
   Portability goal: Rust is the reference implementation; future Python, MISRA-C++, and Ada
   ports should preserve behavior while using idiomatic implementation techniques.
-  Compatibility goal: preserve the important Free Vision/Turbo Vision runtime, input,
-  rendering, palette, and widget behavior without copying Pascal object streaming.
+  Product goal: provide a coherent retained runtime, input model, rendering system,
+  palette architecture, widget library, and portable declarative UI language.
   Style: requirements should be language-neutral unless a Rust API contract is specifically
   being described.
 

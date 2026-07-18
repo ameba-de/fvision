@@ -6,18 +6,15 @@ use std::{
 };
 
 use crate::{
-    core::{
-        CM_CANCEL, CM_FILE_CLEAR, CM_FILE_OPEN, CM_FILE_REPLACE, CM_HELP, CM_HIDE, CM_NO, CM_OK,
-        CM_TILE, CM_WINDOW_LIST, CM_YES, MouseButton, Point,
-    },
+    core::{MouseButton, Point},
     declarative::{
         FormData, FormDataError, FormState, button, checkbox, choice, dialog, input, select,
     },
     driver::{MemoryDriver, MemoryInputDriver, MemoryOutputDriver},
     widgets::{
         ActionRegistry, Button, ButtonRole, ClockView, CommandAction, CommandPaletteEntry, Dialog,
-        InputLine, LD_NEW_EDIT_DELETE, MF_OK_BUTTON, MenuBar, MenuItem, MessageBox, TimedDialog,
-        WidgetId, Window,
+        FileDialogOptions, InputLine, MenuBar, MenuItem, MessageBox, MessageBoxOptions,
+        TimedDialog, WidgetId, Window,
     },
 };
 
@@ -37,19 +34,19 @@ fn standard_result_types_preserve_commands_and_payloads() {
     let custom = CommandId::new(0x55AA);
 
     assert_eq!(
-        MessageBoxResult::from_command(Some(CM_YES)),
+        MessageBoxResult::from_command(Some(CommandId::YES)),
         MessageBoxResult::Yes
     );
     assert_eq!(
-        MessageBoxResult::from_command(Some(CM_NO)),
+        MessageBoxResult::from_command(Some(CommandId::NO)),
         MessageBoxResult::No
     );
     assert_eq!(
-        MessageBoxResult::from_command(Some(CM_OK)),
+        MessageBoxResult::from_command(Some(CommandId::OK)),
         MessageBoxResult::Ok
     );
     assert_eq!(
-        MessageBoxResult::from_command(Some(CM_CANCEL)),
+        MessageBoxResult::from_command(Some(CommandId::CANCEL)),
         MessageBoxResult::Cancel
     );
     assert_eq!(
@@ -60,10 +57,10 @@ fn standard_result_types_preserve_commands_and_payloads() {
         MessageBoxResult::from_command(None),
         MessageBoxResult::Dismissed
     );
-    assert_eq!(MessageBoxResult::Yes.command(), Some(CM_YES));
-    assert_eq!(MessageBoxResult::No.command(), Some(CM_NO));
-    assert_eq!(MessageBoxResult::Ok.command(), Some(CM_OK));
-    assert_eq!(MessageBoxResult::Cancel.command(), Some(CM_CANCEL));
+    assert_eq!(MessageBoxResult::Yes.command(), Some(CommandId::YES));
+    assert_eq!(MessageBoxResult::No.command(), Some(CommandId::NO));
+    assert_eq!(MessageBoxResult::Ok.command(), Some(CommandId::OK));
+    assert_eq!(MessageBoxResult::Cancel.command(), Some(CommandId::CANCEL));
     assert_eq!(MessageBoxResult::Command(custom).command(), Some(custom));
     assert_eq!(MessageBoxResult::Dismissed.command(), None);
     assert!(MessageBoxResult::Yes.accepted());
@@ -71,12 +68,12 @@ fn standard_result_types_preserve_commands_and_payloads() {
     assert!(!MessageBoxResult::No.accepted());
     assert!(!MessageBoxResult::Cancel.accepted());
 
-    let input = InputBoxResult::from_command(Some(CM_OK), "Ada".into());
+    let input = InputBoxResult::from_command(Some(CommandId::OK), "Ada".into());
     assert_eq!(input, InputBoxResult::Ok("Ada".into()));
     assert_eq!(input.text(), "Ada");
-    assert_eq!(input.command(), Some(CM_OK));
+    assert_eq!(input.command(), Some(CommandId::OK));
     assert_eq!(
-        InputBoxResult::from_command(Some(CM_CANCEL), "Grace".into()),
+        InputBoxResult::from_command(Some(CommandId::CANCEL), "Grace".into()),
         InputBoxResult::Cancel("Grace".into())
     );
     assert_eq!(
@@ -92,19 +89,25 @@ fn standard_result_types_preserve_commands_and_payloads() {
 
     for (command, expected) in [
         (
-            Some(CM_FILE_OPEN),
+            Some(CommandId::FILE_OPEN),
             FileDialogResult::Open("file.txt".into()),
         ),
         (
-            Some(CM_FILE_REPLACE),
+            Some(CommandId::FILE_REPLACE),
             FileDialogResult::Replace("file.txt".into()),
         ),
         (
-            Some(CM_FILE_CLEAR),
+            Some(CommandId::FILE_CLEAR),
             FileDialogResult::Clear("file.txt".into()),
         ),
-        (Some(CM_CANCEL), FileDialogResult::Cancel("file.txt".into())),
-        (Some(CM_HELP), FileDialogResult::Help("file.txt".into())),
+        (
+            Some(CommandId::CANCEL),
+            FileDialogResult::Cancel("file.txt".into()),
+        ),
+        (
+            Some(CommandId::HELP),
+            FileDialogResult::Help("file.txt".into()),
+        ),
         (None, FileDialogResult::Dismissed("file.txt".into())),
     ] {
         let result = FileDialogResult::from_command(command, "file.txt".into());
@@ -117,9 +120,9 @@ fn standard_result_types_preserve_commands_and_payloads() {
     assert_eq!(command_file.command(), Some(custom));
 
     for (command, expected_command) in [
-        (Some(CM_OK), Some(CM_OK)),
-        (Some(CM_CANCEL), Some(CM_CANCEL)),
-        (Some(CM_HELP), Some(CM_HELP)),
+        (Some(CommandId::OK), Some(CommandId::OK)),
+        (Some(CommandId::CANCEL), Some(CommandId::CANCEL)),
+        (Some(CommandId::HELP), Some(CommandId::HELP)),
         (Some(custom), Some(custom)),
         (None, None),
     ] {
@@ -148,13 +151,13 @@ fn application_caption_and_result_helpers_are_chainable() {
     assert_eq!(save_captions.replace_prompt, "Ersetzen?");
     assert_eq!(save_captions.replace_message_box, message_captions);
 
-    let chdir_captions = ChDirDialogCaptions::default().with_title("Ordner");
+    let change_directory_captions = ChangeDirectoryDialogCaptions::default().with_title("Ordner");
     let invalid_box = MessageBoxCaptions::default().with_cancel("~A~bbruch");
     let select_captions = SelectDirCaptions::default()
-        .with_dialog(chdir_captions.clone())
+        .with_dialog(change_directory_captions.clone())
         .with_invalid_directory_message("Kein Ordner")
         .with_invalid_directory_message_box(invalid_box.clone());
-    assert_eq!(select_captions.dialog, chdir_captions);
+    assert_eq!(select_captions.dialog, change_directory_captions);
     assert_eq!(select_captions.invalid_directory_message, "Kein Ordner");
     assert_eq!(select_captions.invalid_directory_message_box, invalid_box);
 
@@ -194,8 +197,8 @@ fn dialog_result_wrappers_expose_their_selected_values() {
     let theme = Theme::dark();
 
     for (command, expected) in [
-        (Some(CM_OK), ColorDialogResult::Ok(theme)),
-        (Some(CM_CANCEL), ColorDialogResult::Cancel(theme)),
+        (Some(CommandId::OK), ColorDialogResult::Ok(theme)),
+        (Some(CommandId::CANCEL), ColorDialogResult::Cancel(theme)),
         (None, ColorDialogResult::Dismissed(theme)),
         (
             Some(custom),
@@ -211,8 +214,8 @@ fn dialog_result_wrappers_expose_their_selected_values() {
     }
 
     for (command, expected_command) in [
-        (Some(CM_OK), Some(CM_OK)),
-        (Some(CM_CANCEL), Some(CM_CANCEL)),
+        (Some(CommandId::OK), Some(CommandId::OK)),
+        (Some(CommandId::CANCEL), Some(CommandId::CANCEL)),
         (Some(custom), Some(custom)),
         (None, None),
     ] {
@@ -221,27 +224,31 @@ fn dialog_result_wrappers_expose_their_selected_values() {
         assert_eq!(result.selected(), Some("◆"));
     }
     assert_eq!(
-        SpecialCharDialogResult::from_command(Some(CM_OK), None).selected(),
+        SpecialCharDialogResult::from_command(Some(CommandId::OK), None).selected(),
         None
     );
 
-    let chdir = ChDirDialogResult::from_command(Some(CM_OK), "/tmp".into());
-    assert_eq!(chdir, ChDirDialogResult::Ok("/tmp".into()));
-    assert_eq!(chdir.directory(), "/tmp");
+    let change_directory =
+        ChangeDirectoryDialogResult::from_command(Some(CommandId::OK), "/tmp".into());
     assert_eq!(
-        ChDirDialogResult::from_command(Some(CM_CANCEL), "/".into()),
-        ChDirDialogResult::Cancel("/".into())
+        change_directory,
+        ChangeDirectoryDialogResult::Ok("/tmp".into())
+    );
+    assert_eq!(change_directory.directory(), "/tmp");
+    assert_eq!(
+        ChangeDirectoryDialogResult::from_command(Some(CommandId::CANCEL), "/".into()),
+        ChangeDirectoryDialogResult::Cancel("/".into())
     );
     assert_eq!(
-        ChDirDialogResult::from_command(Some(custom), "/var".into()),
-        ChDirDialogResult::Command {
+        ChangeDirectoryDialogResult::from_command(Some(custom), "/var".into()),
+        ChangeDirectoryDialogResult::Command {
             command: custom,
             directory: "/var".into(),
         }
     );
     assert_eq!(
-        ChDirDialogResult::from_command(None, ".".into()),
-        ChDirDialogResult::Dismissed(".".into())
+        ChangeDirectoryDialogResult::from_command(None, ".".into()),
+        ChangeDirectoryDialogResult::Dismissed(".".into())
     );
 
     assert_eq!(EditColorsResult::Accepted(theme).theme(), &theme);
@@ -510,7 +517,7 @@ fn menu_mnemonics_remain_blocked_while_a_modal_is_active() {
     let modal_id = WidgetId::new(140);
     assert!(
         app.root_mut()
-            .begin_modal(MessageBox::new(modal_id, "Busy", MF_OK_BUTTON).into())
+            .begin_modal(MessageBox::new(modal_id, "Busy", MessageBoxOptions::OK_BUTTON).into())
     );
 
     for mnemonic in ['f', 'y', 'w'] {
@@ -543,7 +550,7 @@ fn modal_interrupt_helpers_return_exact_command_and_restore_focus() {
 
     let result = app
         .execute_modal_with_drivers(
-            MessageBox::new(WidgetId::new(143), "Busy", MF_OK_BUTTON),
+            MessageBox::new(WidgetId::new(143), "Busy", MessageBoxOptions::OK_BUTTON),
             &mut input,
             &mut output,
         )
@@ -772,13 +779,13 @@ fn execute_modal_with_same_output_size_preserves_existing_dialog_position() {
 
     let result = app
         .execute_modal_with_drivers(
-            MessageBox::new(WidgetId::new(20), "Hi", MF_OK_BUTTON),
+            MessageBox::new(WidgetId::new(20), "Hi", MessageBoxOptions::OK_BUTTON),
             &mut input,
             &mut output,
         )
         .expect("modal message box executes");
 
-    assert_eq!(result, Some(CM_OK));
+    assert_eq!(result, Some(CommandId::OK));
     assert!(rendered_dialog_origin(&app, Point::new(3, 2)));
     assert!(output_has_frame_origin(&output, Point::new(20, 8)));
 }
@@ -806,7 +813,7 @@ fn form_dialog_with_drivers_returns_keyed_values() {
         .expect("semantic form executes");
 
     assert!(result.accepted());
-    assert_eq!(result.command(), Some(CM_OK));
+    assert_eq!(result.command(), Some(CommandId::OK));
     assert_eq!(result.value("name"), Some("Ada"));
     assert_eq!(result.value("city"), Some("Berlin"));
     assert_eq!(result.values().fields().len(), 2);
@@ -829,7 +836,7 @@ fn form_dialog_cancel_returns_current_values() {
         .expect("semantic form cancels");
 
     assert!(result.cancelled());
-    assert_eq!(result.command(), Some(CM_CANCEL));
+    assert_eq!(result.command(), Some(CommandId::CANCEL));
     assert_eq!(result.value("name"), Some("Ada"));
 }
 
@@ -851,13 +858,13 @@ fn form_dialog_result_reports_semantic_action_key() {
         .expect("semantic action form executes");
 
     assert!(result.accepted());
-    assert_eq!(result.command(), Some(CM_OK));
+    assert_eq!(result.command(), Some(CommandId::OK));
     assert_eq!(result.action_key(), Some("apply"));
     assert!(result.is_action("apply"));
     let action = result.action().expect("semantic action result");
     assert_eq!(action.key(), "apply");
     assert_eq!(action.label_value(), Some("~A~pply"));
-    assert_eq!(action.command_value(), Some(CM_OK));
+    assert_eq!(action.command_value(), Some(CommandId::OK));
     assert_eq!(action.role_value(), Some(ButtonRole::Default));
 }
 
@@ -1641,7 +1648,7 @@ fn timed_driver_preserves_command_that_interrupts_resize_burst() {
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![
         Event::Resize(Size::new(96, 25)),
         Event::Resize(Size::new(96, 31)),
-        Event::Command(CM_OK),
+        Event::Command(CommandId::OK),
     ]));
     let mut output = MemoryOutputDriver::new(Size::new(80, 25));
 
@@ -1649,7 +1656,7 @@ fn timed_driver_preserves_command_that_interrupts_resize_burst() {
         .run_until_command_with_drivers(&mut input, &mut output)
         .expect("modal-style command loop succeeds");
 
-    assert_eq!(command, Some(CM_OK));
+    assert_eq!(command, Some(CommandId::OK));
     assert_eq!(app.bounds().size, Size::new(96, 31));
     assert_eq!(output.render_count(), 2);
 }
@@ -1855,7 +1862,7 @@ fn expired_timed_dialog_cancels_immediately() {
         )
         .expect("expired timed dialog executes");
 
-    assert_eq!(result, Some(CM_CANCEL));
+    assert_eq!(result, Some(CommandId::CANCEL));
 }
 
 #[test]
@@ -1871,30 +1878,29 @@ fn execute_modal_with_drivers_restores_non_modal_tree_after_completion() {
 
     let result = app
         .execute_modal_with_drivers(
-            MessageBox::new(WidgetId::new(1), "Hi", MF_OK_BUTTON),
+            MessageBox::new(WidgetId::new(1), "Hi", MessageBoxOptions::OK_BUTTON),
             &mut input,
             &mut output,
         )
         .expect("modal message box executes");
 
-    assert_eq!(result, Some(CM_OK));
+    assert_eq!(result, Some(CommandId::OK));
     assert_eq!(app.root().modal_child(), None);
 }
 
 #[test]
 fn execute_modal_rejects_nested_modal_without_entering_drivers() {
     let mut app = Application::new("fvision", Rect::new(0, 0, 80, 25));
-    assert!(
-        app.root_mut()
-            .begin_modal(MessageBox::new(WidgetId::new(1), "Busy", MF_OK_BUTTON).into())
-    );
+    assert!(app.root_mut().begin_modal(
+        MessageBox::new(WidgetId::new(1), "Busy", MessageBoxOptions::OK_BUTTON).into()
+    ));
     let mut input =
         MemoryInputDriver::new(std::collections::VecDeque::from(vec![key(KeyCode::Enter)]));
     let mut output = MemoryOutputDriver::new(Size::new(80, 25));
 
     let error = app
         .execute_modal_with_drivers(
-            MessageBox::new(WidgetId::new(2), "Nested", MF_OK_BUTTON),
+            MessageBox::new(WidgetId::new(2), "Nested", MessageBoxOptions::OK_BUTTON),
             &mut input,
             &mut output,
         )
@@ -2043,8 +2049,15 @@ fn file_dialog_ok_button_returns_selected_path() {
 
     let result = app
         .file_dialog_with_drivers(
-            FileDialog::new(WidgetId::new(700), "*", "Open", "~N~ame", FD_OK_BUTTON, 9)
-                .with_file_name_text(path.to_string_lossy().to_string()),
+            FileDialog::new(
+                WidgetId::new(700),
+                "*",
+                "Open",
+                "~N~ame",
+                FileDialogOptions::OK_BUTTON,
+                9,
+            )
+            .with_file_name_text(path.to_string_lossy().to_string()),
             &mut input,
             &mut output,
         )
@@ -2191,12 +2204,12 @@ fn list_dialog_returns_items_and_selection() {
 
     let result = app
         .list_dialog_with_drivers(
-            ListDlg::new(
+            ListDialog::new(
                 WidgetId::new(705),
                 "List",
                 "~I~tems",
                 ["Alpha", "Beta"],
-                LD_NEW_EDIT_DELETE,
+                ListDialogOptions::NEW_EDIT_DELETE,
             ),
             &mut input,
             &mut output,
@@ -2260,7 +2273,9 @@ fn window_list_marks_and_restores_hidden_windows() {
         Rect::new(25, 1, 20, 6),
     ));
     app.root_mut().set_focus(WidgetId::new(1));
-    let _ = app.root_mut().handle_event(&Event::Command(CM_HIDE));
+    let _ = app
+        .root_mut()
+        .handle_event(&Event::Command(CommandId::HIDE));
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
         KeyEvent {
             code: KeyCode::Enter,
@@ -2385,7 +2400,9 @@ fn command_palette_filters_window_commands_from_current_root_state() {
         Rect::new(1, 1, 20, 6),
     ));
     app.root_mut().set_focus(WidgetId::new(1));
-    let _ = app.root_mut().handle_event(&Event::Command(CM_HIDE));
+    let _ = app
+        .root_mut()
+        .handle_event(&Event::Command(CommandId::HIDE));
     let mut input = MemoryInputDriver::new(std::collections::VecDeque::from(vec![Event::Key(
         KeyEvent {
             code: KeyCode::Enter,
@@ -2400,8 +2417,8 @@ fn command_palette_filters_window_commands_from_current_root_state() {
                 WidgetId::new(710),
                 "Commands",
                 [
-                    CommandPaletteEntry::new("Tile Windows", CM_TILE),
-                    CommandPaletteEntry::new("Window List", CM_WINDOW_LIST),
+                    CommandPaletteEntry::new("Tile Windows", CommandId::TILE),
+                    CommandPaletteEntry::new("Window List", CommandId::WINDOW_LIST),
                 ],
             ),
             &mut input,
@@ -2409,7 +2426,10 @@ fn command_palette_filters_window_commands_from_current_root_state() {
         )
         .expect("command_palette succeeds");
 
-    assert_eq!(result, CommandPaletteResult::Selected(CM_WINDOW_LIST));
+    assert_eq!(
+        result,
+        CommandPaletteResult::Selected(CommandId::WINDOW_LIST)
+    );
     assert_eq!(app.root().modal_child(), None);
 }
 
@@ -2461,15 +2481,18 @@ fn dispatch_command_palette_dispatches_root_consumed_commands() {
             CommandPalette::new(
                 WidgetId::new(712),
                 "Commands",
-                [CommandPaletteEntry::new("Hide", CM_HIDE)],
+                [CommandPaletteEntry::new("Hide", CommandId::HIDE)],
             ),
             &mut input,
             &mut output,
         )
         .expect("command_palette dispatch succeeds");
 
-    assert_eq!(result, CommandPaletteDispatchResult::Dispatched(CM_HIDE));
-    assert!(!app.root().is_command_enabled(CM_HIDE));
+    assert_eq!(
+        result,
+        CommandPaletteDispatchResult::Dispatched(CommandId::HIDE)
+    );
+    assert!(!app.root().is_command_enabled(CommandId::HIDE));
     assert_eq!(app.root().modal_child(), None);
 }
 
@@ -2741,7 +2764,14 @@ fn file_dialog_list_navigation_then_ok_returns_full_resolved_path() {
 
     let result = app
         .file_dialog_with_drivers(
-            FileDialog::new(WidgetId::new(710), "*", "Open", "~N~ame", FD_OK_BUTTON, 9),
+            FileDialog::new(
+                WidgetId::new(710),
+                "*",
+                "Open",
+                "~N~ame",
+                FileDialogOptions::OK_BUTTON,
+                9,
+            ),
             &mut input,
             &mut output,
         )
@@ -2906,11 +2936,11 @@ fn select_dir_helper_accepts_translated_dialog_captions() {
             directory.to_string_lossy().to_string(),
             9,
             SelectDirCaptions::default().with_dialog(
-                ChDirDialogCaptions::default()
+                ChangeDirectoryDialogCaptions::default()
                     .with_title("Ordnerwahl")
                     .with_directory_name("Ordner~n~ame")
                     .with_directory_tree("Ordner~b~aum")
-                    .with_chdir("~W~echseln")
+                    .with_change_directory("~W~echseln")
                     .with_revert("~R~uecksetzen"),
             ),
             &mut input,
