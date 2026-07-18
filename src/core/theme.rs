@@ -243,10 +243,12 @@ fn dark_control_theme(background: Color, field_background: Color) -> ControlThem
 /// different button/shadow treatment, not just different palette entries.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ThemeMode {
+    /// Classic Turbo Vision color behavior.
     #[default]
     Color,
-    BlackWhite,
+    /// TP6-style monochrome behavior, including structural control changes.
     Monochrome,
+    /// Modern dark color behavior.
     Dark,
 }
 
@@ -559,31 +561,6 @@ impl SyntaxTheme {
     }
 
     #[must_use]
-    pub const fn black_white() -> Self {
-        Self {
-            text: syntax_style(palette_color(15)),
-            keyword: syntax_style(palette_color(15)),
-            type_name: syntax_style(palette_color(15)),
-            function: syntax_style(palette_color(15)),
-            variable: syntax_style(palette_color(15)),
-            string: syntax_style(palette_color(15)),
-            number: syntax_style(palette_color(15)),
-            comment: syntax_style(palette_color(7)),
-            operator: syntax_style(palette_color(15)),
-            punctuation: syntax_style(palette_color(15)),
-            delimiter: syntax_style(palette_color(15)),
-            red: syntax_style(palette_color(7)),
-            orange: syntax_style(palette_color(7)),
-            yellow: syntax_style(palette_color(15)),
-            green: syntax_style(palette_color(15)),
-            cyan: syntax_style(palette_color(15)),
-            blue: syntax_style(palette_color(7)),
-            purple: syntax_style(palette_color(7)),
-            gray: syntax_style(palette_color(7)),
-        }
-    }
-
-    #[must_use]
     pub const fn monochrome() -> Self {
         Self {
             text: syntax_style(palette_color(15)),
@@ -692,13 +669,6 @@ impl SyntaxTheme {
 const fn degrade_syntax_color(color: Color, theme_mode: ThemeMode) -> Color {
     match theme_mode {
         ThemeMode::Color | ThemeMode::Dark => color,
-        ThemeMode::BlackWhite => {
-            if color_brightness(color) >= 128 {
-                palette_color(15)
-            } else {
-                palette_color(7)
-            }
-        }
         ThemeMode::Monochrome => {
             if color_brightness(color) >= 160 {
                 palette_color(15)
@@ -1343,9 +1313,9 @@ impl Theme {
     }
 
     #[must_use]
-    pub fn black_white() -> Self {
+    pub fn monochrome() -> Self {
         let mut theme = Self::color();
-        theme.mode = ThemeMode::BlackWhite;
+        theme.mode = ThemeMode::Monochrome;
         theme.background_style = Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.file_info_pane_style =
             Style::new(palette_color(15), palette_color(0));
@@ -1385,7 +1355,7 @@ impl Theme {
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.editor.selection_style =
             Style::new(palette_color(0), palette_color(7));
-        theme.desktop_controls.editor.syntax = SyntaxTheme::black_white();
+        theme.desktop_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.desktop_controls.list_viewer.normal_style =
             Style::new(palette_color(15), palette_color(0));
         theme.desktop_controls.list_viewer.focused_style =
@@ -1440,7 +1410,7 @@ impl Theme {
         theme.window_controls.editor.selection_style = dos_style(0x70);
         theme.window_controls.editor.indicator_style = dos_style(0x0F);
         theme.window_controls.editor.indicator_drag_style = dos_style(0x07);
-        theme.window_controls.editor.syntax = SyntaxTheme::black_white();
+        theme.window_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.dialog_controls.label.normal_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.static_text_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.file_info_pane_style = dos_style(0x07);
@@ -1471,7 +1441,7 @@ impl Theme {
         theme.dialog_controls.editor.selection_style = dos_style(0x70);
         theme.dialog_controls.editor.indicator_style = dos_style(0x0F);
         theme.dialog_controls.editor.indicator_drag_style = dos_style(0x07);
-        theme.dialog_controls.editor.syntax = SyntaxTheme::black_white();
+        theme.dialog_controls.editor.syntax = SyntaxTheme::monochrome();
         theme.dialog_controls.list_viewer.normal_style = dos_style(0x07);
         theme.dialog_controls.list_viewer.focused_style = dos_style(0x70);
         theme.dialog_controls.list_viewer.selected_style = dos_style(0x0F);
@@ -1551,13 +1521,6 @@ impl Theme {
             Style::new(palette_color(8), palette_color(7)).with_bold(true);
         theme.status_line.feedback_error_style = dos_style(0x0F).with_bold(true);
         theme.status_line.separator_style = dos_style(0x70);
-        theme
-    }
-
-    #[must_use]
-    pub fn monochrome() -> Self {
-        let mut theme = Self::black_white();
-        theme.mode = ThemeMode::Monochrome;
         theme.background_style = Style::new(palette_color(0), palette_color(7));
         theme.dialog_controls.input_line.normal_style = dos_style(0x07);
         theme.dialog_controls.input_line.focused_style = dos_style(0x07);
@@ -1918,20 +1881,6 @@ impl Theme {
                     ..self.scrollbar
                 }
             }
-            (ThemeMode::BlackWhite, ControlThemeContext::Window(_)) => ScrollBarTheme {
-                track_style: dos_style(0x70),
-                arrow_style: dos_style(0x70),
-                thumb_style: dos_style(0x70),
-                disabled_track_style: dos_style(0x70),
-                ..self.scrollbar
-            },
-            (ThemeMode::BlackWhite, ControlThemeContext::Dialog(_)) => ScrollBarTheme {
-                track_style: dos_style(0x70),
-                arrow_style: dos_style(0x07),
-                thumb_style: dos_style(0x07),
-                disabled_track_style: dos_style(0x70),
-                ..self.scrollbar
-            },
             (ThemeMode::Monochrome, ControlThemeContext::Window(_)) => ScrollBarTheme {
                 track_style: dos_style(0x07),
                 arrow_style: dos_style(0x0F),
@@ -2752,93 +2701,6 @@ mod tests {
     }
 
     #[test]
-    fn black_white_dialog_input_line_and_cluster_match_fv_palette_chain() {
-        let theme = Theme::black_white();
-
-        assert_eq!(
-            theme.dialog_controls.input_line.normal_style,
-            dos_style(0x0F)
-        );
-        assert_eq!(
-            theme.dialog_controls.input_line.focused_style,
-            dos_style(0x0F)
-        );
-        assert_eq!(
-            theme.dialog_controls.input_line.selection_style,
-            dos_style(0x70)
-        );
-        assert_eq!(theme.dialog_controls.history.arrow_style, dos_style(0x0F));
-        assert_eq!(theme.dialog_controls.history.side_style, dos_style(0x07));
-        assert_eq!(theme.dialog_controls.drop_down.arrow_style, dos_style(0x0F));
-
-        assert_eq!(theme.dialog_controls.cluster.normal_style, dos_style(0x07));
-        assert_eq!(
-            theme.dialog_controls.cluster.normal_hotkey_style,
-            dos_style(0x0F)
-        );
-        assert_eq!(
-            theme.dialog_controls.cluster.selected_style,
-            dos_style(0x0F)
-        );
-        assert_eq!(
-            theme.dialog_controls.cluster.selected_hotkey_style,
-            dos_style(0x0F)
-        );
-        assert_eq!(
-            theme.dialog_controls.cluster.disabled_style,
-            dos_style(0x78)
-        );
-
-        assert_eq!(
-            theme.dialog_controls.list_viewer.normal_style,
-            dos_style(0x07)
-        );
-        assert_eq!(
-            theme.dialog_controls.list_viewer.focused_style,
-            dos_style(0x70)
-        );
-        assert_eq!(
-            theme.dialog_controls.list_viewer.selected_style,
-            dos_style(0x0F)
-        );
-        assert_eq!(
-            theme.dialog_controls.list_viewer.divider_style,
-            dos_style(0x07)
-        );
-        assert_eq!(theme.dialog_controls.outline.normal_style, dos_style(0x07));
-        assert_eq!(
-            theme.dialog_controls.outline.expanded_style,
-            dos_style(0x07)
-        );
-        assert_eq!(theme.dialog_controls.outline.focused_style, dos_style(0x0F));
-        assert_eq!(
-            theme.dialog_controls.outline.selected_style,
-            dos_style(0x0F)
-        );
-        assert_eq!(
-            theme.dialog_controls.emoji_grid.normal_style,
-            dos_style(0x07)
-        );
-        assert_eq!(
-            theme.dialog_controls.emoji_grid.focused_style,
-            dos_style(0x0F)
-        );
-
-        assert_eq!(theme.window_controls.editor.normal_style, dos_style(0x07));
-        assert_eq!(theme.window_controls.editor.focused_style, dos_style(0x07));
-        assert_eq!(
-            theme.window_controls.editor.selection_style,
-            dos_style(0x70)
-        );
-        assert_eq!(theme.dialog_controls.editor.normal_style, dos_style(0x07));
-        assert_eq!(theme.dialog_controls.editor.focused_style, dos_style(0x07));
-        assert_eq!(
-            theme.dialog_controls.editor.selection_style,
-            dos_style(0x70)
-        );
-    }
-
-    #[test]
     fn monochrome_dialog_input_line_and_cluster_match_fv_palette_chain() {
         let theme = Theme::monochrome();
 
@@ -3167,17 +3029,7 @@ mod tests {
     }
 
     #[test]
-    fn monochrome_and_bw_scrollbars_follow_owner_palette_family() {
-        let black_white = Theme::black_white();
-        let bw_window_scrollbar =
-            black_white.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Primary));
-        assert_eq!(bw_window_scrollbar.track_style, dos_style(0x70));
-        assert_eq!(bw_window_scrollbar.arrow_style, dos_style(0x70));
-        let bw_dialog_scrollbar =
-            black_white.scrollbar_theme(ControlThemeContext::Dialog(PaletteFamily::Primary));
-        assert_eq!(bw_dialog_scrollbar.track_style, dos_style(0x70));
-        assert_eq!(bw_dialog_scrollbar.arrow_style, dos_style(0x07));
-
+    fn monochrome_scrollbars_follow_owner_palette_family() {
         let mono = Theme::monochrome();
         let mono_window_scrollbar =
             mono.scrollbar_theme(ControlThemeContext::Window(PaletteFamily::Primary));
@@ -3197,6 +3049,26 @@ mod tests {
         assert_eq!(mono_dialog_scrollbar.horizontal_right_arrow, '►');
         assert_eq!(mono_dialog_scrollbar.vertical_up_arrow, '▲');
         assert_eq!(mono_dialog_scrollbar.vertical_down_arrow, '▼');
+    }
+
+    #[test]
+    fn built_in_themes_use_exactly_three_modes() {
+        const fn mode_name(mode: ThemeMode) -> &'static str {
+            match mode {
+                ThemeMode::Color => "color",
+                ThemeMode::Monochrome => "monochrome",
+                ThemeMode::Dark => "dark",
+            }
+        }
+
+        let built_ins = [
+            (Theme::color(), "color"),
+            (Theme::monochrome(), "monochrome"),
+            (Theme::dark(), "dark"),
+        ];
+        for (theme, expected) in built_ins {
+            assert_eq!(mode_name(theme.mode), expected);
+        }
     }
 
     #[test]

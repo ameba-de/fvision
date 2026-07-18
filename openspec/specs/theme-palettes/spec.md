@@ -22,7 +22,7 @@ Applications SHALL be able to switch between built-in themes at runtime and have
 
 ### Requirement: Built-In Theme Families
 
-The library SHALL provide at least classic color, TP6-like monochrome, and dark mode theme families. Each family SHALL remain readable on supported constrained-color hosts even when exact truecolor reproduction is unavailable.
+The library SHALL provide exactly three built-in visual modes: classic color, TP6-like monochrome, and dark mode. It SHALL NOT expose a separate legacy black/white built-in mode. Each built-in family SHALL remain readable on supported constrained-color hosts even when exact truecolor reproduction is unavailable. Applications MAY derive custom themes from a supported built-in family and override individual roles.
 
 #### Scenario: Classic color mode
 - **WHEN** the classic color theme is active
@@ -45,6 +45,11 @@ The library SHALL provide at least classic color, TP6-like monochrome, and dark 
 - **WHEN** a fixed-palette console switches from adapted dark mode to monochrome
 - **THEN** monochrome structural rules and host-default color behavior are restored for the next visible frame
 - **AND** no dark-role remapping remains active
+
+#### Scenario: Built-in mode enumeration
+- **WHEN** an application or standalone language port enumerates the built-in visual modes
+- **THEN** it finds classic color, TP6-like monochrome, and dark mode
+- **AND** it does not find a separate legacy black/white mode
 
 ### Requirement: Monochrome Is Structural
 

@@ -7181,3 +7181,42 @@ That will turn the current analysis into a concrete, reviewable code structure.
       A rendering regression covers the indicator-owned cells and single-line
       glyph. The full workspace suite (1011 root tests and all workspace
       targets) passes, and clippy remains warning-free.
+
+2026-07-18: Legacy black/white theme removal (OpenSpec archived)
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-18-remove-black-white-theme`.
+    - The supported built-in theme set is now exactly classic Turbo Vision
+      color, TP6-style structural monochrome, and dark mode. The unreleased
+      `Theme::black_white()`, `SyntaxTheme::black_white()`, and
+      `ThemeMode::BlackWhite` API surface has been removed rather than carried
+      into future standalone language ports.
+    - `Theme::monochrome()` now constructs its complete final policy directly
+      from the ordinary theme initialization. The old assignment order was
+      merged mechanically so current TP6 colors, glyphs, shadows, controls,
+      syntax degradation, and scrollbar behavior remain unchanged.
+    - Custom one-bit-oriented themes should start from `Theme::monochrome()`
+      and override public role fields as needed. Historical journal entries and
+      archived OpenSpec changes mentioning Free Vision's `apBlackWhite` remain
+      intact as provenance, not current API guidance.
+    - Validation covers an exhaustive three-variant mode match,
+      monochrome palette-chain roles, owner-context scrollbars, achromatic
+      roles, TP6 menu behavior, syntax foreground safety, and representative
+      classic and dark theme construction. Automated validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features` (1011 root
+        tests, 10 `hello_window` tests, 19 build-helper tests, 8 generated
+        fixture tests, and all remaining workspace/example targets)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - strict validation of the active change and all canonical OpenSpec
+        specifications
+      - `git diff --check`
+    - A live PTY smoke run opened the Display menu and confirmed that its only
+      built-in choices are Turbo Vision, Monochrome, and Dark Mode. Selecting
+      each choice through `Esc+Y` plus `M`, `D`, and `T` produced a complete
+      repaint, and `Esc+Q` exited cleanly.
+    - Archived on 2026-07-18 after syncing the supported built-in theme API
+      requirement into the canonical `public-api` specification and tightening
+      the canonical `theme-palettes` specification to exactly the three
+      supported built-in modes.

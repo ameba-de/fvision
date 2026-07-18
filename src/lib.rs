@@ -28,6 +28,15 @@
 //! [`widgets::BorderBox::push_weighted_spacer`], allowing several spacers to share
 //! surplus cells proportionally and deterministically.
 //!
+//! # Themes
+//!
+//! FVision provides exactly three built-in visual modes: classic Turbo Vision
+//! color with [`Theme::color`], TP6-style structural monochrome with
+//! [`Theme::monochrome`], and modern dark mode with [`Theme::dark`]. Applications
+//! can copy any preset and override its public role fields to create a custom
+//! theme. One-bit-oriented outputs should start from the monochrome preset so
+//! controls retain the structural markers and shadow rules needed without hue.
+//!
 //! # Driver model
 //!
 //! The widget/runtime layer is device-agnostic. Applications render into a
