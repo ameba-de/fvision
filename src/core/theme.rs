@@ -1753,7 +1753,7 @@ impl Theme {
         theme.window_controls.editor.indicator_style =
             dark_style(DARK_BRIGHT_FOREGROUND, DARK_WINDOW).with_bold(true);
         theme.window_controls.editor.indicator_drag_style =
-            dark_style(DARK_BRIGHT_FOREGROUND, DARK_WINDOW).with_bold(true);
+            dark_style(DARK_GREEN, DARK_WINDOW).with_bold(true);
         theme.dialog_controls = dark_control_theme(DARK_DIALOG, DARK_FIELD);
         theme.dialog_controls.file_info_pane_style = dark_style(DARK_CYAN, DARK_DIALOG);
         theme.dialog_controls.button.normal_style = dark_style(DARK_FOREGROUND, DARK_BORDER);
@@ -1972,7 +1972,7 @@ impl Theme {
                 controls.editor.indicator_style =
                     dark_style(DARK_BRIGHT_FOREGROUND, DARK_SECONDARY_WINDOW).with_bold(true);
                 controls.editor.indicator_drag_style =
-                    dark_style(DARK_BRIGHT_FOREGROUND, DARK_SECONDARY_WINDOW).with_bold(true);
+                    dark_style(DARK_GREEN, DARK_SECONDARY_WINDOW).with_bold(true);
                 controls
             }
             _ => self.window_controls,
@@ -3081,7 +3081,7 @@ mod tests {
         );
         assert_eq!(
             theme.window_controls.editor.indicator_drag_style,
-            Style::new(DARK_BRIGHT_FOREGROUND, DARK_WINDOW).with_bold(true)
+            Style::new(DARK_GREEN, DARK_WINDOW).with_bold(true)
         );
         assert_eq!(
             theme.dialog_controls.button.shadow_style,
@@ -3255,7 +3255,7 @@ mod tests {
             dark.window_control_themes(PaletteFamily::Secondary)
                 .editor
                 .indicator_drag_style,
-            Style::new(DARK_BRIGHT_FOREGROUND, DARK_SECONDARY_WINDOW).with_bold(true)
+            Style::new(DARK_GREEN, DARK_SECONDARY_WINDOW).with_bold(true)
         );
         assert_eq!(
             dark.window_control_themes(PaletteFamily::Tertiary),

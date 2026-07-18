@@ -9463,6 +9463,45 @@ fn edit_window_indicator_tracks_cursor_location() {
 }
 
 #[test]
+fn dark_edit_window_dragging_indicator_matches_green_frame() {
+    let mut root = Root::new(Rect::new(0, 0, 50, 20));
+    root.set_theme(Theme::dark());
+    root.push_child(EditWindow::with_bounds(
+        WidgetId::new(1),
+        "demo.txt",
+        Rect::new(1, 1, 24, 8),
+        "alpha\nbeta\ngamma",
+    ));
+
+    let active = root.render();
+    assert_eq!(active.get(3, 8).unwrap().symbol, "═");
+    assert_eq!(
+        active.get(3, 8).unwrap().style.foreground,
+        Color::Rgb(0xFF, 0xFF, 0xFF)
+    );
+
+    let _ = root.handle_event(&Event::Command(CM_RESIZE));
+    let dragging = root.render();
+    for x in 3..17 {
+        let cell = dragging.get(x, 8).unwrap();
+        assert_eq!(cell.style.foreground, Color::Rgb(0x89, 0xD1, 0x85));
+        assert_eq!(cell.style.background, Color::Rgb(0x22, 0x22, 0x24));
+    }
+    assert_eq!(dragging.get(3, 8).unwrap().symbol, "─");
+
+    let _ = root.handle_event(&Event::Key(KeyEvent {
+        code: KeyCode::Enter,
+        modifiers: Modifiers::default(),
+    }));
+    let restored = root.render();
+    assert_eq!(restored.get(3, 8).unwrap().symbol, "═");
+    assert_eq!(
+        restored.get(3, 8).unwrap().style.foreground,
+        Color::Rgb(0xFF, 0xFF, 0xFF)
+    );
+}
+
+#[test]
 fn edit_window_indicator_shows_modified_flag_after_edit() {
     let mut root = Root::new(Rect::new(0, 0, 50, 20));
     let edit_window = EditWindow::with_bounds(

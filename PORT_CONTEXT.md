@@ -7163,3 +7163,13 @@ That will turn the current analysis into a concrete, reviewable code structure.
       code, treat this as a UTM/FreeBSD keyboard-translation limitation rather
       than an FVision regression unless future raw-keycode evidence shows
       otherwise.
+    - A post-archive rendering check found that `EditWindow` redraws its
+      bottom-frame indicator (including the line/column text) after the window
+      frame. Dark mode still gave that dedicated `indicator_drag_style` a
+      white foreground, leaving a white island in the otherwise green drag
+      border. Primary and secondary dark editor-window indicator drag roles
+      now use `DARK_GREEN` on their unchanged family backgrounds, matching the
+      established classic-palette behavior. Classic and monochrome roles are
+      unchanged. A rendering regression verifies every indicator-owned cell
+      is green during keyboard move/resize and restores afterward. The full
+      workspace suite (1010 root tests) and clippy with warnings denied pass.
