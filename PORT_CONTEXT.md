@@ -7155,3 +7155,11 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `openspec/changes/archive/2026-07-18-green-dark-drag-frames` after
       syncing its dark move/resize scenario into the canonical
       `theme-palettes` specification.
+    - Post-archive validation on real FreeBSD hardware passed: Ctrl+F5 enters
+      move/resize mode and the dark interaction border is green. In a FreeBSD
+      guest under UTM, bare F5, F6, and Shift+F6 work but Ctrl+F5 does not;
+      Linux guests under the same hypervisor accept Ctrl+F5. Because the same
+      FreeBSD build works on real hardware and the feature changed no input
+      code, treat this as a UTM/FreeBSD keyboard-translation limitation rather
+      than an FVision regression unless future raw-keycode evidence shows
+      otherwise.
