@@ -1,10 +1,13 @@
 use std::io::{self, Write};
 
-use crate::core::{Color, ColorTable16, Style};
+use crate::core::{Color, ColorTable16, DARK_DISABLED, Style};
 
 #[cfg(test)]
 use super::color::ANSI16_COLOR_TABLE;
-use super::color::{Ansi16ColorPolicy, TerminalOutputColor, terminal_output_color_with_policy};
+use super::color::{
+    Ansi16ColorPolicy, Ansi16ColorTarget, TerminalOutputColor,
+    terminal_output_color_with_policy_and_target,
+};
 use super::{
     TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
     TerminalMouseTrackingMode, TerminalSessionOptions,
@@ -446,36 +449,58 @@ fn write_sgr_style<W: Write>(
         write!(writer, ";7")?;
     }
 
-    write_sgr_foreground(
-        writer,
+    let background = terminal_output_color_with_policy_and_target(
+        capabilities.color_mode,
+        style.background,
+        color_table_16,
+        ansi16_policy,
+        Ansi16ColorTarget::Background,
+    );
+    let foreground = freebsd_dark_disabled_foreground(
         capabilities,
         style.foreground,
         color_table_16,
         ansi16_policy,
-    )?;
-    write_sgr_background(
-        writer,
-        capabilities,
-        style.background,
-        color_table_16,
-        ansi16_policy,
-    )?;
+        background,
+    );
+
+    write_sgr_foreground(writer, foreground)?;
+    write_sgr_background(writer, capabilities, background)?;
     write!(writer, "m")
 }
 
-fn write_sgr_foreground<W: Write>(
-    writer: &mut W,
+fn freebsd_dark_disabled_foreground(
     capabilities: TerminalCapabilities,
     color: Color,
     color_table_16: ColorTable16,
     ansi16_policy: Ansi16ColorPolicy,
-) -> io::Result<()> {
-    match terminal_output_color_with_policy(
+    background: TerminalOutputColor,
+) -> TerminalOutputColor {
+    if capabilities.color_mode == TerminalColorMode::Ansi16
+        && ansi16_policy == Ansi16ColorPolicy::FreeBsdDark
+        && color == DARK_DISABLED
+    {
+        // Disabled controls use black text on colored/gray surfaces.  On a
+        // black field, retain a dark-gray foreground so the label stays
+        // visible while remaining clearly subdued.
+        return if background == TerminalOutputColor::Ansi16(0) {
+            TerminalOutputColor::Ansi16(8)
+        } else {
+            TerminalOutputColor::Ansi16(0)
+        };
+    }
+
+    terminal_output_color_with_policy_and_target(
         capabilities.color_mode,
         color,
         color_table_16,
         ansi16_policy,
-    ) {
+        Ansi16ColorTarget::Foreground,
+    )
+}
+
+fn write_sgr_foreground<W: Write>(writer: &mut W, color: TerminalOutputColor) -> io::Result<()> {
+    match color {
         TerminalOutputColor::Default => write!(writer, ";39"),
         TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";3{index}"),
         TerminalOutputColor::Ansi16(index) => write!(writer, ";9{}", index - 8),
@@ -487,16 +512,9 @@ fn write_sgr_foreground<W: Write>(
 fn write_sgr_background<W: Write>(
     writer: &mut W,
     capabilities: TerminalCapabilities,
-    color: Color,
-    color_table_16: ColorTable16,
-    ansi16_policy: Ansi16ColorPolicy,
+    color: TerminalOutputColor,
 ) -> io::Result<()> {
-    match terminal_output_color_with_policy(
-        capabilities.color_mode,
-        color,
-        color_table_16,
-        ansi16_policy,
-    ) {
+    match color {
         TerminalOutputColor::Default => write!(writer, ";49"),
         TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";4{index}"),
         TerminalOutputColor::Ansi16(index)

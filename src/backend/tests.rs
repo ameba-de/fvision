@@ -2106,6 +2106,46 @@ fn freebsd_dark_policy_preserves_representative_theme_roles_and_explicit_indexes
 }
 
 #[test]
+fn freebsd_dark_policy_uses_blue_button_faces_and_neutral_disabled_text() {
+    let theme = Theme::dark();
+    let table = theme.color_table_16.unwrap();
+    let button_background = color::terminal_output_color_with_policy_and_target(
+        TerminalColorMode::Ansi16,
+        theme.dialog_controls.button.normal_style.background,
+        table,
+        color::Ansi16ColorPolicy::FreeBsdDark,
+        color::Ansi16ColorTarget::Background,
+    );
+    assert_eq!(button_background, TerminalOutputColor::Ansi16(4));
+
+    let mut disabled_button = Vec::new();
+    write_style_with_profile_table_and_policy(
+        &mut disabled_button,
+        TerminalControlProfile::BasicAnsiWithAcs,
+        TerminalCapabilities::freebsd_console(),
+        theme.dialog_controls.button.disabled_style,
+        table,
+        true,
+        color::Ansi16ColorPolicy::FreeBsdDark,
+    )
+    .unwrap();
+    assert_eq!(disabled_button, b"\x1b[0;30;44m");
+
+    let mut disabled_field_control = Vec::new();
+    write_style_with_profile_table_and_policy(
+        &mut disabled_field_control,
+        TerminalControlProfile::BasicAnsiWithAcs,
+        TerminalCapabilities::freebsd_console(),
+        theme.dialog_controls.cluster.disabled_style,
+        table,
+        true,
+        color::Ansi16ColorPolicy::FreeBsdDark,
+    )
+    .unwrap();
+    assert_eq!(disabled_field_control, b"\x1b[0;90;40m");
+}
+
+#[test]
 fn terminal_output_glyph_respects_capability_glyph_mode() {
     assert_eq!(
         terminal_output_glyph(TerminalGlyphMode::Unicode, "┌"),

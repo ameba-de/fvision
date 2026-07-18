@@ -33,7 +33,8 @@ The dark theme's sixteen-color approximation SHALL preserve readability and mean
 - **WHEN** desktop, dialog, field, selection, border, disabled, and ordinary foreground roles are rendered in dark mode
 - **THEN** they preserve sufficient contrast to identify structure and state
 - **AND** the dialog does not degrade into an unrelated bright-gray slab on a black desktop
-- **AND** ordinary button faces remain distinguishable from their containing dialog surface where the host palette provides a suitable additional neutral, or use a documented readable state distinction where it does not
+- **AND** ordinary button faces remain distinguishable from their containing dialog surface, using a documented dark-blue fallback when the fixed host palette has no second usable dark neutral
+- **AND** disabled button labels remain neutral and readable rather than inheriting a semantic blue foreground
 - **AND** the secondary blue window and alarm-red dialog remain distinct from the ordinary window and primary dialog in active and dragging states
 
 #### Scenario: Linux console cannot preserve colored underline

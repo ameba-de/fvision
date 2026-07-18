@@ -63,7 +63,9 @@ The initial mapping will preserve these families:
 | keyword | magenta |
 | cyan / type | cyan |
 | ordinary foreground | light gray |
-| dialog / border / button neutral surfaces | dark gray, with role-specific readable fallback where a second dark neutral is unavailable |
+| dialog / border neutral surfaces | dark gray |
+| button face | dark blue, because the fixed palette has no second usable dark neutral |
+| disabled button label | black on the dark-blue face; dark gray when a disabled control sits on a black field |
 | string / red accent | red |
 | number | green family distinct from ordinary text where possible |
 | comment / muted | readable subdued slot distinct from warm string text |

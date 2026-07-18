@@ -23,6 +23,12 @@ pub(super) enum Ansi16ColorPolicy {
     FreeBsdDark,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ansi16ColorTarget {
+    Foreground,
+    Background,
+}
+
 // Logical dark-table slot -> standard FreeBSD vt(4) ANSI slot.  The fixed
 // console has only one useful dark neutral; semantic color families therefore
 // take priority over exact RGB distance.  In particular, hotkeys stay yellow,
@@ -37,7 +43,7 @@ const FREEBSD_DARK_ANSI16_MAP: [u8; 16] = [
     13, // keyword -> bright magenta
     6,  // type / cyan -> dark cyan
     7,  // ordinary foreground -> light gray
-    8,  // button / border neutral -> dark gray
+    8,  // button / border neutral -> dark gray as a foreground
     9,  // string / red -> bright red
     10, // number -> bright green
     12, // comment / muted -> readable light blue
@@ -61,11 +67,28 @@ pub(super) fn terminal_output_color_with_table(
     terminal_output_color_with_policy(mode, color, color_table_16, Ansi16ColorPolicy::Direct)
 }
 
+#[cfg(any(test, windows))]
 pub(super) fn terminal_output_color_with_policy(
     mode: TerminalColorMode,
     color: Color,
     color_table_16: ColorTable16,
     ansi16_policy: Ansi16ColorPolicy,
+) -> TerminalOutputColor {
+    terminal_output_color_with_policy_and_target(
+        mode,
+        color,
+        color_table_16,
+        ansi16_policy,
+        Ansi16ColorTarget::Foreground,
+    )
+}
+
+pub(super) fn terminal_output_color_with_policy_and_target(
+    mode: TerminalColorMode,
+    color: Color,
+    color_table_16: ColorTable16,
+    ansi16_policy: Ansi16ColorPolicy,
+    target: Ansi16ColorTarget,
 ) -> TerminalOutputColor {
     match (mode, color) {
         (_, Color::Default) => TerminalOutputColor::Default,
@@ -88,10 +111,11 @@ pub(super) fn terminal_output_color_with_policy(
                 b,
                 color_table_16,
                 ansi16_policy,
+                target,
             ))
         }
         (TerminalColorMode::Ansi16, Color::Rgb(r, g, b)) => TerminalOutputColor::Ansi16(
-            rgb_to_ansi16_with_policy(r, g, b, color_table_16, ansi16_policy),
+            rgb_to_ansi16_with_policy(r, g, b, color_table_16, ansi16_policy, target),
         ),
     }
 }
@@ -102,10 +126,19 @@ fn rgb_to_ansi16_with_policy(
     b: u8,
     color_table: ColorTable16,
     policy: Ansi16ColorPolicy,
+    target: Ansi16ColorTarget,
 ) -> u8 {
     let logical_index = rgb_to_ansi16(r, g, b, color_table);
     match policy {
         Ansi16ColorPolicy::Direct => logical_index,
+        Ansi16ColorPolicy::FreeBsdDark
+            if target == Ansi16ColorTarget::Background && logical_index == 8 =>
+        {
+            // FreeBSD vt(4) has only one useful dark neutral.  A dark-blue
+            // button face remains distinct from the dark-gray dialog surface
+            // without changing gray border and scrollbar glyphs.
+            4
+        }
         Ansi16ColorPolicy::FreeBsdDark => FREEBSD_DARK_ANSI16_MAP[usize::from(logical_index)],
     }
 }

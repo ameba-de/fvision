@@ -7062,7 +7062,7 @@ That will turn the current analysis into a concrete, reviewable code structure.
       terminal and Linux-console paths.
     - Automated validation passed:
       - `cargo fmt --all -- --check`
-      - `cargo test --workspace --all-targets --all-features` (1008 root
+      - `cargo test --workspace --all-targets --all-features` (1009 root
         tests, 10 `hello_window` tests, 19 build-helper tests, 8 generated
         fixture tests, and all remaining workspace/example targets)
       - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
@@ -7082,3 +7082,23 @@ That will turn the current analysis into a concrete, reviewable code structure.
          truecolor dark rendering is unchanged.
       4. If tuning is needed, adjust only the small
          `FREEBSD_DARK_ANSI16_MAP`; do not add palette programming.
+    - First real-console dark-mode screenshot received on 2026-07-18 confirmed
+      the adapter is active and visually coherent: the desktop remains black,
+      the dialog keeps a dark neutral surface, ordinary text and frames remain
+      readable, hotkeys are yellow, active accents are blue, and editor syntax
+      simultaneously preserves magenta keywords, red strings, green numbers,
+      cyan/type accents, blue comments, and gray ordinary text.
+    - The same screenshot exposed the fixed palette's missing second dark
+      neutral: normal button bodies merged with the dialog and disabled gray
+      was misclassified as the muted/comment blue. The follow-up tuning now
+      maps dark-theme RGB backgrounds classified as the button/border slot to
+      FreeBSD dark blue while keeping the same slot dark gray as a foreground.
+      Dark buttons retain that face when disabled and use black text; disabled
+      controls on black fields use dark-gray text instead so they remain
+      visible. Explicit indexed colors still bypass this target-aware mapping,
+      and terminal emulators and Linux remain on their existing paths.
+      Focused tests assert FreeBSD SGR `30;44` for disabled buttons and `90;40`
+      for disabled controls on black fields; the full validation suite above
+      was rerun successfully after this tuning.
+      Theme-transition checks and the FreeBSD-Alacritty isolation confirmation
+      remain before archive.

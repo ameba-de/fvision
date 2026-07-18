@@ -21,10 +21,10 @@ pub use syntax::{
     RustLikeSyntaxHighlighter, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens,
     SyntaxRole, SyntaxScope, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan,
 };
-pub(crate) use theme::DARK_COLOR_TABLE_16;
 pub use theme::{
     ButtonChrome, ButtonTheme, ControlThemeContext, ControlThemeSet, EditorTheme, FrameGlyphs,
     FrameTheme, GaugeTheme, HistoryTheme, InputLineTheme, LabelTheme, ListViewerTheme,
     MenuBarTheme, MenuPopupGlyphs, MenuPopupTheme, PaletteFamily, ProgressBarTheme, ScrollBarTheme,
     StatusLineTheme, SyntaxStyle, SyntaxTheme, TextEmphasis, Theme, ThemeMode,
 };
+pub(crate) use theme::{DARK_COLOR_TABLE_16, DARK_DISABLED};

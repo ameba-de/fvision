@@ -78,7 +78,7 @@ const DARK_BORDER: Color = Color::Rgb(0x3C, 0x3C, 0x3C);
 const DARK_FOREGROUND: Color = Color::Rgb(0xD4, 0xD4, 0xD4);
 const DARK_BRIGHT_FOREGROUND: Color = Color::Rgb(0xFF, 0xFF, 0xFF);
 const DARK_MUTED: Color = Color::Rgb(0x85, 0x85, 0x85);
-const DARK_DISABLED: Color = Color::Rgb(0x6A, 0x6A, 0x6A);
+pub(crate) const DARK_DISABLED: Color = Color::Rgb(0x6A, 0x6A, 0x6A);
 const DARK_ACCENT: Color = Color::Rgb(0x00, 0x7A, 0xCC);
 const DARK_ACCENT_ACTIVE: Color = Color::Rgb(0x0E, 0x63, 0x9C);
 const DARK_SELECTION: Color = Color::Rgb(0x26, 0x4F, 0x78);
@@ -216,7 +216,7 @@ fn dark_control_theme(background: Color, field_background: Color) -> ControlThem
             normal_style: dark_style(DARK_FOREGROUND, DARK_BORDER),
             default_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT_ACTIVE).with_bold(true),
             focused_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_ACCENT),
-            disabled_style: dark_style(DARK_DISABLED, background),
+            disabled_style: dark_style(DARK_DISABLED, DARK_BORDER),
             pressed_style: dark_style(DARK_BRIGHT_FOREGROUND, DARK_SELECTION).with_bold(true),
             shadow_style: dark_style(DARK_SHADOW, background),
             hotkey_style: dark_style(DARK_HOTKEY, DARK_BORDER).with_bold(true),
@@ -2352,11 +2352,11 @@ impl Default for Theme {
 mod tests {
     use super::{
         Color, ControlThemeContext, ControlThemeSet, DARK_ACCENT, DARK_ACCENT_ACTIVE,
-        DARK_ALERT_DIALOG, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG, DARK_DISABLED,
-        DARK_FIELD, DARK_FOREGROUND, DARK_GREEN, DARK_HOTKEY, DARK_MUTED, DARK_PANEL,
-        DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW, DARK_WINDOW, FrameTheme, MenuBarTheme,
-        MenuPopupTheme, PaletteFamily, ScrollBarTheme, StatusLineTheme, Style, Theme, ThemeMode,
-        dos_style, palette_color,
+        DARK_ALERT_DIALOG, DARK_BORDER, DARK_BRIGHT_FOREGROUND, DARK_DESKTOP, DARK_DIALOG,
+        DARK_DISABLED, DARK_FIELD, DARK_FOREGROUND, DARK_GREEN, DARK_HOTKEY, DARK_MUTED,
+        DARK_PANEL, DARK_SECONDARY_WINDOW, DARK_SELECTION, DARK_SHADOW, DARK_WINDOW, FrameTheme,
+        MenuBarTheme, MenuPopupTheme, PaletteFamily, ScrollBarTheme, StatusLineTheme, Style, Theme,
+        ThemeMode, dos_style, palette_color,
     };
 
     fn assert_achromatic_color(name: &str, color: Color) {
@@ -3064,6 +3064,10 @@ mod tests {
         assert_eq!(
             theme.dialog_controls.button.focused_style,
             Style::new(DARK_BRIGHT_FOREGROUND, DARK_ACCENT)
+        );
+        assert_eq!(
+            theme.dialog_controls.button.disabled_style,
+            Style::new(DARK_DISABLED, DARK_BORDER)
         );
         assert_eq!(
             theme.window_controls.button.shadow_style,
