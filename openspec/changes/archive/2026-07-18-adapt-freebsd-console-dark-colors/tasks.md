@@ -20,4 +20,4 @@
 
 - [x] 4.1 Run formatting, the full workspace test suite, clippy, rustdoc, and strict OpenSpec validation.
 - [x] 4.2 Update `PORT_CONTEXT.md` with the FreeBSD fixed-palette constraint, chosen adaptation policy, source evidence, and remaining manual test instructions.
-- [ ] 4.3 Manually compare classic, monochrome, and dark mode on a real FreeBSD console, then verify dark mode in Alacritty on FreeBSD remains unchanged; record any slot tuning needed before archive.
+- [x] 4.3 Manually compare classic, monochrome, and dark mode on a real FreeBSD console, then verify dark mode in Alacritty on FreeBSD remains unchanged; record any slot tuning needed before archive.

@@ -7100,5 +7100,12 @@ That will turn the current analysis into a concrete, reviewable code structure.
       Focused tests assert FreeBSD SGR `30;44` for disabled buttons and `90;40`
       for disabled controls on black fields; the full validation suite above
       was rerun successfully after this tuning.
-      Theme-transition checks and the FreeBSD-Alacritty isolation confirmation
-      remain before archive.
+    - The user accepted the tuned real-FreeBSD-console rendering on 2026-07-18.
+      Together with the preceding classic/monochrome and FreeBSD-Alacritty
+      checks and the automated transition/isolation coverage, this completes
+      manual task 4.3. The change is ready to archive and merge into the
+      canonical OpenSpec specifications.
+    - Archived on 2026-07-18 as
+      `openspec/changes/archive/2026-07-18-adapt-freebsd-console-dark-colors`.
+      Its `backend-hosts`, `rendering-model`, and `theme-palettes` deltas were
+      synced into the canonical specifications before archiving.
