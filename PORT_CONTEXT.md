@@ -6924,6 +6924,12 @@ That will turn the current analysis into a concrete, reviewable code structure.
       window. Ordinary windows remain on the dark field slot and primary
       dialogs on the dialog-gray slot; active and dragging states keep the same
       family background.
+    - Normal dark button faces also collapsed into the primary dialog gray.
+      The constrained gamut now gives button/border gray its own slot, moves
+      muted/comment gray to another slot, and uses one blended gold entry for
+      the visually close hotkey and syntax-function roles. This keeps ordinary
+      buttons visibly distinct without sacrificing muted-text readability or
+      any major frame-family surface.
     - Linux `SGR 1` and Windows foreground intensity can silently change slot
       `n` into slot `n+8`. While a programmable custom table is active, both
       constrained renderers therefore preserve the quantized logical slot
@@ -6958,8 +6964,8 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `git diff --check`
     - Real Alpine testing confirmed that dark and classic palettes otherwise
       render coherently. It also confirmed the Linux-console mnemonic fix and
-      then exposed missing constrained-color entries for the alarm dialog and
-      secondary blue window. Still required before archiving: verify those
-      revised frame-family colors, inspect monochrome mode, switch repeatedly
-      among all three modes, then exit and confirm that shell/console colors
-      are restored.
+      then exposed missing constrained-color entries for the alarm dialog,
+      secondary blue window, and ordinary dark button face. Still required
+      before archiving: verify those revised surfaces, inspect monochrome mode,
+      switch repeatedly among all three modes, then exit and confirm that
+      shell/console colors are restored.

@@ -1940,6 +1940,10 @@ fn dark_ansi16_table_preserves_surface_and_syntax_role_distinctions() {
     assert_eq!(index(theme.dialog.active_content_style.background), 13);
     assert_eq!(index(theme.dialog.dragging_content_style.background), 13);
     assert_eq!(
+        index(theme.dialog_controls.button.normal_style.background),
+        8
+    );
+    assert_eq!(
         index(
             theme
                 .window_frame_theme(crate::core::PaletteFamily::Secondary)
@@ -1979,7 +1983,7 @@ fn dark_ansi16_table_preserves_surface_and_syntax_role_distinctions() {
         index(theme.dialog_controls.editor.normal_style.background),
         0
     );
-    assert_eq!(index(theme.dialog.inactive_title_style.foreground), 8);
+    assert_eq!(index(theme.dialog.inactive_title_style.foreground), 11);
 
     let syntax = theme.dialog_controls.editor.syntax;
     let roles = [
@@ -1990,13 +1994,18 @@ fn dark_ansi16_table_preserves_surface_and_syntax_role_distinctions() {
         index(syntax.comment.foreground),
         index(syntax.text.foreground),
     ];
-    assert_eq!(roles, [5, 6, 9, 10, 8, 7]);
+    assert_eq!(roles, [5, 6, 9, 10, 11, 7]);
     assert_eq!(
         roles
             .into_iter()
             .collect::<std::collections::HashSet<_>>()
             .len(),
         6
+    );
+    assert_eq!(index(syntax.function.foreground), 3);
+    assert_eq!(
+        index(theme.dialog_controls.button.hotkey_style.foreground),
+        3
     );
 }
 
@@ -2714,7 +2723,7 @@ fn linux_console_preserves_button_hotkey_colors_instead_of_underlining() {
         true,
     )
     .unwrap();
-    assert_eq!(linux, b"\x1b[0;33;5;45m");
+    assert_eq!(linux, b"\x1b[0;33;5;40m");
 
     let classic = Theme::color();
     let classic_style = Style {
