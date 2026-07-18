@@ -54,7 +54,7 @@ use control::{
     input_session_enter_controls, input_session_exit_controls, mouse_reporting_tracking_control,
     output_session_enter_controls, output_session_exit_controls, sgr_mouse_reporting_control,
     write_cursor_position_with_profile, write_style_with_profile,
-    write_style_with_profile_and_table,
+    write_style_with_profile_and_table, write_style_with_profile_table_and_policy,
 };
 pub use control::{TerminalControlProfile, TerminalSessionControl, TerminalSessionPlan};
 #[cfg(test)]
@@ -1327,6 +1327,7 @@ pub(crate) struct AnsiBackend {
     capabilities: TerminalCapabilities,
     color_table_16: crate::core::ColorTable16,
     preserve_ansi16_slots: bool,
+    ansi16_color_policy: color::Ansi16ColorPolicy,
 }
 
 impl Default for AnsiBackend {
@@ -1385,6 +1386,7 @@ impl AnsiBackend {
             capabilities,
             color_table_16: color::ANSI16_COLOR_TABLE,
             preserve_ansi16_slots: false,
+            ansi16_color_policy: color::Ansi16ColorPolicy::Direct,
         }
     }
 
@@ -1407,7 +1409,14 @@ impl AnsiBackend {
     }
 
     fn set_capabilities(&mut self, capabilities: TerminalCapabilities) {
+        if self.capabilities == capabilities {
+            return;
+        }
         self.capabilities = capabilities;
+        self.color_table_16 = color::ANSI16_COLOR_TABLE;
+        self.preserve_ansi16_slots = false;
+        self.ansi16_color_policy = color::Ansi16ColorPolicy::Direct;
+        self.invalidate_render_cache();
         #[cfg(target_os = "linux")]
         {
             self.linux_console_function_keymap = None;
@@ -1420,11 +1429,49 @@ impl AnsiBackend {
         color_table: crate::core::ColorTable16,
         preserve_ansi16_slots: bool,
     ) {
-        if self.color_table_16 != color_table || self.preserve_ansi16_slots != preserve_ansi16_slots
+        self.set_ansi16_output(
+            color_table,
+            preserve_ansi16_slots,
+            color::Ansi16ColorPolicy::Direct,
+        );
+    }
+
+    fn set_ansi16_output(
+        &mut self,
+        color_table: crate::core::ColorTable16,
+        preserve_ansi16_slots: bool,
+        ansi16_color_policy: color::Ansi16ColorPolicy,
+    ) {
+        if self.color_table_16 != color_table
+            || self.preserve_ansi16_slots != preserve_ansi16_slots
+            || self.ansi16_color_policy != ansi16_color_policy
         {
             self.color_table_16 = color_table;
             self.preserve_ansi16_slots = preserve_ansi16_slots;
+            self.ansi16_color_policy = ansi16_color_policy;
             self.invalidate_render_cache();
+        }
+    }
+
+    fn configure_fixed_ansi16_output(&mut self, requested: Option<crate::core::ColorTable16>) {
+        if self.capabilities.family != TerminalFamily::FreeBsdConsole
+            || self.capabilities.color_mode != TerminalColorMode::Ansi16
+        {
+            return;
+        }
+
+        if requested == Some(crate::core::DARK_COLOR_TABLE_16) {
+            self.set_ansi16_output(
+                crate::core::DARK_COLOR_TABLE_16,
+                true,
+                color::Ansi16ColorPolicy::FreeBsdDark,
+            );
+        } else {
+            self.set_ansi16_output(
+                color::ANSI16_COLOR_TABLE,
+                false,
+                color::Ansi16ColorPolicy::Direct,
+            );
         }
     }
 

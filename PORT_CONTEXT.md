@@ -7014,3 +7014,71 @@ That will turn the current analysis into a concrete, reviewable code structure.
         --all-features`
       - strict validation of `modal-interrupt-shortcuts`
       - `git diff --check`
+
+2026-07-18: FreeBSD-console fixed-palette dark adaptation (OpenSpec apply)
+    - Active OpenSpec change:
+      `openspec/changes/adapt-freebsd-console-dark-colors`.
+    - Real FreeBSD `vt(4)` is intentionally treated as a fixed-palette host,
+      not a programmable console. Stable/15 source evidence:
+      - `sys/dev/vt/colors/vt_termcolors.c` initializes the 16 console colors
+        and exposes only boot-time `kern.vt.color.N.rgb` tunables.
+      - `sys/dev/vt/vt_core.c` does not forward a safe palette-replacement
+        contract through the active console tty.
+      - `sys/dev/vt/hw/fb/vt_fb.c` owns an internal framebuffer color map but
+        does not provide an application-local runtime lifecycle suitable for
+        theme switching.
+      - `vt_determine_colors()` implements bold by selecting the bright
+        counterpart of the foreground slot rather than independent font
+        weight.
+      Official source references:
+      `https://github.com/freebsd/freebsd-src/blob/stable/15/sys/dev/vt/colors/vt_termcolors.c`,
+      `https://github.com/freebsd/freebsd-src/blob/stable/15/sys/dev/vt/vt_core.c`,
+      and
+      `https://github.com/freebsd/freebsd-src/blob/stable/15/sys/dev/vt/hw/fb/vt_fb.c`.
+    - The ANSI renderer now has an internal fixed-host color policy. It is
+      enabled only for ANSI16 `TerminalFamily::FreeBsdConsole` output whose
+      retained surface carries the exact built-in dark logical table.
+      Alacritty and other terminal emulators on FreeBSD remain ordinary POSIX
+      terminal output and keep ANSI256/truecolor behavior.
+    - Dark RGB colors are first classified against the logical dark table,
+      then mapped through one documented 16-entry FreeBSD-console map. This
+      preserves black fields, dark-gray neutral surfaces, dark-red alarms,
+      dark-blue selections/secondary windows, yellow hotkeys, colored syntax,
+      readable gray/white text, and distinct muted comments instead of using
+      raw nearest-RGB distance against the canonical VGA table.
+    - Explicit ANSI indexes `0..15` remain native caller choices and bypass
+      semantic remapping. No OSC palette install/reset, framebuffer ioctl,
+      loader setting, kernel default, or unrelated console state is changed.
+    - While the adapter is active, bold is omitted so FreeBSD `vt(4)` cannot
+      silently replace a curated foreground with its bright counterpart.
+      Linux-console underline handling and terminal-emulator attributes remain
+      unchanged.
+    - Entering or leaving the adapter invalidates retained terminal output and
+      forces one full repaint. Dark-to-classic and dark-to-monochrome switches
+      resume the ordinary ANSI16 policy without emitting a palette reset.
+    - Automated tests cover all 16 logical slots, representative theme roles,
+      explicit indexes, SGR output, attribute preservation, runtime
+      transitions, absence of palette controls, and isolation from POSIX
+      terminal and Linux-console paths.
+    - Automated validation passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features` (1008 root
+        tests, 10 `hello_window` tests, 19 build-helper tests, 8 generated
+        fixture tests, and all remaining workspace/example targets)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps
+        --all-features`
+      - strict validation of the active change and all 15 canonical OpenSpec
+        specifications
+      - `git diff --check`
+    - Manual validation still required before archive:
+      1. On a real FreeBSD console, compare classic, monochrome, and dark mode;
+         inspect desktop/dialog/editor hierarchy, normal and focused buttons,
+         hotkeys, disabled states, alarm dialog, secondary window, scrollbars,
+         and syntax keyword/type/string/number/comment colors.
+      2. Switch dark -> classic -> monochrome -> dark and verify no stale
+         indexes or palette changes remain in the shell.
+      3. Run the same binary in Alacritty on FreeBSD and confirm its existing
+         truecolor dark rendering is unchanged.
+      4. If tuning is needed, adjust only the small
+         `FREEBSD_DARK_ANSI16_MAP`; do not add palette programming.

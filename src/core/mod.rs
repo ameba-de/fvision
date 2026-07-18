@@ -21,6 +21,7 @@ pub use syntax::{
     RustLikeSyntaxHighlighter, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens,
     SyntaxRole, SyntaxScope, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan,
 };
+pub(crate) use theme::DARK_COLOR_TABLE_16;
 pub use theme::{
     ButtonChrome, ButtonTheme, ControlThemeContext, ControlThemeSet, EditorTheme, FrameGlyphs,
     FrameTheme, GaugeTheme, HistoryTheme, InputLineTheme, LabelTheme, ListViewerTheme,

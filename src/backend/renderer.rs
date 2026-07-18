@@ -4,7 +4,7 @@ use crate::core::{Cell, Point, Style, Surface, terminal_cell_width};
 
 use super::control::{
     TerminalControl, TerminalControlProfile, write_control_with_profile,
-    write_cursor_position_with_profile, write_style_with_profile_and_table,
+    write_cursor_position_with_profile, write_style_with_profile_table_and_policy,
 };
 use super::glyph::write_glyph_with_profile;
 use super::{AnsiBackend, RenderMetrics};
@@ -35,6 +35,7 @@ impl AnsiBackend {
         surface: &Surface,
         cursor_position: Option<Point>,
     ) -> io::Result<()> {
+        self.configure_fixed_ansi16_output(surface.color_table_16());
         let mut metrics = RenderMetrics::default();
         {
             let mut writer = RenderWriter::new(writer, &mut metrics);
@@ -344,13 +345,14 @@ impl AnsiBackend {
             return Ok(());
         }
 
-        write_style_with_profile_and_table(
+        write_style_with_profile_table_and_policy(
             writer,
             control_profile,
             self.capabilities,
             style,
             self.color_table_16,
             self.preserve_ansi16_slots,
+            self.ansi16_color_policy,
         )?;
         writer.metrics.style_writes += 1;
         self.last_style = Some(style);

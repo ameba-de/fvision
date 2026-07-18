@@ -4,7 +4,7 @@ use crate::core::{Color, ColorTable16, Style};
 
 #[cfg(test)]
 use super::color::ANSI16_COLOR_TABLE;
-use super::color::{TerminalOutputColor, terminal_output_color_with_table};
+use super::color::{Ansi16ColorPolicy, TerminalOutputColor, terminal_output_color_with_policy};
 use super::{
     TerminalCapabilities, TerminalColorMode, TerminalFamily, TerminalGlyphMode,
     TerminalMouseTrackingMode, TerminalSessionOptions,
@@ -373,6 +373,7 @@ pub(super) fn write_style_with_profile<W: Write>(
     )
 }
 
+#[cfg(test)]
 pub(super) fn write_style_with_profile_and_table<W: Write>(
     writer: &mut W,
     profile: TerminalControlProfile,
@@ -380,6 +381,26 @@ pub(super) fn write_style_with_profile_and_table<W: Write>(
     style: Style,
     color_table_16: ColorTable16,
     preserve_ansi16_slots: bool,
+) -> io::Result<()> {
+    write_style_with_profile_table_and_policy(
+        writer,
+        profile,
+        capabilities,
+        style,
+        color_table_16,
+        preserve_ansi16_slots,
+        Ansi16ColorPolicy::Direct,
+    )
+}
+
+pub(super) fn write_style_with_profile_table_and_policy<W: Write>(
+    writer: &mut W,
+    profile: TerminalControlProfile,
+    capabilities: TerminalCapabilities,
+    style: Style,
+    color_table_16: ColorTable16,
+    preserve_ansi16_slots: bool,
+    ansi16_policy: Ansi16ColorPolicy,
 ) -> io::Result<()> {
     match profile {
         TerminalControlProfile::Xterm
@@ -392,6 +413,7 @@ pub(super) fn write_style_with_profile_and_table<W: Write>(
             style,
             color_table_16,
             preserve_ansi16_slots,
+            ansi16_policy,
         ),
     }
 }
@@ -403,13 +425,12 @@ fn write_sgr_style<W: Write>(
     style: Style,
     color_table_16: ColorTable16,
     preserve_ansi16_slots: bool,
+    ansi16_policy: Ansi16ColorPolicy,
 ) -> io::Result<()> {
     write!(writer, "\x1b[0")?;
 
     if style.bold
-        && !(preserve_ansi16_slots
-            && profile == TerminalControlProfile::LinuxConsole
-            && capabilities.color_mode == TerminalColorMode::Ansi16)
+        && !(preserve_ansi16_slots && capabilities.color_mode == TerminalColorMode::Ansi16)
     {
         write!(writer, ";1")?;
     }
@@ -425,8 +446,20 @@ fn write_sgr_style<W: Write>(
         write!(writer, ";7")?;
     }
 
-    write_sgr_foreground(writer, capabilities, style.foreground, color_table_16)?;
-    write_sgr_background(writer, capabilities, style.background, color_table_16)?;
+    write_sgr_foreground(
+        writer,
+        capabilities,
+        style.foreground,
+        color_table_16,
+        ansi16_policy,
+    )?;
+    write_sgr_background(
+        writer,
+        capabilities,
+        style.background,
+        color_table_16,
+        ansi16_policy,
+    )?;
     write!(writer, "m")
 }
 
@@ -435,8 +468,14 @@ fn write_sgr_foreground<W: Write>(
     capabilities: TerminalCapabilities,
     color: Color,
     color_table_16: ColorTable16,
+    ansi16_policy: Ansi16ColorPolicy,
 ) -> io::Result<()> {
-    match terminal_output_color_with_table(capabilities.color_mode, color, color_table_16) {
+    match terminal_output_color_with_policy(
+        capabilities.color_mode,
+        color,
+        color_table_16,
+        ansi16_policy,
+    ) {
         TerminalOutputColor::Default => write!(writer, ";39"),
         TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";3{index}"),
         TerminalOutputColor::Ansi16(index) => write!(writer, ";9{}", index - 8),
@@ -450,8 +489,14 @@ fn write_sgr_background<W: Write>(
     capabilities: TerminalCapabilities,
     color: Color,
     color_table_16: ColorTable16,
+    ansi16_policy: Ansi16ColorPolicy,
 ) -> io::Result<()> {
-    match terminal_output_color_with_table(capabilities.color_mode, color, color_table_16) {
+    match terminal_output_color_with_policy(
+        capabilities.color_mode,
+        color,
+        color_table_16,
+        ansi16_policy,
+    ) {
         TerminalOutputColor::Default => write!(writer, ";49"),
         TerminalOutputColor::Ansi16(index) if index < 8 => write!(writer, ";4{index}"),
         TerminalOutputColor::Ansi16(index)

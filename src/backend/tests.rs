@@ -2028,6 +2028,84 @@ fn indexed_ansi16_colors_keep_their_logical_slots_with_a_custom_table() {
 }
 
 #[test]
+fn freebsd_dark_policy_maps_every_logical_slot_to_a_curated_native_slot() {
+    let table = Theme::dark().color_table_16.unwrap();
+    let expected = [0, 1, 10, 3, 4, 13, 6, 7, 8, 9, 10, 12, 12, 8, 4, 15];
+
+    for (logical_index, expected_native_index) in expected.into_iter().enumerate() {
+        let [r, g, b] = table.color(logical_index as u8);
+        assert_eq!(
+            color::terminal_output_color_with_policy(
+                TerminalColorMode::Ansi16,
+                Color::Rgb(r, g, b),
+                table,
+                color::Ansi16ColorPolicy::FreeBsdDark,
+            ),
+            TerminalOutputColor::Ansi16(expected_native_index),
+            "logical dark slot {logical_index}"
+        );
+    }
+}
+
+#[test]
+fn freebsd_dark_policy_preserves_representative_theme_roles_and_explicit_indexes() {
+    let theme = Theme::dark();
+    let table = theme.color_table_16.unwrap();
+    let index = |color| {
+        let TerminalOutputColor::Ansi16(index) = color::terminal_output_color_with_policy(
+            TerminalColorMode::Ansi16,
+            color,
+            table,
+            color::Ansi16ColorPolicy::FreeBsdDark,
+        ) else {
+            panic!("FreeBSD ANSI16 conversion must produce an ANSI16 index");
+        };
+        index
+    };
+
+    assert_eq!(index(theme.background_style.background), 0);
+    assert_eq!(index(theme.dialog.active_content_style.background), 8);
+    assert_eq!(
+        index(theme.dialog_controls.button.normal_style.background),
+        8
+    );
+    assert_eq!(
+        index(
+            theme
+                .window_frame_theme(crate::core::PaletteFamily::Secondary)
+                .active_content_style
+                .background
+        ),
+        4
+    );
+    assert_eq!(
+        index(
+            theme
+                .dialog_frame_theme(crate::core::PaletteFamily::Secondary)
+                .active_content_style
+                .background
+        ),
+        1
+    );
+    assert_eq!(
+        index(theme.dialog_controls.button.hotkey_style.foreground),
+        3
+    );
+
+    let syntax = theme.dialog_controls.editor.syntax;
+    assert_eq!(index(syntax.keyword.foreground), 13);
+    assert_eq!(index(syntax.type_name.foreground), 6);
+    assert_eq!(index(syntax.string.foreground), 9);
+    assert_eq!(index(syntax.number.foreground), 10);
+    assert_eq!(index(syntax.comment.foreground), 12);
+    assert_eq!(index(syntax.text.foreground), 7);
+
+    for explicit in 0..16 {
+        assert_eq!(index(Color::Indexed(explicit)), explicit);
+    }
+}
+
+#[test]
 fn terminal_output_glyph_respects_capability_glyph_mode() {
     assert_eq!(
         terminal_output_glyph(TerminalGlyphMode::Unicode, "┌"),
@@ -2704,6 +2782,40 @@ fn linux_programmable_palette_keeps_bold_text_in_its_quantized_slot() {
 }
 
 #[test]
+fn freebsd_dark_adapter_keeps_bold_from_selecting_a_bright_slot() {
+    let table = Theme::dark().color_table_16.unwrap();
+    let style =
+        Style::new(Color::Rgb(0xC5, 0x86, 0xC0), Color::Rgb(0x1B, 0x1B, 0x1B)).with_bold(true);
+    let mut adapted = Vec::new();
+
+    write_style_with_profile_table_and_policy(
+        &mut adapted,
+        TerminalControlProfile::BasicAnsiWithAcs,
+        TerminalCapabilities::freebsd_console(),
+        style,
+        table,
+        true,
+        color::Ansi16ColorPolicy::FreeBsdDark,
+    )
+    .unwrap();
+
+    assert_eq!(adapted, b"\x1b[0;95;40m");
+
+    let mut terminal_emulator = Vec::new();
+    write_style_with_profile_table_and_policy(
+        &mut terminal_emulator,
+        TerminalControlProfile::BasicAnsi,
+        TerminalCapabilities::basic_ansi(TerminalFamily::PosixTerminal),
+        style,
+        table,
+        false,
+        color::Ansi16ColorPolicy::Direct,
+    )
+    .unwrap();
+    assert_eq!(terminal_emulator, b"\x1b[0;1;35;40m");
+}
+
+#[test]
 fn linux_console_preserves_button_hotkey_colors_instead_of_underlining() {
     let dark = Theme::dark();
     let dark_style = Style {
@@ -3068,6 +3180,153 @@ fn ansi_renderer_repaints_when_the_active_physical_palette_changes() {
     backend.set_color_table_16(color::ANSI16_COLOR_TABLE, false);
     backend.render_to(&mut Vec::new(), &surface, None).unwrap();
     assert_eq!(backend.last_render_metrics().full_repaints, 1);
+}
+
+#[test]
+fn freebsd_console_renderer_uses_dark_semantic_slots_without_palette_controls() {
+    let theme = Theme::dark();
+    let mut surface = Surface::new(Size::new(6, 1));
+    surface.set_color_table_16(theme.color_table_16);
+    let styles = [
+        theme.background_style,
+        theme.dialog.active_content_style,
+        theme
+            .dialog_frame_theme(crate::core::PaletteFamily::Secondary)
+            .active_content_style,
+        theme
+            .window_frame_theme(crate::core::PaletteFamily::Secondary)
+            .active_content_style,
+        theme.dialog_controls.button.hotkey_style,
+        theme
+            .dialog_controls
+            .editor
+            .syntax
+            .keyword
+            .apply(theme.dialog_controls.editor.normal_style),
+    ];
+    for (x, style) in styles.into_iter().enumerate() {
+        let _ = surface.set(x as u16, 0, Cell::new("X", style));
+    }
+
+    let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities::freebsd_console());
+    let mut output = Vec::new();
+    backend.render_to(&mut output, &surface, None).unwrap();
+    let rendered = String::from_utf8(output).unwrap();
+
+    assert_eq!(
+        backend.ansi16_color_policy,
+        color::Ansi16ColorPolicy::FreeBsdDark
+    );
+    assert!(rendered.contains(";40m"), "desktop/field remains black");
+    assert!(rendered.contains(";100m"), "dialog neutral uses dark gray");
+    assert!(rendered.contains(";41m"), "alarm surface uses dark red");
+    assert!(
+        rendered.contains(";44m"),
+        "secondary surface uses dark blue"
+    );
+    assert!(rendered.contains(";33;"), "hotkeys use dark yellow");
+    assert!(rendered.contains(";95;"), "keywords use magenta");
+    assert!(!rendered.contains("\x1b]P"));
+    assert!(!rendered.contains("\x1b]R"));
+}
+
+#[test]
+fn freebsd_console_theme_transitions_invalidate_adapted_output_without_palette_reset() {
+    let dark = Theme::dark();
+    let mut dark_surface = Surface::new(Size::new(1, 1));
+    dark_surface.set_color_table_16(dark.color_table_16);
+    let _ = dark_surface.set(0, 0, Cell::new("D", dark.dialog.active_content_style));
+
+    let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities::freebsd_console());
+    backend
+        .render_to(&mut Vec::new(), &dark_surface, None)
+        .unwrap();
+    backend
+        .render_to(&mut Vec::new(), &dark_surface, None)
+        .unwrap();
+    assert_eq!(backend.last_render_metrics().bytes_written, 0);
+
+    let classic = Theme::color();
+    let mut classic_surface = Surface::new(Size::new(1, 1));
+    let _ = classic_surface.set(0, 0, Cell::new("C", classic.dialog.active_content_style));
+    let mut classic_output = Vec::new();
+    backend
+        .render_to(&mut classic_output, &classic_surface, None)
+        .unwrap();
+    assert_eq!(
+        backend.ansi16_color_policy,
+        color::Ansi16ColorPolicy::Direct
+    );
+    assert_eq!(backend.last_render_metrics().full_repaints, 1);
+    assert!(!classic_output.windows(3).any(|bytes| bytes == b"\x1b]"));
+
+    backend
+        .render_to(&mut Vec::new(), &dark_surface, None)
+        .unwrap();
+    let monochrome = Theme::monochrome();
+    let mut monochrome_surface = Surface::new(Size::new(1, 1));
+    let _ = monochrome_surface.set(0, 0, Cell::new("M", monochrome.dialog.active_content_style));
+    let mut monochrome_output = Vec::new();
+    backend
+        .render_to(&mut monochrome_output, &monochrome_surface, None)
+        .unwrap();
+    assert_eq!(
+        backend.ansi16_color_policy,
+        color::Ansi16ColorPolicy::Direct
+    );
+    assert_eq!(backend.last_render_metrics().full_repaints, 1);
+    assert!(!monochrome_output.windows(3).any(|bytes| bytes == b"\x1b]"));
+}
+
+#[test]
+fn dark_table_does_not_enable_freebsd_adaptation_for_terminal_emulators_or_linux() {
+    let dark = Theme::dark();
+    let mut surface = Surface::new(Size::new(1, 1));
+    surface.set_color_table_16(dark.color_table_16);
+    let _ = surface.set(0, 0, Cell::new("X", dark.dialog.active_content_style));
+
+    let mut xterm = AnsiBackend::with_capabilities(TerminalCapabilities::xterm_like());
+    let mut xterm_output = Vec::new();
+    xterm.render_to(&mut xterm_output, &surface, None).unwrap();
+    assert_eq!(xterm.ansi16_color_policy, color::Ansi16ColorPolicy::Direct);
+    assert!(
+        String::from_utf8(xterm_output)
+            .unwrap()
+            .contains("48;2;45;45;48")
+    );
+
+    let mut linux = AnsiBackend::with_capabilities(TerminalCapabilities::linux_console());
+    linux.set_color_table_16(dark.color_table_16.unwrap(), true);
+    linux.render_to(&mut Vec::new(), &surface, None).unwrap();
+    assert_eq!(linux.ansi16_color_policy, color::Ansi16ColorPolicy::Direct);
+    assert_eq!(linux.color_table_16, dark.color_table_16.unwrap());
+}
+
+#[test]
+fn capability_change_clears_freebsd_fixed_palette_state() {
+    let dark = Theme::dark();
+    let mut surface = Surface::new(Size::new(1, 1));
+    surface.set_color_table_16(dark.color_table_16);
+    let _ = surface.set(0, 0, Cell::new("X", dark.dialog.active_content_style));
+
+    let mut backend = AnsiBackend::with_capabilities(TerminalCapabilities::freebsd_console());
+    backend.render_to(&mut Vec::new(), &surface, None).unwrap();
+    assert_eq!(
+        backend.ansi16_color_policy,
+        color::Ansi16ColorPolicy::FreeBsdDark
+    );
+
+    backend.set_capabilities(TerminalCapabilities::xterm_like());
+    assert_eq!(
+        backend.ansi16_color_policy,
+        color::Ansi16ColorPolicy::Direct
+    );
+    assert_eq!(backend.color_table_16, color::ANSI16_COLOR_TABLE);
+
+    let mut output = Vec::new();
+    backend.render_to(&mut output, &surface, None).unwrap();
+    assert_eq!(backend.last_render_metrics().full_repaints, 1);
+    assert!(String::from_utf8(output).unwrap().contains("48;2;45;45;48"));
 }
 
 #[test]

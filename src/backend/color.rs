@@ -10,15 +10,62 @@ pub(super) enum TerminalOutputColor {
     Rgb(u8, u8, u8),
 }
 
+/// Host-side policy for adapting logical ANSI16 colors to a fixed palette.
+///
+/// Programmable consoles install the supplied table and use `Direct`.  The
+/// FreeBSD console cannot safely replace its palette at runtime, so dark-theme
+/// RGB colors are classified by the logical dark table and then mapped onto
+/// readable slots in the console's standard fixed ANSI palette.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Ansi16ColorPolicy {
+    #[default]
+    Direct,
+    FreeBsdDark,
+}
+
+// Logical dark-table slot -> standard FreeBSD vt(4) ANSI slot.  The fixed
+// console has only one useful dark neutral; semantic color families therefore
+// take priority over exact RGB distance.  In particular, hotkeys stay yellow,
+// secondary/alarm surfaces stay blue/red, and syntax roles do not all collapse
+// to gray.
+const FREEBSD_DARK_ANSI16_MAP: [u8; 16] = [
+    0,  // field / desktop -> black
+    1,  // alarm surface -> dark red
+    10, // green -> bright green
+    3,  // hotkey -> dark yellow
+    4,  // selection -> dark blue
+    13, // keyword -> bright magenta
+    6,  // type / cyan -> dark cyan
+    7,  // ordinary foreground -> light gray
+    8,  // button / border neutral -> dark gray
+    9,  // string / red -> bright red
+    10, // number -> bright green
+    12, // comment / muted -> readable light blue
+    12, // active accent -> light blue
+    8,  // dialog neutral -> dark gray
+    4,  // secondary window -> dark blue
+    15, // bright foreground -> white
+];
+
 #[cfg(test)]
 pub(super) fn terminal_output_color(mode: TerminalColorMode, color: Color) -> TerminalOutputColor {
     terminal_output_color_with_table(mode, color, ANSI16_COLOR_TABLE)
 }
 
+#[cfg(any(test, windows))]
 pub(super) fn terminal_output_color_with_table(
     mode: TerminalColorMode,
     color: Color,
     color_table_16: ColorTable16,
+) -> TerminalOutputColor {
+    terminal_output_color_with_policy(mode, color, color_table_16, Ansi16ColorPolicy::Direct)
+}
+
+pub(super) fn terminal_output_color_with_policy(
+    mode: TerminalColorMode,
+    color: Color,
+    color_table_16: ColorTable16,
+    ansi16_policy: Ansi16ColorPolicy,
 ) -> TerminalOutputColor {
     match (mode, color) {
         (_, Color::Default) => TerminalOutputColor::Default,
@@ -30,21 +77,36 @@ pub(super) fn terminal_output_color_with_table(
         (TerminalColorMode::Ansi256, Color::Rgb(r, g, b)) => {
             TerminalOutputColor::Ansi256(rgb_to_ansi256(r, g, b))
         }
+        (TerminalColorMode::Ansi16, Color::Indexed(index)) if index < 16 => {
+            TerminalOutputColor::Ansi16(index)
+        }
         (TerminalColorMode::Ansi16, Color::Indexed(index)) => {
-            TerminalOutputColor::Ansi16(index_to_ansi16(index, color_table_16))
+            let (r, g, b) = ansi256_to_rgb(index);
+            TerminalOutputColor::Ansi16(rgb_to_ansi16_with_policy(
+                r,
+                g,
+                b,
+                color_table_16,
+                ansi16_policy,
+            ))
         }
-        (TerminalColorMode::Ansi16, Color::Rgb(r, g, b)) => {
-            TerminalOutputColor::Ansi16(rgb_to_ansi16(r, g, b, color_table_16))
-        }
+        (TerminalColorMode::Ansi16, Color::Rgb(r, g, b)) => TerminalOutputColor::Ansi16(
+            rgb_to_ansi16_with_policy(r, g, b, color_table_16, ansi16_policy),
+        ),
     }
 }
 
-fn index_to_ansi16(index: u8, color_table_16: ColorTable16) -> u8 {
-    if index < 16 {
-        index
-    } else {
-        let (r, g, b) = ansi256_to_rgb(index);
-        rgb_to_ansi16(r, g, b, color_table_16)
+fn rgb_to_ansi16_with_policy(
+    r: u8,
+    g: u8,
+    b: u8,
+    color_table: ColorTable16,
+    policy: Ansi16ColorPolicy,
+) -> u8 {
+    let logical_index = rgb_to_ansi16(r, g, b, color_table);
+    match policy {
+        Ansi16ColorPolicy::Direct => logical_index,
+        Ansi16ColorPolicy::FreeBsdDark => FREEBSD_DARK_ANSI16_MAP[usize::from(logical_index)],
     }
 }
 

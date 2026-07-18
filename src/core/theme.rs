@@ -91,7 +91,7 @@ const DARK_SHADOW: Color = Color::Rgb(0x00, 0x00, 0x00);
 // Sixteen physical colors selected for the dark theme's most important
 // surfaces and syntax roles. Programmable consoles use these actual RGB
 // values instead of mapping the theme onto the much brighter VGA defaults.
-const DARK_COLOR_TABLE_16: ColorTable16 = ColorTable16::new([
+pub(crate) const DARK_COLOR_TABLE_16: ColorTable16 = ColorTable16::new([
     [0x1B, 0x1B, 0x1B], // field / desktop
     [0x3A, 0x25, 0x28], // alarm dialog / dark red
     [0x89, 0xD1, 0x85], // green
