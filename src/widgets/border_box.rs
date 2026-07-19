@@ -491,9 +491,13 @@ impl BorderBox {
         let gap = self
             .spacing
             .saturating_mul(indices.len().saturating_sub(1) as u16);
-        let mut main_min = gap;
-        let mut main_preferred = gap;
-        let mut main_max = Some(gap);
+        let trailing_reserve = indices.iter().fold(0u16, |total, index| {
+            total.saturating_add(self.children[*index].trailing_layout_reserve(direction))
+        });
+        let fixed_space = gap.saturating_add(trailing_reserve);
+        let mut main_min = fixed_space;
+        let mut main_preferred = fixed_space;
+        let mut main_max = Some(fixed_space);
         let mut main_stretch = 0u16;
         let mut cross_min = 0u16;
         let mut cross_preferred = 0u16;
@@ -546,6 +550,10 @@ impl BorderBox {
             .iter()
             .map(|index| self.child_constraints(*index, available_size))
             .collect();
+        let trailing_reserves: Vec<_> = indices
+            .iter()
+            .map(|index| self.children[*index].trailing_layout_reserve(direction))
+            .collect();
         let main_available = match direction {
             LayoutDirection::Row => content.size.width,
             LayoutDirection::Column => content.size.height,
@@ -557,7 +565,12 @@ impl BorderBox {
         let total_gap = self
             .spacing
             .saturating_mul(indices.len().saturating_sub(1) as u16);
-        let child_available = main_available.saturating_sub(total_gap);
+        let total_reserve = trailing_reserves
+            .iter()
+            .fold(0u16, |total, reserve| total.saturating_add(*reserve));
+        let child_available = main_available
+            .saturating_sub(total_gap)
+            .saturating_sub(total_reserve);
         let mut allocations: Vec<_> = constraints
             .iter()
             .map(|constraints| {
@@ -591,8 +604,11 @@ impl BorderBox {
             LayoutDirection::Column => content.origin.y + i32::from(leading),
         };
 
-        for ((index, constraints), allocation) in
-            indices.into_iter().zip(constraints).zip(allocations)
+        for (((index, constraints), allocation), trailing_reserve) in indices
+            .into_iter()
+            .zip(constraints)
+            .zip(allocations)
+            .zip(trailing_reserves)
         {
             let (_, cross) = axes(constraints, direction);
             let cross_size = if matches!(self.cross_alignment, LayoutAlignment::Stretch) {
@@ -619,7 +635,12 @@ impl BorderBox {
                 ),
             };
             self.children[index].set_layout_bounds(bounds);
-            cursor += i32::from(allocation.size.saturating_add(self.spacing));
+            cursor += i32::from(
+                allocation
+                    .size
+                    .saturating_add(trailing_reserve)
+                    .saturating_add(self.spacing),
+            );
         }
     }
 

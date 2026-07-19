@@ -1,7 +1,13 @@
 # OpenAI Build Week Submission Notes
 
-Status: planning only. The submission deadline is July 21, 2026 at 5:00 PM
-Pacific Time (July 22 at 02:00 CEST).
+The current evaluator entrypoint and submission material are maintained in
+[`docs/build-week/README.md`](docs/build-week/README.md). This file preserves
+the initial suitability assessment; numeric evidence below is historical and
+must not be used in the final submission. Run
+`./scripts/build-week/evidence.sh` for the current Git range.
+
+Status: implementation candidate in progress. The submission deadline is July
+21, 2026 at 5:00 PM Pacific Time (July 22 at 02:00 CEST).
 
 Official sources:
 

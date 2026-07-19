@@ -1148,6 +1148,38 @@ fn root_can_change_edit_window_tab_width_after_insertion() {
 }
 
 #[test]
+fn root_text_helpers_read_and_update_edit_window_buffers() {
+    let mut root = Root::new(Rect::new(0, 0, 50, 20));
+    let window_id = WidgetId::new(1);
+    let editor_id = WidgetId::new(2);
+    root.push_child(EditWindow::with_bounds(
+        window_id,
+        "demo.fvui",
+        Rect::new(1, 1, 24, 8),
+        "initial",
+    ));
+
+    assert_eq!(
+        root.input_line_text_value(window_id).as_deref(),
+        Some("initial")
+    );
+    assert_eq!(
+        root.input_line_text_value(editor_id).as_deref(),
+        Some("initial")
+    );
+    assert!(root.set_input_line_text_value(window_id, "through window"));
+    assert_eq!(
+        root.input_line_text_value(editor_id).as_deref(),
+        Some("through window")
+    );
+    assert!(root.set_input_line_text_value(editor_id, "through editor"));
+    assert_eq!(
+        root.input_line_text_value(window_id).as_deref(),
+        Some("through editor")
+    );
+}
+
+#[test]
 fn root_command_palette_entries_follow_menu_and_active_status_surfaces() {
     let open = CommandId::new(700);
     let disabled = CommandId::new(701);
@@ -5787,9 +5819,13 @@ fn classic_window_button_uses_dialog_face_hotkey_and_window_shadow() {
         surface.get(6, 3).unwrap().style.background,
         test_palette_color(2)
     );
-    assert_eq!(surface.get(10, 3).unwrap().symbol, "▄");
     assert_eq!(
-        surface.get(10, 3).unwrap().style,
+        surface.get(10, 3).unwrap().style.background,
+        test_palette_color(2)
+    );
+    assert_eq!(surface.get(11, 3).unwrap().symbol, "▄");
+    assert_eq!(
+        surface.get(11, 3).unwrap().style,
         Style::new(test_palette_color(0), test_palette_color(4))
     );
     assert_eq!(surface.get(4, 4).unwrap().symbol, "▀");
@@ -5843,13 +5879,17 @@ fn color_dialog_button_uses_raised_body_and_shadow() {
         surface.get(7, 5).unwrap().style.background,
         test_palette_color(2)
     );
-    assert_eq!(surface.get(14, 5).unwrap().symbol, "▄");
     assert_eq!(
-        surface.get(14, 5).unwrap().style.foreground,
+        surface.get(14, 5).unwrap().style.background,
+        test_palette_color(2)
+    );
+    assert_eq!(surface.get(15, 5).unwrap().symbol, "▄");
+    assert_eq!(
+        surface.get(15, 5).unwrap().style.foreground,
         test_palette_color(0)
     );
     assert_eq!(
-        surface.get(14, 5).unwrap().style.background,
+        surface.get(15, 5).unwrap().style.background,
         test_palette_color(7)
     );
     assert_eq!(surface.get(8, 6).unwrap().symbol, "▀");
@@ -5860,6 +5900,34 @@ fn color_dialog_button_uses_raised_body_and_shadow() {
     assert_eq!(
         surface.get(10, 6).unwrap().style.background,
         test_palette_color(7)
+    );
+}
+
+#[test]
+fn color_button_bounds_describe_the_face_and_shadow_overflows_right() {
+    let mut button = Button::with_bounds(
+        WidgetId::new(2),
+        Rect::new(2, 2, 8, 2),
+        "Test",
+        CommandId::new(1),
+    );
+    button.apply_control_theme(&Theme::classic().dialog_controls);
+    let mut surface = Surface::new(crate::core::Size::new(20, 8));
+    let clip = Rect::new(0, 0, 20, 8);
+
+    button.draw(&mut surface, Point::new(0, 0), clip, Point::new(0, 0), None);
+
+    let face_background = test_palette_color(2);
+    assert_eq!(surface.get(2, 2).unwrap().style.background, face_background);
+    assert_eq!(surface.get(3, 2).unwrap().style.background, face_background);
+    assert_eq!(surface.get(4, 2).unwrap().symbol, "T");
+    assert_eq!(surface.get(7, 2).unwrap().symbol, "t");
+    assert_eq!(surface.get(8, 2).unwrap().style.background, face_background);
+    assert_eq!(surface.get(9, 2).unwrap().style.background, face_background);
+    assert_eq!(surface.get(10, 2).unwrap().symbol, "▄");
+    assert_eq!(
+        button.visual_damage_bounds(Rect::new(2, 2, 8, 2)),
+        Rect::new(2, 2, 9, 2)
     );
 }
 
@@ -5970,7 +6038,7 @@ fn pressed_monochrome_button_shifts_entire_chrome_right() {
     );
     assert_eq!(
         unpressed.get(2, 2).unwrap().style,
-        Style::new(test_palette_color(0), test_palette_color(7))
+        Style::new(test_palette_color(7), test_palette_color(0))
     );
 
     let mut focused = Surface::new(crate::core::Size::new(20, 8));
@@ -5997,7 +6065,7 @@ fn pressed_monochrome_button_shifts_entire_chrome_right() {
     );
     assert_eq!(
         focused.get(2, 2).unwrap().style,
-        Style::new(test_palette_color(0), test_palette_color(7))
+        Style::new(test_palette_color(15), test_palette_color(0))
     );
 
     let _ = button.route_event_to(
@@ -6059,8 +6127,49 @@ fn focused_button_suppresses_default_button_visual_marker() {
     assert_eq!(surface.get(9, 2).unwrap().symbol, "]");
     assert_eq!(surface.get(11, 2).unwrap().symbol, " ");
     assert_eq!(surface.get(12, 2).unwrap().symbol, "»");
+    assert_eq!(
+        surface.get(12, 2).unwrap().style,
+        theme.dialog_controls.button.focused_style
+    );
     assert_eq!(surface.get(19, 2).unwrap().symbol, "«");
+    assert_eq!(
+        surface.get(19, 2).unwrap().style,
+        theme.dialog_controls.button.focused_style
+    );
     assert_eq!(surface.get(20, 2).unwrap().symbol, " ");
+}
+
+#[test]
+fn monochrome_default_button_markers_match_default_body_style() {
+    let theme = Theme::monochrome();
+    let mut button = Button::with_bounds(
+        WidgetId::new(2),
+        Rect::new(2, 2, 8, 1),
+        "~O~K",
+        CommandId::new(1),
+    )
+    .default();
+    button.apply_control_theme(&theme.dialog_controls);
+    let mut surface = Surface::new(crate::core::Size::new(20, 8));
+
+    button.draw(
+        &mut surface,
+        Point::new(0, 0),
+        Rect::new(0, 0, 20, 8),
+        Point::new(0, 0),
+        None,
+    );
+
+    let expected = theme
+        .dialog_controls
+        .button
+        .default_emphasis
+        .apply(theme.dialog_controls.button.default_style);
+    assert_eq!(surface.get(2, 2).unwrap().symbol, "→");
+    assert_eq!(surface.get(2, 2).unwrap().style, expected);
+    assert_eq!(surface.get(9, 2).unwrap().symbol, "←");
+    assert_eq!(surface.get(9, 2).unwrap().style, expected);
+    assert_eq!(surface.get(6, 2).unwrap().style, expected);
 }
 
 #[test]
@@ -6162,10 +6271,14 @@ fn mouse_hold_tracks_pressed_visual_inside_and_outside_button() {
     }));
     let released_surface = root.render();
     assert_eq!(released_surface.get(6, 5).unwrap().symbol, " ");
-    assert_eq!(released_surface.get(14, 5).unwrap().symbol, "▄");
-    assert_eq!(released_surface.get(15, 5).unwrap().symbol, " ");
     assert_eq!(
-        released_surface.get(15, 5).unwrap().style.background,
+        released_surface.get(14, 5).unwrap().style.background,
+        test_palette_color(2)
+    );
+    assert_eq!(released_surface.get(15, 5).unwrap().symbol, "▄");
+    assert_eq!(released_surface.get(16, 5).unwrap().symbol, " ");
+    assert_eq!(
+        released_surface.get(16, 5).unwrap().style.background,
         test_palette_color(7)
     );
 
@@ -17940,4 +18053,31 @@ fn theme_switch_preserves_retained_button_geometry() {
     let dark_tail = descendant(&root.children, tail_id).expect("tail").bounds();
     assert_eq!(dark_button.size.height, classic_button.size.height);
     assert_eq!(dark_tail.origin.y, classic_tail.origin.y);
+}
+
+#[test]
+fn row_layout_reserves_shadow_cell_for_buttons_in_every_theme() {
+    let first = WidgetId::new(93_001);
+    let second = WidgetId::new(93_002);
+    let mut row = BorderBox::row(WidgetId::new(93_000)).with_spacing(1);
+    row.push_child(Button::new(first, "One", CommandId::new(1)));
+    row.push_child(Button::new(second, "Two", CommandId::new(2)));
+    let window = Window::responsive(WidgetId::new(92_999), "Buttons")
+        .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Content))
+        .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content))
+        .with_viewport_margin(LayoutInsets::ZERO)
+        .with_child(row);
+    let mut root = Root::new(Rect::new(0, 0, 40, 12));
+    root.push_child(window);
+
+    let classic_first = descendant(&root.children, first).expect("first").bounds();
+    let classic_second = descendant(&root.children, second).expect("second").bounds();
+    assert_eq!(classic_first.size.width, 7);
+    assert_eq!(classic_second.origin.x - classic_first.right(), 2);
+
+    root.set_theme(Theme::monochrome());
+    let mono_first = descendant(&root.children, first).expect("first").bounds();
+    let mono_second = descendant(&root.children, second).expect("second").bounds();
+    assert_eq!(mono_first, classic_first);
+    assert_eq!(mono_second, classic_second);
 }

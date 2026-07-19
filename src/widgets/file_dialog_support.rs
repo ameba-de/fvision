@@ -213,7 +213,7 @@ fn format_file_timestamp_parts(modified: SystemTime) -> Option<(String, u32, i32
     use std::mem::MaybeUninit;
 
     let duration = modified.duration_since(SystemTime::UNIX_EPOCH).ok()?;
-    let seconds = libc::time_t::try_from(duration.as_secs()).ok()?;
+    let seconds = duration.as_secs().try_into().ok()?;
     unsafe {
         // SAFETY: `seconds` is a valid `time_t` value and `local` is writable
         // storage for `localtime_r`; on null return we do not read it.

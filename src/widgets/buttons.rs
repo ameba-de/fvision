@@ -205,7 +205,7 @@ impl Button {
     }
 
     pub(super) fn visual_damage_bounds(&self, absolute_bounds: Rect) -> Rect {
-        if self.chrome.resolve() == ButtonChrome::MONO {
+        if self.chrome.resolve() == ButtonChrome::MONO || self.shadows_enabled.resolve() {
             Rect::new(
                 absolute_bounds.left(),
                 absolute_bounds.top(),
@@ -298,7 +298,13 @@ impl Button {
             && right_chrome == ' '
             && absolute_bounds.size.width >= 2;
         if use_shadow_body {
-            let Some(clipped_bounds) = absolute_bounds.intersect(clip) else {
+            let visual_bounds = Rect::new(
+                absolute_bounds.left(),
+                absolute_bounds.top(),
+                absolute_bounds.size.width.saturating_add(1),
+                absolute_bounds.size.height,
+            );
+            let Some(clipped_bounds) = visual_bounds.intersect(clip) else {
                 return;
             };
             self.draw_shadow_button(
@@ -368,11 +374,7 @@ impl Button {
             text_left += 1;
         }
 
-        let chrome_style = if inline_markers {
-            self.pressed_style.resolve()
-        } else {
-            style
-        };
+        let chrome_style = style;
         if left_chrome != ' ' && text_left < text_right {
             let _ = surface.write_cell(
                 Point::new(text_left, draw_bounds.top()),
@@ -420,12 +422,11 @@ impl Button {
         let top_y = absolute_bounds.top();
         let bottom_y = absolute_bounds.top() + 1;
 
-        // FVision color buttons are not bracketed. They are a filled title row with
-        // a right/bottom half-block shadow that disappears into a lower-right
-        // pressed offset while the button is down.
+        // The bounds describe the complete button face. The right-hand shadow is
+        // one cell of visual overflow, just as a pressed face moves one cell right.
         if self.pressed && !self.disabled {
             if height > 1 {
-                for x in (absolute_bounds.left() + 1)..absolute_bounds.right() {
+                for x in (absolute_bounds.left() + 1)..=absolute_bounds.right() {
                     let _ = surface.write_cell(
                         Point::new(x, bottom_y),
                         Cell::new(" ", style),
@@ -452,7 +453,7 @@ impl Button {
 
         let label_width = marked_text_width(&self.label) as i32;
         let label_x = absolute_bounds.left() + ((width - label_width).max(0) / 2);
-        for x in absolute_bounds.left()..(absolute_bounds.right() - 1) {
+        for x in absolute_bounds.left()..absolute_bounds.right() {
             let _ = surface.write_cell(
                 Point::new(x, top_y),
                 Cell::new(" ", style),
@@ -461,7 +462,7 @@ impl Button {
             );
         }
         let _ = surface.write_cell(
-            Point::new(absolute_bounds.right() - 1, top_y),
+            Point::new(absolute_bounds.right(), top_y),
             Cell::new(" ", shadow_style),
             surface_origin,
             clipped_bounds,
@@ -487,7 +488,7 @@ impl Button {
             surface_origin,
             clipped_bounds,
         );
-        for x in (absolute_bounds.left() + 1)..absolute_bounds.right() {
+        for x in (absolute_bounds.left() + 1)..=absolute_bounds.right() {
             let _ = surface.write_cell(
                 Point::new(x, bottom_y),
                 Cell::new("▀", shadow_style),
@@ -496,7 +497,7 @@ impl Button {
             );
         }
         let _ = surface.write_cell(
-            Point::new(absolute_bounds.right() - 1, top_y),
+            Point::new(absolute_bounds.right(), top_y),
             Cell::new("▄", shadow_style),
             surface_origin,
             clipped_bounds,

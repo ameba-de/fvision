@@ -1,7 +1,7 @@
 use crate::core::{
     AxisConstraints, CommandId, ControlThemeContext, ControlThemeSet, Event, KeyEvent,
-    LayoutChildOptions, LayoutInvalidation, MeasureContext, MouseEvent, Point, Rect,
-    SizeConstraints, Surface, Theme,
+    LayoutChildOptions, LayoutDirection, LayoutInvalidation, MeasureContext, MouseEvent, Point,
+    Rect, SizeConstraints, Surface, Theme,
 };
 
 use super::commands::{CommandContext, is_editor_command, is_file_editor_command};
@@ -529,6 +529,13 @@ impl WidgetNode {
             | Self::FileDialog(_)
             | Self::ChangeDirectoryDialog(_) => SizeConstraints::new(horizontal, vertical),
             _ => SizeConstraints::new(fixed_width, fixed_height),
+        }
+    }
+
+    pub(super) const fn trailing_layout_reserve(&self, direction: LayoutDirection) -> u16 {
+        match (direction, self) {
+            (LayoutDirection::Row, Self::Button(_) | Self::BrowseButton(_)) => 1,
+            _ => 0,
         }
     }
 
@@ -3270,6 +3277,11 @@ impl WidgetNode {
             }
             Self::Editor(editor) if editor.id() == target => Some(editor.text()),
             Self::FileEditor(file_editor) if file_editor.id() == target => Some(file_editor.text()),
+            Self::EditWindow(edit_window)
+                if edit_window.id() == target || edit_window.editor_id() == target =>
+            {
+                Some(edit_window.body.text())
+            }
             Self::Editor(_)
             | Self::FileEditor(_)
             | Self::EditWindow(_)
@@ -4029,6 +4041,12 @@ impl WidgetNode {
             }
             Self::FileEditor(file_editor) if file_editor.id() == target => {
                 file_editor.set_text_content(text);
+                Some(None)
+            }
+            Self::EditWindow(edit_window)
+                if edit_window.id() == target || edit_window.editor_id() == target =>
+            {
+                edit_window.body.set_text_content(text);
                 Some(None)
             }
             Self::Editor(_)

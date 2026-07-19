@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "examples/fvui_build",
+    "examples/fvui_showcase",
     "fvision-build",
     "fvision-build/tests/fixture",
 ]

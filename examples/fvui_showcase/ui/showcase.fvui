@@ -1,0 +1,141 @@
+fvui 1;
+
+record DiagnosticEntry {
+    string text;
+}
+
+component Showcase {
+    in-out property<string> source = "";
+    in-out property<string> status = "Ready to validate the example.";
+    in-out property<string> summary = "No validation has run yet.";
+    in-out property<string> theme_name = "Dark";
+    in-out property<int> selected = 0;
+    in property<model<DiagnosticEntry>> diagnostics;
+    private property<bool> details = true;
+
+    action validate();
+    action edit_file();
+    action load_sample(string kind);
+    action select_theme(string name);
+    action quit();
+
+    Dialog shell {
+        title: format("FVision .fvui Inspector - {}", self.theme_name);
+        width_target: SizeTarget.percent;
+        width: 84;
+        min_width: 78;
+        max_width: 120;
+        height_target: SizeTarget.percent;
+        height: 82;
+        min_height: 25;
+        max_height: 38;
+        viewport_margin: 1;
+        resizable: true;
+
+        Column body {
+            gap: 1;
+            padding: 1;
+            align: Alignment.stretch;
+
+            Text explanation {
+                text: format(
+                    "Edit .fvui source here or choose Edit File for a highlighted editor window.\nUse F6 to switch windows; Validate runs the real parser/type checker.\n{}",
+                    self.status
+                );
+            }
+
+            Row workspace {
+                gap: 2;
+                min_height: 7;
+                width_stretch: 1;
+                height_stretch: 1;
+
+                Column source_panel {
+                    gap: 1;
+                    min_width: 38;
+                    width_stretch: 3;
+                    height_stretch: 1;
+                    Text source_label { text: "FVUI source"; }
+                    Editor source {
+                        text: self.source;
+                        min_height: 6;
+                        width_stretch: 1;
+                        height_stretch: 1;
+                    }
+                }
+
+                Column results_panel {
+                    gap: 1;
+                    min_width: 28;
+                    width_stretch: 2;
+                    height_stretch: 1;
+                    Text results_label { text: "Validation results"; }
+                    List diagnostics {
+                        model: self.diagnostics;
+                        text_field: "text";
+                        selected <=> self.selected;
+                        min_height: 5;
+                        width_stretch: 1;
+                        height_stretch: 1;
+                    }
+                }
+            }
+
+            Row validation_actions {
+                gap: 1;
+                Button validate {
+                    text: "~V~alidate";
+                    on activated: self.validate();
+                }
+                Button edit_file {
+                    text: "Edit ~F~ile";
+                    on activated: self.edit_file();
+                }
+                Button example {
+                    text: "Load ~E~xample";
+                    on activated: self.load_sample("valid");
+                }
+                Button broken {
+                    text: "~B~roken";
+                    on activated: self.load_sample("broken");
+                }
+                Button details {
+                    text: "~D~etails";
+                    on activated: self.details = !self.details;
+                }
+                Spacer action_space { minimum: 1; weight: 1; }
+            }
+
+            when self.details {
+                Text details_summary {
+                    text: self.summary;
+                }
+            }
+
+            Row themes {
+                gap: 1;
+                Text theme_label { text: "Theme:"; }
+                Button classic {
+                    text: "~C~lassic";
+                    on activated: self.select_theme("classic");
+                }
+                Button monochrome {
+                    text: "~M~onochrome";
+                    on activated: self.select_theme("monochrome");
+                }
+                Button dark {
+                    text: "Dar~k~";
+                    on activated: self.select_theme("dark");
+                }
+                Spacer theme_right { minimum: 1; weight: 1; }
+                Text key_help { text: "Alt+V validates"; }
+                Button quit {
+                    text: "~Q~uit";
+                    on activated: self.quit();
+                }
+            }
+        }
+    }
+}
+
+ui { Showcase showcase {} }

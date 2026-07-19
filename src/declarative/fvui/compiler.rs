@@ -169,7 +169,9 @@ impl Compiler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declarative::fvui::{FileSourceResolver, MemorySourceResolver};
+    #[cfg(unix)]
+    use crate::declarative::fvui::FileSourceResolver;
+    use crate::declarative::fvui::MemorySourceResolver;
     use std::{cell::Cell, io};
 
     fn import_chain(source_count: usize) -> (String, MemorySourceResolver) {

@@ -24,6 +24,7 @@ mod capabilities;
 mod color;
 #[cfg_attr(windows, allow(dead_code))]
 mod control;
+#[cfg(any(unix, test))]
 mod freebsd_console;
 mod glyph;
 #[cfg(any(target_os = "linux", all(test, unix)))]
@@ -1318,6 +1319,7 @@ pub(crate) struct AnsiBackend {
     total_render_metrics: RenderMetrics,
     pending_input: VecDeque<u8>,
     pending_events: VecDeque<TerminalEvent>,
+    #[cfg(unix)]
     freebsd_console_input: freebsd_console::FreeBsdConsoleInputState,
     #[cfg(target_os = "linux")]
     linux_console_input: linux_console::LinuxConsoleInputState,
@@ -1377,6 +1379,7 @@ impl AnsiBackend {
             total_render_metrics: RenderMetrics::default(),
             pending_input: VecDeque::new(),
             pending_events: VecDeque::new(),
+            #[cfg(unix)]
             freebsd_console_input: freebsd_console::FreeBsdConsoleInputState::default(),
             #[cfg(target_os = "linux")]
             linux_console_input: linux_console::LinuxConsoleInputState::default(),
@@ -1475,6 +1478,7 @@ impl AnsiBackend {
         }
     }
 
+    #[cfg(unix)]
     fn reset_freebsd_console_input(&mut self) {
         self.freebsd_console_input.reset();
     }

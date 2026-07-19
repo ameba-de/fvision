@@ -1691,6 +1691,21 @@ impl EditWindowBody {
         }
     }
 
+    pub(super) fn text(&self) -> String {
+        match self {
+            Self::Editor(editor) => editor.text(),
+            Self::FileEditor(file_editor) => file_editor.text(),
+        }
+    }
+
+    pub(super) fn set_text_content(&mut self, text: impl Into<String>) {
+        let text = text.into();
+        match self {
+            Self::Editor(editor) => editor.set_text_content(text),
+            Self::FileEditor(file_editor) => file_editor.set_text_content(text),
+        }
+    }
+
     #[cfg(test)]
     pub(super) const fn bounds(&self) -> Rect {
         match self {

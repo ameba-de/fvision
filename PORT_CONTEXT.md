@@ -7274,3 +7274,355 @@ That will turn the current analysis into a concrete, reviewable code structure.
       - `git diff --check`
     - The strict rustdoc pass exposed and fixed one unresolved intra-doc link
       from `StaticText` to `crate::widgets::Label`.
+
+2026-07-18: Build Week evaluation package apply in progress
+    - Active OpenSpec change: `prepare-build-week-submission`. The first
+      implementation tranche stops at the owner-review checkpoint before
+      README, submission copy, and artifact packaging work.
+    - Added workspace package `examples/fvui_showcase`. Its portable
+      `ui/showcase.fvui` is compiled by `fvision-build`, included as generated
+      Rust, mounted through generated typed bindings, and run through the
+      ordinary platform-driver command loop.
+    - The responsive workbench demonstrates a two-way request input, selected
+      observable activity model, declarative Details assignment, typed host
+      Run/theme/quit actions, a host-driven status/model update, all three
+      runtime themes, resizing, and clean exit. Its documented minimum terminal
+      size is 78x25.
+    - Six focused tests cover generated action routing, host updates, local
+      assignment, all runtime theme modes, minimum-size rendering in every
+      theme, and unique interactive mnemonics. The full workspace suite passed
+      with 1014 root tests plus all workspace/example targets; showcase clippy,
+      formatting, and `git diff --check` are clean.
+    - A live 80x24 PTY run activated the typed Run action, observed the model
+      and status update, switched Classic -> Monochrome -> Dark through focused
+      generated buttons, and exited through Quit.
+    - Owner layout review is still pending. Review notes live in
+      `openspec/changes/prepare-build-week-submission/showcase-review.md`.
+      One non-blocking follow-up candidate was recorded: a responsive
+      `TextInput` currently needs an explicit one-cell height inside a `Row` to
+      avoid a zero-height allocation. Shared widget behavior was not changed in
+      this submission-focused tranche.
+
+2026-07-19: Window button rendering fix (OpenSpec archived)
+    - Archived OpenSpec change:
+      `openspec/changes/archive/2026-07-19-fix-window-button-rendering`.
+      The normal-window showcase was checked in a real terminal before archive.
+    - Root causes were shared-library behavior rather than showcase styling:
+      Classic primary windows still supplied the old blue/plain button roles,
+      and bounds-free retained buttons always measured one row although raised
+      color buttons render a second shadow row. Theme application also happened
+      after initial arrangement, and runtime theme changes did not remeasure
+      retained geometry.
+    - Classic primary-window buttons now reuse the complete dialog-button role
+      set, with only the half-cell shadow background adapted to the blue window.
+      Bounds-free raised buttons measure two rows; Monochrome structural buttons
+      remain one row; explicitly authored nonzero heights remain authoritative.
+      Initial mounting applies the theme before arrangement, and runtime theme
+      replacement refreshes retained layout before the next visible frame.
+    - The showcase intentionally remains a normal `Window` for this visual
+      regression check. Its three raised button bands require a 78x25 minimum,
+      so the shell constraint, visible footer text, and minimum-size test now
+      agree on that value.
+    - Focused cell and retained-layout tests cover Classic window face/hotkey/
+      shadow roles, color versus Monochrome intrinsic geometry, fixed-height
+      preservation, and geometry changes across runtime theme switches.
+    - Automated validation passed:
+      - `cargo test --workspace --all-targets --all-features` (1017 root tests
+        plus every workspace, build-helper, fixture, and example target)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `cargo fmt --all -- --check`
+      - strict validation of `fix-window-button-rendering`
+      - `git diff --check`
+    - Manual verification with `cargo run -p fvision-fvui-showcase` confirmed
+      that Classic buttons in the blue window have the same raised green
+      treatment as dialog buttons and that Dark buttons show their complete
+      bottom shadows. The separate showcase review can now convert its shell to
+      a dialog without hiding the original shared-widget regression.
+
+2026-07-19: Monochrome window button mnemonic follow-up ready for verification
+    - Active focused OpenSpec change:
+      `fix-monochrome-window-button-mnemonics`. The prior window-button change
+      had already been archived when live Monochrome review exposed this
+      additional state.
+    - Button mnemonic rendering intentionally keeps the active button body's
+      background. Monochrome desktop/window controls still supplied a black
+      mnemonic foreground, so normal black-background buttons lost the marked
+      character entirely. Focused inverse buttons also produced an incoherent
+      mnemonic cell.
+    - Desktop and ordinary-window Monochrome button mnemonic roles now use the
+      bright white foreground already used by dialog buttons. Structural
+      brackets, focus inversion, markers, disabled rendering, one-row geometry,
+      and the no-bold policy remain unchanged.
+    - Live review then exposed two related problems with the historical
+      outboard focus/default arrows: cached focus damage could leave stale
+      markers behind, and edge-aligned retained buttons had no room in which to
+      draw them. Monochrome state markers are now in-band chrome: normal buttons
+      use `[ label ]`, effective defaults use `→ label ←`, and focused buttons
+      use `» label «`. The state pair replaces the brackets instead of consuming
+      neighboring layout cells.
+    - Widget layout lookup remains unchanged. A separate visual-damage lookup
+      covers the temporary one-cell rightward offset of a pressed Monochrome
+      button; ordinary focus changes repaint only the button's authored cells.
+    - Live comparison also showed that switching to Monochrome grew stretched
+      content and shifted every later row. The list itself was not changing its
+      preference: bounds-free buttons measured two rows in raised Classic/Dark
+      themes but only one in Monochrome, so flex layout redistributed the freed
+      rows. Bounds-free standard buttons now reserve a stable two-row band in
+      every theme. Monochrome draws its one-row chrome on the first row and
+      leaves the second as parent background; explicit heights still win.
+    - Cell-level tests verify the complete mnemonic cell in normal and focused
+      ordinary-window states and exercise the cached partial-render path across
+      a button focus change. Automated validation passed:
+      - `cargo test --workspace --all-targets --all-features` (1019 root tests
+        plus every workspace/example target)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - `cargo fmt --all -- --check`
+      - strict validation of `fix-monochrome-window-button-mnemonics`
+      - `git diff --check`
+    - Keep the showcase as a `Window` until live Monochrome verification shows
+      the `R`, `D`, `C`, `M`, `k`, and `Q` mnemonic characters, confirms focus
+      markers replace brackets without clipping at either edge, and confirms
+      the old button returns to normal brackets when focus moves. Then archive
+      this follow-up and convert the showcase shell to a responsive `Dialog` as
+      part of `prepare-build-week-submission`.
+
+2026-07-19: Build Week showcase switched to a dialog shell
+    - Live verification confirmed stable geometry and in-band Monochrome button
+      markers across Classic, Monochrome, and Dark. The focused button change
+      was archived and committed as `fa1544f`.
+    - The showcase root now uses the DSL's responsive `Dialog` control instead
+      of a `Window`. Width/height policies, viewport margin, resizing, layout,
+      generated bindings, and host actions remain unchanged; only the shell's
+      semantic control and theme context changed.
+    - A generated-document regression test verifies that `showcase.shell`
+      lowers and mounts as a `Dialog`, preventing a later visual-only imitation
+      from silently replacing the actual dialog shell.
+    - Dialog review exposed one leftover from the former outboard Monochrome
+      markers: in-band focus/default arrows still used `pressed_style`, which
+      gave them the dialog-background attribute and made a focused button look
+      narrower. In-band state chrome now uses the same resolved body style as
+      its focused or effective-default button state. Focused and default dialog
+      marker styles have direct cell-level regression coverage.
+
+2026-07-19: Build Week submission candidate locally completed to host handoff
+    - Active OpenSpec change remains `prepare-build-week-submission`; do not
+      start another proposal or archive this change until the remaining owner
+      and native-host checks below are resolved.
+    - The focused build-compiled example is now a responsive `Dialog` titled
+      `FVision .fvui Inspector`. Its portable `showcase.fvui` explains the
+      workflow on screen and presents editable `.fvui` source beside an
+      observable validation-results model. The typed `validate()` action runs
+      FVision's real parser and semantic analyzer in Rust, returning either a
+      normalized-document summary or diagnostics with source location,
+      category, and message. Typed sample-loading actions provide a valid and a
+      deliberately broken document. Details remains a local declarative
+      assignment. All three runtime themes, resizing, keyboard/mouse access,
+      and clean exit remain visible in one workflow.
+    - This supersedes two rejected prototypes. A release-check version used
+      checkbox-like result rows that looked user-editable, and a subsequent
+      message/activity-log version exposed an abstract "host" boundary without
+      giving an evaluator a meaningful job. Owner review correctly identified
+      both interaction models as unclear. The inspector instead demonstrates
+      the actual developer toolchain and names the consequence of every action.
+    - Tests cover the real valid and invalid frontend paths, diagnostic source
+      formatting, generated binding/action routing, typed sample replacement,
+      local assignment, theme switching, shell type, minimum-size visibility,
+      and mnemonic uniqueness. The showcase has 10 passing tests.
+    - Added the durable repository `README.md`, reproducible baseline evidence,
+      English Devpost draft, 2:40 narrated video script, evaluator instructions,
+      packaging guide, human handoff checklist, and host-validation record under
+      `docs/build-week/`. Official requirements were checked against
+      `https://openai.devpost.com/` and its linked rules. Owner-controlled
+      placeholders remain for the repository URL, public YouTube URL, and
+      `/feedback` Codex session ID.
+    - Added POSIX and PowerShell package scripts. Every archive records the
+      exact source commit, dirty state, target, Rust version, build command,
+      host, smoke-test declaration, eligible Git range, per-file SHA-256 hashes,
+      and archive hash. `dist/` is ignored. The package includes GPL and
+      commercial notices plus `THIRD-PARTY-NOTICES.md`.
+    - Direct dependency review found only `libc 0.2.186`,
+      `unicode-segmentation 1.13.3`, and `unicode-width 0.2.2`; Windows adds
+      `windows-sys 0.59.0`, `windows-targets 0.52.6`, and its selected target
+      support crate. Their published manifests declare `MIT OR Apache-2.0`;
+      evaluator packages carry the MIT notices. Company authority, contest
+      eligibility, and final legal review remain owner decisions.
+    - Narrow target-warning cleanup:
+      - file timestamps now let `localtime_r` infer the platform `time_t`,
+        removing the musl deprecated-alias warning without behavior change;
+      - FreeBSD keyboard decoder state is compiled into Unix production builds
+        and all test builds, but no longer into an unused Windows backend;
+      - the filesystem resolver test import is Unix-gated.
+      Both `x86_64-unknown-linux-musl` and `x86_64-pc-windows-gnu` complete
+      workspace/all-target/all-feature compile checks without warnings.
+    - The prior message-flow PTY smoke is superseded by the inspector redesign;
+      a fresh inspector PTY and owner visual review are required before task
+      1.4 can close. A dirty-tree macOS package rehearsal passed archive and all
+      per-file hashes and contained exactly the documented files, including an
+      executable binary and third-party notices. It is process evidence only,
+      not publishable. The clean package must be regenerated after the candidate
+      is committed.
+    - Linux release linking was intentionally attempted on the Apple host and
+      stopped at the expected platform-linker boundary: Apple's linker rejects
+      GNU ELF flags. The Rust target compile is clean; the static binary must be
+      linked, packaged, and smoke-tested on the owner's x86-64 Linux host.
+      PowerShell is not installed here, so the prepared Windows package script
+      requires the dedicated Windows host as planned.
+    - Strict local verification passed:
+      - `cargo fmt --all -- --check`
+      - `cargo test --workspace --all-targets --all-features` (1020 root tests,
+        every example/workspace target, generated-binding fixtures, and the
+        then-current showcase tests)
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+      - strict warning-denied rustdoc
+      - warning-clean Windows GNU and Linux musl target compile checks
+      - POSIX script syntax, evidence generation, `git diff --check`, and strict
+        OpenSpec validation
+    - Remaining completion boundary:
+      - owner visually reviews the final `.fvui` inspector workflow in all
+        themes, mouse/keyboard paths, and representative sizes (task 1.4);
+      - after archive/commit, generate the clean macOS package from that exact
+        revision and replace the dirty rehearsal artifact;
+      - build/package/smoke the same revision on real x86-64 Linux and the
+        dedicated x86-64 Windows host, filling `HOST_VALIDATION.md`;
+      - verify the final three packages and recalculate evidence from the fixed
+        candidate revision;
+      - owner creates/pushes the GitHub repository later, supplies publication
+        URLs and `/feedback`, records/uploads the video, reviews legal claims,
+        and submits the form.
+    - Follow-up candidates remain intentionally outside this change: decide
+      whether editor-like controls should provide an intrinsic one-row cross
+      axis minimum, and address any standard-dialog/message-box layout polish
+      only through separate focused OpenSpec changes.
+
+2026-07-19: Build Week showcase redesigned as a real `.fvui` inspector
+    - Owner review rejected the intermediate message/activity-log workflow:
+      although it demonstrated generated callbacks, "send to host" did not give
+      an evaluator a meaningful task. The active OpenSpec change remains
+      `prepare-build-week-submission`; this redesign stays inside that change.
+    - The responsive build-compiled `Dialog` is now titled
+      `FVision .fvui Inspector`. Concise visible copy explains that the source
+      editor is on the left and that Validate runs FVision's real parser and
+      type checker, with results on the right.
+    - Typed generated actions now validate the live editor contents, load a
+      valid example, load a deliberately broken example, switch themes, and
+      quit. Validation uses `fvui::compile`, `fvui::analyze`, and the standard
+      control registry rather than a simulated result. Valid source produces a
+      normalized-document component/control/property/action summary. Invalid
+      source produces three readable model rows per diagnostic: source
+      location, severity/category, and message.
+    - Details remains a local declarative assignment. The inspector therefore
+      demonstrates build-time `.fvui` generation, generated typed bindings,
+      runtime `.fvui` analysis, host-driven property/model updates, local state,
+      responsive layout, all three themes, and keyboard/mouse interaction in
+      one understandable developer workflow.
+    - The evaluator README, package instructions, host-validation form,
+      Devpost draft, video script, handoff checklist, OpenSpec design/spec, and
+      package build-info headings now describe the inspector workflow. Stale
+      release-check and message/activity wording remains only in earlier
+      journal entries as superseded engineering history.
+    - A native PTY smoke loaded the broken sample through `Esc+B`, validated it
+      through `Esc+V`, observed one real `unknown-control` diagnostic at
+      `inspector.fvui:8:9`, and exited through `Esc+Q`.
+    - Verification after the redesign passed:
+      - 10 focused showcase tests;
+      - `cargo test --workspace --all-targets --all-features` (1020 root tests
+        plus every workspace/example target);
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+      - strict warning-denied workspace rustdoc;
+      - warning-clean workspace/all-target/all-feature compile checks for
+        `x86_64-unknown-linux-musl` and `x86_64-pc-windows-gnu`;
+      - `cargo fmt --all -- --check` and `git diff --check`;
+      - strict OpenSpec validation of `prepare-build-week-submission`.
+    - Still pending before archive/commit: owner visual review of the inspector
+      in all themes and representative sizes (task 1.4). Clean macOS packaging,
+      native Linux/Windows packaging and smoke tests, final evidence, repository
+      publication, video, `/feedback`, legal review, and submission remain at
+      the previously recorded handoff boundary.
+
+2026-07-19: Build Week inspector gained a dedicated live `.fvui` editor
+    - The owner requested that the example source be editable in a separate
+      editor window with syntax highlighting. This was refined and applied
+      inside the still-active `prepare-build-week-submission` OpenSpec change;
+      it is not a separate untracked feature change.
+    - The generated inspector now exposes `Edit File`. It opens one responsive
+      `EditWindow`, raises the existing window on repeated activation, and
+      installs a showcase-local FVUI highlighter layered on the existing
+      stateful Rust-like lexer. FVUI declarations, primitive types, controls,
+      strings, comments, and numbers are visibly distinguished without adding
+      a new public library API solely for the demo.
+    - The editor title and inspector copy identify F6 as the return path. Sample
+      loading updates the embedded and detached buffers. While the detached
+      editor exists, Validate reads that live buffer, so an evaluator can edit
+      actual source, return with F6, and run the real parser/type checker.
+    - The retained-tree text helper contract was made consistent for
+      `EditWindow`: generic root lookup and update helpers now traverse its
+      embedded editor by either shell or editor ID, matching standalone Editor
+      and FileEditor behavior. A focused regression test covers this path.
+    - A native PTY smoke opened the editor through `Esc+F`, confirmed FVUI
+      syntax colors, inserted an invalid leading character, returned through
+      the F6 escape sequence, and validated the edited buffer. The inspector
+      reported the expected real `missing-version` and unexpected-top-level
+      diagnostics, then exited cleanly through `Esc+Q`.
+    - Verification after the editor addition passed:
+      - 11 focused showcase tests, including editor reuse, live validation,
+        sample synchronization, action routing, mnemonics, and minimum size;
+      - the new root/EditWindow text-helper regression test;
+      - `cargo test --workspace --all-targets --all-features` (1021 root tests
+        plus every workspace/example target);
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+      - strict warning-denied workspace rustdoc;
+      - warning-clean workspace/all-target/all-feature compile checks for
+        `x86_64-unknown-linux-musl` and `x86_64-pc-windows-gnu`.
+    - Owner visual review remains the next boundary. Archive and commit only
+      after that review; clean package generation and native host validation
+      remain pending as already recorded above.
+
+2026-07-19: Automatic button width and row spacing made theme-independent
+    - Owner review found that automatic Monochrome buttons used their complete
+      measured width while Classic/Dark spent the final width cell on the
+      shadow. The colored face was therefore one cell narrower and lost one of
+      the intended two side cells around its label.
+    - Button bounds now describe the complete face. Color themes paint the
+      right shadow as one cell of visual overflow; damage tracking includes
+      that overflow. Pressed color buttons shift the complete face into the
+      lower-right position rather than shifting the formerly shortened face.
+    - Linear row layout now reserves one trailing cell after every Button and
+      BrowseButton in every theme. Combined with the ordinary one-cell row gap,
+      neighboring faces always consume two cells between them: color uses the
+      first for its shadow, while Monochrome leaves both empty. This mirrors the
+      existing theme-independent two-row automatic button slot, where
+      Monochrome paints only the first row.
+    - The Build Week inspector's Theme selector is left-aligned with the source
+      panel. Its action and theme rows keep a one-cell explicit gap on top of
+      the automatic reserve. The `Broken sample` button was shortened to
+      `Broken` so the complete developer workflow remains visible at the
+      documented 78x25 minimum without compromising standard button padding.
+    - Regression coverage verifies complete colored face padding, right-shadow
+      overflow and damage, pressed rendering, stable row reservations in
+      Classic and Monochrome, the showcase minimum in all three themes, and the
+      Theme/source-label left edge.
+    - Verification passed:
+      - focused button tests (60) and showcase tests (11);
+      - `cargo test --workspace --all-targets --all-features` (1023 root tests
+        plus all workspace/example targets);
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+      - warning-clean workspace/all-target/all-feature compile checks for
+        `x86_64-unknown-linux-musl` and `x86_64-pc-windows-gnu`.
+    - This remains part of active OpenSpec change
+      `prepare-build-week-submission`. Owner visual approval is still required
+      before archive and commit.
+
+2026-07-19: Build Week inspector owner review completed
+    - The owner approved the final inspector appearance after reviewing the
+      responsive dialog, all three palettes, stable automatic-button face
+      widths, two-cell inter-button spacing, and the left-aligned Theme row.
+      OpenSpec task 1.4 is therefore complete.
+    - The `prepare-build-week-submission` delta requirements were synchronized
+      into the durable `evaluation-package` and `quality-portability` specs.
+    - The change is ready to archive as
+      `openspec/changes/archive/2026-07-19-prepare-build-week-submission` and
+      commit as one Build Week preparation changeset.
+    - Native macOS, Linux x86-64, and Windows x86-64 package generation and
+      smoke tests, package checksum reconciliation, final Git evidence,
+      repository publication, video recording, `/feedback`, legal review, and
+      form submission intentionally remain explicit host/human handoff work.
