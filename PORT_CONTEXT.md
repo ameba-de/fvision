@@ -7714,3 +7714,14 @@ That will turn the current analysis into a concrete, reviewable code structure.
       `fvui-language` specifications. The complete implementation, regression
       coverage, specification history, and journal update are ready to commit
       together.
+
+2026-07-20: Build Week feedback ID recorded
+    - The owner ran `/feedback` in the representative Codex task before final
+      packaging, supplied the requested written feedback and `Good result`
+      rating, and received feedback ID
+      `019e6429-efa7-7f43-ad0d-3e6b1e5e3296`.
+      The Codex UI calls this a feedback ID; Devpost calls the same required
+      `/feedback` value a Codex Session ID.
+    - The ID is recorded in the Devpost draft, evidence narrative, and human
+      handoff checklist. Repository and public video URLs remain intentionally
+      unfilled until those artifacts are published.

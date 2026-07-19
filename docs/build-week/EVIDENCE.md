@@ -60,8 +60,10 @@ release-console showcase, Build Week evidence, evaluator documentation,
 packaging, and repository-wide verification.
 
 The repository contains the resulting source, tests, OpenSpec proposals and
-archives, and Git history. A final representative Codex task ID must be obtained
-with `/feedback` by the project owner and placed in the Devpost form.
+archives, and Git history. The project owner ran `/feedback` in the
+representative Codex task and received feedback ID
+`019e6429-efa7-7f43-ad0d-3e6b1e5e3296`, which is the value requested by the
+Devpost form as the `/feedback` Codex Session ID.
 
 ## Human Decisions
 
@@ -86,4 +88,3 @@ including:
 Codex accelerated implementation and analysis; it did not supply company
 authorization, legal attestations, repository publication, final host smoke
 tests, narration, YouTube publication, or Devpost submission.
-

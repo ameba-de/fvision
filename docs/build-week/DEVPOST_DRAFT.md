@@ -111,4 +111,5 @@ instructions are in the root README and `docs/build-week/README.md`.
 
 - Repository URL: `OWNER_TO_SUPPLY`
 - Demonstration video URL: `OWNER_TO_SUPPLY`
-- `/feedback` Codex Session ID: `OWNER_TO_SUPPLY`
+- `/feedback` feedback ID (the value Devpost calls the Codex Session ID):
+  `019e6429-efa7-7f43-ad0d-3e6b1e5e3296`

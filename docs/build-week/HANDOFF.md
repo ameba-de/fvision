@@ -36,8 +36,9 @@ They must not be guessed or completed through unattended automation.
 
 ## Submission
 
-- [ ] Run `/feedback` in the representative Codex task containing the majority
-      of the submitted core functionality and retain the returned session ID.
+- [x] Run `/feedback` in the representative Codex task containing the majority
+      of the submitted core functionality and retain feedback ID
+      `019e6429-efa7-7f43-ad0d-3e6b1e5e3296`.
 - [ ] Record the English narration using the reviewed script.
 - [ ] Edit the video to under three minutes, without copyrighted music.
 - [ ] Upload the video publicly to YouTube and replace the URL placeholder.
