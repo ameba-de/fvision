@@ -4,9 +4,7 @@
 
 This capability defines the focused evaluator experience, repository entry
 point, evidence, and reproducible packages used to present FVision publicly.
-
 ## Requirements
-
 ### Requirement: Focused Build-Compiled Showcase
 
 The project SHALL provide a focused interactive showcase whose user interface
@@ -31,6 +29,12 @@ build time.
 - **AND** activating `Edit File` again brings the existing editor forward instead of creating a duplicate
 - **AND** validation reads the dedicated editor's live buffer while that window exists
 - **AND** loading an example synchronizes the embedded source pane and the dedicated editor
+
+#### Scenario: Evaluator toggles details
+- **WHEN** the evaluator changes the `Details` checkbox
+- **THEN** the checkbox visibly reports whether details are enabled
+- **AND** the conditional details summary follows the same declarative state without a host action
+- **AND** keyboard and mouse toggles synchronize that state before the next render
 
 #### Scenario: Terminal size changes
 - **WHEN** the evaluator resizes the terminal within the showcase's documented minimum size

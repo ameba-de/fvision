@@ -34,6 +34,7 @@ use super::{
 };
 
 const ACTION_COMMAND_BASE: u32 = 0x9000_0000;
+const SYNC_COMMAND_BASE: u32 = 0xa000_0000;
 
 /// Native factory for one portable custom-control schema.
 pub trait CustomControlFactory: Send + Sync {
@@ -666,6 +667,7 @@ pub struct MountedFvui {
     instance_paths: BTreeMap<String, ComponentInstanceId>,
     widget_paths: BTreeMap<String, WidgetId>,
     actions: BTreeMap<CommandId, MountedHandler>,
+    sync_commands: BTreeMap<CommandId, WidgetId>,
     control_events: BTreeMap<(WidgetId, String), MountedHandler>,
     event_commands: BTreeMap<(WidgetId, String), CommandId>,
     bindings: Vec<RuntimeBinding>,
@@ -941,6 +943,11 @@ impl MountedFvui {
         root: &mut Root,
         command: CommandId,
     ) -> Result<FvuiDispatchOutcome, FvuiError> {
+        if let Some(widget) = self.sync_commands.get(&command).copied() {
+            return self
+                .sync_widget_value(root, widget)
+                .map(|changed| FvuiDispatchOutcome::LocalMutation { changed });
+        }
         let Some(mounted) = self.actions.get(&command).cloned() else {
             return Ok(FvuiDispatchOutcome::Unhandled);
         };
@@ -2293,6 +2300,7 @@ struct Lowerer<'a> {
     instance_paths: BTreeMap<String, ComponentInstanceId>,
     widget_paths: BTreeMap<String, WidgetId>,
     actions: BTreeMap<CommandId, MountedHandler>,
+    sync_commands: BTreeMap<CommandId, WidgetId>,
     control_events: BTreeMap<(WidgetId, String), MountedHandler>,
     event_commands: BTreeMap<(WidgetId, String), CommandId>,
     bindings: Vec<RuntimeBinding>,
@@ -2303,6 +2311,7 @@ struct Lowerer<'a> {
     forwards: BTreeMap<(ComponentInstanceId, ActionId), MountedForward>,
     next_instance: u32,
     next_action_command: u32,
+    next_sync_command: u32,
     menu_bar: Option<MenuBar>,
     status_line: Option<StatusLine>,
     command_states: Vec<(CommandId, bool)>,
@@ -2334,6 +2343,7 @@ impl<'a> Lowerer<'a> {
             instance_paths: BTreeMap::new(),
             widget_paths: BTreeMap::new(),
             actions: BTreeMap::new(),
+            sync_commands: BTreeMap::new(),
             control_events: BTreeMap::new(),
             event_commands: BTreeMap::new(),
             bindings: Vec::new(),
@@ -2344,6 +2354,7 @@ impl<'a> Lowerer<'a> {
             forwards: BTreeMap::new(),
             next_instance: 0,
             next_action_command: 0,
+            next_sync_command: 0,
             menu_bar: None,
             status_line: None,
             command_states: Vec::new(),
@@ -2377,6 +2388,7 @@ impl<'a> Lowerer<'a> {
                 instance_paths: self.instance_paths,
                 widget_paths: self.widget_paths,
                 actions: self.actions,
+                sync_commands: self.sync_commands,
                 control_events: self.control_events,
                 event_commands: self.event_commands,
                 bindings: self.bindings,
@@ -2743,6 +2755,9 @@ impl<'a> Lowerer<'a> {
             value_strings(&arrays, "model")
         };
         let selected = value_int(&values, "selected").unwrap_or(0).max(0) as usize;
+        let cluster_value = value_int(&values, "selected")
+            .unwrap_or(0)
+            .clamp(0, i64::from(u32::MAX)) as u32;
         let min = value_int(&values, "minimum")
             .unwrap_or(0)
             .clamp(0, u32::MAX as i64) as u32;
@@ -2815,6 +2830,9 @@ impl<'a> Lowerer<'a> {
                     });
             }
         }
+        let sync_command = (control_type.name == "CheckGroup"
+            && self.widget_sources.contains_key(&id))
+        .then(|| self.sync_command_for(id));
         let widget = match control_type.name.as_str() {
             "BorderBox" | "Section" => {
                 let mut container = match control_type.name.as_str() {
@@ -2912,9 +2930,18 @@ impl<'a> Lowerer<'a> {
             "DropDown" => DropDown::new(id, items).with_selected(selected).into(),
             "HistoryTrigger" => History::new(id, id, 0).into(),
             "RadioGroup" => RadioButtons::new(id, items).with_selected(selected).into(),
-            "CheckGroup" => CheckBoxes::new(id, items).with_selected(selected).into(),
+            "CheckGroup" => match sync_command {
+                Some(command) => {
+                    CommandCheckBoxes::new(id, items.into_iter().map(|item| (item, command)))
+                        .with_checked_mask(cluster_value)
+                        .into()
+                }
+                None => CheckBoxes::new(id, items)
+                    .with_checked_mask(cluster_value)
+                    .into(),
+            },
             "MultiCheckGroup" => MultiCheckBoxes::new(id, items, 1, " X")
-                .with_selected(selected)
+                .with_value(cluster_value)
                 .into(),
             "CommandRadioGroup" => {
                 CommandRadioButtons::new(id, items.into_iter().map(|item| (item, command))).into()
@@ -3367,6 +3394,13 @@ impl<'a> Lowerer<'a> {
             self.event_commands
                 .insert((widget, event.name.clone()), command);
         }
+        command
+    }
+
+    fn sync_command_for(&mut self, widget: WidgetId) -> CommandId {
+        let command = CommandId::new(SYNC_COMMAND_BASE.saturating_add(self.next_sync_command));
+        self.next_sync_command = self.next_sync_command.saturating_add(1);
+        self.sync_commands.insert(command, widget);
         command
     }
 
@@ -4470,6 +4504,7 @@ fn eval_builtin(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::{Event, MouseButton, MouseEvent};
     use std::{
         cell::RefCell,
         rc::Rc,
@@ -5285,6 +5320,76 @@ mod tests {
                 .dispatch_control_event(&mut root, widget, "missing")
                 .unwrap()
                 == FvuiDispatchOutcome::Unhandled
+        );
+    }
+
+    #[test]
+    fn finite_choice_controls_accept_static_string_arrays() {
+        let source = r#"
+            fvui 1;
+            component Choices {
+                in-out property<int> checks = 1;
+                Dialog shell {
+                    title: "Choices";
+                    Column body {
+                        DropDown dropdown { model: ["One", "Two"]; selected: 1; }
+                        RadioGroup radio { model: ["One", "Two"]; selected: 1; }
+                        CheckGroup checks { model: ["One", "Two"]; selected <=> self.checks; }
+                        MultiCheckGroup multi { model: ["One", "Two"]; selected: 2; }
+                    }
+                }
+            }
+            ui { Choices choices {} }
+        "#;
+        let prepared = prepare_fvui_text(source).unwrap();
+        let mut root = Root::new(crate::core::Rect::new(0, 0, 40, 12));
+        let mut mounted = prepared.mount(&mut root);
+
+        assert_eq!(
+            root.drop_down_selected_value(stable_widget_id("ui/choices/shell/body/dropdown")),
+            Some(1)
+        );
+        assert_eq!(
+            root.radio_buttons_selected_value(stable_widget_id("ui/choices/shell/body/radio")),
+            Some(1)
+        );
+        assert_eq!(
+            root.check_boxes_checked_mask_value(stable_widget_id("ui/choices/shell/body/checks")),
+            Some(1)
+        );
+        assert_eq!(
+            root.cluster_value(stable_widget_id("ui/choices/shell/body/multi")),
+            Some(2)
+        );
+        assert!(mounted.widget("choices.checks").is_some());
+
+        let checks = stable_widget_id("ui/choices/shell/body/checks");
+        let _ = root.render();
+        let bounds = root.widget_bounds_for_test(checks).unwrap();
+        let position = bounds.origin.offset(1, 0);
+        assert_eq!(
+            root.handle_event(&Event::Mouse(MouseEvent::Down {
+                button: MouseButton::Left,
+                position,
+            })),
+            None
+        );
+        let command = root
+            .handle_event(&Event::Mouse(MouseEvent::Up {
+                button: MouseButton::Left,
+                position,
+            }))
+            .expect("mouse release emits an internal synchronization command");
+        assert_eq!(
+            mounted.dispatch_command(&mut root, command).unwrap(),
+            FvuiDispatchOutcome::LocalMutation { changed: true }
+        );
+        assert_eq!(root.check_boxes_checked_mask_value(checks), Some(0));
+        assert_eq!(
+            mounted
+                .read_property(mounted.component("choices").unwrap(), "checks")
+                .unwrap(),
+            &UiValue::Int(0)
         );
     }
 

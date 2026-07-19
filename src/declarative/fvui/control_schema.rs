@@ -404,7 +404,7 @@ fn standard_schemas() -> Vec<ControlSchema> {
                 .property(
                     "model",
                     schema_property(
-                        SchemaType::Model(Box::new(SchemaType::String)),
+                        SchemaType::Array(Box::new(SchemaType::String)),
                         None,
                         UpdateImpact::Model,
                     ),

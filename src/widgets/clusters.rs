@@ -1,6 +1,6 @@
 use crate::core::{
-    Cell, ControlThemeSet, Event, KeyCode, KeyEvent, MouseButton, MouseEvent, Point, Rect, Style,
-    Surface, Theme,
+    AxisConstraints, Cell, ControlThemeSet, Event, KeyCode, KeyEvent, MouseButton, MouseEvent,
+    Point, Rect, SizeConstraints, Style, Surface, Theme,
 };
 
 use super::{
@@ -136,6 +136,21 @@ impl ClusterState {
 
     fn item_enabled(&self, index: usize) -> bool {
         self.items.get(index).is_some_and(|item| item.enabled)
+    }
+
+    pub(super) fn layout_constraints(&self) -> SizeConstraints {
+        let width = self
+            .items
+            .iter()
+            .map(|item| marked_text_width(&item.text).saturating_add(5))
+            .max()
+            .unwrap_or(0)
+            .min(u16::MAX as usize) as u16;
+        let height = self.items.len().max(1).min(u16::MAX as usize) as u16;
+        SizeConstraints::new(
+            AxisConstraints::fixed(width),
+            AxisConstraints::fixed(height),
+        )
     }
 
     fn rows_per_column(&self) -> usize {

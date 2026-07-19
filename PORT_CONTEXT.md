@@ -7626,3 +7626,91 @@ That will turn the current analysis into a concrete, reviewable code structure.
       smoke tests, package checksum reconciliation, final Git evidence,
       repository publication, video recording, `/feedback`, legal review, and
       form submission intentionally remain explicit host/human handoff work.
+
+2026-07-19: Details-checkbox change proposed
+    - The owner identified that the inspector's `Details` behavior is a
+      persistent toggle rather than a command and should therefore use a
+      checkbox instead of a button.
+    - OpenSpec change `use-details-checkbox` is fully proposed and strictly
+      valid. The design uses a one-item `CheckGroup`; its retained selected bit
+      is the single declarative source of truth for both the visible check mark
+      and the conditional details summary. Details remain initially enabled,
+      and the existing `Alt+D` mnemonic is preserved.
+    - The change is intentionally showcase-local: no new widget, public API,
+      host action, palette behavior, or general checkbox redesign is included.
+      Implementation has not started; the change is ready for `/opsx:apply`.
+
+2026-07-19: Details checkbox implemented
+    - The Build Week FVUI inspector now presents `Details` as a one-item
+      `CheckGroup`. Its two-way selected bit mask is the sole source of truth
+      for both the visible check mark and the conditional summary; no host
+      action or generated host callback is involved. Details remain enabled on
+      first launch and retain the `Alt+D` mnemonic.
+    - Applying the change exposed two existing direct-control gaps. The FVUI
+      schema now accepts static string arrays for DropDown, RadioGroup,
+      CheckGroup, and MultiCheckGroup, matching the retained lowerer and form
+      shorthand. CheckGroup and MultiCheckGroup initialization now uses their
+      value APIs rather than incorrectly treating the bit mask as a cursor row.
+    - Radio and checkbox clusters now report content-based intrinsic dimensions
+      to automatic layout. This makes directly authored finite-choice controls
+      visible without constructor bounds and keeps the Details checkbox in the
+      action row at the documented 78x25 minimum.
+    - Owner-directed showcase layout refinement removes the empty row between
+      the `FVUI source` / `Validation results` headers and their controls. The
+      outer row between those controls and the action row remains intact.
+      `Details` now occupies a full-width checkbox row directly below the
+      validation-results list; the list gives up one minimum row to keep the
+      overall results panel height stable.
+    - Focused coverage verifies direct static arrays, initial selected values,
+      checkbox-driven conditional visibility, absence of host-action dispatch,
+      mnemonic uniqueness, and minimum-size rendering in Classic, Monochrome,
+      and Dark.
+    - Verification passed:
+      - 11 focused showcase tests and the direct finite-choice regression;
+      - `cargo test --workspace --all-targets --all-features` (1024 root tests
+        plus every workspace/example target);
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+      - `cargo fmt --all -- --check`, `git diff --check`, and strict OpenSpec
+        validation for `use-details-checkbox`.
+      - the 11 focused showcase tests were rerun after the final layout
+        refinement.
+    - The active change is ready for owner visual review. Archive and commit
+      only after that approval.
+
+2026-07-19: Details checkbox interaction bridge corrected
+    - Owner testing found that the Details checkbox rendered correctly but did
+      not affect the conditional summary. The original focused test had called
+      `sync_widget_value` directly and therefore missed the real routed-input
+      path: ordinary CheckBoxes update widget-local state without emitting a
+      command, while retained FVUI only synchronized after dispatched commands.
+    - Two-way-bound CheckGroup controls now lower to CommandCheckBoxes carrying
+      an FVUI-private synchronization command. MountedFvui consumes that
+      command internally, pulls the new checked mask into retained state, and
+      reports a local mutation; it is never exposed as a public command or host
+      action. One-way/static CheckGroup controls remain ordinary CheckBoxes.
+    - WidgetNode retained mutation support now reads and writes cluster values
+      for CommandCheckBoxes as well as CheckBoxes.
+    - Regression tests now exercise genuine interaction instead of manually
+      invoking synchronization: the showcase test routes Space through the
+      application, and the retained FVUI test routes a mouse down/up sequence.
+      Both verify that the private command updates the retained property and
+      hides the conditional details summary.
+    - Verification passed after the correction:
+      - the focused showcase keyboard and retained-FVUI mouse tests;
+      - all 11 `fvision-fvui-showcase` tests;
+      - `cargo test --workspace --all-targets --all-features` (1024 root tests
+        plus every workspace/example target);
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+      - `cargo fmt --all -- --check`, `git diff --check`, and strict OpenSpec
+        validation for `use-details-checkbox`.
+    - Manual owner confirmation is still required before archive and commit.
+
+2026-07-19: Details checkbox approved and archived
+    - The owner manually confirmed that clicking the Details checkbox now
+      updates the retained property and toggles the conditional summary.
+    - OpenSpec change `use-details-checkbox` was archived as
+      `openspec/changes/archive/2026-07-19-use-details-checkbox`.
+    - Its requirements were merged into the durable `evaluation-package` and
+      `fvui-language` specifications. The complete implementation, regression
+      coverage, specification history, and journal update are ready to commit
+      together.

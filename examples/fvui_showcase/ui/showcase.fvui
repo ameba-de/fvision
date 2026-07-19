@@ -11,7 +11,7 @@ component Showcase {
     in-out property<string> theme_name = "Dark";
     in-out property<int> selected = 0;
     in property<model<DiagnosticEntry>> diagnostics;
-    private property<bool> details = true;
+    private property<int> details = 1;
 
     action validate();
     action edit_file();
@@ -51,7 +51,7 @@ component Showcase {
                 height_stretch: 1;
 
                 Column source_panel {
-                    gap: 1;
+                    gap: 0;
                     min_width: 38;
                     width_stretch: 3;
                     height_stretch: 1;
@@ -65,7 +65,7 @@ component Showcase {
                 }
 
                 Column results_panel {
-                    gap: 1;
+                    gap: 0;
                     min_width: 28;
                     width_stretch: 2;
                     height_stretch: 1;
@@ -74,9 +74,14 @@ component Showcase {
                         model: self.diagnostics;
                         text_field: "text";
                         selected <=> self.selected;
-                        min_height: 5;
+                        min_height: 4;
                         width_stretch: 1;
                         height_stretch: 1;
+                    }
+                    CheckGroup details {
+                        model: ["~D~etails"];
+                        selected <=> self.details;
+                        width_stretch: 1;
                     }
                 }
             }
@@ -99,14 +104,10 @@ component Showcase {
                     text: "~B~roken";
                     on activated: self.load_sample("broken");
                 }
-                Button details {
-                    text: "~D~etails";
-                    on activated: self.details = !self.details;
-                }
                 Spacer action_space { minimum: 1; weight: 1; }
             }
 
-            when self.details {
+            when self.details != 0 {
                 Text details_summary {
                     text: self.summary;
                 }

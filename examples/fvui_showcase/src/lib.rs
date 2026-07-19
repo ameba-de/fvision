@@ -649,18 +649,29 @@ mod tests {
     }
 
     #[test]
-    fn local_details_assignment_is_dispatched_without_a_host_action() {
+    fn details_checkbox_owns_conditional_visibility_without_a_host_action() {
         let (mut app, mut ui, _) = mounted_ui();
         let details = ui.as_mounted().widget("showcase.details").unwrap();
-        let command = ui
-            .as_mounted()
-            .command_for_control_event(details, "activated")
-            .unwrap();
+        let summary = ui.as_mounted().widget("showcase.details_summary").unwrap();
 
-        assert_eq!(
+        assert_eq!(app.root().check_boxes_checked_mask_value(details), Some(1));
+        assert!(app.root().is_widget_active(summary));
+        assert!(
+            ui.as_mounted()
+                .command_for_control_event(details, "changed")
+                .is_none()
+        );
+
+        app.root_mut().set_focus(details);
+        let command = app
+            .handle_event(&Event::Key(KeyEvent::plain(KeyCode::Char(' '))))
+            .expect("a user toggle emits an internal synchronization command");
+        assert!(matches!(
             ui.dispatch_command(&mut app, command).unwrap(),
             showcase_ui::DispatchOutcome::LocalMutation { changed: true }
-        );
+        ));
+        assert_eq!(app.root().check_boxes_checked_mask_value(details), Some(0));
+        assert!(!app.root().is_widget_active(summary));
     }
 
     #[test]
@@ -689,6 +700,7 @@ mod tests {
                 "Edit File",
                 "Load Example",
                 "Broken",
+                "Details",
                 "Theme:",
                 "Quit",
             ] {

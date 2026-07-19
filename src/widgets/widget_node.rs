@@ -169,7 +169,7 @@ impl WidgetNode {
                     radio.can_select(index)
                 }
                 (
-                    Self::CheckBoxes(_) | Self::MultiCheckBoxes(_),
+                    Self::CheckBoxes(_) | Self::CommandCheckBoxes(_) | Self::MultiCheckBoxes(_),
                     RetainedMutationProbe::ClusterValue,
                 ) => true,
                 (Self::ListBox(list), RetainedMutationProbe::ListSelection(index)) => {
@@ -504,6 +504,13 @@ impl WidgetNode {
                     AxisConstraints::fixed(size.height.max(1)),
                 )
             }
+            Self::CommandRadioButtons(buttons) => {
+                buttons.radio_buttons.cluster.layout_constraints()
+            }
+            Self::CommandCheckBoxes(boxes) => boxes.check_boxes.cluster.layout_constraints(),
+            Self::RadioButtons(buttons) => buttons.cluster.layout_constraints(),
+            Self::CheckBoxes(boxes) => boxes.cluster.layout_constraints(),
+            Self::MultiCheckBoxes(boxes) => boxes.cluster.layout_constraints(),
             Self::IntegerInput(_)
             | Self::InputLine(_)
             | Self::ModalInputLine(_)
@@ -3593,6 +3600,7 @@ impl WidgetNode {
                 radio.selected().and_then(|value| u32::try_from(value).ok())
             }
             Self::CheckBoxes(checks) if checks.id() == target => Some(checks.checked_mask()),
+            Self::CommandCheckBoxes(checks) if checks.id() == target => Some(checks.checked_mask()),
             Self::MultiCheckBoxes(checks) if checks.id() == target => Some(checks.value()),
             _ => None,
         }
@@ -4290,6 +4298,10 @@ impl WidgetNode {
             }
             Self::CheckBoxes(checks) if checks.id() == target => {
                 checks.set_checked_mask(value);
+                true
+            }
+            Self::CommandCheckBoxes(checks) if checks.id() == target => {
+                checks.check_boxes.set_checked_mask(value);
                 true
             }
             Self::MultiCheckBoxes(checks) if checks.id() == target => {
