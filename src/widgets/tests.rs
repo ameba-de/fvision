@@ -2,9 +2,10 @@ use super::*;
 use crate::Size;
 use crate::core::{
     AxisSizePolicy, AxisSizeTarget, Color, CommandId, ControlThemeContext, Event, KeyCode,
-    KeyEvent, LayoutInsets, Modifiers, MouseButton, MouseEvent, PaletteFamily, Point, Rect, Style,
-    Surface, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter, SyntaxLineTokens, SyntaxRole,
-    SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState, SyntaxTokenSpan, Theme, ThemeMode,
+    KeyEvent, LayoutInsets, MeasureContext, Modifiers, MouseButton, MouseEvent, PaletteFamily,
+    Point, Rect, Style, Surface, SyntaxAccent, SyntaxColorHint, SyntaxHighlighter,
+    SyntaxLineTokens, SyntaxRole, SyntaxScopeStyle, SyntaxScopeStyleRule, SyntaxState,
+    SyntaxTokenSpan, Theme, ThemeMode,
 };
 use std::borrow::Cow;
 use std::{
@@ -459,6 +460,66 @@ fn cached_root_surface_damages_only_focused_controls_within_same_top_level() {
             rebuilt: false,
             damage_regions: 2,
             damage_cells: 16,
+        }
+    );
+    let full = root.render();
+    root.render_cached_with(|cached| assert_eq!(cached, &full));
+}
+
+#[test]
+fn cached_focus_damage_repaints_in_band_monochrome_button_markers() {
+    let first = WidgetId::new(10);
+    let second = WidgetId::new(11);
+    let first_command = CommandId::new(10);
+    let second_command = CommandId::new(11);
+    let mut root = Root::new(Rect::new(0, 0, 28, 12));
+    root.set_theme(Theme::monochrome());
+    root.set_commands([first_command, second_command]);
+    root.push_child(
+        Window::new(WidgetId::new(1), "Buttons", Rect::new(1, 1, 22, 9))
+            .with_child(Button::with_bounds(
+                first,
+                Rect::new(3, 2, 10, 1),
+                "~F~irst",
+                first_command,
+            ))
+            .with_child(Button::with_bounds(
+                second,
+                Rect::new(3, 4, 10, 1),
+                "~S~econd",
+                second_command,
+            )),
+    );
+    root.set_focus(first);
+    root.render_cached_with(|surface| {
+        assert_eq!(surface.get(4, 4).unwrap().symbol, " ");
+        assert_eq!(surface.get(5, 4).unwrap().symbol, "»");
+        assert_eq!(surface.get(14, 4).unwrap().symbol, "«");
+        assert_eq!(surface.get(15, 4).unwrap().symbol, " ");
+    });
+
+    root.set_focus(second);
+
+    let mut metrics = RootRenderCacheMetrics::default();
+    root.render_cached_with_observer(
+        |surface| {
+            assert_eq!(surface.get(4, 4).unwrap().symbol, " ");
+            assert_eq!(surface.get(5, 4).unwrap().symbol, "[");
+            assert_eq!(surface.get(14, 4).unwrap().symbol, "]");
+            assert_eq!(surface.get(15, 4).unwrap().symbol, " ");
+            assert_eq!(surface.get(4, 6).unwrap().symbol, " ");
+            assert_eq!(surface.get(5, 6).unwrap().symbol, "»");
+            assert_eq!(surface.get(14, 6).unwrap().symbol, "«");
+            assert_eq!(surface.get(15, 6).unwrap().symbol, " ");
+        },
+        |observed| metrics = observed,
+    );
+    assert_eq!(
+        metrics,
+        RootRenderCacheMetrics {
+            rebuilt: false,
+            damage_regions: 2,
+            damage_cells: 22,
         }
     );
     let full = root.render();
@@ -5701,13 +5762,13 @@ fn linked_label_alt_hotkey_focuses_target() {
 }
 
 #[test]
-fn focused_button_uses_focused_style_when_rendered() {
+fn classic_window_button_uses_dialog_face_hotkey_and_window_shadow() {
     let mut root = Root::new(Rect::new(0, 0, 20, 8));
     let window = Window::new(WidgetId::new(1), "Main", Rect::new(1, 1, 14, 5)).with_child(
         Button::with_bounds(
             WidgetId::new(2),
-            Rect::new(1, 1, 5, 1),
-            "Run",
+            Rect::new(1, 1, 8, 2),
+            "~R~un",
             CommandId::new(42),
         ),
     );
@@ -5715,15 +5776,50 @@ fn focused_button_uses_focused_style_when_rendered() {
     root.push_child(window);
     let surface = root.render();
 
-    assert_eq!(surface.get(4, 3).unwrap().symbol, "R");
+    assert_eq!(surface.get(5, 3).unwrap().symbol, "R");
     assert_eq!(
-        surface.get(4, 3).unwrap().style.foreground,
-        test_palette_color(15)
+        surface.get(5, 3).unwrap().style,
+        Style::new(test_palette_color(11), test_palette_color(2))
+            .with_bold(true)
+            .with_underline(true)
     );
     assert_eq!(
-        surface.get(4, 3).unwrap().style.background,
-        test_palette_color(4)
+        surface.get(6, 3).unwrap().style.background,
+        test_palette_color(2)
     );
+    assert_eq!(surface.get(10, 3).unwrap().symbol, "▄");
+    assert_eq!(
+        surface.get(10, 3).unwrap().style,
+        Style::new(test_palette_color(0), test_palette_color(4))
+    );
+    assert_eq!(surface.get(4, 4).unwrap().symbol, "▀");
+    assert_eq!(
+        surface.get(4, 4).unwrap().style,
+        Style::new(test_palette_color(0), test_palette_color(4))
+    );
+}
+
+#[test]
+fn classic_primary_window_button_roles_match_dialog_button_roles() {
+    let theme = Theme::classic();
+    let window = theme.window_controls.button;
+    let dialog = theme.dialog_controls.button;
+
+    assert_eq!(window.normal_style, dialog.normal_style);
+    assert_eq!(window.default_style, dialog.default_style);
+    assert_eq!(window.focused_style, dialog.focused_style);
+    assert_eq!(window.disabled_style, dialog.disabled_style);
+    assert_eq!(window.pressed_style, dialog.pressed_style);
+    assert_eq!(window.hotkey_style, dialog.hotkey_style);
+    assert_eq!(window.chrome, dialog.chrome);
+    assert_eq!(window.default_emphasis, dialog.default_emphasis);
+    assert_eq!(window.hotkey_emphasis, dialog.hotkey_emphasis);
+    assert_eq!(window.shadows_enabled, dialog.shadows_enabled);
+    assert_eq!(
+        window.shadow_style,
+        Style::new(test_palette_color(0), test_palette_color(4))
+    );
+    assert_eq!(dialog.shadow_style.background, test_palette_color(7));
 }
 
 #[test]
@@ -5859,11 +5955,11 @@ fn pressed_monochrome_button_shifts_entire_chrome_right() {
         Point::new(0, 0),
         None,
     );
-    assert_eq!(unpressed.get(1, 2).unwrap().symbol, "→");
-    assert_eq!(unpressed.get(2, 2).unwrap().symbol, "[");
+    assert_eq!(unpressed.get(1, 2).unwrap().symbol, " ");
+    assert_eq!(unpressed.get(2, 2).unwrap().symbol, "→");
     assert_eq!(unpressed.get(5, 2).unwrap().symbol, "O");
-    assert_eq!(unpressed.get(9, 2).unwrap().symbol, "]");
-    assert_eq!(unpressed.get(10, 2).unwrap().symbol, "←");
+    assert_eq!(unpressed.get(9, 2).unwrap().symbol, "←");
+    assert_eq!(unpressed.get(10, 2).unwrap().symbol, " ");
     assert_eq!(
         unpressed.get(5, 2).unwrap().style.foreground,
         test_palette_color(15)
@@ -5873,7 +5969,7 @@ fn pressed_monochrome_button_shifts_entire_chrome_right() {
         test_palette_color(7)
     );
     assert_eq!(
-        unpressed.get(1, 2).unwrap().style,
+        unpressed.get(2, 2).unwrap().style,
         Style::new(test_palette_color(0), test_palette_color(7))
     );
 
@@ -5885,12 +5981,12 @@ fn pressed_monochrome_button_shifts_entire_chrome_right() {
         Point::new(0, 0),
         Some(WidgetId::new(2)),
     );
-    assert_eq!(focused.get(1, 2).unwrap().symbol, "»");
-    assert_eq!(focused.get(2, 2).unwrap().symbol, "[");
+    assert_eq!(focused.get(1, 2).unwrap().symbol, " ");
+    assert_eq!(focused.get(2, 2).unwrap().symbol, "»");
     assert_eq!(focused.get(5, 2).unwrap().symbol, "O");
     assert_eq!(focused.get(6, 2).unwrap().symbol, "K");
-    assert_eq!(focused.get(9, 2).unwrap().symbol, "]");
-    assert_eq!(focused.get(10, 2).unwrap().symbol, "«");
+    assert_eq!(focused.get(9, 2).unwrap().symbol, "«");
+    assert_eq!(focused.get(10, 2).unwrap().symbol, " ");
     assert_eq!(
         focused.get(5, 2).unwrap().style.foreground,
         test_palette_color(15)
@@ -5900,7 +5996,7 @@ fn pressed_monochrome_button_shifts_entire_chrome_right() {
         test_palette_color(15)
     );
     assert_eq!(
-        focused.get(1, 2).unwrap().style,
+        focused.get(2, 2).unwrap().style,
         Style::new(test_palette_color(0), test_palette_color(7))
     );
 
@@ -5961,10 +6057,10 @@ fn focused_button_suppresses_default_button_visual_marker() {
     assert_eq!(surface.get(1, 2).unwrap().symbol, " ");
     assert_eq!(surface.get(2, 2).unwrap().symbol, "[");
     assert_eq!(surface.get(9, 2).unwrap().symbol, "]");
-    assert_eq!(surface.get(11, 2).unwrap().symbol, "»");
-    assert_eq!(surface.get(12, 2).unwrap().symbol, "[");
-    assert_eq!(surface.get(19, 2).unwrap().symbol, "]");
-    assert_eq!(surface.get(20, 2).unwrap().symbol, "«");
+    assert_eq!(surface.get(11, 2).unwrap().symbol, " ");
+    assert_eq!(surface.get(12, 2).unwrap().symbol, "»");
+    assert_eq!(surface.get(19, 2).unwrap().symbol, "«");
+    assert_eq!(surface.get(20, 2).unwrap().symbol, " ");
 }
 
 #[test]
@@ -5997,6 +6093,43 @@ fn disabled_monochrome_button_uses_gray_body_with_black_text() {
     assert_eq!(surface.get(6, 2).unwrap().style, disabled_style);
     assert_eq!(surface.get(9, 2).unwrap().symbol, "]");
     assert_eq!(surface.get(9, 2).unwrap().style, disabled_style);
+}
+
+#[test]
+fn monochrome_window_button_mnemonic_remains_visible_normally_and_when_focused() {
+    let mut button = Button::with_bounds(
+        WidgetId::new(2),
+        Rect::new(2, 2, 8, 1),
+        "~R~un",
+        CommandId::new(1),
+    );
+    button.apply_control_theme(&Theme::monochrome().window_controls);
+    let clip = Rect::new(0, 0, 20, 8);
+
+    let mut normal = Surface::new(crate::core::Size::new(20, 8));
+    button.draw(&mut normal, Point::new(0, 0), clip, Point::new(0, 0), None);
+    let normal_mnemonic = normal.get(4, 2).unwrap();
+    assert_eq!(normal_mnemonic.symbol, "R");
+    assert_eq!(
+        normal_mnemonic.style,
+        Style::new(test_palette_color(15), test_palette_color(0))
+    );
+
+    let mut focused = Surface::new(crate::core::Size::new(20, 8));
+    button.draw(
+        &mut focused,
+        Point::new(0, 0),
+        clip,
+        Point::new(0, 0),
+        Some(WidgetId::new(2)),
+    );
+    let focused_mnemonic = focused.get(4, 2).unwrap();
+    assert_eq!(focused_mnemonic.symbol, "R");
+    assert_eq!(
+        focused_mnemonic.style,
+        Style::new(test_palette_color(15), test_palette_color(0))
+    );
+    assert_ne!(focused_mnemonic.style, focused.get(5, 2).unwrap().style);
 }
 
 #[test]
@@ -11647,10 +11780,10 @@ fn monochrome_theme_changes_default_button_chrome_and_disables_shadows() {
     let surface = root.render();
 
     assert_eq!(root.theme().mode, ThemeMode::Monochrome);
-    assert_eq!(surface.get(6, 5).unwrap().symbol, "»");
-    assert_eq!(surface.get(7, 5).unwrap().symbol, "[");
-    assert_eq!(surface.get(10, 5).unwrap().symbol, "]");
-    assert_eq!(surface.get(11, 5).unwrap().symbol, "«");
+    assert_eq!(surface.get(6, 5).unwrap().symbol, " ");
+    assert_eq!(surface.get(7, 5).unwrap().symbol, "»");
+    assert_eq!(surface.get(10, 5).unwrap().symbol, "«");
+    assert_eq!(surface.get(11, 5).unwrap().symbol, " ");
     assert_eq!(surface.get(22, 3).unwrap().symbol, "░");
     assert_eq!(
         surface.get(22, 3).unwrap().style.foreground,
@@ -17735,4 +17868,76 @@ fn retained_static_text_mutation_remeasures_and_rearranges_siblings() {
             root.children[0].bounds()
         )]
     );
+}
+
+#[test]
+fn bounds_free_button_intrinsic_height_is_theme_independent() {
+    let mut button: WidgetNode =
+        Button::new(WidgetId::new(91_001), "~R~un", CommandId::new(1)).into();
+    let available = MeasureContext::new(Size::new(40, 10));
+
+    button.apply_theme_in_context(
+        &Theme::classic(),
+        ControlThemeContext::Window(PaletteFamily::Primary),
+    );
+    assert_eq!(button.measure(available).height.preferred, 2);
+
+    button.apply_theme_in_context(
+        &Theme::dark(),
+        ControlThemeContext::Window(PaletteFamily::Primary),
+    );
+    assert_eq!(button.measure(available).height.preferred, 2);
+
+    button.apply_theme_in_context(
+        &Theme::monochrome(),
+        ControlThemeContext::Window(PaletteFamily::Primary),
+    );
+    assert_eq!(button.measure(available).height.preferred, 2);
+
+    let fixed: WidgetNode = Button::with_bounds(
+        WidgetId::new(91_002),
+        Rect::new(0, 0, 8, 1),
+        "~R~un",
+        CommandId::new(1),
+    )
+    .into();
+    assert_eq!(fixed.measure(available).height.preferred, 1);
+}
+
+#[test]
+fn theme_switch_preserves_retained_button_geometry() {
+    let button_id = WidgetId::new(92_001);
+    let tail_id = WidgetId::new(92_002);
+    let mut column = BorderBox::column(WidgetId::new(92_000));
+    column.push_child(Button::new(button_id, "~R~un", CommandId::new(1)));
+    column.push_child(StaticText::with_bounds(tail_id, Rect::default(), "tail"));
+    let window = Window::responsive(WidgetId::new(91_999), "Buttons")
+        .with_width_policy(AxisSizePolicy::new(AxisSizeTarget::Cells(20)))
+        .with_height_policy(AxisSizePolicy::new(AxisSizeTarget::Content))
+        .with_viewport_margin(LayoutInsets::ZERO)
+        .with_child(column);
+    let mut root = Root::new(Rect::new(0, 0, 30, 12));
+
+    root.push_child(window);
+    let classic_button = descendant(&root.children, button_id)
+        .expect("button")
+        .bounds();
+    let classic_tail = descendant(&root.children, tail_id).expect("tail").bounds();
+    assert_eq!(classic_button.size.height, 2);
+
+    root.set_theme(Theme::monochrome());
+    let mono_button = descendant(&root.children, button_id)
+        .expect("button")
+        .bounds();
+    let mono_tail = descendant(&root.children, tail_id).expect("tail").bounds();
+    assert_eq!(mono_button.size.height, classic_button.size.height);
+    assert_eq!(mono_tail.origin.y, classic_tail.origin.y);
+
+    root.set_theme(Theme::dark());
+    let dark_button = descendant(&root.children, button_id)
+        .expect("button")
+        .bounds();
+    let dark_tail = descendant(&root.children, tail_id).expect("tail").bounds();
+    assert_eq!(dark_button.size.height, classic_button.size.height);
+    assert_eq!(dark_tail.origin.y, classic_tail.origin.y);
 }

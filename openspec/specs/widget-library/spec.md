@@ -150,3 +150,28 @@ children within those client areas.
 - **WHEN** a tab control or headless notebook is arranged or changes active page
 - **THEN** the active page's retained content is arranged inside the page client area
 - **AND** inactive page content does not receive input
+
+### Requirement: Complete Button Geometry
+
+Bounds-free standard buttons SHALL report a theme-independent intrinsic height
+that can render the complete raised treatment used by built-in color themes.
+
+#### Scenario: Raised color button in retained layout
+- **WHEN** a bounds-free standard button participates in retained layout under a theme that uses a raised face and bottom shadow
+- **THEN** its intrinsic height includes both the face row and shadow row
+- **AND** the shadow is not clipped by its containing row
+
+#### Scenario: Structural monochrome button in retained layout
+- **WHEN** a bounds-free standard button participates in retained layout under Monochrome's one-row marker and bracket treatment
+- **THEN** it retains the same two-row allocation used by the color themes
+- **AND** it draws its one-row structural treatment in the first row
+- **AND** the second row remains the containing surface background
+
+#### Scenario: Explicit fixed button height
+- **WHEN** application code gives a button a nonzero fixed height
+- **THEN** that authored height remains authoritative
+
+#### Scenario: Theme changes button structure
+- **WHEN** runtime theme switching changes a retained button between raised and one-row structural treatments
+- **THEN** the button retains the same allocated height
+- **AND** stretched siblings do not gain or lose rows solely because the theme changed

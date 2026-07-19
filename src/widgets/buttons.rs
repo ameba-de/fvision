@@ -16,6 +16,7 @@ use super::{
 pub struct Button {
     id: WidgetId,
     pub(super) bounds: Rect,
+    authored_height: Option<u16>,
     help_ctx: HelpContext,
     pub(super) label: String,
     command: CommandId,
@@ -47,6 +48,7 @@ impl Button {
         Self {
             id,
             bounds,
+            authored_height: (bounds.size.height != 0).then_some(bounds.size.height),
             help_ctx: NO_HELP_CONTEXT,
             label: label.into(),
             command,
@@ -198,6 +200,23 @@ impl Button {
             .apply_theme(controls.button.shadows_enabled);
     }
 
+    pub(super) fn intrinsic_height(&self) -> u16 {
+        self.authored_height.unwrap_or(2)
+    }
+
+    pub(super) fn visual_damage_bounds(&self, absolute_bounds: Rect) -> Rect {
+        if self.chrome.resolve() == ButtonChrome::MONO {
+            Rect::new(
+                absolute_bounds.left(),
+                absolute_bounds.top(),
+                absolute_bounds.size.width.saturating_add(1),
+                absolute_bounds.size.height,
+            )
+        } else {
+            absolute_bounds
+        }
+    }
+
     fn resolved_hotkey_style(&self, base_style: Style) -> Style {
         if self.disabled {
             return base_style;
@@ -253,7 +272,7 @@ impl Button {
         };
 
         let chrome = self.chrome.resolve();
-        let (marker_left, marker_right) = if self.pressed || self.disabled {
+        let (state_left, state_right) = if self.pressed || self.disabled {
             (' ', ' ')
         } else if focused {
             (chrome.focused_left, chrome.focused_right)
@@ -262,7 +281,17 @@ impl Button {
         } else {
             (' ', ' ')
         };
-        let (left_chrome, right_chrome) = (chrome.normal_left, chrome.normal_right);
+        let inline_markers = chrome == ButtonChrome::MONO && state_left != ' ';
+        let (left_chrome, right_chrome) = if inline_markers {
+            (state_left, state_right)
+        } else {
+            (chrome.normal_left, chrome.normal_right)
+        };
+        let (marker_left, marker_right) = if inline_markers {
+            (' ', ' ')
+        } else {
+            (state_left, state_right)
+        };
 
         let use_shadow_body = self.shadows_enabled.resolve()
             && left_chrome == ' '
@@ -339,10 +368,15 @@ impl Button {
             text_left += 1;
         }
 
+        let chrome_style = if inline_markers {
+            self.pressed_style.resolve()
+        } else {
+            style
+        };
         if left_chrome != ' ' && text_left < text_right {
             let _ = surface.write_cell(
                 Point::new(text_left, draw_bounds.top()),
-                Cell::new(left_chrome.to_string(), style),
+                Cell::new(left_chrome.to_string(), chrome_style),
                 surface_origin,
                 clipped_bounds,
             );
@@ -352,7 +386,7 @@ impl Button {
             text_right -= 1;
             let _ = surface.write_cell(
                 Point::new(text_right, draw_bounds.top()),
-                Cell::new(right_chrome.to_string(), style),
+                Cell::new(right_chrome.to_string(), chrome_style),
                 surface_origin,
                 clipped_bounds,
             );

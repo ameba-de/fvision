@@ -492,7 +492,7 @@ impl WidgetNode {
                     .min(u16::MAX as usize) as u16;
                 SizeConstraints::new(
                     AxisConstraints::fixed(width),
-                    AxisConstraints::fixed(size.height.max(1)),
+                    AxisConstraints::fixed(button.intrinsic_height()),
                 )
             }
             Self::BrowseButton(button) => {
@@ -5006,17 +5006,42 @@ impl WidgetNode {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn absolute_bounds_for(
         &self,
         target: WidgetId,
         parent_origin: Point,
         clip: Rect,
     ) -> Option<Rect> {
+        self.absolute_bounds_for_impl(target, parent_origin, clip, false)
+    }
+
+    pub(super) fn absolute_damage_bounds_for(
+        &self,
+        target: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+    ) -> Option<Rect> {
+        self.absolute_bounds_for_impl(target, parent_origin, clip, true)
+    }
+
+    fn absolute_bounds_for_impl(
+        &self,
+        target: WidgetId,
+        parent_origin: Point,
+        clip: Rect,
+        include_visual_overflow: bool,
+    ) -> Option<Rect> {
         let absolute = self.bounds().translate(parent_origin.x, parent_origin.y);
-        let clipped = absolute.intersect(clip)?;
         if self.id() == target {
-            return Some(clipped);
+            let damage = if include_visual_overflow && let Self::Button(button) = self {
+                button.visual_damage_bounds(absolute)
+            } else {
+                absolute
+            };
+            return damage.intersect(clip);
         }
+        let clipped = absolute.intersect(clip)?;
 
         match self {
             Self::Window(window) => {
@@ -5028,10 +5053,14 @@ impl WidgetNode {
                     window.bounds().size.height.saturating_sub(2),
                 )
                 .intersect(clipped)?;
-                window
-                    .children
-                    .iter()
-                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+                window.children.iter().find_map(|child| {
+                    child.absolute_bounds_for_impl(
+                        target,
+                        child_origin,
+                        child_clip,
+                        include_visual_overflow,
+                    )
+                })
             }
             Self::Dialog(dialog) => {
                 let child_origin = absolute.origin.offset(1, 1);
@@ -5042,11 +5071,14 @@ impl WidgetNode {
                     dialog.bounds().size.height.saturating_sub(2),
                 )
                 .intersect(clipped)?;
-                dialog
-                    .window
-                    .children
-                    .iter()
-                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+                dialog.window.children.iter().find_map(|child| {
+                    child.absolute_bounds_for_impl(
+                        target,
+                        child_origin,
+                        child_clip,
+                        include_visual_overflow,
+                    )
+                })
             }
             Self::TimedDialog(dialog) => {
                 let child_origin = absolute.origin.offset(1, 1);
@@ -5057,35 +5089,49 @@ impl WidgetNode {
                     dialog.bounds().size.height.saturating_sub(2),
                 )
                 .intersect(clipped)?;
-                dialog
-                    .dialog
-                    .window
-                    .children
-                    .iter()
-                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+                dialog.dialog.window.children.iter().find_map(|child| {
+                    child.absolute_bounds_for_impl(
+                        target,
+                        child_origin,
+                        child_clip,
+                        include_visual_overflow,
+                    )
+                })
             }
             Self::Tab(tab) => {
                 let (child_origin, child_clip) = tab.child_origin_and_clip(parent_origin, clip)?;
-                tab.active_page_ref()?
-                    .children
-                    .iter()
-                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+                tab.active_page_ref()?.children.iter().find_map(|child| {
+                    child.absolute_bounds_for_impl(
+                        target,
+                        child_origin,
+                        child_clip,
+                        include_visual_overflow,
+                    )
+                })
             }
             Self::BorderBox(border_box) => {
                 let (child_origin, child_clip) =
                     border_box.child_origin_and_clip(parent_origin, clip)?;
-                border_box
-                    .children
-                    .iter()
-                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+                border_box.children.iter().find_map(|child| {
+                    child.absolute_bounds_for_impl(
+                        target,
+                        child_origin,
+                        child_clip,
+                        include_visual_overflow,
+                    )
+                })
             }
             Self::ScrollArea(scroll_area) => {
                 let (child_origin, child_clip) =
                     scroll_area.child_origin_and_clip(parent_origin, clip)?;
-                scroll_area
-                    .children
-                    .iter()
-                    .find_map(|child| child.absolute_bounds_for(target, child_origin, child_clip))
+                scroll_area.children.iter().find_map(|child| {
+                    child.absolute_bounds_for_impl(
+                        target,
+                        child_origin,
+                        child_clip,
+                        include_visual_overflow,
+                    )
+                })
             }
             _ => None,
         }

@@ -120,8 +120,11 @@ impl Root {
         self.background = Cell::new(theme.background_pattern.to_string(), theme.background_style);
         self.full_repaint_requested.set(true);
         self.mark_render_dirty();
+        let content_bounds = self.content_bounds();
         for child in &mut self.children {
             child.apply_theme(&theme);
+            child.refresh_retained_layout();
+            child.apply_mount_layout(content_bounds);
         }
         if let Some(menu_bar) = self.menu_bar.as_mut() {
             menu_bar.apply_theme(&theme);
@@ -203,10 +206,9 @@ impl Root {
     }
 
     pub(super) fn mark_exact_widget_damage(&self, target: WidgetId) {
-        let damage =
-            self.children.iter().rev().find_map(|child| {
-                child.absolute_bounds_for(target, self.bounds.origin, self.bounds)
-            });
+        let damage = self.children.iter().rev().find_map(|child| {
+            child.absolute_damage_bounds_for(target, self.bounds.origin, self.bounds)
+        });
         if let Some(damage) = damage {
             self.mark_render_damage(damage);
         } else {
@@ -337,8 +339,8 @@ impl Root {
         let mut child = child.into();
         let child_id = child.id();
         child.update_desktop_bounds(self.content_bounds());
-        child.apply_mount_layout(self.content_bounds());
         child.apply_theme(&self.theme);
+        child.apply_mount_layout(self.content_bounds());
         let commands = CommandContext::new(
             &self.command_set,
             self.command_set_default_enabled,

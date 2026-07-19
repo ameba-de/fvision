@@ -396,7 +396,7 @@ impl MenuPopupGlyphs {
     };
 }
 
-/// Button-edge characters for normal and default buttons.
+/// Button-edge characters for normal, default, and focused button states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ButtonChrome {
     pub normal_left: char,
@@ -877,7 +877,7 @@ pub struct Theme {
 impl Theme {
     #[must_use]
     pub fn classic() -> Self {
-        Self {
+        let mut theme = Self {
             mode: ThemeMode::Classic,
             color_table_16: None,
             background_style: Style::new(palette_color(4), palette_color(7)),
@@ -1306,7 +1306,13 @@ impl Theme {
                 separator_style: dos_style(0x70),
                 separator_text: "│ ",
             },
-        }
+        };
+
+        // Buttons keep one recognizable control treatment across shell types.
+        // Only the transparent half of their shadow follows the blue window.
+        theme.window_controls.button = theme.dialog_controls.button;
+        theme.window_controls.button.shadow_style = dos_style(0x10);
+        theme
     }
 
     #[must_use]
@@ -1611,8 +1617,10 @@ impl Theme {
             underline: false,
             reverse: false,
         };
+        theme.desktop_controls.button.hotkey_style = dos_style(0x0F);
         theme.window_controls.button.hotkey_emphasis =
             theme.desktop_controls.button.hotkey_emphasis;
+        theme.window_controls.button.hotkey_style = dos_style(0x0F);
         theme.dialog_controls.button.hotkey_emphasis =
             theme.desktop_controls.button.hotkey_emphasis;
         // FVision monochrome keeps the same frame/menu box characters; it changes

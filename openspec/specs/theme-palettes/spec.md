@@ -201,3 +201,51 @@ The dark theme's sixteen-color approximation SHALL preserve readability and mean
 - **THEN** the backend preserves the curated dark-role foreground slot
 - **AND** it omits bold for that adapted output
 - **AND** terminal emulators on FreeBSD retain normal bold behavior
+
+### Requirement: Parent-Independent Button Treatment
+
+Each built-in theme SHALL give a standard button the same recognizable state treatment in an ordinary window as in a dialog, while blending shadow cells against the actual containing surface.
+
+#### Scenario: Classic button in blue window
+- **WHEN** a standard button is rendered in a primary Classic window
+- **THEN** its normal, default, focused, pressed, disabled, and hotkey treatment matches the established Classic dialog button treatment
+- **AND** its raised shadow blends into the blue window background rather than introducing dialog-background cells
+
+#### Scenario: Dark button in ordinary window
+- **WHEN** a standard button is rendered in an ordinary Dark window
+- **THEN** its face remains distinguishable from the window body
+- **AND** its complete shadow is visible when retained layout determines its size
+
+#### Scenario: Monochrome button across shell types
+- **WHEN** a standard button is rendered in a Monochrome window or dialog
+- **THEN** both shell types retain the same one-row structural button language
+
+### Requirement: Visible Monochrome Button Mnemonics
+
+The built-in Monochrome theme SHALL keep enabled button mnemonic characters visible in desktop, window, and dialog control contexts.
+
+#### Scenario: Normal button in a Monochrome window
+- **WHEN** a mnemonic-bearing standard button is rendered normally in an ordinary Monochrome window
+- **THEN** the mnemonic character has a bright foreground on the black button background
+- **AND** the character remains readable
+
+#### Scenario: Focused button in a Monochrome window
+- **WHEN** a mnemonic-bearing standard button has focus in an ordinary Monochrome window
+- **THEN** the focused body and mnemonic cell remain mutually distinguishable
+- **AND** the mnemonic character is not lost against its background
+
+#### Scenario: Focus leaves a Monochrome button
+- **WHEN** focus moves from one Monochrome button to another control during cached partial rendering
+- **THEN** the previously focused button restores its normal in-band brackets
+- **AND** no stale focus or default markers remain visible
+
+#### Scenario: Monochrome state markers fit authored bounds
+- **WHEN** a Monochrome button is focused or acts as the effective default
+- **THEN** its focus or default markers replace the normal left and right brackets
+- **AND** no persistent marker cell is drawn outside the button's authored width
+
+#### Scenario: Runtime theme switch preserves button layout
+- **WHEN** a retained responsive interface switches among Classic, Monochrome, and Dark themes
+- **THEN** bounds-free standard buttons retain the same allocated height
+- **AND** stretched siblings do not gain or lose rows solely because button chrome changed
+- **AND** explicitly authored button heights remain authoritative
