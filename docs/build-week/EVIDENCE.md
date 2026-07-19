@@ -56,7 +56,7 @@ the existing Rust architecture and platform source, proposed scoped OpenSpec
 changes, implemented and tested them, investigated console behavior, generated
 regression tests, and maintained the engineering journal in `PORT_CONTEXT.md`.
 GPT-5.6 was used for the final productization and quality pass, including the
-release-console showcase, Build Week evidence, evaluator documentation,
+`.fvui` Inspector, Build Week evidence, evaluator documentation,
 packaging, and repository-wide verification.
 
 The repository contains the resulting source, tests, OpenSpec proposals and

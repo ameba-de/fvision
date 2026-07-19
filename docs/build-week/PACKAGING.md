@@ -3,6 +3,21 @@
 Packages are assembled from a clean committed revision. Generated `dist/`
 output is intentionally not tracked.
 
+## Candidate Freeze
+
+The commit that archives `freeze-build-week-candidate` is the authoritative
+submission candidate. Build every native package from a clean checkout of that
+exact revision. If any tracked correction is required afterward, the candidate
+is invalid: commit the correction, repeat the complete freeze gate, and rebuild
+every affected package.
+
+Before publication, exclude every archive whose filename or `BUILD-INFO.txt`
+does not identify the frozen candidate. In particular, the earlier
+`fa1544f4` macOS archive is a rehearsal artifact, not an evaluator package.
+Checksums, host-validation observations, repository and video URLs, and final
+submission records are generated or owner-controlled evidence and do not move
+the tracked candidate revision.
+
 ## macOS ARM64
 
 On Apple Silicon macOS:
@@ -49,4 +64,3 @@ If that host is intentionally configured for GNU Rust instead, pass
 `--allow-dirty` / `-AllowDirty` exists only to exercise the packaging process
 before the candidate is committed. Do not publish an artifact whose
 `BUILD-INFO.txt` reports a dirty tree.
-

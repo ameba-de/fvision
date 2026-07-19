@@ -7725,3 +7725,51 @@ That will turn the current analysis into a concrete, reviewable code structure.
     - The ID is recorded in the Devpost draft, evidence narrative, and human
       handoff checklist. Repository and public video URLs remain intentionally
       unfilled until those artifacts are published.
+
+2026-07-20: Build Week submission candidate freeze prepared
+    - Active evaluator-facing text now consistently describes the accepted
+      `.fvui` Inspector and its stateful Details checkbox. The obsolete
+      release-console wording was removed. Repository and public YouTube URLs
+      remain explicitly owner-controlled placeholders; platform, origin,
+      licensing, baseline, and feedback-ID claims were reviewed and agree.
+    - OpenSpec change `freeze-build-week-candidate` defines the final freeze
+      contract. The commit produced when that change is archived is the one
+      authoritative tracked candidate. Tracked documentation deliberately does
+      not embed its own commit hash.
+    - Any tracked change after that commit invalidates the candidate. The full
+      freeze gate must then be repeated and every affected native package must
+      be rebuilt. macOS ARM64, Linux x86-64 musl, and Windows x86-64 packages
+      must all come from clean checkouts of the exact same candidate revision.
+    - Package scripts generate `BUILD-INFO.txt`, Build Week Git evidence,
+      per-file hashes, and archive hashes after the candidate exists. Host
+      observations, publication URLs, video production, legal attestations,
+      and Devpost completion remain generated or authorized-human evidence and
+      do not create a second tracked candidate.
+    - The ignored `dist/` tree still contains the earlier `fa1544f4` macOS
+      rehearsal. It is process evidence only and must be excluded from the
+      publication set; a clean candidate package replaces it after archive.
+    - Final local verification passed:
+      - `cargo fmt --all -- --check`;
+      - debug and optimized `cargo test --workspace --all-targets
+        --all-features`: 1024 root tests, 10 `hello_window` tests, 19 build
+        helper tests, 8 generated-fixture tests, 11 Inspector tests, and every
+        remaining workspace/example target;
+      - `cargo clippy --workspace --all-targets --all-features -- -D warnings`;
+      - warning-denied rustdoc for the complete workspace;
+      - generated build-time `.fvui` example execution;
+      - warning-denied wasm workspace and public custom-driver checks;
+      - warning-denied Linux musl and Windows GNU workspace/all-target checks;
+      - POSIX evidence/package script syntax, all 17 OpenSpec items under
+        strict validation, and `git diff --check`;
+      - package-input credential scan (the sole lexical match was ordinary GPL
+        license prose mentioning a password, not a credential).
+    - Before the candidate commit, `evidence.sh` and direct Git inspection
+      agreed on HEAD `8b429b48`, 33 post-baseline commits, and a range summary
+      of 320 files changed, 41,420 insertions, and 7,100 deletions. Final
+      packages regenerate these values from the later archive commit rather
+      than copying this pre-freeze checkpoint.
+    - OpenSpec change `freeze-build-week-candidate` was archived as
+      `openspec/changes/archive/2026-07-20-freeze-build-week-candidate`, with
+      its freeze requirement synced into the durable `evaluation-package`
+      specification. The archive commit is ready to serve as the authoritative
+      candidate revision.

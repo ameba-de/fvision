@@ -28,7 +28,7 @@ responsive dialog, a generated typed Rust API, editable portable source, and
 real parser and semantic-analyzer diagnostics. `Edit File` opens the current
 source in a responsive syntax-highlighted editor window; validation follows
 that live buffer while the window is open. Loading samples and validating them
-cross typed actions into Rust; the Details button is a local declarative
+cross typed actions into Rust; the Details checkbox is a local declarative
 assignment. Keyboard, mouse, resizing, and live switching between Classic,
 Monochrome, and Dark themes remain available throughout.
 

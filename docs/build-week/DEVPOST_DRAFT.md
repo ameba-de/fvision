@@ -41,7 +41,7 @@ analyzer through a generated typed callback. Rust returns structured source
 diagnostics or a normalized-document summary through generated properties and
 an observable model. `Edit File` opens the current source in a responsive
 syntax-highlighted editor window, and validation follows that live buffer. The
-Details button changes local declarative state without entering Rust. Themes
+Details checkbox changes local declarative state without entering Rust. Themes
 switch live and the dialog responds to terminal resizing.
 
 ## How It Was Built
@@ -109,7 +109,7 @@ instructions are in the root README and `docs/build-week/README.md`.
 
 ## URLs And Form Fields
 
-- Repository URL: `OWNER_TO_SUPPLY`
-- Demonstration video URL: `OWNER_TO_SUPPLY`
+- Repository URL: `OWNER_TO_SUPPLY` (pending owner-controlled publication)
+- Demonstration video URL: `OWNER_TO_SUPPLY` (pending owner-controlled publication)
 - `/feedback` feedback ID (the value Devpost calls the Codex Session ID):
   `019e6429-efa7-7f43-ad0d-3e6b1e5e3296`
